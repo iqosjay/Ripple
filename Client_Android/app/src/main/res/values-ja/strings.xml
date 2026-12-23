@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="settings_title">システム設定</string>
+  <string name="settings_help">ヘルプセンター</string>
+  <string name="settings_help_summary">メッセージの配信、チャット履歴、既読通知、プライバシー</string>
+  <string name="help_offline_question">相手がオフラインでもメッセージは届きますか？</string>
+  <string name="help_offline_answer">「送信済み」と表示された時点で、メッセージはサーバーに保存されています。その後あなたがオフラインになっても、相手は再接続時にメッセージを同期できます。「送信済み」は相手が読んだことを意味しません。</string>
+  <string name="help_restore_question">以前の端末がなくてもチャット履歴を復元できますか？</string>
+  <string name="help_restore_answer">はい。同じメールアドレスと確認コードでログインすると、メディア、ファイル、既読情報を含むすべてのチャット履歴を復元できます。完全に削除したメッセージや、閲覧権限のないメッセージは復元できません。\n\nAndroid 端末 1 台と Windows のコマンドラインクライアント 1 つに同時にログインできます。同じプラットフォームで再度ログインすると、前のセッションはログアウトされます。</string>
+  <string name="help_sign_in_question">アプリを開くたびにログインが必要ですか？</string>
+  <string name="help_sign_in_answer">ログインが必要なのは、初回の利用時、自分でログアウトした後、またはサーバーがログイン状態を更新できないと確定した場合だけです。通常は端末に暗号化して保存したアカウント情報を使ってすぐにチャット一覧を表示し、バックグラウンドで再接続します。通信やサーバーの一時的な不具合でログアウトすることはありません。</string>
+  <string name="help_status_question">メッセージの横に表示されるステータスの意味は？</string>
+  <string name="help_status_answer">送信待ち：この端末に保存され、サーバーの確認を待っています。\n送信済み：サーバーに保存されました。\n配信済み：相手の端末のうち少なくとも 1 台に保存されました。\n既読：相手がこのメッセージを読みました。\n送信失敗：送信できませんでした。自動で再送されることはありません。</string>
+  <string name="help_receipts_question">グループで誰が読んだかを確認できるのは誰ですか？</string>
+  <string name="help_receipts_answer">既読人数と読んだ人の名前を確認できるのは、そのメッセージを送った人だけです。既読はメッセージごとに記録されます。新しいメッセージを読んでも、それ以前に読んでいないメッセージは未読のままです。</string>
+  <string name="help_group_question">グループのどのメッセージを閲覧できますか？</string>
+  <string name="help_group_answer">参加中に送信されたメッセージを閲覧できます。参加前や、退出してから再参加するまでのメッセージは閲覧できません。ミュートにすると自分への通知だけが止まります。新しいメッセージは未読件数に加算されます。</string>
+  <string name="help_delete_question">削除したメッセージを元に戻せますか？</string>
+  <string name="help_delete_answer">いいえ。完全に削除すると、サーバー上の自分の履歴と同じアカウントのすべての端末から消えます。オフラインの端末では次の同期時に削除されます。再ログインしても復元できず、そのメッセージから添付ファイルをダウンロードすることもできません。他の人の履歴には残ります。</string>
+  <string name="help_privacy_question">メッセージはどこに保存されますか？</string>
+  <string name="help_privacy_answer">端末間で同期できるよう、メッセージ、メディア、ファイル、既読情報は期限を設けずにサーバーに保存されます。通信は暗号化されますが、エンドツーエンド暗号化には対応していないため、サーバーはメッセージの内容を読み取れます。</string>
+</resources>

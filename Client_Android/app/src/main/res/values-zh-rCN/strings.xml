@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="settings_title">系统设置</string>
+  <string name="settings_help">帮助中心</string>
+  <string name="settings_help_summary">消息送达、聊天记录、已读回执与隐私</string>
+  <string name="help_offline_question">对方不在线，能收到我的消息吗？</string>
+  <string name="help_offline_answer">消息显示「已发送」时，服务器就已经保存了这条消息。对方重新联网后即可同步，届时即使你不在线也没关系。「已发送」不代表对方已读。</string>
+  <string name="help_restore_question">旧设备不在身边，还能恢复聊天记录吗？</string>
+  <string name="help_restore_answer">可以。用原来的邮箱和验证码登录，就能恢复完整的聊天记录，包括媒体、文件和已读回执。你永久删除的消息和无权查看的消息除外。\n\n你可以同时登录一台 Android 设备和一个 Windows 命令行客户端。在同一平台重新登录，之前的会话会退出。</string>
+  <string name="help_sign_in_question">每次打开应用都需要登录吗？</string>
+  <string name="help_sign_in_answer">只有首次使用、主动退出登录或服务器确认登录状态无法续期时，才需要登录。平时打开应用，会直接用本机加密保存的账号信息进入会话列表，并在后台恢复连接。网络或服务器暂时异常不会让你退出登录。</string>
+  <string name="help_status_question">消息旁的状态分别代表什么？</string>
+  <string name="help_status_answer">待发送：消息已保存在本机，正在等待服务器确认。\n已发送：服务器已保存消息。\n已送达：对方至少有一台设备已保存消息。\n已读：对方已查看这条消息。\n发送失败：这条消息未能发出，系统不会自动重试。</string>
+  <string name="help_receipts_question">谁能看到群消息的已读名单？</string>
+  <string name="help_receipts_answer">只有这条消息的发送者能看到已读人数和名单。每条消息单独记录已读状态。看过后面的消息，前面没看的消息仍然是未读。</string>
+  <string name="help_group_question">我能看到哪些群聊记录？</string>
+  <string name="help_group_answer">你在群里时，群成员发出的消息都可以查看。入群前的消息，以及退群后到再次入群之间的消息都不可见。将群聊设为静音只会关闭你自己的通知，新消息仍计入未读数。</string>
+  <string name="help_delete_question">删除消息后还能找回吗？</string>
+  <string name="help_delete_answer">不能。永久删除消息后，服务器和你账号下的所有设备都会移除你的这份记录。离线设备会在下次同步时移除。重新登录也无法恢复，你也不能再通过这条消息下载附件。其他人的消息副本不受影响。</string>
+  <string name="help_privacy_question">我的消息保存在哪里？</string>
+  <string name="help_privacy_answer">为了支持跨设备同步，服务器会保存消息、媒体、文件和已读回执，没有自动过期时间。消息在传输过程中会加密，但目前未采用端到端加密，服务器可以读取消息内容。</string>
+</resources>

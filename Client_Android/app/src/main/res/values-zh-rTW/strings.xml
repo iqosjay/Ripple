@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="settings_title">系統設定</string>
+  <string name="settings_help">說明中心</string>
+  <string name="settings_help_summary">訊息送達、聊天記錄、已讀回條與隱私</string>
+  <string name="help_offline_question">對方離線時，還能收到我的訊息嗎？</string>
+  <string name="help_offline_answer">訊息顯示「已傳送」時，伺服器就已儲存這則訊息。對方重新連線後就能同步，即使到時你已離線也沒關係。「已傳送」不代表對方已讀。</string>
+  <string name="help_restore_question">舊裝置不在身邊，還能還原聊天記錄嗎？</string>
+  <string name="help_restore_answer">可以。使用原本的電子郵件地址和驗證碼登入，即可還原完整的聊天記錄，包括媒體、檔案和已讀回條。你永久刪除或無權查看的訊息除外。\n\n你可以同時登入一部 Android 裝置和一個 Windows 命令列用戶端。在同一平台重新登入時，系統會登出先前的連線。</string>
+  <string name="help_sign_in_question">每次開啟應用程式都需要登入嗎？</string>
+  <string name="help_sign_in_answer">只有首次使用、主動登出或伺服器確認無法延續登入狀態時，才需要登入。平常開啟應用程式時，系統會使用裝置上加密儲存的帳號資料，直接顯示聊天列表，並在背景恢復連線。網路或伺服器暫時異常不會讓你登出。</string>
+  <string name="help_status_question">訊息旁的狀態各代表什麼？</string>
+  <string name="help_status_answer">待傳送：訊息已儲存在此裝置，正在等候伺服器確認。\n已傳送：伺服器已儲存訊息。\n已送達：對方至少有一部裝置已儲存訊息。\n已讀：對方已查看這則訊息。\n傳送失敗：訊息未能送出，系統不會自動重試。</string>
+  <string name="help_receipts_question">誰能看到群組訊息的已讀名單？</string>
+  <string name="help_receipts_answer">只有傳送這則訊息的人能看到已讀人數和名單。每則訊息都有各自的已讀狀態。即使看過較新的訊息，先前沒看過的訊息仍是未讀。</string>
+  <string name="help_group_question">我可以查看哪些群組聊天記錄？</string>
+  <string name="help_group_answer">你可以查看加入群組期間的訊息。加入前的訊息，以及退出後到重新加入之間的訊息都無法查看。將群組設為靜音只會關閉你自己的通知，新訊息仍會計入未讀數。</string>
+  <string name="help_delete_question">刪除訊息後還能還原嗎？</string>
+  <string name="help_delete_answer">無法還原。永久刪除訊息後，伺服器和你帳號下的所有裝置都會移除你的這份記錄。離線裝置會在下次同步時移除。重新登入也無法還原，你也不能再透過這則訊息下載附件。其他人的訊息副本不受影響。</string>
+  <string name="help_privacy_question">我的訊息儲存在哪裡？</string>
+  <string name="help_privacy_answer">為了支援跨裝置同步，伺服器會持續儲存訊息、媒體、檔案和已讀回條，這些資料不會自動到期。訊息在傳輸時會加密，但目前未採用端對端加密，伺服器可以讀取訊息內容。</string>
+</resources>

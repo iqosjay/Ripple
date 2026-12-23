@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="settings_title">System settings</string>
+  <string name="settings_help">Help center</string>
+  <string name="settings_help_summary">Delivery, chat history, read receipts and privacy</string>
+  <string name="help_offline_question">What if the recipient is offline?</string>
+  <string name="help_offline_answer">Once your message shows Sent, the server has saved it. The recipient can sync it when they reconnect, even if you are offline by then. Sent does not mean they have read it.</string>
+  <string name="help_restore_question">Can I restore my chats without my old device?</string>
+  <string name="help_restore_answer">Yes. Sign in with the same email address and a verification code. You can restore your full chat history, including media, files and read receipts, except for messages you permanently deleted or cannot access.\n\nYou can stay signed in on one Android device and one Windows command-line client at the same time. Signing in again on the same platform signs out the previous session.</string>
+  <string name="help_sign_in_question">Do I need to sign in every time I open the app?</string>
+  <string name="help_sign_in_answer">Only sign in on your first visit, after you sign out or when the server confirms your session can no longer be renewed. Otherwise, the app uses encrypted account data on this device to open your chats immediately. It reconnects in the background. A temporary connection or server problem will not sign you out.</string>
+  <string name="help_status_question">What do the message statuses mean?</string>
+  <string name="help_status_answer">Pending — The message is on this device and is waiting for the server to confirm it.\nSent — The server saved the message.\nDelivered — At least one of the recipient’s devices saved the message.\nRead — The recipient viewed this specific message.\nFailed — The message could not be sent and will not be retried automatically.</string>
+  <string name="help_receipts_question">Who can see who read a group message?</string>
+  <string name="help_receipts_answer">Only the sender can see how many people read that message and who they are. Each message has its own read receipts. Reading a newer message does not mark earlier ones as read.</string>
+  <string name="help_group_question">Which group messages can I see?</string>
+  <string name="help_group_answer">You can see messages sent while you were a member. Messages sent before you joined or between leaving and rejoining are not available to you. Muting a group only silences your notifications. New messages still count as unread.</string>
+  <string name="help_delete_question">Can I undo a deletion?</string>
+  <string name="help_delete_answer">No. Permanently deleting a message removes your copy from the server and all devices on your account. Offline devices remove it when they next sync. You cannot restore it by signing in again or download its attachments through that message. Other people keep their copies.</string>
+  <string name="help_privacy_question">Where are my messages stored?</string>
+  <string name="help_privacy_answer">The server keeps messages, media, files and read receipts indefinitely so you can sync across devices. Messages are encrypted in transit. End-to-end encryption is unavailable, so the server can read message content.</string>
+</resources>

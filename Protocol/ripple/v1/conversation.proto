@@ -1,0 +1,43 @@
+syntax = "proto3";
+
+package ripple.v1;
+
+import "ripple/v1/common.proto";
+
+// Private IDs pack max(a,b) in the high 32 bits and min(a,b) in the low bits. Groups use group_id.
+message Conversation {
+  int64 conversation_id = 1;
+  ConversationType type = 2;
+  oneof peer {
+    int32 user_id = 3;
+    int32 group_id = 4;
+  }
+  bool muted = 5;
+  // Reads can skip messages, so the difference between two IDs is not an unread count.
+  uint64 unread_count = 6;
+  int64 last_visible_message_id = 7;
+  int64 updated_at = 8;
+}
+
+message ListConversationsRequest {
+  SnapshotPage pagination = 1;
+}
+
+message ListConversationsResponse {
+  repeated Conversation conversations = 1;
+  PageInfo page = 2;
+}
+
+message SetMuteRequest {
+  bytes operation_id = 1;
+  int64 conversation_id = 2;
+  optional bool muted = 3;
+}
+
+message SetMuteResponse {
+  Conversation conversation = 1;
+}
+
+message ConversationChanged {
+  Conversation conversation = 1;
+}

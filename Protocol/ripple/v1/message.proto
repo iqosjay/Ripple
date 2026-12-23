@@ -1,0 +1,106 @@
+syntax = "proto3";
+
+package ripple.v1;
+
+import "ripple/v1/common.proto";
+import "ripple/v1/receipt.proto";
+import "ripple/v1/transfer.proto";
+import "ripple/v1/call.proto";
+
+message Mention {
+  int32 user_id = 1;
+  // Byte range [offset, offset + length) in the original UTF-8 text.
+  uint32 offset = 2;
+  uint32 length = 3;
+}
+
+message TextContent {
+  string text = 1;
+  repeated Mention mentions = 2;
+}
+
+message ImageContent {
+  FileInfo image = 1;
+  FileInfo thumbnail = 2;
+  uint32 width = 3;
+  uint32 height = 4;
+}
+
+message AudioContent {
+  FileInfo file = 1;
+  uint64 duration_ms = 2;
+}
+
+enum SystemAction {
+  SYSTEM_ACTION_UNSPECIFIED = 0;
+  SYSTEM_ACTION_GROUP_CREATED = 1;
+  SYSTEM_ACTION_MEMBER_JOINED = 2;
+  SYSTEM_ACTION_MEMBER_LEFT = 3;
+  SYSTEM_ACTION_GROUP_DISSOLVED = 4;
+}
+
+message SystemContent {
+  SystemAction action = 1;
+  int32 actor_id = 2;
+  int32 subject_id = 3;
+}
+
+message MessageBody {
+  oneof content {
+    TextContent text = 1;
+    ImageContent image = 2;
+    AudioContent audio = 3;
+    FileInfo file = 4;
+    SystemContent system = 5;
+    CallRecord call = 6;
+  }
+}
+
+message ChatMessage {
+  MessageKey key = 1;
+  int32 sender_id = 2;
+  bytes client_message_id = 3;
+  int64 created_at = 4;
+  MessageBody body = 5;
+  // Project these fields for the viewer. Only the author may see aggregate receipts.
+  Receipt my_receipt = 6;
+  ReceiptSummary author_summary = 7;
+}
+
+// The server assigns identity and time. Clients cannot submit system events or call records.
+message SendMessageRequest {
+  int64 conversation_id = 1;
+  bytes client_message_id = 2;
+  MessageBody body = 3;
+}
+
+message SendMessageResponse {
+  MessageKey key = 1;
+  int64 created_at = 2;
+}
+
+message GetHistoryRequest {
+  int64 conversation_id = 1;
+  SnapshotPage pagination = 2;
+}
+
+message GetHistoryResponse {
+  repeated ChatMessage messages = 1;
+  PageInfo page = 2;
+}
+
+// Affects only this account. An empty list must never mean delete all.
+message DeleteMessagesRequest {
+  bytes operation_id = 1;
+  int64 conversation_id = 2;
+  repeated int64 message_ids = 3;
+}
+
+message DeleteMessagesResponse {
+  repeated int64 deleted_message_ids = 1;
+}
+
+message MessagesDeleted {
+  int64 conversation_id = 1;
+  repeated int64 message_ids = 2;
+}

@@ -1,0 +1,193 @@
+syntax = "proto3";
+
+package ripple.v1;
+
+import "ripple/v1/auth.proto";
+import "ripple/v1/call.proto";
+import "ripple/v1/contact.proto";
+import "ripple/v1/conversation.proto";
+import "ripple/v1/error.proto";
+import "ripple/v1/group.proto";
+import "ripple/v1/message.proto";
+import "ripple/v1/receipt.proto";
+import "ripple/v1/sync.proto";
+import "ripple/v1/transfer.proto";
+import "ripple/v1/user.proto";
+
+// After TLS decryption, a big-endian uint32 precedes each Frame and excludes its own four bytes.
+message Frame {
+  uint32 version = 1;
+  uint64 request_id = 2;
+  PacketType type = 3;
+  Method method = 4;
+  oneof packet {
+    Request request = 10;
+    Response response = 11;
+    Event event = 12;
+    Ping ping = 13;
+    Pong pong = 14;
+  }
+}
+
+enum PacketType {
+  PACKET_TYPE_UNSPECIFIED = 0;
+  PACKET_TYPE_REQUEST = 1;
+  PACKET_TYPE_RESPONSE = 2;
+  PACKET_TYPE_EVENT = 3;
+  PACKET_TYPE_PING = 4;
+  PACKET_TYPE_PONG = 5;
+}
+
+// Match method numbers to request and success payload tags. Never reuse published numbers.
+enum Method {
+  METHOD_UNSPECIFIED = 0;
+  METHOD_HELLO = 10;
+  METHOD_SEND_EMAIL_CODE = 11;
+  METHOD_LOGIN = 12;
+  METHOD_RESUME_SESSION = 13;
+  METHOD_REFRESH_SESSION = 14;
+  METHOD_LOGOUT = 15;
+  METHOD_GET_PROFILE = 20;
+  METHOD_UPDATE_PROFILE = 21;
+  METHOD_FIND_USER = 22;
+  METHOD_LIST_CONTACTS = 30;
+  METHOD_REQUEST_CONTACT = 31;
+  METHOD_DECIDE_CONTACT = 32;
+  METHOD_REMOVE_CONTACT = 33;
+  METHOD_CREATE_GROUP = 40;
+  METHOD_GET_GROUP = 41;
+  METHOD_LIST_GROUPS = 42;
+  METHOD_LIST_MEMBERS = 43;
+  METHOD_JOIN_GROUP = 44;
+  METHOD_LIST_JOIN_APPLICATIONS = 45;
+  METHOD_DECIDE_JOIN = 46;
+  METHOD_LEAVE_GROUP = 47;
+  METHOD_DISSOLVE_GROUP = 48;
+  METHOD_LIST_CONVERSATIONS = 50;
+  METHOD_SET_MUTE = 51;
+  METHOD_SEND_MESSAGE = 60;
+  METHOD_GET_HISTORY = 61;
+  METHOD_DELETE_MESSAGES = 62;
+  METHOD_REPORT_DELIVERED = 70;
+  METHOD_REPORT_READ = 71;
+  METHOD_LIST_READERS = 72;
+  METHOD_BEGIN_UPLOAD = 80;
+  METHOD_UPLOAD_CHUNK = 81;
+  METHOD_GET_UPLOAD = 82;
+  METHOD_FINISH_UPLOAD = 83;
+  METHOD_CANCEL_UPLOAD = 84;
+  METHOD_DOWNLOAD_CHUNK = 85;
+  METHOD_BEGIN_SNAPSHOT = 90;
+  METHOD_GET_UPDATES = 91;
+  METHOD_START_CALL = 100;
+  METHOD_CHANGE_CALL = 101;
+  METHOD_SEND_SIGNAL = 102;
+}
+
+message Request {
+  oneof payload {
+    HelloRequest hello = 10;
+    SendEmailCodeRequest send_email_code = 11;
+    LoginRequest login = 12;
+    ResumeSessionRequest resume_session = 13;
+    RefreshSessionRequest refresh_session = 14;
+    LogoutRequest logout = 15;
+    GetProfileRequest get_profile = 20;
+    UpdateProfileRequest update_profile = 21;
+    FindUserRequest find_user = 22;
+    ListContactsRequest list_contacts = 30;
+    RequestContactRequest request_contact = 31;
+    DecideContactRequest decide_contact = 32;
+    RemoveContactRequest remove_contact = 33;
+    CreateGroupRequest create_group = 40;
+    GetGroupRequest get_group = 41;
+    ListGroupsRequest list_groups = 42;
+    ListMembersRequest list_members = 43;
+    JoinGroupRequest join_group = 44;
+    ListJoinApplicationsRequest list_join_applications = 45;
+    DecideJoinRequest decide_join = 46;
+    LeaveGroupRequest leave_group = 47;
+    DissolveGroupRequest dissolve_group = 48;
+    ListConversationsRequest list_conversations = 50;
+    SetMuteRequest set_mute = 51;
+    SendMessageRequest send_message = 60;
+    GetHistoryRequest get_history = 61;
+    DeleteMessagesRequest delete_messages = 62;
+    ReportDeliveredRequest report_delivered = 70;
+    ReportReadRequest report_read = 71;
+    ListReadersRequest list_readers = 72;
+    BeginUploadRequest begin_upload = 80;
+    UploadChunkRequest upload_chunk = 81;
+    GetUploadRequest get_upload = 82;
+    FinishUploadRequest finish_upload = 83;
+    CancelUploadRequest cancel_upload = 84;
+    DownloadChunkRequest download_chunk = 85;
+    BeginSnapshotRequest begin_snapshot = 90;
+    GetUpdatesRequest get_updates = 91;
+    StartCallRequest start_call = 100;
+    ChangeCallRequest change_call = 101;
+    SendSignalRequest send_signal = 102;
+  }
+}
+
+// On failure preserve Frame.method and request_id and set only the error branch.
+message Response {
+  oneof payload {
+    Error error = 1;
+    HelloResponse hello = 10;
+    SendEmailCodeResponse send_email_code = 11;
+    LoginResponse login = 12;
+    ResumeSessionResponse resume_session = 13;
+    RefreshSessionResponse refresh_session = 14;
+    LogoutResponse logout = 15;
+    GetProfileResponse get_profile = 20;
+    UpdateProfileResponse update_profile = 21;
+    FindUserResponse find_user = 22;
+    ListContactsResponse list_contacts = 30;
+    RequestContactResponse request_contact = 31;
+    DecideContactResponse decide_contact = 32;
+    RemoveContactResponse remove_contact = 33;
+    CreateGroupResponse create_group = 40;
+    GetGroupResponse get_group = 41;
+    ListGroupsResponse list_groups = 42;
+    ListMembersResponse list_members = 43;
+    JoinGroupResponse join_group = 44;
+    ListJoinApplicationsResponse list_join_applications = 45;
+    DecideJoinResponse decide_join = 46;
+    LeaveGroupResponse leave_group = 47;
+    DissolveGroupResponse dissolve_group = 48;
+    ListConversationsResponse list_conversations = 50;
+    SetMuteResponse set_mute = 51;
+    SendMessageResponse send_message = 60;
+    GetHistoryResponse get_history = 61;
+    DeleteMessagesResponse delete_messages = 62;
+    ReportDeliveredResponse report_delivered = 70;
+    ReportReadResponse report_read = 71;
+    ListReadersResponse list_readers = 72;
+    BeginUploadResponse begin_upload = 80;
+    UploadChunkResponse upload_chunk = 81;
+    GetUploadResponse get_upload = 82;
+    FinishUploadResponse finish_upload = 83;
+    CancelUploadResponse cancel_upload = 84;
+    DownloadChunkResponse download_chunk = 85;
+    BeginSnapshotResponse begin_snapshot = 90;
+    GetUpdatesResponse get_updates = 91;
+    StartCallResponse start_call = 100;
+    ChangeCallResponse change_call = 101;
+    SendSignalResponse send_signal = 102;
+  }
+}
+
+message Event {
+  oneof payload {
+    SyncEvent sync = 1;
+    SessionRevoked revoked = 2;
+    CallEvent call = 3;
+  }
+}
+
+message Ping {}
+
+message Pong {
+  int64 server_time = 1;
+}

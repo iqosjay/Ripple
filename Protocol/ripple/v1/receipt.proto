@@ -1,0 +1,62 @@
+syntax = "proto3";
+
+package ripple.v1;
+
+import "ripple/v1/common.proto";
+import "ripple/v1/user.proto";
+
+// Count each user once. A missing timestamp indicates an unconfirmed state.
+message Receipt {
+  MessageKey key = 1;
+  int32 user_id = 2;
+  optional int64 delivered_at = 3;
+  optional int64 read_at = 4;
+}
+
+message ReceiptSummary {
+  uint32 recipients = 1;
+  uint32 delivered = 2;
+  uint32 read = 3;
+}
+
+// Report explicit IDs only. The final item is not a read watermark.
+message ReportDeliveredRequest {
+  int64 conversation_id = 1;
+  repeated int64 message_ids = 2;
+}
+
+message ReportDeliveredResponse {
+  repeated Receipt receipts = 1;
+}
+
+message ReportReadRequest {
+  int64 conversation_id = 1;
+  repeated int64 message_ids = 2;
+}
+
+message ReportReadResponse {
+  repeated Receipt receipts = 1;
+}
+
+message Reader {
+  User user = 1;
+  int64 read_at = 2;
+}
+
+// Only the author can request the list of readers for this message.
+message ListReadersRequest {
+  MessageKey key = 1;
+  PageRequest page = 2;
+}
+
+message ListReadersResponse {
+  ReceiptSummary summary = 1;
+  repeated Reader readers = 2;
+  PageInfo page = 3;
+}
+
+message ReceiptChanged {
+  Receipt receipt = 1;
+  // Omit this field when syncing a reader's own receipt.
+  ReceiptSummary author_summary = 2;
+}

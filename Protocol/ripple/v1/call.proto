@@ -1,0 +1,81 @@
+syntax = "proto3";
+
+package ripple.v1;
+
+enum CallKind {
+  CALL_KIND_UNSPECIFIED = 0;
+  CALL_KIND_VOICE = 1;
+  CALL_KIND_VIDEO = 2;
+}
+
+enum CallState {
+  CALL_STATE_UNSPECIFIED = 0;
+  CALL_STATE_RINGING = 1;
+  CALL_STATE_ACCEPTED = 2;
+  CALL_STATE_REJECTED = 3;
+  CALL_STATE_CANCELLED = 4;
+  CALL_STATE_ENDED = 5;
+  CALL_STATE_MISSED = 6;
+  CALL_STATE_BUSY = 7;
+}
+
+message CallRecord {
+  bytes call_id = 1;
+  CallKind kind = 2;
+  CallState result = 3;
+  int64 started_at = 4;
+  uint64 duration_ms = 5;
+}
+
+message StartCallRequest {
+  bytes call_id = 1;
+  int32 peer_id = 2;
+  CallKind kind = 3;
+}
+
+message StartCallResponse {
+  CallState state = 1;
+}
+
+message ChangeCallRequest {
+  bytes call_id = 1;
+  bytes operation_id = 2;
+  CallState state = 3;
+}
+
+message ChangeCallResponse {
+  CallState state = 1;
+}
+
+message IceCandidate {
+  string candidate = 1;
+  string sdp_mid = 2;
+  optional uint32 sdp_mline_index = 3;
+}
+
+message Signal {
+  bytes call_id = 1;
+  uint64 sequence = 2;
+  oneof content {
+    string offer_sdp = 3;
+    string answer_sdp = 4;
+    IceCandidate candidate = 5;
+  }
+}
+
+message SendSignalRequest {
+  Signal signal = 1;
+}
+
+message SendSignalResponse {}
+
+// Route signaling only to online participants. Retain only the final CallRecord.
+message CallEvent {
+  bytes call_id = 1;
+  int32 peer_id = 2;
+  CallKind kind = 3;
+  oneof update {
+    CallState state = 4;
+    Signal signal = 5;
+  }
+}

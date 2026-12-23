@@ -1,0 +1,39 @@
+syntax = "proto3";
+
+package ripple.v1;
+
+// Use Unix milliseconds in UTC and 16-byte UUIDs in network byte order.
+enum Platform {
+  PLATFORM_UNSPECIFIED = 0;
+  PLATFORM_ANDROID = 1;
+  PLATFORM_WINDOWS_CLI = 2;
+}
+
+enum ConversationType {
+  CONVERSATION_TYPE_UNSPECIFIED = 0;
+  CONVERSATION_TYPE_PRIVATE = 1;
+  CONVERSATION_TYPE_GROUP = 2;
+}
+
+// The composite identity survives reconnects and resynchronization.
+message MessageKey {
+  int64 conversation_id = 1;
+  int64 message_id = 2;
+}
+
+// Bind opaque cursors to the viewer and filters. An empty cursor starts the first page.
+message PageRequest {
+  bytes cursor = 1;
+  uint32 limit = 2;
+}
+
+message PageInfo {
+  bytes next_cursor = 1;
+  bool has_more = 2;
+}
+
+// Use one consistent visibility boundary for snapshot pages and history.
+message SnapshotPage {
+  bytes snapshot_id = 1;
+  PageRequest page = 2;
+}

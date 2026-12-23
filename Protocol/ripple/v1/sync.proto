@@ -1,0 +1,47 @@
+syntax = "proto3";
+
+package ripple.v1;
+
+import "ripple/v1/contact.proto";
+import "ripple/v1/conversation.proto";
+import "ripple/v1/group.proto";
+import "ripple/v1/message.proto";
+import "ripple/v1/receipt.proto";
+import "ripple/v1/user.proto";
+
+// Each device advances only through a contiguous prefix of locally committed account events.
+message SyncEvent {
+  int64 sync_seq = 1;
+  oneof update {
+    ChatMessage message = 10;
+    ReceiptChanged receipt = 11;
+    MessagesDeleted deleted = 12;
+    ContactChanged contact = 13;
+    GroupChanged group = 14;
+    ConversationChanged conversation = 15;
+    ProfileChanged profile = 16;
+    // Keep the sequence number when the event is no longer visible.
+    Suppressed suppressed = 17;
+  }
+}
+
+message Suppressed {}
+
+message BeginSnapshotRequest {}
+
+message BeginSnapshotResponse {
+  bytes snapshot_id = 1;
+  int64 through_seq = 2;
+  Account account = 3;
+}
+
+message GetUpdatesRequest {
+  int64 after_seq = 1;
+  uint32 limit = 2;
+}
+
+message GetUpdatesResponse {
+  repeated SyncEvent events = 1;
+  int64 through_seq = 2;
+  bool has_more = 3;
+}

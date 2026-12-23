@@ -1,0 +1,63 @@
+syntax = "proto3";
+
+package ripple.v1;
+
+import "ripple/v1/common.proto";
+import "ripple/v1/user.proto";
+
+enum ContactState {
+  CONTACT_STATE_UNSPECIFIED = 0;
+  CONTACT_STATE_PENDING = 1;
+  CONTACT_STATE_ACCEPTED = 2;
+  CONTACT_STATE_REJECTED = 3;
+  CONTACT_STATE_REMOVED = 4;
+}
+
+message Contact {
+  int64 application_id = 1;
+  int32 applicant_id = 2;
+  int32 target_id = 3;
+  User peer = 4;
+  ContactState state = 5;
+  int64 updated_at = 6;
+}
+
+message ListContactsRequest {
+  SnapshotPage pagination = 1;
+}
+
+message ListContactsResponse {
+  repeated Contact contacts = 1;
+  PageInfo page = 2;
+}
+
+message RequestContactRequest {
+  bytes operation_id = 1;
+  int32 target_id = 2;
+}
+
+message RequestContactResponse {
+  Contact contact = 1;
+}
+
+message DecideContactRequest {
+  bytes operation_id = 1;
+  int64 application_id = 2;
+  // Require an explicit decision so omission cannot reject a request.
+  optional bool accept = 3;
+}
+
+message DecideContactResponse {
+  Contact contact = 1;
+}
+
+message RemoveContactRequest {
+  bytes operation_id = 1;
+  int32 peer_id = 2;
+}
+
+message RemoveContactResponse {}
+
+message ContactChanged {
+  Contact contact = 1;
+}

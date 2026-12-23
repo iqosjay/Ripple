@@ -1,0 +1,80 @@
+syntax = "proto3";
+
+package ripple.v1;
+
+import "ripple/v1/user.proto";
+
+message HelloRequest {
+  repeated uint32 supported_versions = 1;
+  Device device = 2;
+  string client_version = 3;
+}
+
+message HelloResponse {
+  uint32 selected_version = 1;
+  int64 server_time = 2;
+  uint32 max_frame_bytes = 3;
+  uint32 heartbeat_interval_ms = 4;
+}
+
+message SendEmailCodeRequest {
+  bytes operation_id = 1;
+  string email = 2;
+}
+
+message SendEmailCodeResponse {
+  bytes challenge_id = 1;
+  int64 expires_at = 2;
+  uint32 resend_after_ms = 3;
+}
+
+message Session {
+  bytes session_id = 1;
+  bytes access_token = 2;
+  bytes refresh_token = 3;
+  int64 access_expires_at = 4;
+  int64 refresh_expires_at = 5;
+  Account account = 6;
+}
+
+// Bind to the device from Hello. Create the account atomically on first verification.
+message LoginRequest {
+  bytes operation_id = 1;
+  bytes challenge_id = 2;
+  string code = 3;
+}
+
+message LoginResponse {
+  Session session = 1;
+  bool registered = 2;
+}
+
+// Show cached dialogs immediately. Only an explicit credential rejection triggers refresh.
+message ResumeSessionRequest {
+  bytes access_token = 1;
+}
+
+message ResumeSessionResponse {
+  Account account = 1;
+  bytes session_id = 2;
+}
+
+// Reuse operation_id across retries. Transient failures preserve the account and main screen.
+message RefreshSessionRequest {
+  bytes operation_id = 1;
+  bytes refresh_token = 2;
+}
+
+message RefreshSessionResponse {
+  Session session = 1;
+}
+
+message LogoutRequest {}
+
+message LogoutResponse {}
+
+// Match the current session_id and let the silent refresh determine whether sign-in is required.
+message SessionRevoked {
+  bytes session_id = 1;
+  bool replaced = 2;
+}

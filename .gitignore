@@ -1,0 +1,42 @@
+# Local IDE state and machine-specific SDK paths
+.idea/
+.vscode/
+.vs/
+*.iml
+local.properties
+*.user
+*.suo
+.DS_Store
+Thumbs.db
+
+# Build outputs and caches
+.gradle/
+.kotlin/
+.cxx/
+.externalNativeBuild/
+build/
+target/
+out/
+__pycache__/
+*.pyc
+*.apk
+*.aab
+*.log
+
+# Local credentials, private keys, databases and uploads
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+*.key
+*.p12
+*.pfx
+*.pem
+*.db
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+Server/data/
+Server/uploads/

@@ -1,0 +1,53 @@
+syntax = "proto3";
+
+package ripple.v1;
+
+import "ripple/v1/common.proto";
+
+// Public profiles never expose the sign-in email.
+message User {
+  int32 user_id = 1;
+  string nickname = 2;
+  bytes avatar_file_id = 3;
+  int64 revision = 4;
+}
+
+message Account {
+  User profile = 1;
+  string email = 2;
+}
+
+message GetProfileRequest {}
+
+message GetProfileResponse {
+  Account account = 1;
+}
+
+message UpdateProfileRequest {
+  bytes operation_id = 1;
+  optional string nickname = 2;
+  // Omit this field to keep the avatar or send an empty value to remove it.
+  optional bytes avatar_file_id = 3;
+}
+
+message UpdateProfileResponse {
+  User profile = 1;
+}
+
+// Scanned IDs and manually entered IDs follow the same authorization path.
+message FindUserRequest {
+  int32 user_id = 1;
+}
+
+message FindUserResponse {
+  User user = 1;
+}
+
+message ProfileChanged {
+  User user = 1;
+}
+
+message Device {
+  bytes device_id = 1;
+  Platform platform = 2;
+}

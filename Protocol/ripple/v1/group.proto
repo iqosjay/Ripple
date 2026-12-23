@@ -1,0 +1,142 @@
+syntax = "proto3";
+
+package ripple.v1;
+
+import "ripple/v1/common.proto";
+import "ripple/v1/user.proto";
+
+enum JoinPolicy {
+  JOIN_POLICY_UNSPECIFIED = 0;
+  JOIN_POLICY_OPEN = 1;
+  JOIN_POLICY_APPROVAL = 2;
+}
+
+enum GroupRole {
+  GROUP_ROLE_UNSPECIFIED = 0;
+  GROUP_ROLE_OWNER = 1;
+  GROUP_ROLE_MEMBER = 2;
+}
+
+enum JoinState {
+  JOIN_STATE_UNSPECIFIED = 0;
+  JOIN_STATE_PENDING = 1;
+  JOIN_STATE_ACCEPTED = 2;
+  JOIN_STATE_REJECTED = 3;
+}
+
+message Group {
+  int32 group_id = 1;
+  int32 owner_id = 2;
+  string name = 3;
+  bytes avatar_file_id = 4;
+  JoinPolicy join_policy = 5;
+  bool dissolved = 6;
+  int64 revision = 7;
+}
+
+message GroupMember {
+  User user = 1;
+  GroupRole role = 2;
+  int64 joined_at = 3;
+}
+
+message JoinApplication {
+  int64 application_id = 1;
+  int32 group_id = 2;
+  User applicant = 3;
+  JoinState state = 4;
+  int64 updated_at = 5;
+}
+
+message CreateGroupRequest {
+  bytes operation_id = 1;
+  string name = 2;
+  JoinPolicy join_policy = 3;
+  bytes avatar_file_id = 4;
+}
+
+message CreateGroupResponse {
+  Group group = 1;
+}
+
+message GetGroupRequest {
+  int32 group_id = 1;
+}
+
+message GetGroupResponse {
+  Group group = 1;
+  GroupRole my_role = 2;
+}
+
+message ListGroupsRequest {
+  SnapshotPage pagination = 1;
+}
+
+message ListGroupsResponse {
+  repeated Group groups = 1;
+  PageInfo page = 2;
+}
+
+message ListMembersRequest {
+  int32 group_id = 1;
+  PageRequest page = 2;
+}
+
+message ListMembersResponse {
+  repeated GroupMember members = 1;
+  PageInfo page = 2;
+}
+
+// Open groups admit applicants immediately. Replays return the original decision.
+message JoinGroupRequest {
+  bytes operation_id = 1;
+  int32 group_id = 2;
+}
+
+message JoinGroupResponse {
+  JoinApplication application = 1;
+}
+
+message ListJoinApplicationsRequest {
+  int32 group_id = 1;
+  SnapshotPage pagination = 2;
+}
+
+message ListJoinApplicationsResponse {
+  repeated JoinApplication applications = 1;
+  PageInfo page = 2;
+}
+
+message DecideJoinRequest {
+  bytes operation_id = 1;
+  int64 application_id = 2;
+  optional bool accept = 3;
+}
+
+message DecideJoinResponse {
+  JoinApplication application = 1;
+}
+
+message LeaveGroupRequest {
+  bytes operation_id = 1;
+  int32 group_id = 2;
+}
+
+message LeaveGroupResponse {}
+
+message DissolveGroupRequest {
+  bytes operation_id = 1;
+  int32 group_id = 2;
+}
+
+message DissolveGroupResponse {}
+
+message GroupChanged {
+  int32 group_id = 1;
+  oneof change {
+    Group group = 2;
+    JoinApplication application = 3;
+    GroupMember joined = 4;
+    int32 departed_user_id = 5;
+  }
+}
