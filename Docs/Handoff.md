@@ -1,6 +1,13 @@
 # 涟音 Ripple · 开发交接
 
-**更新于 2026-12-23 · 当前阶段为 v1 协议、数据模型及客户端基础逻辑。** 当前工程没有可启动的应用、服务或演示账号。下文的产品行为是实现目标，完成度见「当前工作区」。
+**更新于 2026-12-23 · Windows 双账号演示与 Android 连接检查。** Windows 上已构建 Rust 服务端、CLI 和签名的 Android ARM64 Release APK。按 [启动说明](Connection.md) 可体验 Alice 与 Bob 的双向文字聊天。演示数据只保存在服务进程内，重启即清空。Android 目前只提供连接检查、语言设置和帮助，尚未上真机。
+
+| 本次构建机上的文件 | 用法 |
+| --- | --- |
+| `dist/Ripple-0.1.0-Windows-x64.zip` | 解压到可写目录，先运行 `launch_server.cmd`，再运行两次 `launch_client.cmd`。本机已有解压版 `dist/Windows/` |
+| `dist/Ripple-0.1.0-arm64-v8a-release.apk` | Android 7.0 及以上 ARM64 设备的连接检查版本 |
+| `dist/Ripple-0.1.0-Android-deps-Windows-x64.zip` | 换机可选。解压到项目根目录的 `.local/`，得到 `.local/native-deps/`，随后按 [Android 构建步骤](Android.md) 配置环境 |
+| `dist/SHA256SUMS.txt` | 上述三个文件的 SHA-256 摘要 |
 
 ## 新会话从这里开始
 
@@ -28,10 +35,10 @@
 
 | 方向 | 已经写入 | 仍需实现 |
 | --- | --- | --- |
-| 协议 | [13 份契约](../Protocol/ripple/v1/)，[Frame 与 41 对 RPC](../Protocol/ripple/v1/frame.proto)，[静态检查](../Protocol/tests/check_protocol.py) | 客户端和 Rust 代码生成接入、帧解析、TLS 与网络互通 |
-| 服务端 | [PostgreSQL 初始迁移](../Server/migrations/0001_ripple.sql)，[消息生命周期用例](../Server/tests/message_lifecycle.sql) | Rust/Tokio 工程、鉴权、邮件、事务调用、在线推送及文件存储。数据库尚未执行迁移 |
-| Android | [静默登录控制器](../Client_Android/lib_core/src/main/cpp/session/session_controller.cpp)、[控制器测试源码](../Client_Android/lib_core/src/test/cpp/session_controller_test.cpp)、[帮助模型](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/settings/HelpCenter.kt) 和五种语言的 8 组问答 | Gradle、Manifest、原生构建、Java JNI、凭证存储、网络、真实页面、导航、设置与帮助入口 |
-| Windows CLI | 已确定协议、会话与同步语义，目录预留 | 命令行程序尚未创建，开发语言未锁定 |
+| 协议 | [13 份契约](../Protocol/ripple/v1/)，[Frame 与 41 对 RPC](../Protocol/ripple/v1/frame.proto)，[静态检查](../Protocol/tests/check_protocol.py)，[Rust 共享帧和 TLS](../Protocol/rust/src/lib.rs)，Rust 与 C++ 绑定均已生成 | Android 和 Rust 跨端联调 |
+| 服务端 | [Tokio 服务入口](../Server/src/main.rs)、[Hello 与 Ping](../Server/src/rpc.rs)、[双账号演示](../Server/src/demo.rs)、[PostgreSQL 初始迁移](../Server/migrations/0001_ripple.sql)、[消息用例](../Server/tests/message_lifecycle.sql) | 邮件登录、正式会话、持久化、推送和文件服务。数据库尚未执行迁移 |
+| Android | `app`、`lib_ktv`、`lib_common`、`lib_core` 四个模块，[连接页面](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/connection/ConnectionActivity.kt)、[C++ 探测](../Client_Android/lib_core/src/main/cpp/transport/probe.cpp)、[静默登录控制器](../Client_Android/lib_core/src/main/cpp/session/session_controller.cpp)、语言设置与帮助中心 | 真机联调、登录、凭证存储、会话主界面、消息与媒体 |
+| Windows CLI | [Rust 命令行入口](../Client_Windows/src/main.rs)、[probe](../Client_Windows/src/probe.rs)、[demo](../Client_Windows/src/demo.rs) 支持登录、收发文本和退出 | 正式账号、静默恢复、持久化和同步 |
 
 ### 开发时查哪里
 
@@ -43,17 +50,22 @@
 
 ## 建议的下一个可验收步骤
 
-如果用户未另行指定，优先完成最小连接流程。建立 Rust 服务端和 Android 原生核心的工程入口，先对照 [Ping 样例](Protocol.md) 接入四字节大端帧、TLS 和 Hello。随后接入邮箱验证码与静默登录。首个可用场景是在局域网中登录一次，关闭应用、断网再启动仍直接显示会话列表，恢复网络后自动补齐数据。收到明确拒绝并静默续期失败才回登录页。
+先看 [局域网联调步骤](Connection.md)。运行 `launch_server.cmd`，将它打印的公开 CA 证书单独传给同一局域网内的 Android 真机。首屏输入服务端 IP 和端口（默认 7443），核对指纹，分别用正确和错误的 CA 验证 TLS、Hello、Ping。该流程不发验证码。演示模式以外的业务 RPC 仍返回 UNSUPPORTED_METHOD，不能据此清理会话。
+
+开发可直接继续接入邮箱验证码与静默登录。首个账号场景是在局域网中登录一次，关闭应用、断网再启动仍直接显示会话列表，恢复网络后自动补齐数据。收到明确拒绝并静默续期失败才回登录页。
 
 确定账号闭环后，再做两账号私聊、离线三天恢复、逐条跳读和本账号删除，最后接入群组、附件、通话及 CLI。上述顺序是开发建议，不改变用户之后指定的优先级。
 
 ## 检查记录
 
 - 在工程根目录用 `py -3 -B Protocol/tests/check_protocol.py` 做静态检查，当前 126 个消息类型、13 个枚举和 41 对 RPC 通过。其他系统可用 `python3 -B`。该检查无需安装 Protobuf 工具链。
-- 已核对 36 个工程文本文件的 UTF-8 无 BOM 编码、英文注释、59 处本地文档链接、Android 包名及五种语言各 19 个资源键。帮助模型引用与 8 组问答一致。
+- 已核对工程文本的 UTF-8 无 BOM 编码、英文注释、本地文档链接、Android 包名及五种语言各 53 个资源键。帮助模型引用与 8 组问答一致。
 - PostgreSQL 脚本仅做语法检查。独立解析器无法直接解析 `read_sync` 返回的自定义 schema 类型，检查该函数体时仅在内存中替换了返回类型的 schema。实际数据库行为仍须在独立测试库验证。
-- 此轮只做源文件和静态检查。未执行 protoc、编译、数据库迁移、运行时测试、端到端联调或 Git 提交。测试源码存在不代表通过运行验证。
+- Windows x64 上 `cargo build --release --locked`、格式、Clippy（警告视为错误）和 Release 测试均通过，15 项测试覆盖共享帧、CLI、服务端和演示逻辑。[本机联调脚本](../tools/check_demo.py) 在源码目录和解压包中均通过，覆盖 TLS、验证码输错重试、双账号登录、中文及表情收发和退出。另测 `probe` 正常往返及错误 CA 被拒。
+- JBR 21 下 `:app:assembleRelease` 成功。APK 版本 0.1.0（1），minSdk 24，targetSdk 37。`apksigner` 验证 v2 签名通过，证书 SHA-256 与 Reader 一致。`zipalign` 的 16 KiB 检查通过。包内只有 `lib/arm64-v8a/libripple.so` 一个原生库，已检查 AArch64 架构、JNI 导出和系统动态依赖。未在设备上安装、运行或验证跨端互通。
 
 ## 跨机器协作
 
-Git 远端为 `git@github.com:iqosjay/Ripple.git`，开发分支为 `dev`。公司端获取该分支后从本页接手。自研代码采用 [GPL-3.0-only](../LICENSE)，第三方组件需跟踪各自的许可。未推送的本地文件不会自动出现在另一台电脑上。仓库中不放私人环境配置、实际验证码或签名密钥。
+Git 远端为 `git@github.com:iqosjay/Ripple.git`，开发分支为 `dev`。自研代码采用 [GPL-3.0-only](../LICENSE)。公司电脑拉取分支后按 [Windows 构建与联调](Connection.md) 和 [Android 原生依赖准备](../Client_Android/lib_core/README.md) 复现。本轮 Windows 上已完成 OpenSSL、Protobuf 和 Abseil 的 Android 交叉编译，无需 Linux。FFmpeg 和 WebRTC 尚未接入，构建条件待验证。
+
+`.local/`、`dist/`、`target/` 和 Gradle 构建产物均不随 Git 同步。iOS、Linux、macOS、Web 四个预留目录仅放 `.gitkeep`。新电脑首次运行服务端会生成独立 CA，客户端需重新导入。Android Release 按项目所有者要求使用 Reader 已公开的 `roy_pub.jks` 及其公开 Gradle 配置，任何人均可使用该身份签名。不得将其用于服务端 TLS 或证明发布者身份。私人环境、验证码、会话凭证及本地 TLS 私钥均不入库。

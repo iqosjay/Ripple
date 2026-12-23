@@ -5,5 +5,6 @@
 *.jpg binary
 *.webp binary
 *.jar binary
+*.jks binary
 *.so binary
 *.a binary

@@ -1,14 +1,26 @@
 # 涟音 Android 客户端
 
-最低支持 Android 7.0（API 24）。帮助中心已提供五种语言的资源和 Kotlin 内容模型。尚无可运行的 Android 工程、设置页面或导航宿主。
+最低支持 Android 7.0（API 24）。已建立应用、虚拟页面、通用列表和 C++ 核心四个模块。当前开发入口只用于连接检查，不创建虚拟用户或演示消息。真机运行仍待验证。
 
-## 帮助中心接入
+## Release 构建和签名
 
-入口路径为「主界面侧栏 → 系统设置 → 帮助中心」。[HelpCenter.kt](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/settings/HelpCenter.kt) 只保存资源 ID，不持有 Context 或已翻译的文本。已确认 Android 应用包名为 `com.roy.android.ripple`，创建 app 模块时将 namespace 和 applicationId 均设为此值。
+从工程根目录按 [原生依赖说明](../Client_Android/lib_core/README.md) 准备 ARM64 依赖。使用 JDK 21（本机用 Android Studio 自带的 JBR 21），配置 `ANDROID_HOME` 或本机 `local.properties` 中的 SDK 路径。SDK 37、NDK 28.2.13676358 和 CMake 3.22.1 均须已安装。
 
-1. 按 Reader 的 [SettingsPresenter](https://github.com/iqosjay/Reader/blob/0bd63052d9a71c695546ddfce57eac286648c827/app/src/main/java/com/roy/android/reader/modules/settings/SettingsPresenter.kt) 和 [SettingsActivity](https://github.com/iqosjay/Reader/blob/0bd63052d9a71c695546ddfce57eac286648c827/app/src/main/java/com/roy/android/reader/modules/settings/SettingsActivity.kt) 组织设置项。在 `SettingsRowKeys` 新增稳定键 `HELP`，设置页标题采用 `R.string.settings_title`。在设置列表中加入 `Row(SettingsRowKeys.HELP, context.getString(HelpCenter.title), context.getString(HelpCenter.summary))`。
-2. 后续在 `perform` 中将 `SettingsRowKeys.HELP` 分派至 `presentActivity(HelpActivity())`。该虚拟页面继承 `BaseActivity<HelpPresenter>`，标题复用 `HelpCenter.title`。返回时保留设置页的滚动位置。上述设置键、Presenter 和页面均为待接入点。
-3. `HelpPresenter` 按 `HelpCenter.topics` 顺序输出八组问答。使用独立的 RecyclerView 适配器，每行显示问题与完整答案，分别通过当前页面的 `getString(topic.question)` 和 `getString(topic.answer)` 解析。保留消息状态之间的换行，正文自动换行，不截断，也不要求联网。
+```powershell
+$env:RIPPLE_NATIVE_DEPS = (Resolve-Path -LiteralPath .local/native-deps).Path
+Set-Location -LiteralPath Client_Android
+.\gradlew.bat --console=plain --max-workers=4 :app:assembleRelease
+```
+
+默认产物位于 `Client_Android/app/build/outputs/apk/release/app-release.apk`。Release 使用 [Reader 的公开测试签名](https://github.com/iqosjay/Reader/blob/0bd63052d9a71c695546ddfce57eac286648c827/signing/roy_pub.jks)，文件位于 `Client_Android/signing/roy_pub.jks`，配置见 [app/build.gradle.kts](../Client_Android/app/build.gradle.kts)。该身份可以由任何人复用，不能单独证明安装包来源。切勿用它签发私有版本或服务端证书。
+
+## 当前入口与帮助中心
+
+Android 应用的 namespace 和 applicationId 均为 `com.roy.android.ripple`。当前 [LauncherActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/LauncherActivity.kt) 承载 VirtualActivity 页面栈，首屏为「服务器设置」。账号功能接入后，将服务器设置移入登录页和系统设置，按下方静默登录规则选择根页面。
+
+1. 输入 IPv4 和端口（默认 7443），从系统文件选择器导入单张 PEM 格式的 CA 证书，核对指纹后测试连接。参数和设备 UUID 在本机保存。测试在工作线程中调用 [RippleCore](../Client_Android/lib_core/src/main/java/com/roy/android/ripple/core/RippleCore.java)，不发送登录凭证。参阅 [联调步骤](Connection.md) 与 [原生依赖](../Client_Android/lib_core/README.md)。
+2. 从右上角进入 [系统设置](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/settings/SettingsActivity.kt)，选择语言或帮助中心。使用 `lib_ktv` 虚拟页面栈，`SettingsAdapter` 基于 `lib_common` 的 BaseListAdapter。
+3. [HelpCenter](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/settings/HelpCenter.kt) 只保存资源 ID，HelpPresenter 按顺序输出八组问答。帮助内容描述最终产品规则，当前连接检查版本尚不能实际登录或发消息。
 4. 系统设置的语言选项依次为跟随系统、英语、简体中文、繁体中文、日语、韩语。按 Reader 的应用语言切换方式更新语言，跟随系统时清除应用覆盖项。切换后重新绑定设置项和已打开的帮助内容。英语使用默认 [strings.xml](../Client_Android/app/src/main/res/values/strings.xml)，其余资源目录为 `values-zh-rCN`、`values-zh-rTW`、`values-ja`、`values-ko`。所有可见文案和无障碍说明均使用字符串资源。
 
 ## 启动与重新登录

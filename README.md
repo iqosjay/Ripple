@@ -1,10 +1,14 @@
 # 涟音 · Ripple
 
-涟音是一款可自建服务的即时通信应用，面向原生 Android 和 Windows 命令行用户。项目处于协议与数据模型设计阶段，尚未提供可运行的发行版。
+涟音是一款可自建服务的即时通信应用，面向原生 Android 和 Windows 命令行用户。当前可在 Windows 上用 Alice 和 Bob 体验文字私聊。Android 支持 TLS 连接检查、语言设置和帮助。正式账号和消息持久化仍在开发中。
 
 **接手开发请先读 [开发交接](Docs/Handoff.md) 和 [工程约定](AGENTS.md)。**
 
-## 核心体验
+## Windows 双账号演示
+
+按 [构建与联调说明](Docs/Connection.md) 生成 Release 程序，或解压本地 Windows 演示包。先运行 [launch_server.cmd](launch_server.cmd)，再打开两次 [launch_client.cmd](launch_client.cmd)，分别选 Alice 和 Bob。按服务端窗口提示输入各自的临时验证码。登录后按回车发送文字，用 `/quit` 退出。重启服务端会清空演示消息。
+
+## 产品目标
 
 - 邮箱验证码登录。Android 与 Windows CLI 可同时在线。
 - 私聊和群聊支持文本、Unicode 表情、@ 提及、图片、语音消息和文件。音视频通话首版面向两人。
@@ -16,10 +20,10 @@
 
 | 目录 | 职责 |
 | --- | --- |
-| [Protocol](Protocol/ripple/v1/) | 客户端与服务端共享的 Protobuf v1 定义 |
-| [Server](Server/) | Rust 服务端与 PostgreSQL 数据模型 |
+| [Protocol](Protocol/) | Protobuf v1 契约、Rust 共享帧编解码、TLS 和静态检查 |
+| [Server](Server/) | Rust/Tokio 服务端、连接测试和 PostgreSQL 数据模型 |
 | [Client_Android](Client_Android/) | Android 7.0 起，Material Design 2、MVP、Kotlin 布局和 C++17 核心 |
-| `Client_Windows/` | Windows CLI 预留工作区 |
+| [Client_Windows](Client_Windows/) | Rust 命令行客户端，提供 `probe` 连接检查和 `demo` 双账号私聊 |
 | [Docs](Docs/) | 交接、设计、验收和已确认的产品决策 |
 
 [架构](Docs/Architecture.md) · [通信协议](Docs/Protocol.md) · [消息语义](Docs/Message.md) · [同步](Docs/Synchronization.md) · [安全](Docs/Security.md) · [数据库](Docs/Database.md) · [Android](Docs/Android.md)
@@ -35,3 +39,7 @@ Android 交互参考 [Reader](https://github.com/iqosjay/Reader)，扫码参考 
 Copyright © 2026 Roy (iqosjay)
 
 Ripple 自研代码按 [GNU General Public License v3.0](LICENSE)（SPDX `GPL-3.0-only`）发布。第三方组件及素材保留各自的许可和版权声明。
+
+Android 工程包含 [Gradle Wrapper 9.5.0](https://github.com/gradle/gradle/tree/v9.5.0)，遵循 Apache-2.0。保留上游脚本中的声明和 Wrapper JAR 内的许可文本。
+
+Android Release 使用 [Reader 的公开签名文件](https://github.com/iqosjay/Reader/blob/0bd63052d9a71c695546ddfce57eac286648c827/signing/roy_pub.jks)。任何人都能用这个身份签名，请从可信来源获取安装包。详见 [签名说明](Docs/Android.md)。

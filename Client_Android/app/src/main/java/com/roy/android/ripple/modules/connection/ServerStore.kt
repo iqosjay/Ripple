@@ -1,0 +1,90 @@
+package com.roy.android.ripple.modules.connection
+
+import android.content.ContentResolver
+import android.content.Context
+import android.net.Uri
+import android.util.Base64
+import com.roy.android.ripple.core.RippleCore
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.security.MessageDigest
+import java.security.cert.CertificateFactory
+import java.security.cert.X509Certificate
+import java.util.Locale
+import java.util.UUID
+
+internal data class ServerSettings(val ip: String = "", val port: String = "7443", val fingerprint: String? = null)
+
+internal class ServerStore(private val context: Context) {
+  private companion object {
+    const val MAX_CERTIFICATE_SIZE = 64 * 1024
+    const val BEGIN = "-----BEGIN CERTIFICATE-----"
+    const val END = "-----END CERTIFICATE-----"
+    const val PREF_CA = "ca_pem"
+    const val PREF_IP = "server_ip"
+    const val PREF_PORT = "server_port"
+    const val PREF_DEVICE = "device_id"
+  }
+
+  private val preferences by lazy { context.getSharedPreferences("connection", Context.MODE_PRIVATE) }
+
+  fun load(): ServerSettings {
+    val defaults = ServerSettings()
+    return preferences.run {
+      ServerSettings(
+        getString(PREF_IP, null) ?: defaults.ip,
+        getString(PREF_PORT, null) ?: defaults.port,
+        getString(PREF_CA, null)?.let(::fingerprint)
+      )
+    }
+  }
+
+  private fun fingerprint(pem: String): String {
+    // Accept a single public CA certificate, never a bundle that could also include a private key.
+    require(pem.startsWith(BEGIN) && pem.endsWith(END))
+    val body = pem.removePrefix(BEGIN).removeSuffix(END).filterNot { it.isWhitespace() }
+    val der = Base64.decode(body, Base64.DEFAULT)
+    require(body == Base64.encodeToString(der, Base64.NO_WRAP))
+    val certificate = CertificateFactory.getInstance("X.509").generateCertificate(der.inputStream()) as X509Certificate
+    require(0 <= certificate.basicConstraints && certificate.encoded.contentEquals(der))
+    return MessageDigest.getInstance("SHA-256").digest(der).joinToString(":") { String.format(Locale.ROOT, "%02X", it) }
+  }
+
+  fun importCA(uri: Uri): String {
+    require(ContentResolver.SCHEME_CONTENT == uri.scheme)
+    val bytes = ByteArrayOutputStream()
+    requireNotNull(context.contentResolver.openInputStream(uri)).use { input ->
+      val buffer = ByteArray(4096)
+      while (true) {
+        val length = input.read(buffer)
+        if (0 > length) {
+          break
+        }
+        require(0 < length && MAX_CERTIFICATE_SIZE >= bytes.size() + length)
+        bytes.write(buffer, 0, length)
+      }
+    }
+    val pem = bytes.toString(Charsets.US_ASCII.name()).trim()
+    val digest = fingerprint(pem)
+    check(preferences.edit().putString(PREF_CA, pem).commit())
+    return digest
+  }
+
+  fun removeCA() {
+    check(preferences.edit().remove(PREF_CA).commit())
+  }
+
+  fun probe(ip: String, port: Int): Int {
+    val pem = checkNotNull(preferences.getString(PREF_CA, null))
+    val device = preferences.getString(PREF_DEVICE, null)?.let { Base64.decode(it, Base64.NO_WRAP) } ?: UUID.randomUUID().let {
+      ByteBuffer.allocate(16).putLong(it.mostSignificantBits).putLong(it.leastSignificantBits).array()
+    }
+    check(16 == device.size)
+    check(preferences.edit()
+      .putString(PREF_DEVICE, Base64.encodeToString(device, Base64.NO_WRAP))
+      .putString(PREF_IP, ip)
+      .putString(PREF_PORT, port.toString())
+      .commit())
+    return RippleCore.probe(ip, port, pem.toByteArray(Charsets.US_ASCII), device)
+  }
+}

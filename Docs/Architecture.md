@@ -8,7 +8,7 @@
 | --- | --- |
 | Android `app` | Reader 风格的 Kotlin 界面、虚拟页面及 Presenter。只向核心提交操作、消费状态。系统设置允许输入服务器 IP 与端口。 |
 | Android `lib_core` | C++17 核心。负责 TCP、TLS、帧、RPC、会话、消息队列、同步与媒体桥接。原生三方依赖统一并入 `libripple.so`。JNI 桥接用 Java。 |
-| Windows CLI | 同一份 v1 协议和状态语义。使用命令行，不建设 Windows 图形客户端。Android 的 epoll 要求不套用到 Windows。 |
+| Windows CLI | 使用 Rust，与服务端共用 `ripple-wire`。提供 `probe` 连接检查和 `demo` 文本聊天。Android 的 epoll 要求不套用到 Windows。 |
 | Rust 服务端 | Tokio 管理连接，按账号和平台维护在线路由。校验身份与权限、提交业务事务、通知在线会话、提供历史分页。 |
 | PostgreSQL | 保存账号与认证状态、联系人、群及成员期、消息、投递范围、回执、同步序号、删除标记和文件元数据。 |
 | 文件存储 | 首版使用独立目录和服务端生成的对象键，抽象为写块、完成、读区间、删除接口。不得将上传文件名作为路径。 |
@@ -24,7 +24,7 @@
 
 ### 模块组织
 
-Rust 侧建议按职责分为 `transport`、`rpc`、`auth`、`contacts`、`groups`、`messaging`、`sync`、`storage`、`calls`，由启动入口负责配置与装配。协议生成模块独立于领域逻辑，初期保持单进程。具体 Cargo 工程尚未创建。
+根目录 [Cargo 工作区](../Cargo.toml) 由 ripple-wire、ripple-server 和 ripple-cli 组成。服务端入口负责配置与装配，`transport` 管理连接，`rpc` 处理协商及心跳。后续按职责接入 `auth`、`contacts`、`groups`、`messaging`、`sync`、`storage`、`calls`。协议生成模块独立于领域逻辑，初期保持单进程。
 
 Android 原生线程采用非阻塞 socket 与 epoll 边缘触发。每次唤醒将 TLS 状态推进至需要下一次可读或可写，处理已解密的缓存，保留未写完的偏移。大文件块要给控制帧和聊天请求让出发送机会。SQLite 连接按 Reader 约定由所属线程管理。参阅 [Android 接入](Android.md)。
 

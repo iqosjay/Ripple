@@ -52,4 +52,4 @@ v1 Ping 示例，版本 1，请求号 1，类型 4，方法为 0，Ping 为空�
 
 ## 无编译检查
 
-在项目根目录运行 `py -3 -B Protocol/tests/check_protocol.py` 或 `python3 -B Protocol/tests/check_protocol.py`。脚本检查当前平面 proto3 子集的类型、导入、编号、RPC 映射和示例。它不能替代将来获准进行的 Protobuf 编译、两端互通和网络测试。
+在项目根目录运行 `py -3 -B Protocol/tests/check_protocol.py` 或 `python3 -B Protocol/tests/check_protocol.py`。脚本检查当前平面 proto3 子集的类型、导入、编号、RPC 映射、Rust 分派表和示例。Protobuf 编译、两端互通和网络测试需单独验证。参阅 [连接联调](Connection.md)。

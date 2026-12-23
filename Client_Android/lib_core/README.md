@@ -1,0 +1,123 @@
+# Android 原生核心
+
+应用在工作线程调用 [RippleCore.probe](src/main/java/com/roy/android/ripple/core/RippleCore.java)。传入单播 IPv4、1–65535 的端口、仅含一张 CA 公钥证书的 PEM（最多 64 KiB）和按网络字节序排列的 16 字节 UUIDv4 设备标识。局域网联调默认端口为 7443。
+
+连接使用非阻塞 TCP 与 epoll ET。TCP 和 TLS 共用 10 秒超时，Hello 和 Ping 分别有 15 秒的完整请求与响应期限。仅信任本次导入的 CA，校验服务端证书链、有效期及 [IP SAN](https://docs.openssl.org/3.5/man3/X509_VERIFY_PARAM_set_flags/)，只允许 TLS 1.3 的 TLS_AES_256_GCM_SHA384。探测连接不携带登录凭证，收到匹配的 Pong 后关闭。会话控制器已纳入原生构建目标，探测不会启动、替换或清除用户会话。
+
+| 返回值 | 含义 |
+| --- | --- |
+| 0 | Hello 和 Ping 均成功 |
+| 1 | 地址、端口、设备标识或 CA 输入无效 |
+| 2 | 建连或 I/O 失败 |
+| 3 | 超时 |
+| 4 | TLS 配置、握手或证书校验失败 |
+| 5 | 帧长度、解码、版本、方法、请求号、响应内容或心跳不符合协议 |
+
+## 外部构建输入
+
+模块使用 SDK 37、最低 API 24、Java 11、NDK 28.2.13676358、CMake 3.22.1、C++17 与静态 libc++。默认 ABI 是 `arm64-v8a`，模拟器可指定 Gradle 属性 `rippleAbi=x86_64`。环境变量 `RIPPLE_NATIVE_DEPS` 指向本机依赖目录的绝对路径，也可在用户级 Gradle 属性文件中指定优先级更高的 `rippleNativeDeps`。该目录需要以下内容。
+
+```text
+bin/protoc.exe                         Windows 宿主，其他系统放 bin/protoc
+abseil-cpp-20250814.1/CMakeLists.txt   完整源码树
+protobuf-37.1/CMakeLists.txt           完整源码树，包含 third_party/utf8_range
+openssl-3.5.10/<ABI>/include/openssl/  对应该 ABI 的安装头文件
+openssl-3.5.10/<ABI>/lib/libssl.a
+openssl-3.5.10/<ABI>/lib/libcrypto.a
+```
+
+宿主 protoc 与 Android 目标的 [Protobuf C++ 运行库必须来自相同版本](https://protobuf.dev/support/cross-version-runtime-guarantee/)。CMake 在构建目录为每个 ABI 单独生成 [共享协议](../../Protocol/ripple/v1/) 的 C++ 文件，并静态链接 Protobuf、utf8_range、Abseil、OpenSSL 和 libc++。唯一打包的自研原生库是 `libripple.so`。配置过程不自动下载第三方源码或工具。
+
+### 官方发布包 SHA-256
+
+| 发布包 | SHA-256 |
+| --- | --- |
+| [openssl-3.5.10.tar.gz](https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz) | `809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03` |
+| [abseil-cpp-20250814.1.tar.gz](https://github.com/abseil/abseil-cpp/releases/download/20250814.1/abseil-cpp-20250814.1.tar.gz) | `1692f77d1739bacf3f94337188b78583cf09bab7e420d2dc6c5605a4f86785a1` |
+| [protobuf-37.1.tar.gz](https://github.com/protocolbuffers/protobuf/releases/download/v37.1/protobuf-37.1.tar.gz) | `860ce50b453364b758cec7edd13d9adbb999e00eca5a535bc5bbe5c0d2e7cb61` |
+| [protoc-37.1-win64.zip](https://github.com/protocolbuffers/protobuf/releases/download/v37.1/protoc-37.1-win64.zip) | `45c8ba4bd45cee831504da9a1bd410e5c50e3a48bf658553de5586071e7640c0` |
+| [protoc-37.1-linux-x86_64.zip](https://github.com/protocolbuffers/protobuf/releases/download/v37.1/protoc-37.1-linux-x86_64.zip) | `46f17ec11a31c78aee697c1e588924b8a3c85d72ffbd10690f6b617a331e4bd8` |
+| [make-4.4.1-3-x86_64.pkg.tar.zst](https://repo.msys2.org/msys/x86_64/make-4.4.1-3-x86_64.pkg.tar.zst) | `af0bdba17f06fe037f0194069adaa31a8fe45f1a11381501896aea1fae37bd5d` |
+| [perl-5.44.0-1-x86_64.pkg.tar.zst](https://repo.msys2.org/msys/x86_64/perl-5.44.0-1-x86_64.pkg.tar.zst) | `ac867944ae3ba31d50893acf8e77d03584cd8756a61d89778b8c8db8835e420b` |
+| [Locale-Maketext-Simple-0.21.tar.gz](https://cpan.metacpan.org/authors/id/J/JE/JESSE/Locale-Maketext-Simple-0.21.tar.gz) | `b009ff51f4fb108d19961a523e99b4373ccf958d37ca35bf1583215908dca9a9` |
+| [ExtUtils-MakeMaker-7.78.tar.gz](https://cpan.metacpan.org/authors/id/B/BI/BINGOS/ExtUtils-MakeMaker-7.78.tar.gz) | `43b33c20f8d82dba7cc48f8cd702f8fc9811e9d07880886dfd31b7077bd4a3a6` |
+
+## Windows 换机准备 arm64-v8a
+
+**已有可信的依赖目录时**，直接复制整份 `.local/native-deps` 到新机器，执行第 3 步。该目录已被 Git 忽略。重新准备时从工程根目录开始，建议使用不含空格的短路径。以下命令只调整当前终端环境，使用 Git for Windows 2.53.0.windows.2 自带的 Perl 5.38.2 和支持 Zstandard 的 Windows `tar.exe`（本机 bsdtar 3.8.9）。
+
+### 1. 在 PowerShell 下载、核对并解压
+
+脚本直接读取上表，复用已下载的同名文件。离线时可把上述八个 Windows 所需的压缩包拷入 `.local/native-archives`。OpenSSL 的摘要针对源码包。为补齐 Git Bash 缺少的 make 和 Perl 模块，只提取 MSYS2 包的指定内容，不替换本机 Perl。
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$cache = '.local/native-archives'
+$work = '.local/native-work'
+$deps = '.local/native-deps'
+New-Item -ItemType Directory -Force -Path $cache,$work,$deps | Out-Null
+$rows = Get-Content -LiteralPath Client_Android/lib_core/README.md -Encoding UTF8
+$count = 0
+foreach ($row in $rows) {
+  if ($row -notmatch '^\| \[([\w.-]+)\]\((https://[^)]+)\) \| `([0-9a-f]{64})` \|$') { continue }
+  $name, $url, $sha = $Matches[1], $Matches[2], $Matches[3]
+  if ($name -like '*-linux-*') { continue }
+  $file = Join-Path $cache $name
+  if (-not (Test-Path -LiteralPath $file)) {
+    curl.exe -fsSL --retry 3 $url -o $file
+    if ($LASTEXITCODE) { throw "Download failed for $name" }
+  }
+  if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $sha) { throw "SHA-256 mismatch for $name" }
+  switch -Wildcard ($name) {
+    'make-*' { tar.exe -xf $file -C $work usr/bin/make.exe }
+    'perl-*' { tar.exe -xf $file -C $work usr/share/perl5/core_perl }
+    'openssl-*' { tar.exe -xf $file -C $work }
+    'Locale-*' { tar.exe -xf $file -C $work }
+    'ExtUtils-*' { tar.exe -xf $file -C $work }
+    default { tar.exe -xf $file -C $deps }
+  }
+  if ($LASTEXITCODE) { throw "Extraction failed for $name" }
+  ++$count
+}
+if ($count -ne 8) { throw 'Check the package table' }
+```
+
+### 2. 在 Git Bash 交叉编译 OpenSSL
+
+将 `ANDROID_NDK_ROOT` 改为本机 NDK 的 Git Bash 路径。显式指定 Clang 的目标，避免为每个源文件启动一次包装脚本。使用 [Android 配置](https://github.com/openssl/openssl/blob/openssl-3.5.10/NOTES-ANDROID.md) 时，NDK 与 Configure 均定义 API 24，可能出现同值宏重定义警告。仅构建静态库，无需向设备或系统目录安装文件。
+
+```bash
+set -eu
+export ANDROID_NDK_ROOT=/e/SDK/Android/ndk/28.2.13676358
+work="$PWD/.local/native-work"
+dest="$PWD/.local/native-deps/openssl-3.5.10/arm64-v8a"
+export PATH="$work/usr/bin:$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/windows-x86_64/bin:/usr/bin:$PATH"
+export PERL5LIB="$work/Locale-Maketext-Simple-0.21/lib:$work/ExtUtils-MakeMaker-7.78/lib:/usr/lib/perl5/core_perl:/usr/share/perl5/core_perl:$work/usr/share/perl5/core_perl"
+export TMPDIR="$work/tmp" TEMP="$work/tmp" TMP="$work/tmp"
+mkdir -p "$TMPDIR" "$dest/include/openssl" "$dest/lib"
+cd "$work/openssl-3.5.10"
+perl ./Configure android-arm64 -D__ANDROID_API__=24 -fPIC no-shared no-module no-tests no-zlib \
+  --libdir=lib --prefix=/system/etc/ripple --openssldir=/system/etc/ripple/ssl
+make -j10 'CC=clang --target=aarch64-linux-android24' build_libs
+cp include/openssl/*.h "$dest/include/openssl/"
+cp libcrypto.a libssl.a "$dest/lib/"
+llvm-readelf -h libcrypto.a libssl.a | grep 'Machine:' | sort | uniq -c
+```
+
+最后一行应只出现 AArch64。本机 `libcrypto.a` 有 1,036 个对象，`libssl.a` 有 94 个对象。若缺少 `Pod/Usage.pm`，检查 `PERL5LIB` 末尾的 MSYS2 纯 Perl 模块路径。若已生成 `configdata.pm` 但尚未生成 Makefile，修正路径后可执行 `perl configdata.pm`，再从 make 继续。
+
+### 3. 在启动 Gradle 的 PowerShell 中指定目录
+
+```powershell
+$env:RIPPLE_NATIVE_DEPS = (Resolve-Path -LiteralPath .local/native-deps).Path
+& "$env:RIPPLE_NATIVE_DEPS/bin/protoc.exe" --version
+```
+
+预期输出 `libprotoc 37.1`。Android Studio 单独启动时，在用户级 `~/.gradle/gradle.properties` 设置 `rippleNativeDeps`，使用本机绝对路径和正斜杠。换机后不要复用旧项目的 `.cxx` 构建缓存。
+
+## 联调验收
+
+1. 检查 APK 内对应 ABI 仅打包 `libripple.so`。在同一局域网导入开发 CA，使用服务端证书 IP SAN 中的地址连接，预期返回 0。
+2. 更换不匹配的 CA、过期证书、仅含 DNS SAN 的证书或只允许 TLS 1.2 的监听器，预期 TLS 失败。拒绝格式错误的 PEM 和设备 UUID。
+3. 对照 [协议](../../Docs/Protocol.md) 模拟拆分头部、分段载荷及短写，完整合法响应仍成功。零长度、超过 1 MiB、错误响应号、错误类型或非法协商参数须拒绝。
+4. 对端一直只发送部分数据时，完整帧期限到达后返回 3。反复测试成功与失败连接，检查文件描述符数量和现有账号状态。

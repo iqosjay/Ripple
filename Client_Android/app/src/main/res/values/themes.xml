@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <style name="Theme.Ripple" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+    <item name="colorPrimary">@color/primary</item>
+    <item name="colorPrimaryVariant">@color/primary</item>
+    <item name="colorOnPrimary">@color/on_primary</item>
+    <item name="colorSecondary">@color/primary</item>
+    <item name="colorOnSecondary">@color/on_primary</item>
+    <item name="android:windowBackground">?attr/colorSurface</item>
+    <item name="textInputStyle">@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox</item>
+  </style>
+</resources>

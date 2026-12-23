@@ -168,11 +168,23 @@ def check_messages(messages):
     check(messages["SyncEvent"]["sync_seq"] == Field(1, "int64"), "Sync sequence field changed")
 
 
+def check_rust_dispatch(messages):
+    # prost maps each snake_case payload tag to an enum variant.
+    source = (ROOT / "rust/src/envelope.rs").read_text(encoding="utf-8")
+    pairs = re.search(r"rpc_pairs!\s*\{([^}]*)\}", source)
+    check(pairs, "Could not locate the Rust RPC dispatch table")
+    variants = [v.strip() for v in pairs[1].split(",") if v.strip()]
+    expected = {field.type.removesuffix("Request") for field in messages["Request"].values()}
+    check(len(variants) == len(set(variants)), "Duplicate Rust RPC variant")
+    check(set(variants) == expected, f"Rust RPC drift: {sorted(set(variants) ^ expected)}")
+
+
 if __name__ == "__main__":
     try:
         messages, enums = read_contracts()
         check_messages(messages)
         check_frame(messages, enums)
+        check_rust_dispatch(messages)
         print(f"Checked {len(messages)} messages, {len(enums)} enums and {len(messages['Request'])} RPC pairs.")
     except KeyError as error:
         sys.exit(f"Protocol check failed: missing {error}")

@@ -1,4 +1,6 @@
 # Local IDE state and machine-specific SDK paths
+/.local/
+/dist/
 .idea/
 .vscode/
 .vs/
@@ -28,6 +30,7 @@ __pycache__/
 .env.*
 !.env.example
 *.jks
+!/Client_Android/signing/roy_pub.jks
 *.keystore
 *.key
 *.p12
