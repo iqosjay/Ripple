@@ -5,7 +5,7 @@ use ripple_wire::pb::{
 };
 
 use super::{sync_service, Client, Services, Subscription};
-use crate::{push, repository::database};
+use crate::repository::database;
 
 impl Client {
     pub(crate) fn new(services: Services, device: pb::Device, push_enabled: bool) -> Self {
@@ -43,8 +43,8 @@ impl Client {
             };
             backend
                 .messages
-                .get(viewer, cursor)
-                .and_then(|message| push::event(message, &backend.chat, viewer, cursor))
+                .range(viewer, cursor, 1)
+                .and_then(|(_, mut events)| events.pop().ok_or(ErrorCode::Internal))
                 .map(Some)
                 .map_err(|_| io::Error::other("Cannot load push event"))
         };
@@ -66,12 +66,12 @@ impl Client {
         let mut sessions = backend.sessions.write().map_err(|_| ErrorCode::Internal)?;
         // Read the subscription boundary before mutating the session. A database error must
         // not rotate a token or replace a working login without a response.
-        let cursor = if self.push_enabled && self.subscription.is_none() {
+        let positions = if self.push_enabled && self.subscription.is_none() {
             Some(backend.messages.latest()?)
         } else {
             None
         };
-        let (identity, session) = match &request {
+        let (identity, mut session) = match &request {
             Request::Login(input) => {
                 let account = backend.auth.verify(&mut self.challenge, input)?;
                 sessions.login(self.device.clone(), account)?
@@ -82,8 +82,12 @@ impl Client {
             _ => return Err(ErrorCode::UnsupportedMethod),
         };
         self.challenge = None;
+        if let Some(account) = session.account.as_mut() {
+            account.profile = Some(backend.profile(identity.key.user_id)?);
+        }
         // Register under the same write guard as the login. Keep an existing cursor on refresh.
-        if let Some(cursor) = cursor {
+        if let Some(positions) = positions {
+            let cursor = positions[backend.chat.index(identity.key.user_id)?];
             self.subscription = Some(Subscription::new(&mut sessions, &identity, cursor));
         }
         self.identity = Some(identity);
@@ -118,6 +122,13 @@ impl Client {
                 Request::SendEmailCode(input) => backend.auth.issue(&mut self.challenge, input),
                 Request::Login(_) => self.sign_in(request),
                 Request::SendMessage(_)
+                | Request::GetProfile(_)
+                | Request::FindUser(_)
+                | Request::UpdateProfile(_)
+                | Request::DeleteMessages(_)
+                | Request::ReportDelivered(_)
+                | Request::ReportRead(_)
+                | Request::ListReaders(_)
                 | Request::GetUpdates(_)
                 | Request::BeginUpload(_)
                 | Request::UploadChunk(_)
@@ -144,9 +155,42 @@ impl Client {
         let sessions = backend.sessions.read().map_err(|_| ErrorCode::Internal)?;
         let user_id = sessions.authorize(identity)?;
         match request {
+            Request::GetProfile(_) => {
+                let mut account = backend.auth.users.get(user_id)?.clone();
+                account.profile = Some(backend.profile(user_id)?);
+                Ok(Response::GetProfile(pb::GetProfileResponse {
+                    account: Some(account),
+                }))
+            }
+            Request::FindUser(input) => Ok(Response::FindUser(pb::FindUserResponse {
+                user: Some(backend.profile(input.user_id)?),
+            })),
+            Request::UpdateProfile(input) => backend.update_profile(user_id, input),
             Request::SendMessage(input) => backend.send(&sessions, user_id, input),
-            Request::GetUpdates(input) => {
-                sync_service::updates(&backend.messages, &backend.chat, user_id, input)
+            Request::DeleteMessages(input) => backend.delete(&sessions, user_id, input),
+            Request::ReportDelivered(input) => backend.report(
+                &sessions,
+                user_id,
+                input.conversation_id,
+                &input.message_ids,
+                false,
+            ),
+            Request::ReportRead(input) => backend.report(
+                &sessions,
+                user_id,
+                input.conversation_id,
+                &input.message_ids,
+                true,
+            ),
+            Request::ListReaders(input) => backend.readers(user_id, input),
+            Request::GetUpdates(input) => sync_service::updates(&backend.messages, user_id, input),
+            Request::DownloadChunk(input)
+                if matches!(
+                    input.source,
+                    Some(pb::download_chunk_request::Source::UserId(_))
+                ) =>
+            {
+                backend.download_avatar(input)
             }
             Request::DownloadChunk(input) => {
                 backend

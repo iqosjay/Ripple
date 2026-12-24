@@ -9,6 +9,7 @@
 #include <string>
 #include <string_view>
 
+#include "session/chat_sync.h"
 #include "transport/codec.h"
 
 namespace ripple::test {
@@ -49,6 +50,73 @@ v1::Frame ping() {
   frame.set_type(v1::PACKET_TYPE_PING);
   frame.mutable_ping();
   return frame;
+}
+
+void check_chat_sync() {
+  using namespace chat_sync;
+  using login_identity::kIdAlice;
+  using login_identity::kIdBob;
+  v1::GetUpdatesResponse page;
+  auto* item = page.add_events();
+  item->set_sync_seq(11);
+  auto* message = item->mutable_message();
+  message->mutable_key()->set_conversation_id(kIdChat);
+  message->mutable_key()->set_message_id(7);
+  message->set_created_at(1);
+  message->set_sender_id(kIdAlice);
+  page.set_through_seq(14);
+  page.set_has_more(true);
+  require(valid_metadata(page, 10, kIdBob, false), "legacy cursor");
+  require(!valid_metadata(page, 10, kIdBob, true), "unprojected current message");
+  auto* initial = message->mutable_my_receipt();
+  *initial->mutable_key() = message->key();
+  initial->set_user_id(kIdBob);
+  page.set_through_seq(11);
+  require(valid_metadata(page, 10, kIdBob, true), "new page boundary");
+  require(!valid_metadata(page, 10, kIdAlice, true), "another viewer's projection");
+  require(!valid_metadata(page, 9, kIdBob, true), "sequence gap");
+  auto* changed = page.add_events();
+  changed->set_sync_seq(12);
+  auto* receipt = changed->mutable_receipt()->mutable_receipt();
+  *receipt = *initial;
+  receipt->set_delivered_at(1);
+  receipt->set_read_at(2);
+  auto* redacted = page.add_events();
+  redacted->set_sync_seq(13);
+  redacted->mutable_suppressed();
+  auto* removed = page.add_events();
+  removed->set_sync_seq(14);
+  auto* deleted = removed->mutable_deleted();
+  deleted->set_conversation_id(kIdChat);
+  deleted->add_message_ids(7);
+  page.set_through_seq(14);
+  page.set_has_more(false);
+  require(valid_metadata(page, 10, kIdBob, true), "mixed sync page");
+  require(!valid_metadata(page, 10, kIdBob, false), "legacy client cannot consume tombstones");
+  require(!valid_metadata(page, 10, 10000, true), "account without the demo chat");
+  receipt->set_delivered_at(3);
+  require(!valid_metadata(page, 10, kIdBob, true), "read before delivery");
+  receipt->set_delivered_at(1);
+  v1::ReportReadResponse read;
+  *read.add_receipts() = *receipt;
+  require(valid_read_reply(read, {7}, kIdBob), "read confirmation");
+  require(!valid_read_reply(read, {7}, kIdAlice) && !valid_read_reply(read, {8}, kIdBob), "foreign read confirmation");
+  message->clear_my_receipt();
+  message->mutable_author_summary()->set_recipients(1);
+  auto* summary = changed->mutable_receipt()->mutable_author_summary();
+  summary->set_recipients(1);
+  summary->set_delivered(1);
+  summary->set_read(1);
+  require(valid_metadata(page, 10, kIdAlice, true), "author read receipt");
+  deleted->add_message_ids(7);
+  require(!valid_metadata(page, 10, kIdAlice, true), "duplicate deleted IDs");
+  require(!valid_ids({}) && !valid_ids({0}) && !valid_ids({-1}) && !valid_ids({7, 7}), "invalid command ID sets");
+  v1::DeleteMessagesResponse response;
+  response.add_deleted_message_ids(7);
+  response.add_deleted_message_ids(8);
+  require(valid_delete_reply(response, {8, 7}), "unordered delete reply");
+  require(!valid_delete_reply(response, {7, 9}), "foreign delete reply");
+  require(!valid_delete_reply(response, {7}), "extra deleted ID");
 }
 
 void check_stream() {
@@ -150,6 +218,7 @@ void check_codec() {
   check_stream();
   check_limits();
   check_envelopes();
+  check_chat_sync();
 }
 
 }

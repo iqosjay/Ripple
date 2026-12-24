@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <string name="login_hosted_intro">Choose Alice or Bob. Ask the server administrator to watch for that account’s code before you tap Get sign-in code.</string>
+  <string name="login_hosted_instructions">Enter the code from the administrator within 75 seconds. You have three attempts.</string>
   <string name="login_title">Sign in</string>
   <string name="login_intro">Enter your email to get a verification code. We’ll create your account the first time you verify it.</string>
   <string name="login_email">Email address</string>

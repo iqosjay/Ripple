@@ -168,6 +168,41 @@ def check_messages(messages):
     check(messages["SyncEvent"]["sync_seq"] == Field(1, "int64"), "Sync sequence field changed")
 
 
+def check_chat_capabilities(messages, enums):
+    # Keep the opt-in tags stable. An omitted flag must retain its proto3 false default.
+    check(messages["HelloRequest"]["supports_message_events"] == Field(4, "bool"),
+          "Client message-event capability changed")
+    check(messages["HelloResponse"]["supports_message_events"] == Field(5, "bool")
+          and messages["HelloResponse"]["supports_profiles"] == Field(6, "bool"),
+          "Server capability fields changed")
+    deletion = messages["DeleteMessagesRequest"]
+    check(deletion["operation_id"] == Field(1, "bytes")
+          and deletion["conversation_id"] == Field(2, "int64")
+          and deletion["message_ids"] == Field(3, "int64", label="repeated")
+          and deletion["for_everyone"] == Field(4, "bool"), "Deletion scope or identity changed")
+    for tag, name, kind in [(10, "message", "ChatMessage"), (11, "receipt", "ReceiptChanged"),
+                            (12, "deleted", "MessagesDeleted"), (17, "suppressed", "Suppressed")]:
+        check(messages["SyncEvent"][name] == Field(tag, kind, "update"),
+              f"Invalid SyncEvent projection for {name}")
+    check(messages["ChatMessage"]["my_receipt"] == Field(6, "Receipt")
+          and messages["ChatMessage"]["author_summary"] == Field(7, "ReceiptSummary"),
+          "Viewer-specific message receipts changed")
+    check(messages["Receipt"]["delivered_at"] == Field(3, "int64", label="optional")
+          and messages["Receipt"]["read_at"] == Field(4, "int64", label="optional"),
+          "Receipt timestamps must preserve absence")
+
+    # Omitted profile updates preserve the old field. An explicit empty avatar ID removes it.
+    check(messages["User"]["avatar_file_id"] == Field(3, "bytes")
+          and messages["User"]["revision"] == Field(4, "int64")
+          and messages["User"]["avatar"] == Field(5, "FileInfo"), "Avatar reference or metadata changed")
+    check(messages["UpdateProfileRequest"]["nickname"] == Field(2, "string", label="optional")
+          and messages["UpdateProfileRequest"]["avatar_file_id"] == Field(3, "bytes", label="optional"),
+          "Profile updates must preserve omitted fields")
+    check(enums["FilePurpose"]["FILE_PURPOSE_USER_AVATAR"] == 2
+          and messages["DownloadChunkRequest"]["user_id"] == Field(5, "int32", "source"),
+          "Avatar upload purpose or download source changed")
+
+
 def check_rust_dispatch(messages):
     # prost maps each snake_case payload tag to an enum variant.
     source = (ROOT / "rust/src/envelope.rs").read_text(encoding="utf-8")
@@ -183,6 +218,7 @@ if __name__ == "__main__":
     try:
         messages, enums = read_contracts()
         check_messages(messages)
+        check_chat_capabilities(messages, enums)
         check_frame(messages, enums)
         check_rust_dispatch(messages)
         print(f"Checked {len(messages)} messages, {len(enums)} enums and {len(messages['Request'])} RPC pairs.")

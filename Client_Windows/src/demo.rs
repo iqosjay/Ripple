@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::BTreeMap,
     io::{self, BufRead, IsTerminal, Write},
     time::Duration,
 };
@@ -17,7 +17,12 @@ use tokio::{
 };
 use uuid::Uuid;
 
+mod actions;
 mod media;
+mod terminal;
+mod timeline;
+mod upload;
+use timeline::Chat;
 #[cfg(test)]
 mod tests;
 
@@ -32,18 +37,19 @@ fn unexpected() -> io::Error {
 }
 
 fn render_text(sender: &str, text: &str) -> io::Result<String> {
+    Ok(format!(
+        "{sender}: {}",
+        safe_text(text)?.replace('\n', &format!("\n{sender} | "))
+    ))
+}
+
+fn safe_text(text: &str) -> io::Result<String> {
     if !message_text::valid(text, MAX_TEXT_BYTES) {
         return Err(unexpected());
     }
-    let mut output = format!("{sender}: ");
+    let mut output = String::with_capacity(text.len());
     for ch in text.chars() {
         match ch {
-            // Keep the actual sender visible even if a line imitates a command or another user.
-            '\n' => {
-                output.push('\n');
-                output.push_str(sender);
-                output.push_str(" | ");
-            }
             // Escape Unicode separators and direction overrides only in the terminal rendering.
             '\u{061c}'
             | '\u{200e}'..='\u{200f}'
@@ -64,7 +70,7 @@ struct Client<W> {
     cursor: i64,
     latest: i64,
     authenticated: bool,
-    attachments: HashMap<i64, pb::FileInfo>,
+    chat: Chat,
 }
 
 // Keep exactly one frame reader across stdin, timer and RPC transitions. Only a permanent
@@ -149,13 +155,25 @@ impl<W: AsyncWrite + Unpin> Client<W> {
         };
         match response.payload.ok_or_else(unexpected)? {
             Response::Error(error)
-                if method == Method::DownloadChunk
-                    && matches!(
-                        error.code(),
-                        pb::ErrorCode::NotFound
-                            | pb::ErrorCode::PermissionDenied
-                            | pb::ErrorCode::Unavailable
-                    ) =>
+                if matches!(
+                    method,
+                    Method::DownloadChunk
+                        | Method::ReportRead
+                        | Method::DeleteMessages
+                        | Method::UpdateProfile
+                        | Method::BeginUpload
+                        | Method::UploadChunk
+                        | Method::FinishUpload
+                        | Method::SendMessage
+                ) && matches!(
+                    error.code(),
+                    pb::ErrorCode::NotFound
+                        | pb::ErrorCode::InvalidArgument
+                        | pb::ErrorCode::FileTooLarge
+                        | pb::ErrorCode::RateLimited
+                        | pb::ErrorCode::PermissionDenied
+                        | pb::ErrorCode::Unavailable
+                ) =>
             {
                 Ok(Response::Error(error))
             }
@@ -186,7 +204,7 @@ impl<W: AsyncWrite + Unpin> Client<W> {
             return Err(unexpected());
         };
         println!(
-            "Read the temporary code for {} in the demo server window (75 seconds).",
+            "Enter the code for {} from the operator or local server (75 seconds).",
             user.name
         );
         for _ in 0..3 {
@@ -216,11 +234,12 @@ impl<W: AsyncWrite + Unpin> Client<W> {
                         .and_then(|s| s.account)
                         .and_then(|a| a.profile)
                         .ok_or_else(unexpected)?;
-                    if profile.user_id != user.id || profile.nickname != user.name {
+                    if profile.user_id != user.id {
                         return Err(unexpected());
                     }
+                    self.chat.set_profile(profile.clone())?;
                     self.authenticated = true;
-                    println!("Logged in as {} ({})", profile.nickname, profile.user_id);
+                    println!("Logged in as {} ({})", user.name, profile.user_id);
                     return Ok(());
                 }
                 Response::Error(_) => eprintln!("Invalid or expired code."),
@@ -231,14 +250,19 @@ impl<W: AsyncWrite + Unpin> Client<W> {
     }
 
     async fn send(&mut self, text: String) -> io::Result<()> {
+        self.send_content(pb::message_body::Content::Text(pb::TextContent {
+            text,
+            mentions: Vec::new(),
+        }))
+        .await
+    }
+
+    async fn send_content(&mut self, content: pb::message_body::Content) -> io::Result<()> {
         let request = pb::SendMessageRequest {
             conversation_id: CHAT_ID,
             client_message_id: new_id(),
             body: Some(pb::MessageBody {
-                content: Some(pb::message_body::Content::Text(pb::TextContent {
-                    text,
-                    mentions: Vec::new(),
-                })),
+                content: Some(content),
             }),
         };
         match self
@@ -252,6 +276,7 @@ impl<W: AsyncWrite + Unpin> Client<W> {
             {
                 Ok(())
             }
+            Response::Error(err) => self.chat.rejected(err),
             _ => Err(unexpected()),
         }
     }
@@ -263,34 +288,10 @@ impl<W: AsyncWrite + Unpin> Client<W> {
         if event.sync_seq <= self.cursor {
             return Ok(());
         }
-        let Some(pb::sync_event::Update::Message(message)) = event.update else {
-            return Err(unexpected());
-        };
-        if event.sync_seq != self.cursor + 1
-            || message.key.is_none_or(|key| {
-                key.conversation_id != CHAT_ID || key.message_id != event.sync_seq
-            })
-        {
+        if event.sync_seq != self.cursor + 1 {
             return Err(unexpected());
         }
-        let user = USERS
-            .iter()
-            .find(|u| u.id == message.sender_id)
-            .ok_or_else(unexpected)?;
-        match message
-            .body
-            .and_then(|body| body.content)
-            .ok_or_else(unexpected)?
-        {
-            pb::message_body::Content::Text(content) => {
-                println!("{}", render_text(user.name, &content.text)?);
-            }
-            content => {
-                let (file, label) = media::describe(content)?;
-                println!("{}: [#{} {}]", user.name, event.sync_seq, label);
-                self.attachments.insert(event.sync_seq, file);
-            }
-        }
+        self.chat.merge(event.update.ok_or_else(unexpected)?)?;
         self.cursor = event.sync_seq;
         Ok(())
     }
@@ -325,6 +326,7 @@ impl<W: AsyncWrite + Unpin> Client<W> {
 pub(crate) async fn run<S: AsyncRead + AsyncWrite + Unpin>(
     stream: &mut S,
     account: &str,
+    hello: pb::HelloResponse,
 ) -> io::Result<()> {
     let index = USERS
         .iter()
@@ -340,7 +342,7 @@ pub(crate) async fn run<S: AsyncRead + AsyncWrite + Unpin>(
         cursor: 0,
         latest: 0,
         authenticated: false,
-        attachments: HashMap::new(),
+        chat: Chat::new(index, hello),
     };
     let (_, result) = tokio::join!(receive(reader, tx), chat(client, index));
     result
@@ -348,8 +350,26 @@ pub(crate) async fn run<S: AsyncRead + AsyncWrite + Unpin>(
 
 async fn chat<W: AsyncWrite + Unpin>(mut client: Client<W>, index: usize) -> io::Result<()> {
     client.sign_in(USERS[index]).await?;
+    client.chat.interactive = io::stdin().is_terminal() && io::stdout().is_terminal();
+    client.refresh_profiles().await?;
+    client.synchronize().await?;
+    if client.chat.interactive {
+        terminal::run(&mut client).await?;
+    } else {
+        plain(&mut client, index).await?;
+    }
+    let _ = timeout(
+        Duration::from_secs(2),
+        client.call(Method::Logout, Request::Logout(pb::LogoutRequest {})),
+    )
+    .await;
+    println!("Signed out.");
+    Ok(())
+}
+
+async fn plain<W: AsyncWrite + Unpin>(client: &mut Client<W>, index: usize) -> io::Result<()> {
     println!(
-        "Chat with {}. Enter a message or /quit. Demo messages disappear on server restart.",
+        "Chat with {}. Enter a message, /help or /quit.",
         USERS[1 - index].name
     );
     println!("Save an image, audio or round video with /save <message-id> <new-file-path>.");
@@ -363,7 +383,6 @@ async fn chat<W: AsyncWrite + Unpin>(mut client: Client<W>, index: usize) -> io:
             }
         }
     });
-    client.synchronize().await?;
     let mut timer = interval_at(Instant::now() + RESYNC_INTERVAL, RESYNC_INTERVAL);
     timer.set_missed_tick_behavior(MissedTickBehavior::Skip);
     let stop = tokio::signal::ctrl_c();
@@ -372,31 +391,16 @@ async fn chat<W: AsyncWrite + Unpin>(mut client: Client<W>, index: usize) -> io:
         tokio::select! {
             _ = &mut stop => break,
             frame = client.next_frame() => client.push(frame?)?,
-            _ = timer.tick() => client.synchronize().await?,
+            _ = timer.tick() => { client.synchronize().await?; client.refresh_profiles().await?; },
             input = rx.recv() => {
                 let Some(line) = input else { break };
                 let text = line?;
-                if text.trim() == "/quit" {
-                    break;
-                }
-                if let Some(args) = text.strip_prefix("/save ") {
-                    client.save(args.trim()).await?;
-                } else if message_text::valid(&text, MAX_TEXT_BYTES) {
-                    client.send(text).await?;
-                } else if !text.trim().is_empty() {
-                    eprintln!("Use a single text line of at most {MAX_TEXT_BYTES} UTF-8 bytes.");
-                }
+                if client.command(&text).await? { break; }
             }
         }
         if client.latest > client.cursor {
             client.synchronize().await?;
         }
     }
-    let _ = timeout(
-        Duration::from_secs(2),
-        client.call(Method::Logout, Request::Logout(pb::LogoutRequest {})),
-    )
-    .await;
-    println!("Signed out.");
     Ok(())
 }

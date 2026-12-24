@@ -46,4 +46,19 @@ bool valid(std::string_view text) {
   return visible;
 }
 
+bool valid_nickname(std::string_view name) {
+  if (name.empty() || kLimitNicknameBytes < name.size() || !utf8_range::IsStructurallyValid(name)) {
+    return false;
+  }
+  int count = 0;
+  while (!name.empty()) {
+    const auto code = next_code_point(name);
+    if (32 < ++count || 0x20 > code || (0x7f <= code && 0x9f >= code) || 0x061c == code || 0x200e == code || 0x200f == code ||
+        (0x2028 <= code && 0x202e >= code) || (0x2066 <= code && 0x206f >= code) || (whitespace(code) && (1 == count || name.empty()))) {
+      return false;
+    }
+  }
+  return true;
+}
+
 }

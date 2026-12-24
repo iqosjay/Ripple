@@ -8,6 +8,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.roy.android.ripple.R
 import com.roy.android.ripple.RippleRoutes
 import com.roy.android.ripple.base.BaseActivity
+import com.roy.android.ripple.modules.chat.ChatPresenter
 import com.roy.android.ripple.modules.profile.ProfileActivity
 import com.roy.android.ripple.modules.theme.palette
 import com.roy.android.ripple.modules.theme.themeHost
@@ -18,7 +19,8 @@ internal class GroupDetailActivity(
   groupId: Int,
   groupName: String,
   repository: GroupRepository?,
-  private val onExit: (Int) -> Unit = {}
+  private val onExit: (Int) -> Unit,
+  private val chat: ChatPresenter
 ) : BaseActivity<GroupDetailPresenter>(), GroupDetailPresenter.View {
   override val route = RippleRoutes.groupDetails(groupId)
   override val presenter = GroupDetailPresenter(groupId, groupName, repository)
@@ -58,7 +60,7 @@ internal class GroupDetailActivity(
   }
 
   override fun profile(userId: Int) {
-    presentActivity(ProfileActivity(userId))
+    presentActivity(ProfileActivity(userId, chat))
   }
 
   override fun failed() {

@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('server', 'client')]
+    [ValidateSet('server', 'client', 'remote')]
     [string] $Mode
 )
 
@@ -124,17 +124,26 @@ function Initialize-RippleIdentity([string] $Directory, [string] $Address) {
 }
 
 try {
-    $port = if ($env:RIPPLE_PORT) { [int]$env:RIPPLE_PORT } else { 7443 }
-    if ($port -lt 1 -or $port -gt 65535) {
-        throw 'RIPPLE_PORT must be between 1 and 65535.'
+    if ($Mode -eq 'remote') {
+        # Keep the deployed endpoint and its public CA independent of local overrides.
+        $endpoint = '139.155.144.91:7443'
+        $ca = Join-Path $root 'Client_Android\app\src\main\res\raw\demo_ca.crt'
+        if (!(Test-Path -LiteralPath $ca -PathType Leaf)) {
+            $ca = Join-Path $PSScriptRoot 'demo_ca.crt'
+        }
+    } else {
+        $port = if ($env:RIPPLE_PORT) { [int]$env:RIPPLE_PORT } else { 7443 }
+        if ($port -lt 1 -or $port -gt 65535) {
+            throw 'RIPPLE_PORT must be between 1 and 65535.'
+        }
+        $tls = Join-Path $root '.local\demo-tls'
+        if ($env:RIPPLE_DEMO_ALLOW_PIPE -eq '1') {
+            $tls = Join-Path $root '.local\smoke-tls'
+        }
+        $ca = Join-Path $tls 'ca.pem'
+        $address = Get-RippleAddress
+        $endpoint = '{0}:{1}' -f $address, $port
     }
-    $tls = Join-Path $root '.local\demo-tls'
-    if ($env:RIPPLE_DEMO_ALLOW_PIPE -eq '1') {
-        $tls = Join-Path $root '.local\smoke-tls'
-    }
-    $ca = Join-Path $tls 'ca.pem'
-    $address = Get-RippleAddress
-    $endpoint = '{0}:{1}' -f $address, $port
     if ($Mode -eq 'server') {
         $binary = Find-RippleExecutable 'ripple-server.exe'
         Initialize-RippleIdentity $tls $address
@@ -155,13 +164,22 @@ try {
         & $binary --bind $endpoint --cert (Join-Path $tls 'server.pem') --key (Join-Path $tls 'server.key') --demo @storage
     } else {
         $binary = Find-RippleExecutable 'ripple-cli.exe'
-        if ($env:RIPPLE_CA) {
+        if ($Mode -eq 'client' -and $env:RIPPLE_CA) {
             $ca = $env:RIPPLE_CA
         }
         if (!(Test-Path -LiteralPath $ca -PathType Leaf)) {
-            throw 'Start launch_server.cmd first or set RIPPLE_IP and RIPPLE_CA for a remote demo server.'
+            if ($Mode -eq 'remote') {
+                throw 'Missing demo_ca.crt. Restore the public CA for the hosted Ripple server.'
+            }
+            throw 'Start launch_server.cmd first to generate the local demo CA.'
         }
+        $label = if ($Mode -eq 'remote') { 'Tencent Cloud' } else { 'Local' }
+        Write-Host "Ripple demo ($label): $endpoint"
         $user = $env:RIPPLE_DEMO_USER
+        if ($user -eq 'probe') {
+            & $binary probe --server $endpoint --ca $ca
+            exit $LASTEXITCODE
+        }
         if (!$user) {
             $user = Read-Host 'Choose 1 for Alice or 2 for Bob'
         }
@@ -170,7 +188,13 @@ try {
             { $_ -in @('2', 'Bob') }   { $user = 'Bob'; break }
             default { throw 'Expected Alice or Bob.' }
         }
-        Write-Host "Connecting to $endpoint as $user. Read the verification code in the server window."
+        if ($Mode -eq 'remote') {
+            Write-Host "In the server's SSH terminal, run this command for $user first:"
+            Write-Host "  sudo -u ripple-demo /usr/local/bin/ripple-code $user"
+            [void](Read-Host 'When the terminal says Ready, press Enter here to request the code')
+        } else {
+            Write-Host "Signing in as $user. Read the verification code in the local server window."
+        }
         & $binary demo --server $endpoint --ca $ca --user $user
     }
     exit $LASTEXITCODE

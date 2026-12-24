@@ -2,6 +2,7 @@ package com.roy.android.ripple.widgets
 
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Bitmap
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.util.AttributeSet
@@ -9,10 +10,11 @@ import android.util.TypedValue
 import android.view.Gravity
 import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.graphics.ColorUtils
+import androidx.core.graphics.drawable.RoundedBitmapDrawableFactory
 import com.roy.android.ripple.R
 import com.roy.android.ripple.modules.theme.palette
 
-// Demo profiles have no photo yet. Both endpoints use the same identity and fallback artwork.
+// Both endpoints of a shared transition render the same crop and fallback initials.
 internal class AvatarView(context: Context, attrs: AttributeSet?, style: Int) : AppCompatTextView(context, attrs, style) {
   constructor(context: Context, attrs: AttributeSet?) : this(context, attrs, 0)
   constructor(context: Context) : this(context, null)
@@ -24,15 +26,25 @@ internal class AvatarView(context: Context, attrs: AttributeSet?, style: Int) : 
     setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Headline6)
   }
 
-  fun bind(id: Int, nickname: String?, openProfile: (() -> Unit)? = null) {
+  fun bind(id: Int, nickname: String?, photo: Bitmap? = null, openProfile: (() -> Unit)? = null) {
     val colors = context.palette()
     setTextColor(colors.onAction)
-    val disc = GradientDrawable().apply {
-      this.shape = GradientDrawable.OVAL
-      this.setColor(colors.action)
+    val disc = if (null == photo) {
+      GradientDrawable().apply {
+        this.shape = GradientDrawable.OVAL
+        this.setColor(colors.action)
+      }
+    } else {
+      RoundedBitmapDrawableFactory.create(resources, photo).apply {
+        this.isCircular = true
+      }
     }
     transitionName = "avatar_$id"
-    text = nickname?.take(1) ?: id.toString().takeLast(2)
+    text = when {
+      null != photo             -> null
+      !nickname.isNullOrBlank() -> nickname.substring(0, nickname.offsetByCodePoints(0, 1))
+      else                      -> id.toString().takeLast(2)
+    }
     if (null == openProfile) {
       clearProfileAction()
       background = disc

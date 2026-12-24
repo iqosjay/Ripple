@@ -42,6 +42,7 @@ internal class ChatActivity(override val presenter: ChatPresenter, private val t
 
   private lateinit var notice: ChatNotice
   private lateinit var messages: ChatMessageAdapter
+  private lateinit var visible: VisibleMessages
   private lateinit var list: RecyclerView
   private lateinit var empty: TextView
   private lateinit var latest: AppCompatImageButton
@@ -52,6 +53,13 @@ internal class ChatActivity(override val presenter: ChatPresenter, private val t
   private lateinit var progress: ProgressBar
   private val scope = MainScope()
   private var loading: Job? = null
+  private var menu: Job? = null
+  private var selected: Long? = null
+  private var previewId: Long? = null
+  private var started = false
+  private var leaving = false
+  private var unread = 0
+  private var nickname = target.name
   private var online = false
   private var displayed = emptyList<ChatMessage>()
 
@@ -63,14 +71,15 @@ internal class ChatActivity(override val presenter: ChatPresenter, private val t
     }
     actionbar.let {
       it.title = target.name
-      it.avatar = ActionbarState.Avatar(target.id, target.name, ::openDetails)
+      val photo = if (target is ChatTarget.Private) { presenter.profile(target.id)?.photo } else { null }
+      it.avatar = ActionbarState.Avatar(target.id, nickname, ::openDetails, photo)
       it.action(R.id.bar_action, R.drawable.ic_theme_more, context.getString(R.string.chat_more), ::openDetails)
     }
   }
 
   private fun openDetails() {
     val details = when (target) {
-      is ChatTarget.Private -> ProfileActivity(target.id)
+      is ChatTarget.Private -> ProfileActivity(target.id, presenter)
       is ChatTarget.Group   -> groupDetails(target.id) ?: return
     }
     presentActivity(details)
@@ -81,7 +90,7 @@ internal class ChatActivity(override val presenter: ChatPresenter, private val t
     if (id != group.id) {
       return null
     }
-    return GroupDetailActivity(group.id, group.name, group.repository, ::groupExited)
+    return GroupDetailActivity(group.id, group.name, group.repository, ::groupExited, presenter)
   }
 
   private fun groupExited(id: Int) {
@@ -103,12 +112,14 @@ internal class ChatActivity(override val presenter: ChatPresenter, private val t
     notice = ChatNotice(context, presenter::retry)
     playback = ChatPlayback(context)
     videos = RoundVideoPlayer(context)
-    messages = ChatMessageAdapter(context, presenter, playback, ::showPhoto)
+    messages = ChatMessageAdapter(context, presenter, playback, ::showPhoto, ::showMenu)
     val history = historyView()
     composer = ChatComposer(context, presenter, playback, choose, ::scrollToLatest) { data ->
       playback.stop()
+      previewId = null
       videos.open { data }
     }
+    visible = VisibleMessages(list, target.id, ::uncovered) { presenter.reportVisible(this, it) }
     val chat = LinearLayout(context).apply {
       this.orientation = LinearLayout.VERTICAL
       this.addView(notice.root, MATCH_PARENT, WRAP_CONTENT)
@@ -133,6 +144,34 @@ internal class ChatActivity(override val presenter: ChatPresenter, private val t
       this.addView(progress, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
       this.addView(videos.root, MATCH_PARENT, MATCH_PARENT)
       actionbar.privateChatBody = this
+    }
+  }
+
+  private fun uncovered() = started && !leaving && 0 < unread && null == selected && 1f <= (actionbar.privateChatBody?.alpha ?: 0f) &&
+    !videos.root.isVisible && !preview.isVisible && !composer.camera.root.isVisible && !composer.overlay.isVisible
+
+  fun backGesture(active: Boolean) {
+    if (started && leaving != active) {
+      leaving = active
+      visible.reset()
+    }
+  }
+
+  private fun showMenu(anchor: View, row: ChatMessage) {
+    if (!started || null != selected || null == displayed.message(row.id)) {
+      return
+    }
+    selected = row.id
+    menu = scope.launch {
+      try {
+        val action = MessageMenu(context).choose(anchor, row, presenter.userId == row.sender, nickname)
+        if (MessageMenu.DELETE == action || MessageMenu.FOR_EVERYONE == action) {
+          presenter.delete(this@ChatActivity, row.id, MessageMenu.FOR_EVERYONE == action)
+        }
+      } finally {
+        selected = null
+        list.invalidate()
+      }
     }
   }
 
@@ -204,6 +243,7 @@ internal class ChatActivity(override val presenter: ChatPresenter, private val t
   }
 
   private fun hidePhoto() {
+    previewId = null
     loading?.cancel()
     loading = null
     progress.isVisible = false
@@ -214,7 +254,11 @@ internal class ChatActivity(override val presenter: ChatPresenter, private val t
   }
 
   private fun showPhoto(row: ChatMessage) {
+    if (!started || null == displayed.message(row.id)) {
+      return
+    }
     hidePhoto()
+    previewId = row.id
     composer.hideKeyboard()
     playback.stop()
     if (row.isVideo) {
@@ -245,8 +289,11 @@ internal class ChatActivity(override val presenter: ChatPresenter, private val t
 
   override fun onStart() {
     if (target is ChatTarget.Private) {
+      started = true
       composer.start()
       presenter.attach(this)
+      messages.resume(list)
+      visible.start()
     }
   }
 
@@ -254,11 +301,19 @@ internal class ChatActivity(override val presenter: ChatPresenter, private val t
     if (target is ChatTarget.Group) {
       return
     }
+    started = false
+    leaving = false
+    visible.stop()
+    menu?.cancel()
+    menu = null
+    selected = null
     presenter.detach(this)
+    notice.finishAnimation()
     hidePhoto()
     videos.hide()
     composer.stop()
     playback.stop()
+    messages.pause(list)
   }
 
   override fun onDestroy() {
@@ -281,20 +336,39 @@ internal class ChatActivity(override val presenter: ChatPresenter, private val t
       messages.retryVisibleMedia(list)
     }
     online = state.online
+    unread = state.visibleUnread
+    val profile = state.profiles.entries[target.id]
+    val name = profile?.name ?: context.getString(demoName(target.id))
+    if (nickname != name || actionbar.avatar?.photo !== profile?.photo) {
+      nickname = name
+      actionbar.let {
+        it.avatar = ActionbarState.Avatar(target.id, name, ::openDetails, profile?.photo)
+        it.title = name
+      }
+    }
     empty.let {
       it.isVisible = state.online && state.messages.isEmpty()
-      it.text = context.getString(R.string.chat_empty, target.name)
+      it.text = context.getString(R.string.chat_empty, nickname)
     }
     if (displayed == state.messages) {
       return
     }
-    // Incoming messages should not displace the history being read.
-    val follow = displayed.isEmpty() || !list.canScrollVertically(1) || state.messages.lastOrNull()?.sender == state.userId
+    if (selected?.let { null == state.messages.message(it) } ?: false) {
+      menu?.cancel()
+    }
+    if (previewId?.let { null == state.messages.message(it) } ?: false) {
+      hidePhoto()
+      videos.hide()
+    }
+    // A receipt or deletion must not pull a reader away from earlier history.
+    val last = state.messages.lastOrNull()
+    val appended = null != last && (displayed.lastOrNull()?.id ?: 0L) < last.id
+    val follow = appended && (displayed.isEmpty() || !list.canScrollVertically(1) || last?.sender == state.userId)
     displayed = state.messages
     messages.let {
       it.userId = state.userId
-      it.submitList(displayed) {
-        if (follow && list.isAttachedToWindow && list.isShown) {
+      it.show(list, displayed) {
+        if (started && follow && list.isAttachedToWindow && list.isShown) {
           scrollToLatest()
         }
       }

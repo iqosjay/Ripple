@@ -1,16 +1,24 @@
+# Exported JNI symbols use the original class and method names.
 -keep class com.roy.android.ripple.core.RippleCore {
     public static native <methods>;
 }
 -keep class com.roy.android.ripple.core.DemoClient {
     private static native <methods>;
 }
+# The native bridge looks up these classes and exact constructors by name.
 -keep class com.roy.android.ripple.core.DemoClient$Message {
-    public <init>(long, long, int, byte[], byte[], int, int, long, long, byte[], byte[]);
+    public <init>(long, long, int, byte[], byte[], int, int, long, long, byte[], byte[], boolean);
+}
+-keep class com.roy.android.ripple.core.DemoClient$Update {
+    public <init>(long, com.roy.android.ripple.core.DemoClient$Message, long, int, long[]);
+}
+-keep class com.roy.android.ripple.core.DemoClient$Profile {
+    public <init>(int, byte[], long, byte[], byte[], int);
 }
 -keep class com.roy.android.ripple.core.SessionController {
     private static native <methods>;
 }
--keep class com.roy.android.ripple.core.sqlite.** {
+-keepclasseswithmembers class com.roy.android.ripple.core.sqlite.* {
     private static native <methods>;
 }
 -keep class com.roy.android.ripple.core.sqlite.SQLiteException {

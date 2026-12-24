@@ -1,4 +1,7 @@
-//! Only the explicitly selected demo can deliver codes to the local terminal.
+//! Demo codes are delivered to a terminal or an explicitly configured local operator.
+
+#[cfg(target_os = "linux")]
+mod operator;
 
 use crate::service::Services;
 use ripple_wire::{
@@ -24,6 +27,10 @@ fn stderr_is_pipe() -> bool {
 }
 
 pub(crate) fn start(media_dir: Option<PathBuf>) -> io::Result<Services> {
+    #[cfg(target_os = "linux")]
+    if operator::configured()? {
+        return build_with_storage(media_dir, operator::deliver);
+    }
     let test_pipe =
         std::env::var("RIPPLE_DEMO_ALLOW_PIPE").as_deref() == Ok("1") && stderr_is_pipe();
     if !io::stderr().is_terminal() && !test_pipe {
@@ -32,7 +39,14 @@ pub(crate) fn start(media_dir: Option<PathBuf>) -> io::Result<Services> {
         ));
     }
 
-    let services = build(print_code)?;
+    build_with_storage(media_dir, print_code)
+}
+
+fn build_with_storage(
+    media_dir: Option<PathBuf>,
+    deliver: fn(&pb::Account, &str) -> io::Result<()>,
+) -> io::Result<Services> {
+    let services = build(deliver)?;
     match media_dir {
         Some(directory) => services.with_mysql(directory),
         None => Ok(services),

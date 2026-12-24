@@ -42,7 +42,11 @@ internal class ChatAttachment private constructor(
   val preview: Bitmap? = null
 ) {
   companion object {
-    fun readImage(resolver: ContentResolver, uri: Uri): ChatAttachment {
+    fun readImage(resolver: ContentResolver, uri: Uri): ChatAttachment = photo(readSource(resolver, uri), false)
+
+    fun readAvatar(resolver: ContentResolver, uri: Uri): ChatAttachment = photo(readSource(resolver, uri), true)
+
+    private fun readSource(resolver: ContentResolver, uri: Uri): ByteArray {
       require(ContentResolver.SCHEME_CONTENT == uri.scheme)
       // Providers may omit or misreport the length. Enforce the limit on the stream too.
       val data = requireNotNull(resolver.openInputStream(uri)).use { input ->
@@ -60,7 +64,7 @@ internal class ChatAttachment private constructor(
         }
         bytes.toByteArray()
       }
-      return photo(data)
+      return data
     }
 
     fun video(data: ByteArray): ChatAttachment {
@@ -127,7 +131,7 @@ internal class ChatAttachment private constructor(
       return requireNotNull(BitmapFactory.decodeByteArray(data, 0, data.size, options))
     }
 
-    private fun photo(data: ByteArray): ChatAttachment {
+    private fun photo(data: ByteArray, avatar: Boolean): ChatAttachment {
       val source = decode(data, 2048)
       val orientation = try {
         data.inputStream().use { ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1) }
@@ -163,13 +167,21 @@ internal class ChatAttachment private constructor(
       } else {
         rotated
       }
+      val output = if (avatar) {
+        val side = minOf(bitmap.width, bitmap.height)
+        val square = Bitmap.createBitmap(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side)
+        Bitmap.createScaledBitmap(square, 512, 512, true)
+      } else {
+        bitmap
+      }
       val compressed = ByteArrayOutputStream()
-      check(bitmap.compress(Bitmap.CompressFormat.JPEG, 88, compressed))
-      if (DemoClient.MAX_MEDIA_BYTES < compressed.size()) {
+      check(output.compress(Bitmap.CompressFormat.JPEG, 88, compressed))
+      val limit = if (avatar) { DemoClient.MAX_AVATAR_BYTES } else { DemoClient.MAX_MEDIA_BYTES }
+      if (limit < compressed.size()) {
         throw MediaTooLarge()
       }
       val jpeg = compressed.toByteArray()
-      return ChatAttachment(jpeg, "image/jpeg", bitmap.width, bitmap.height, preview = decode(jpeg, 256))
+      return ChatAttachment(jpeg, "image/jpeg", output.width, output.height, preview = decode(jpeg, 256))
     }
   }
 }

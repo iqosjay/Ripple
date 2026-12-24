@@ -1,11 +1,12 @@
 # 涟音 Ripple · 开发交接
 
-**更新于 2026-12-24 · 邮箱登录、会话恢复和 Android 加密缓存。** 本轮基于 `dev` 的 MySQL 私聊里程碑 `949a538`，提交前已完成编译复核。用户已将邮箱登录提前，选用腾讯云邮件推送与独立发信子域名。
+**更新于 2026-12-24 · 私聊回执、删除与撤回、个人资料、交互式 CLI 和 R8 Release。** [云端演示服务](HostedDemo.md)已升级，PJX110 已安装新版 Release 并登录 Alice。开发分支为 `dev`，本次发布的源码、测试和部署说明一并归档，安装包和 R8 映射仅保存在本机。
 
-- [邮箱模式](Email.md) 使用独立 MySQL 库，支持首次验证注册、同平台会话替换、重启恢复、刷新与退出。Android 默认显示邮箱登录，Windows CLI 的 `login` 可验证资料并退出。新账号的会话列表为空，好友和真实账号私聊尚未接入。
-- 已在共享主机准备独立服务用户、受限配置目录、腾讯云 SDK、配置工具、独立鉴权库和五张空表。仅完成离线检查，未部署 Rust 服务、开放端口、修改 DNS、开通付费服务或对外发信。原网站、魔塔及其数据库保持不变。
-- [演示账号](Connection.md) 仍可聊天。启用 [MySQL](Database.md#初始化与启动) 可持久化消息、双方副本、同步位置和上传进度。另执行 `0003` 并配置专用密钥可恢复演示 Android 会话。默认内存模式重启仍需重新登录。服务端消息和附件尚未加密落盘，仅限隔离联调。
-- Android 使用 [SQLite 加密缓存](Android.md) 持久化演示私聊和同步游标，只保存附件引用。本轮仅本机测试，未操作手机。千人在线尚未压测，参阅[共享主机试运行建议](Architecture.md#共享主机试运行建议)。
+- [消息与同步](Synchronization.md) 已在双账号演示中实现。长按消息可删除本人服务器副本，发送者还可选双方撤回。按可见消息逐条上报已读，聊天页显示单勾和双勾，会话列表显示未读数。旧客户端不能消费新事件，需同步换新。
+- [Android](Android.md) 和 [Windows CLI](Connection.md) 均可编辑本人昵称、上传或移除头像。CLI 新增会话、联系人、资料、消息操作和媒体收发。真实账号关系和群聊尚未接入。Android 主界面已改为单行 Ripple、断网通知做展开和收起动画，调试密码框已恢复取消按钮。
+- [腾讯云](HostedDemo.md) 独立服务已应用 MySQL 0004、0005，原有 8 条消息保留，原网站、魔塔、共享 MySQL 运行正常。独立邮箱模式仍待邮件服务开通和投递验证。演示数据在服务端未加密落盘，只供受邀测试。
+- 按用户确认清除手机旧 Debug 数据，全新安装工程公开测试签名的 R8 Release。已实测冷启动、云端登录及主列表。未在真机点进会话、发送消息、更改资料或验证删除。未操作电子秤。
+- Android 离线删除任务保存在加密缓存，未提交的已读和资料更新仅在内存中。无可见副本的消息清除正文，已发布的附件仍需另做无引用文件回收。服务端未做千人在线压测。
 
 <details>
 <summary>已有功能与工程约定</summary>
@@ -14,19 +15,19 @@
 - [聊天页](Android.md#聊天输入与附件) 的三点和头像共用资料入口，已支持回车换行、录制图标动画、无边框波纹、按键盘高度切换表情面板。群聊按用户确认的范围只提供群资料界面、类型路由和数据接口。演示环境仍只有私聊。
 - [App](../Client_Android/app/src/main/java/com/roy/android/ripple/App.kt) 统一加载原生库。AndroidX 处理返回，Gradle 生成五种语言配置，备份仅纳入外观偏好。尺寸换算移到 [utils/Dimensions.kt](../Client_Android/app/src/main/java/com/roy/android/ripple/utils/Dimensions.kt)。
 - `ActivityLayout` 使用 `activities`、`Entry.activity`、`currentActivity` 和 `onActivityChanged`，设置类基类改为 `BaseSettingsActivity`。[RippleRoutes](../Client_Android/app/src/main/java/com/roy/android/ripple/RippleRoutes.kt) 统一标识和 ID 解析，15 个常量已补齐对齐的英文注释。`routes` 保留为重建虚拟 Activity 栈的标识序列。已按用户要求将当前调试密码写入 `DebugActivity.kt` 的源码注释，分享源码时可见，运行时仍由 C++ 验证。
-- [服务端模块入口](../Server/README.md) 已按接入、网关、会话、推送、业务、仓库和文件存储分开。Rust 共用 [codec](../Protocol/rust/src/codec.rs) 和 [frame](../Protocol/rust/src/frame.rs)，Android [codec.h](../Client_Android/lib_core/src/main/cpp/transport/codec.h) 与 [codec.cpp](../Client_Android/lib_core/src/main/cpp/transport/codec.cpp) 已抽出。v1 契约未变。
-- [DebugActivity](Android.md#调试入口与会话边界) 已接管服务器设置。Debug 和 Release 均在登录页或侧栏底部的版本号上 1.2 秒内连点 5 次，输入独立的六位调试密码，由 C++ 加盐派生后校验。弹窗自动调起数字键盘，不提供取消按钮，返回键和点击外部均不能取消。切到后台清空输入，回到原入口重新验证。已登录时允许临时编辑 IP 和端口，使用当前 CA 和临时设备 UUID 测试连接，「测试连接」不写配置。「保存」在未登录时立即生效，已登录时保存的新地址会弹出「稍后」「退出」。稍后继续使用当前连接，退出登录后才启用新地址。更换 CA 仍需先退出登录。
+- [服务端模块入口](../Server/README.md) 已按接入、网关、会话、推送、业务、仓库和文件存储分开。Rust 共用 [codec](../Protocol/rust/src/codec.rs) 和 [frame](../Protocol/rust/src/frame.rs)，Android [codec.h](../Client_Android/lib_core/src/main/cpp/transport/codec.h) 与 [codec.cpp](../Client_Android/lib_core/src/main/cpp/transport/codec.cpp) 已抽出。协议版本仍为 v1，能力标记见 [Protocol.md](Protocol.md)。
+- [DebugActivity](Android.md#调试入口与会话边界) 已接管服务器设置。Debug 和 Release 均在登录页或侧栏底部的版本号上 1.2 秒内连点 5 次，输入独立的六位调试密码，由 C++ 加盐派生后校验。弹窗自动调起数字键盘，可点「取消」终止校验并关闭。返回键和点击外部均不关闭弹窗。切到后台清空输入，回到原入口重新验证。已登录时允许临时编辑 IP 和端口，使用当前 CA 和临时设备 UUID 测试连接，「测试连接」不写配置。「保存」在未登录时立即生效，已登录时保存的新地址会弹出「稍后」「退出」。稍后继续使用当前连接，退出登录后才启用新地址。更换 CA 仍需先退出登录。
 - 侧栏头像和聊天栏头像分别打开本人和对方的 [ProfileActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/profile/ProfileActivity.kt)。私聊的头像和三点菜单进入资料页时，最终按用户要求只保留头像双向共享动画，昵称不参与。虚拟页面路径保留用户 ID。演示版使用本地已知资料，正式用户资料接口待接入。
 - [聊天页](Android.md) 的回形针只选图。输入为空时轻点右侧按钮切换语音和圆形视频，按住录制、在线松手发送、左滑取消、上滑锁定，锁定后可停止并预览。语音最长 5 分钟，视频最长 60 秒。圆形是显示效果，MP4 可能包含圆外画面。
 - 侧栏「关于」打开独立 [AboutActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/about/AboutActivity.kt)。聊天页点笑脸可输入 [Telegram 内置静态表情](Emoji.md)。表情包已保留上游许可与出处，公开分发前需核对图像使用权。
-- 演示服务复用 v1 附件接口，支持 64 KiB 分块、续传、逐块鉴权和 SHA-256 校验。单文件上限 16 MiB，两个账号合计最多 128 MiB。圆形视频沿用 `MessageBody.file` 和 `round.mp4`。Android 发送，CLI 通过 `/save 消息号 新文件路径` 保存。旧版不支持视频，请同步更新服务端和两端客户端。详见 [联调步骤](Connection.md)。
+- 演示服务复用 v1 附件接口，支持 64 KiB 分块、续传、逐块鉴权和 SHA-256 校验。单文件上限 16 MiB，两个账号合计最多 128 MiB。圆形视频沿用 `MessageBody.file` 和 `round.mp4`。两端均可发送，CLI 通过 `/save 消息号 新文件路径` 保存。旧版不支持视频，请同步更新服务端和两端客户端。详见 [联调步骤](Connection.md)。
 
 - [lib_core](../Client_Android/lib_core/README.md) 的桥接文件按 `jni_ripple_core`、`jni_demo_client`、`jni_session_controller` 和 `jni_sqlite` 成对命名。DemoClient 新增发送媒体、下载和取消传输接口。所有构建配置和 ABI 共用 `Client_Android/lib_core/src/main/cpp/pb/` 下的 13 对 Protobuf 源文件和头文件，生成文件由 CMake 管理，Git 忽略。
 
 - 侧栏「退出登录」使用原生确认框。取消、返回和点按弹窗外均保留会话，主页返回键行为未变。侧栏和关于页共用 [LicensesActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/about/LicensesActivity.kt)，已加入 Telegram 许可入口。
-- 本机 Rust Release 已更新，使用根目录启动脚本。旧 Windows 压缩包及解压目录未重新打包，不含此次 MySQL 变更。手机已保存源码目录的公开 CA。切换到独立生成 CA 的环境需重新核验并导入。
+- 本机 Rust Release 已更新。使用根目录的新启动脚本或日期为 20261224 的 Windows 压缩包。旧版解压目录及 ZIP 仅作历史留存。
 
-- 消息由已鉴权的长连接推送，缺失时补拉。演示服务端通过 Hello 中的客户端版本 `0.1.1` 识别支持推送的客户端，沿用 v1 协议。Android 原生传输拆为 [事件循环、通道、TLS 连接及 RPC](../Client_Android/lib_core/src/main/cpp/transport/)，原生依赖默认读取 `.local/native-deps/`。
+- 消息由已鉴权的长连接推送，缺失时补拉。演示服务端要求 Hello 声明 `supports_message_events`，客户端版本 `0.1.1` 或 `0.1.2` 开启推送，沿用 v1 协议。Android 原生传输拆为 [事件循环、通道、TLS 连接及 RPC](../Client_Android/lib_core/src/main/cpp/transport/)，原生依赖默认读取 `.local/native-deps/`。
 - Android 使用一个全局 Actionbar、三横菜单、DrawerLayout 和独立 [ThemeActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/theme/)。白色为默认主色。已确认保留会话头像进入和返回聊天页的双向共享动画。日夜切换留在同一个窗口，夜晚铺开、白天收拢，侧栏和主题页均采用 Reader 的 DayNightDrawable，详见 [Android 界面](Android.md)。
 - 已选定 `dist/Ripple-logo-options.png` 的 05 号方案。Android 启动图标采用紫色渐变、白色气泡和浅紫声波，提供普通、自适应和单色版本。应用内白色主题保持不变。
 
@@ -34,11 +35,12 @@
 
 | 本机构建文件 | 用法 |
 | --- | --- |
-| `Client_Android/app/build/outputs/apk/debug/app-debug.apk` | ARM64 Debug，含邮箱入口与 SQLite，本轮未安装 |
-| `Client_Android/app/build/outputs/apk/release/app-release.apk` | ARM64 Release，同一调试入口，使用 Reader 公开测试签名，未安装 |
-| `dist/Ripple-0.1.0-Windows-x64.zip` | 解压到可写目录，先运行 `launch_server.cmd`，再运行两次 `launch_client.cmd`。本机已有解压版 `dist/Windows/`，仅含旧内存演示 |
+| `dist/Ripple-20261224-Android-arm64-release.apk` | 已安装到 PJX110，对应 `Client_Android/app/build/outputs/apk/release/app-release.apk`，本机保留 R8 映射 |
+| `Client_Android/app/build/outputs/apk/debug/app-debug.apk` | ARM64 Debug，签名与 Release 不同，不能直接覆盖 |
+| `dist/Ripple-20261224-Windows-x64.zip` | 已验证解压版本。云端双击 `launch_client_remote.cmd`，本机使用 `launch_server.cmd` 和 `launch_client_local.cmd` |
+| `dist/Ripple-20261224-SHA256SUMS.txt` | 本轮 APK 与 Windows ZIP 的摘要 |
 | `dist/Ripple-0.1.0-Android-deps-Windows-x64.zip` | 旧版依赖包不含 SQLite。解压到 `.local/` 后按 [原生依赖说明](../Client_Android/lib_core/README.md) 补齐并验证摘要 |
-| `dist/SHA256SUMS.txt` | 两个压缩包的 SHA-256 摘要 |
+| `dist/SHA256SUMS.txt` | 旧版压缩包的 SHA-256 摘要 |
 
 ## 新会话从这里开始
 
@@ -59,7 +61,7 @@
 - 扫码或手动添加联系人，接受申请后才能私聊和通话。群聊支持开放加入、申请审核、退出、解散及个人免打扰。仅可读取有效在群期间的消息。
 - 消息包括文本、图片、语音、文件、系统事件和通话记录。Unicode 表情属于文本，@ 提及位置按 UTF-8 字节计。首版通话限一对一，使用 FFmpeg 和 Google WebRTC。
 - 服务器落库算已发送，任一接收设备落库算已送达，实际看到某条消息才算已读。群消息仅作者能查该条消息的已读人数和名单。同步进度不能代替已读回执。
-- 删除仅作用于本账号全部设备，离线端下次联网收敛。已删除内容不得从历史、事件重放或附件入口重新取回。其他用户的合法副本保留。
+- 默认删除本账号全部设备上的副本，作者可额外选择为双方撤回。离线端下次联网收敛。已删除内容不得从历史、事件重放或附件入口重新取回。
 - 传输使用 TCP、TLS 1.3、AES-256-GCM、自研 RPC 与 Protobuf。4 字节大端长度只计算正文。服务端可以处理明文，尚未设计端到端加密。
 
 ## 当前工作区
@@ -67,9 +69,9 @@
 | 方向 | 已经写入 | 仍需实现 |
 | --- | --- | --- |
 | 协议 | [13 份契约](../Protocol/ripple/v1/)，[Frame 与 41 对 RPC](../Protocol/ripple/v1/frame.proto)，[静态检查](../Protocol/tests/check_protocol.py)，[Rust 共享帧和 TLS](../Protocol/rust/src/lib.rs)，Android 与 Rust 已通过 Hello 和 Ping 联调 | 正式业务 RPC 联调 |
-| 服务端 | [Tokio 服务入口](../Server/src/main.rs)、[网关与分派](../Server/src/gateway/gateway.rs)、[双账号演示](../Server/src/demo.rs)、[MySQL 迁移](../Server/migrations/mysql/)、[持久化回归](../tools/check_mysql.py)、[邮箱登录](../Server/src/service/email_auth.rs)、[持久会话](../Server/src/session/durable.rs) | 云端实际投递、真实用户私聊、多端同步、回执、删除与消息和附件存储加密 |
+| 服务端 | [Tokio 服务入口](../Server/src/main.rs)、[网关与分派](../Server/src/gateway/gateway.rs)、[双账号演示](../Server/src/demo.rs)、[MySQL 迁移](../Server/migrations/mysql/)、[持久化回归](../tools/check_mysql.py)、[邮箱登录](../Server/src/service/email_auth.rs)、[持久会话](../Server/src/session/durable.rs) | 云端实际投递、真实用户私聊、无引用媒体回收与服务端存储加密 |
 | Android | `app`、`lib_ktv`、`lib_common`、`lib_core` 四个模块，[调试页](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/debug/DebugActivity.kt)、[C++ 探测](../Client_Android/lib_core/src/main/cpp/transport/probe.cpp)、[静默登录控制器](../Client_Android/lib_core/src/main/cpp/session/session_controller.cpp)、[演示私聊与媒体](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/)、邮箱登录与加密消息缓存 | 真机登录与冷启动验证、真实用户私聊、附件本地持久化 |
-| Windows CLI | [Rust 命令行入口](../Client_Windows/src/main.rs)、[probe](../Client_Windows/src/probe.rs)、[demo](../Client_Windows/src/demo.rs) 支持双账号收发和保存附件，[login](../Client_Windows/src/login.rs) 可核验邮箱登录 | 真实用户聊天、静默恢复、持久化和同步 |
+| Windows CLI | [Rust 命令行入口](../Client_Windows/src/main.rs)、[probe](../Client_Windows/src/probe.rs)、[demo](../Client_Windows/src/demo.rs) 支持会话和联系人导航、个人资料、删除、回执、收发和保存附件，[login](../Client_Windows/src/login.rs) 可核验邮箱登录 | 真实用户聊天、静默恢复、持久化和同步 |
 
 ### 开发时查哪里
 
@@ -81,11 +83,38 @@
 
 ## 建议的下一个可验收步骤
 
-1. 按[邮件接入步骤](Email.md)完成腾讯云发信域名验证、发件地址和模板审核。凭据由管理员通过服务器交互工具录入。获得明确授权后再部署服务和验证真实投递。
-2. 在指定 USB 手机上验证邮箱登录、Keystore、冷启动恢复、断网重试与切换账号。复测调试页地址生效时机以及录制、取消、预览和续传。禁止操作公司电子秤。
-3. 接入好友关系与真实账号私聊，验证多设备离线补拉、逐条跳读、本账号删除及存储加密。群组、附件容量扩展及通话仍待开发。
+1. 下次真机联合验收优先对照 Windows Bob 验证已读、未读、删除、撤回、头像和昵称，确认后再操作测试数据。检查主界面单行标题、搜索返回、断网和快速重连时的列表位移，覆盖多行提示和切页场景。复测调试弹窗。核对空输入、输入一半、校验中点击「取消」以及取消后切入后台再恢复，均不应进入调试页或自动重弹。
+2. 按[邮件接入步骤](Email.md)完成腾讯云发信域名验证、发件地址和模板审核。凭据由管理员通过服务器交互工具录入。获得明确授权后再部署服务和验证真实投递。
+3. 在指定 USB 手机上验证邮箱登录、Keystore、冷启动恢复、断网重试与切换账号。复测调试页地址生效时机以及录制、取消、预览和续传。禁止操作公司电子秤。
+4. 接入好友关系与真实账号私聊，验证多设备离线补拉、逐条跳读、本账号删除及存储加密。群组、附件容量扩展及通话仍待开发。
 
 ## 检查记录
+
+### 12 月 24 日 消息事件、资料与 R8 发布
+
+- 重新部署专用服务后，远程启动器的 TLS、Hello、Ping 以及消息事件和资料能力均通过。PJX110 上安装包 SHA-256 与本机一致，系统标志不含 DEBUGGABLE 或 TEST_ONLY，真实登录后可见对方会话。独立 Windows 包解压后已验证本地双账号联调和公网探测。
+- Android Debug 单元测试 62 项、主机 C++ 3 项全通过。Release 经 R8 混淆 269 个应用类，检查 57 对 JNI 方法与导出、4 个构造函数、签名 v2、16 KiB 对齐、表情包和 CA。APK 对应映射单独归档于 `.local/r8/3369f40fa0d5727a/mapping.txt`。
+- Windows Rust Release 工作区 59 项测试、Linux 服务端 37 项测试、Clippy 和格式检查通过。协议检查通过。Windows 伪终端验证会话切换、逐条已读、上传头像、改昵称、发图、撤回和单方删除保留对方副本。另有图片、音频、视频传输测试，未验证音视频解码。
+- 隔离 MySQL 8.4 验证重启恢复、4 个并发写入端新增 4100 条消息及 68 次重试、回执、撤回、附件与头像鉴权、资料更新去重。使用云端同等权限另跑一遍会话及变更验证通过。本地模拟邮箱登录、替换会话通过。未发送真实邮件。
+
+### 12 月 24 日 主界面标题及网络提示
+
+- 静态核对五套语言资源、聊天文案参数、主界面和预览标题，以及两个 VirtualActivity 停止时结束动画的路径。旧副标题资源和引用已移除。后续构建已通过，未验证真机动画。
+
+### 12 月 24 日 CLI 启动入口
+
+- 使用现有 Windows Release 程序运行 `tools/check_demo.py`，本地服务端与客户端启动、探测、验证码重试、双账号登录、双向 Unicode 收发和退出通过。同步更新附件测试脚本的入口名。
+- 远程脚本在本地地址、端口和 CA 变量冲突时仍通过公网 TLS、Hello、Ping。已验证交互选 Bob、参数指定 Alice、等待管理员接收、无效账号拒绝和缺少 CA 拒绝。单独复制到含空格的临时目录时，使用 `tools/demo_ca.crt` 也通过远程探测。本次未申请远程验证码、未重新编译、未操作手机。
+
+### 12 月 24 日 公网直连与密码框调整
+
+- 放行后 Windows CLI 使用内置同源 CA 直连验证 TLS 1.3、Hello 和 Ping。单次连接 47 ms、Ping 4.03 ms。手机 Alice 和 Windows Bob 使用一次性验证码登录，手机界面确认收到 Windows 发出的测试消息。手机输入法转换了模拟按键，未按原样验证指定英文回包。CLI 再次登录确认双方各一条消息，双方各有两份消息副本，未核实反向实时延迟。
+- [DebugAccess](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/debug/DebugAccess.kt) 使用系统本地化取消文案，沿用宿主请求取消和清理逻辑。静态核对了入口、外部点击、验证任务与失效回调。未编译本次弹窗改动。
+
+### 12 月 24 日 Linux 部署与 Android 全新安装
+
+- Linux x86-64 Release 在本机 WSL 构建，29 项服务端测试和 Clippy 通过。校验上传文件摘要与 systemd 单元，核实独立账户、表授权和运行目录权限。服务器回环验证无接收者拒绝、交互式终端取码、登录、同步、重启恢复、退出和拒绝旧凭证。未发送真实消息。测试结束后会话和消息表均为空。
+- Android ARM64 Debug 与 Release 构建通过，51 项 JVM 测试通过，Lint 为 0 错误、25 个警告。签名、16 KiB 对齐、50 个 JNI 导出、五种语言和包内 CA 均已核对。PJX110 确认全新安装、冷启动和预设地址。未操作其他设备。
 
 ### 12 月 24 日 邮箱与会话恢复
 
@@ -111,7 +140,7 @@
 
 ARM64 Debug 和 Release 编译成功，21 项 JVM 测试通过，含 7 项连点回归测试。两个 APK 的 v2 签名、16 KiB 对齐和 29 个 JNI 导出检查通过。已保留数据覆盖安装 Debug 到 USB 手机 PJX110，冷启动 442 ms，进入会话列表。Debug Lint 为 0 错误、25 个警告。五套语言资源键、占位符和文档链接检查通过。Release 未安装。
 
-PJX110 实测侧栏连点 4 次、超时后再点 1 次不触发，快速连点 5 次弹出密码框和键盘。无取消按钮，返回键可收起键盘，再次返回和点击外部都不会关闭弹窗。已核对不足六位禁用验证、错误重试自动弹键盘、切后台清空输入、正确密码进入调试页。密码输入中让应用退到后台，结束后台进程后恢复原任务，已确认新进程重新弹出空密码框和数字键盘，必须重新验证。测试结束已回到原账号的会话列表。
+PJX110 实测侧栏连点 4 次、超时后再点 1 次不触发，快速连点 5 次弹出密码框和键盘。当时版本无取消按钮，返回键可收起键盘，再次返回和点击外部都不会关闭弹窗。已核对不足六位禁用验证、错误重试自动弹键盘、切后台清空输入、正确密码进入调试页。密码输入中让应用退到后台，结束后台进程后恢复原任务，已确认新进程重新弹出空密码框和数字键盘，必须重新验证。测试结束已回到原账号的会话列表。
 
 已登录状态下直接点按手机数字键盘输入 IPv4（含三个点号），「下一项」切到端口。通过临时 USB 端口转发访问本机回环地址上的非演示 TLS 服务，先验证连接成功，再关闭服务验证网络错误。两次测试后连接配置文件的摘要均与原值相同，重新进入调试页恢复原地址和端口。临时服务和转发均已移除。该机通过 ADB 模拟普通句点时会漏点，自动化复测可使用数字小键盘的点号键。
 

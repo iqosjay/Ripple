@@ -1,4 +1,5 @@
 use crate::{
+    repository::message_repository::Positions,
     service::conversation_service::PrivateChat,
     session::{Identity, SessionManager},
 };
@@ -10,8 +11,10 @@ pub(crate) struct Subscription {
     cursor: usize,
 }
 
-pub(crate) fn publish(sessions: &SessionManager, chat: &PrivateChat, latest: usize) {
-    sessions.notify(&chat.members, latest);
+pub(crate) fn publish(sessions: &SessionManager, chat: &PrivateChat, positions: Positions) {
+    for (member, latest) in chat.members.into_iter().zip(positions) {
+        sessions.notify(&[member], latest);
+    }
 }
 
 impl Subscription {

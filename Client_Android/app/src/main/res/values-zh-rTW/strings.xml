@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <string name="server_ca_bundled">預設伺服器內建 CA 的 SHA-256 指紋\n%1$s</string>
   <string name="app_name">漣音</string>
   <string name="back">返回</string>
   <string name="language_title">語言</string>
@@ -50,7 +51,7 @@
   <string name="help_group_question">我可以查看哪些群組聊天記錄？</string>
   <string name="help_group_answer">你可以查看加入群組期間的訊息。加入前的訊息，以及退出後到重新加入之間的訊息都無法查看。將群組設為靜音只會關閉你自己的通知，新訊息仍會計入未讀數。</string>
   <string name="help_delete_question">刪除訊息後還能還原嗎？</string>
-  <string name="help_delete_answer">無法還原。永久刪除訊息後，伺服器和你帳號下的所有裝置都會移除你的這份記錄。離線裝置會在下次同步時移除。重新登入也無法還原，你也不能再透過這則訊息下載附件。其他人的訊息副本不受影響。</string>
+  <string name="help_delete_answer">無法還原。永久刪除訊息後，伺服器和你帳號下的所有裝置都會移除你的這份記錄。離線裝置會在下次同步時移除。重新登入也無法還原，你也不能再透過這則訊息下載附件。預設保留對方的副本。刪除自己傳送的私訊時，可以勾選同時為對方刪除。無法一併清除對方已儲存的副本或螢幕截圖。</string>
   <string name="help_privacy_question">我的訊息儲存在哪裡？</string>
   <string name="help_privacy_answer">為了支援跨裝置同步，伺服器會持續儲存訊息、媒體、檔案和已讀回條，這些資料不會自動到期。訊息在傳輸時會加密，但目前未採用端對端加密，伺服器可以讀取訊息內容。</string>
 </resources>

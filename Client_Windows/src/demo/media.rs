@@ -70,17 +70,77 @@ impl<W: AsyncWrite + Unpin> Client<W> {
             })
             .filter(|(_, path)| !path.is_empty())
         else {
-            eprintln!("Usage: /save <message-id> <new-file-path>");
+            self.chat
+                .inform("Usage: /save <message-id> <new-file-path>");
             return Ok(());
         };
-        let Some(file) = self.attachments.get(&id).cloned() else {
-            eprintln!("No attachment with that message ID.");
+        let Some(file) = self
+            .chat
+            .entries
+            .get(&id)
+            .and_then(|entry| entry.file.clone())
+        else {
+            self.chat.inform("No attachment with that message ID.");
             return Ok(());
         };
         let key = pb::MessageKey {
             conversation_id: CHAT_ID,
             message_id: id,
         };
+        if let Some(bytes) = self.download(&file, Source::Message(key)).await? {
+            if self.chat.entries.contains_key(&id) {
+                self.write_download(path, bytes, &format!("attachment #{id}"))
+                    .await?;
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) async fn photo(&mut self, arg: &str) -> io::Result<()> {
+        let Some((who, path)) = arg
+            .split_once(' ')
+            .filter(|(who, _)| matches!(*who, "me" | "peer"))
+        else {
+            self.chat.inform("/photo me|peer PATH");
+            return Ok(());
+        };
+        self.refresh_profiles().await?;
+        let index = if who == "me" {
+            self.chat.me
+        } else {
+            1 - self.chat.me
+        };
+        let profile = &self.chat.profiles[index];
+        let Some(file) = profile.avatar.clone() else {
+            self.chat.inform("暂未设置头像");
+            return Ok(());
+        };
+        if let Some(bytes) = self
+            .download(&file, Source::UserId(profile.user_id))
+            .await?
+        {
+            self.write_download(path, bytes, "avatar").await?;
+        }
+        Ok(())
+    }
+
+    async fn write_download(&mut self, path: &str, bytes: Vec<u8>, label: &str) -> io::Result<()> {
+        let path = path.trim().trim_matches('"').to_owned();
+        let length = bytes.len();
+        match tokio::task::spawn_blocking(move || write_new(Path::new(&path), &bytes)).await? {
+            Ok(()) => self.chat.inform(format!("Saved {label} ({length} bytes).")),
+            Err(error) => self
+                .chat
+                .inform(format!("Could not create the new file: {error}")),
+        }
+        Ok(())
+    }
+
+    pub(super) async fn download(
+        &mut self,
+        file: &pb::FileInfo,
+        source: Source,
+    ) -> io::Result<Option<Vec<u8>>> {
         let mut bytes = Vec::with_capacity(file.size_bytes as usize);
         while (bytes.len() as u64) < file.size_bytes {
             let offset = bytes.len() as u64;
@@ -89,7 +149,7 @@ impl<W: AsyncWrite + Unpin> Client<W> {
                 file_id: file.file_id.clone(),
                 offset,
                 length,
-                source: Some(Source::Message(key)),
+                source: Some(source),
             };
             let chunk = match self
                 .call(Method::DownloadChunk, Request::DownloadChunk(request))
@@ -97,11 +157,11 @@ impl<W: AsyncWrite + Unpin> Client<W> {
             {
                 Response::DownloadChunk(chunk) => chunk,
                 Response::Error(error) => {
-                    eprintln!(
+                    self.chat.inform(format!(
                         "Could not download attachment: {}",
                         error.code().as_str_name()
-                    );
-                    return Ok(());
+                    ));
+                    return Ok(None);
                 }
                 _ => return Err(unexpected()),
             };
@@ -114,14 +174,10 @@ impl<W: AsyncWrite + Unpin> Client<W> {
             bytes.extend_from_slice(&chunk.data);
         }
         if digest::digest(&digest::SHA256, &bytes).as_ref() != file.sha256 {
-            eprintln!("The attachment failed SHA-256 verification. No file was created.");
-            return Ok(());
+            self.chat
+                .inform("The attachment failed SHA-256 verification. No file was created.");
+            return Ok(None);
         }
-        let path = path.to_owned();
-        match tokio::task::spawn_blocking(move || write_new(Path::new(&path), &bytes)).await? {
-            Ok(()) => println!("Saved attachment #{id} ({} bytes).", file.size_bytes),
-            Err(error) => eprintln!("Could not create the new file: {error}"),
-        }
-        Ok(())
+        Ok(Some(bytes))
     }
 }

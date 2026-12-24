@@ -29,6 +29,16 @@ v1 Ping 示例，版本 1，请求号 1，类型 4，方法为 0，Ping 为空�
 - EVENT 为服务端推送，`request_id=0`。PING 与 PONG 共用同一个非零请求号。三者方法号均为 0。可补发的账号事件走 SyncEvent，设备会话失效与通话信令独立推送。
 - [错误码](../Protocol/ripple/v1/error.proto) 是机器可读的稳定值。只有可重试错误或连接中断可自动重试，遵守 `retry_after_ms`。客户端将错误码映射至本地化文案。业务权限不足不能触发清空登录态。
 
+### 演示聊天能力协商
+
+| 字段 | 编号 | 含义 |
+| --- | --- | --- |
+| `HelloRequest.supports_message_events` | 4 | 客户端会分别处理账号序号和消息号，能消费回执、删除与占位事件。 |
+| `HelloResponse.supports_message_events` | 5 | 服务端支持逐条回执和服务器副本删除。 |
+| `HelloResponse.supports_profiles` | 6 | 服务端支持演示资料查询、昵称与头像更新。 |
+
+以上均为 proto3 布尔字段，缺省为假。新版演示服务在登录前拒绝未声明消息事件能力的客户端，返回 `UNSUPPORTED_VERSION` 后断开，避免旧端跳过删除事件。能力协商成功后，客户端版本 `0.1.1` 和 `0.1.2` 可以接收实时推送，其他版本使用 `GetUpdates`。连接旧服务器时，缺失的能力应视为不可用。仅握手模式和正式邮箱入口不开放演示聊天功能。
+
 ## RPC 目录
 
 | 方法号 | 契约 | 功能 |
@@ -38,20 +48,28 @@ v1 Ping 示例，版本 1，请求号 1，类型 4，方法为 0，Ping 为空�
 | 30–33 | [contact](../Protocol/ripple/v1/contact.proto) | 联系人及申请列表、申请、同意或拒绝、移除 |
 | 40–48 | [group](../Protocol/ripple/v1/group.proto) | 创建、资料、群列表、成员、加入、申请列表、审核、退出、解散 |
 | 50–51 | [conversation](../Protocol/ripple/v1/conversation.proto) | 会话列表、个人免打扰 |
-| 60–62 | [message](../Protocol/ripple/v1/message.proto) | 发送、分页历史、本人删除 |
+| 60–62 | [message](../Protocol/ripple/v1/message.proto) | 发送、分页历史、本人删除或作者撤回 |
 | 70–72 | [receipt](../Protocol/ripple/v1/receipt.proto) | 批量送达、批量已读、作者查询已读名单 |
 | 80–85 | [transfer](../Protocol/ripple/v1/transfer.proto) | 初始化、上传块、查询偏移、完成、取消、下载块 |
 | 90–91 | [sync](../Protocol/ripple/v1/sync.proto) | 快照边界、增量事件 |
 | 100–102 | [call](../Protocol/ripple/v1/call.proto) | 发起通话、改变通话状态、交换信令 |
 
+### 私聊和资料字段
+
+目录列出全部协议，具体可用范围见[服务端说明](../Server/README.md)。当前演示私聊使用 `GetUpdates` 重放历史，未实现 `BeginSnapshot` 和 `GetHistory`。
+
+- 同步事件使用 `SyncEvent.sync_seq` 作为账号序号，`message`、`receipt`、`deleted`、`suppressed` 分别占字段 10、11、12、17。每个事件都占一个序号。消息所含 `MessageKey.message_id` 只在所在会话内排序。[补拉](Synchronization.md)以 `through_seq` 返回本页最后覆盖的连续序号。
+- `ChatMessage.my_receipt` 供接收者使用，`ChatMessage.author_summary` 供作者使用。逐条回执及未读计数见[消息说明](Message.md#回执)。删除时 `DeleteMessagesRequest.for_everyone` 占字段 4，默认为假。设为真时只允许作者撤回自己的消息。
+- `User.avatar_file_id` 保留字段 3。`User.avatar` 在字段 5 返回当前头像的 `FileInfo`，支持下载后校验大小和摘要。上传用途为 `USER_AVATAR`，下载来源为 `DownloadChunkRequest.user_id`。更新时 `UpdateProfileRequest.avatar_file_id` 省略表示保留，空字节串表示移除。
+
 ### 约定与限制
 
 - 时间戳统一为 UTC Unix 毫秒。业务 UUID 为 16 字节网络顺序 UUIDv4。账号、用户、群 ID 与业务序号取正值，0 用于未指定值或起始游标。
-- `operation_id` 在同一账号内标识一次写操作，服务端核对方法与规范化业务参数。相同操作返回原结果，不同参数拒绝。鉴权前以挑战或当前设备为作用域。不能直接以任意 Protobuf 重编码的字节判定业务相同。
+- `operation_id` 在同一账号和方法内标识一次写操作。重试复用原操作 ID 与全部参数，包括删除列表的顺序。相同请求不得重复执行，复用操作 ID 改变参数将被拒绝。删除重试返回原确认。资料更新重试返回当前公开资料，避免旧响应覆盖新头像。鉴权前以挑战或当前设备为作用域。
 - `PageRequest.limit` 与 `GetUpdatesRequest.limit` 缺省 50，最多 256。服务端按完整帧大小提前截页，返回实际进度。单个事件必须能放入一页。v1 保守限制单个序列化消息体不超过 256 KiB，文件内容走分块通道。
 - 心跳默认 30 秒，90 秒无对端有效响应重连。连接超时 10 秒，普通 RPC 15 秒。断线重连使用带随机抖动的 1 至 60 秒指数退避，成功后重置。超时不表示业务一定未提交。
 - 发布后不得更改编号的语义。废弃字段与枚举值保留原编号和名称，新增字段应允许旧端忽略。破坏兼容的改动新建主版本。
 
 ## 无编译检查
 
-在项目根目录运行 `py -3 -B Protocol/tests/check_protocol.py` 或 `python3 -B Protocol/tests/check_protocol.py`。脚本检查当前平面 proto3 子集的类型、导入、编号、RPC 映射、Rust 分派表和示例。Protobuf 编译、两端互通和网络测试需单独验证。参阅 [连接联调](Connection.md)。
+在项目根目录运行 `py -3 -B Protocol/tests/check_protocol.py` 或 `python3 -B Protocol/tests/check_protocol.py`。脚本检查当前平面 proto3 子集的类型、导入、编号、RPC 映射、Rust 分派表、握手能力、回执、删除范围、头像引用与示例。Protobuf 编译、两端互通和网络测试需单独验证。参阅 [连接联调](Connection.md)。

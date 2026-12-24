@@ -46,6 +46,7 @@ pub async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(stream: &mut S) -> io::
         }),
         // Opt into interleaved demo SyncEvents only on clients equipped to consume them.
         client_version: "0.1.1".into(),
+        supports_message_events: true,
     };
     let request = pb::Frame {
         version: VERSION,

@@ -57,8 +57,9 @@ class Sender:
         with socket.create_connection(("127.0.0.1", self.port), timeout=10) as sock:
             with self.tls.wrap_socket(sock, server_hostname="127.0.0.1") as secure:
                 self.connection = secure.makefile("rwb")
-        self.call("hello", supported_versions=[1], client_version="0.1.1",
-                  device={"device_id": self.device, "platform": "PLATFORM_ANDROID"})
+        self.hello = self.call("hello", supported_versions=[1], client_version="0.1.1",
+                               supports_message_events=True,
+                               device={"device_id": self.device, "platform": "PLATFORM_ANDROID"})
 
     def read_packet(self):
         size, = struct.unpack(">I", self.connection.read(4))
@@ -91,8 +92,8 @@ class Sender:
             assert packet.response.HasField(method), (method, packet.response.error.code)
             return getattr(packet.response, method)
 
-    def upload(self, name, mime, data):
-        declaration = dict(operation_id=uuid.uuid4().bytes, purpose="FILE_PURPOSE_CHAT",
+    def upload(self, name, mime, data, purpose="FILE_PURPOSE_CHAT"):
+        declaration = dict(operation_id=uuid.uuid4().bytes, purpose=purpose,
                            name=name, mime_type=mime, size_bytes=len(data), sha256=hashlib.sha256(data).digest())
         started = self.call("begin_upload", **declaration)
         assert started.next_offset == 0 and started.chunk_bytes == CHUNK
@@ -105,10 +106,10 @@ class Sender:
                 self.connect()
                 self.call("resume_session", access_token=self.access)
                 retry = self.call("begin_upload", **declaration)
-                assert retry.upload_id == started.upload_id and retry.next_offset == CHUNK
+                assert retry.upload_id == started.upload_id and retry.next_offset == min(CHUNK, len(data))
                 status = self.call("get_upload", **ref)
                 replay = self.call("upload_chunk", **part)
-                assert status.next_offset == CHUNK and replay == ack
+                assert status.next_offset == min(CHUNK, len(data)) and replay == ack
         info = self.call("finish_upload", **ref).file
         assert info.name == name and info.mime_type == mime
         assert info.sha256 == declaration["sha256"] and info.size_bytes == len(data)
@@ -211,7 +212,7 @@ def main():
         directory = Path(temp)
         frames = bindings(directory)
         (directory / "tools").mkdir()
-        for file in ("launch_server.cmd", "launch_client.cmd", "tools/launch_demo.ps1"):
+        for file in ("launch_server.cmd", "launch_client_local.cmd", "tools/launch_demo.ps1"):
             shutil.copyfile(ROOT / file, directory / file)
         for file in ("ripple-server.exe", "ripple-cli.exe"):
             shutil.copyfile(ROOT / "target/release" / file, directory / file)
@@ -231,7 +232,7 @@ def main():
             code = server.wait_for(rb"Alice verification code: (\d{6})").group(1).decode()
             sender.access = sender.call("login", challenge_id=challenge.challenge_id,
                                         operation_id=uuid.uuid4().bytes, code=code).session.access_token
-            cli = check_demo.Console("launch_client.cmd", "Bob", env=env)
+            cli = check_demo.Console("launch_client_local.cmd", "Bob", env=env)
             cli.send(server.wait_for(rb"Bob verification code: (\d{6})").group(1))
             cli.wait_for(b"Logged in as Bob")
             exercise(sender, cli, directory, args)

@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import android.util.Base64
+import com.roy.android.ripple.R
 import com.roy.android.ripple.core.RippleCore
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
@@ -13,7 +14,15 @@ import java.security.cert.X509Certificate
 import java.util.Locale
 import java.util.UUID
 
-internal data class ServerSettings(val ip: String = "", val port: String = "7443", val fingerprint: String? = null, val pending: Boolean = false)
+internal data class ServerSettings(
+  val ip: String = "",
+  val port: String = DemoServer.PORT.toString(),
+  val importedFingerprint: String? = null,
+  val pending: Boolean = false,
+  val bundledFingerprint: String? = null
+) {
+  val fingerprint: String? get() = DemoServer.trustedCA(ip.trim(), port.toIntOrNull(), importedFingerprint) { bundledFingerprint }
+}
 
 internal class Endpoint(val ip: String, val port: Int, val ca: ByteArray, val device: ByteArray)
 
@@ -31,8 +40,16 @@ internal class ServerStore(private val context: Context) {
   private val addresses by lazy {
     ServerAddresses(preferences) { Base64.encodeToString(newDevice(), Base64.NO_WRAP) }
   }
+  private val bundledCA by lazy {
+    context.resources.openRawResource(R.raw.demo_ca).bufferedReader(Charsets.US_ASCII).use { it.readText().trim() }
+  }
 
-  fun load(): ServerSettings = addresses.load(preferences.getString(PREF_CA, null)?.let(::fingerprint))
+  private fun trustedCA(ip: String, port: Int) = DemoServer.trustedCA(ip, port, preferences.getString(PREF_CA, null)) { bundledCA }
+
+  fun load(): ServerSettings {
+    val imported = preferences.getString(PREF_CA, null)?.let(::fingerprint)
+    return addresses.load(imported).copy(bundledFingerprint = fingerprint(bundledCA))
+  }
 
   private fun fingerprint(pem: String): String {
     // Accept a single public CA certificate, never a bundle that could also include a private key.
@@ -72,8 +89,8 @@ internal class ServerStore(private val context: Context) {
   }
 
   fun endpoint(): Endpoint? {
-    val pem = preferences.getString(PREF_CA, null) ?: return null
     val active = addresses.active() ?: return null
+    val pem = trustedCA(active.ip, active.port) ?: return null
     return Endpoint(active.ip, active.port, pem.toByteArray(Charsets.US_ASCII), Base64.decode(active.device, Base64.NO_WRAP))
   }
 
@@ -82,12 +99,15 @@ internal class ServerStore(private val context: Context) {
   }
 
   fun probe(ip: String, port: Int): Int {
-    val pem = checkNotNull(preferences.getString(PREF_CA, null))
+    val pem = trustedCA(ip, port) ?: return RippleCore.INVALID_INPUT
     // A temporary target must never receive the signed-in device identifier.
     return RippleCore.probe(ip, port, pem.toByteArray(Charsets.US_ASCII), newDevice())
   }
 
-  fun saveAddress(ip: String, port: Int, signedIn: Boolean): Boolean = addresses.saveAddress(ip, port, signedIn)
+  fun saveAddress(ip: String, port: Int, signedIn: Boolean): Boolean {
+    checkNotNull(trustedCA(ip, port))
+    return addresses.saveAddress(ip, port, signedIn)
+  }
 
   fun activatePending() = addresses.activatePending()
 }

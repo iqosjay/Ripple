@@ -13,3 +13,9 @@ tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "time", "
 tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs"] }
 uuid = { version = "1", features = ["v4"] }
 rpassword = "7"
+crossterm = { version = "0.29", default-features = false, features = ["events", "windows", "bracketed-paste"] }
+unicode-width = "0.2"
+unicode-segmentation = "1"
+time = { version = "0.3", features = ["local-offset"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+lofty = { version = "0.22", default-features = false }

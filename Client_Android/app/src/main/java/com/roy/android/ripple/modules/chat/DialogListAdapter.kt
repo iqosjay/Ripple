@@ -1,6 +1,7 @@
 package com.roy.android.ripple.modules.chat
 
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.text.format.DateFormat
 import android.text.format.DateUtils
@@ -16,12 +17,14 @@ import androidx.recyclerview.widget.RecyclerView
 import com.roy.android.ripple.R
 import com.roy.android.ripple.common.BaseListAdapter
 import com.roy.android.ripple.modules.chat.emoji.EmojiText
+import com.roy.android.ripple.modules.profile.UserProfile
+import com.roy.android.ripple.modules.theme.RipplePalette
 import com.roy.android.ripple.modules.theme.palette
 import com.roy.android.ripple.utils.dp
 import com.roy.android.ripple.widgets.AvatarView
 import java.util.Date
 
-internal data class DialogSummary(val userId: Int, val peerId: Int, val last: ChatMessage?, val draft: String)
+internal data class DialogSummary(val userId: Int, val peerId: Int, val last: ChatMessage?, val draft: String, val unread: Int, val profile: UserProfile?)
 
 internal class DialogListAdapter(private val openChat: () -> Unit) :
   BaseListAdapter<DialogSummary, DialogListAdapter.Holder>({ it.userId }) {
@@ -31,7 +34,8 @@ internal class DialogListAdapter(private val openChat: () -> Unit) :
     val avatar: AvatarView,
     val name: TextView,
     val time: TextView,
-    val summary: TextView
+    val summary: TextView,
+    val badge: TextView
   ) : RecyclerView.ViewHolder(root)
 
   override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
@@ -58,11 +62,32 @@ internal class DialogListAdapter(private val openChat: () -> Unit) :
       this.maxLines = 1
       this.ellipsize = TextUtils.TruncateAt.END
     }
+    val badge = TextView(context).apply {
+      val fill = context.palette().actionIcon
+      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Caption)
+      this.setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+      this.setTextColor(RipplePalette.onSwatch(fill))
+      this.gravity = Gravity.CENTER
+      this.minWidth = context.dp(22)
+      this.minHeight = context.dp(22)
+      this.setPadding(context.dp(6), 0, context.dp(6), 0)
+      this.background = GradientDrawable().apply {
+        this.setColor(fill)
+        this.cornerRadius = context.dp(24).toFloat()
+      }
+    }
+    val preview = LinearLayout(context).apply {
+      this.gravity = Gravity.CENTER_VERTICAL
+      this.addView(summary, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+      this.addView(badge, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
+        this.marginStart = context.dp(8)
+      })
+    }
     val details = LinearLayout(context).apply {
       this.orientation = LinearLayout.VERTICAL
       this.setPaddingRelative(context.dp(16), 0, 0, 0)
       this.addView(header, MATCH_PARENT, WRAP_CONTENT)
-      this.addView(summary, MATCH_PARENT, WRAP_CONTENT)
+      this.addView(preview, MATCH_PARENT, WRAP_CONTENT)
     }
     val root = LinearLayout(context).apply {
       this.layoutParams = RecyclerView.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
@@ -75,7 +100,7 @@ internal class DialogListAdapter(private val openChat: () -> Unit) :
       this.addView(details, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
       this.setOnClickListener { openChat() }
     }
-    return Holder(root, avatar, name, time, summary)
+    return Holder(root, avatar, name, time, summary, badge)
   }
 
   override fun onViewRecycled(holder: Holder) = EmojiText.release(holder.summary)
@@ -83,10 +108,10 @@ internal class DialogListAdapter(private val openChat: () -> Unit) :
   override fun onBindViewHolder(holder: Holder, position: Int) {
     val row = getItem(position)
     val context = holder.itemView.context
-    val peer = context.getString(demoName(row.peerId))
+    val peer = row.profile?.name ?: context.getString(demoName(row.peerId))
     val last = row.last
     holder.run {
-      avatar.bind(row.peerId, peer)
+      avatar.bind(row.peerId, peer, row.profile?.photo)
       name.text = peer
       time.isVisible = null != last
       if (null != last) {
@@ -99,7 +124,12 @@ internal class DialogListAdapter(private val openChat: () -> Unit) :
       }
       val colors = context.palette()
       name.setTextColor(colors.text)
-      time.setTextColor(colors.muted)
+      time.setTextColor(if (0 < row.unread) { colors.actionText } else { colors.muted })
+      badge.let {
+        it.isVisible = 0 < row.unread
+        it.text = if (99 < row.unread) { context.getString(R.string.chat_unread_limit) } else { row.unread.toString() }
+        it.contentDescription = context.resources.getQuantityString(R.plurals.chat_unread, row.unread, row.unread)
+      }
       summary.let {
         it.setTextColor(colors.muted)
         val text = when {

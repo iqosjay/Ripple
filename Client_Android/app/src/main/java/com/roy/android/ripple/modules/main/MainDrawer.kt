@@ -19,6 +19,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.roy.android.ripple.R
 import com.roy.android.ripple.modules.debug.DebugVersion
+import com.roy.android.ripple.modules.profile.UserProfile
 import com.roy.android.ripple.modules.theme.palette
 import com.roy.android.ripple.modules.theme.toggleMode
 import com.roy.android.ripple.utils.dp
@@ -92,14 +93,18 @@ internal class MainDrawer(
     this.setBackgroundColor(colors.surface)
   }
 
-  fun bind(userId: Int) {
+  fun updateProfile(profile: UserProfile?) {
+    (menu.adapter as? MainDrawerAdapter)?.updateProfile(profile)
+  }
+
+  fun bind(userId: Int, profile: UserProfile?) {
     val active = userId.coerceAtLeast(0)
     if (account == active) {
       return
     }
     dismissDialogs()
     account = active
-    menu.adapter = if (0 == active) { null } else { MainDrawerAdapter(active, colors, ::showProfile, ::select) }
+    menu.adapter = if (0 == active) { null } else { MainDrawerAdapter(active, colors, ::showProfile, ::select, profile) }
     updateLock()
   }
 

@@ -73,11 +73,14 @@ class LocalServer(check_demo.Console):
 def login(server, name, frames, directory):
     with closing(Sender(frames, directory, server.port)) as client:
         client.connect()
+        assert client.hello.supports_message_events and client.hello.supports_profiles
         challenge = client.call("send_email_code", email=f"{name.lower()}@example.test",
                                 operation_id=uuid.uuid4().bytes)
         code = server.wait_for(name.encode() + rb" verification code: (\d{6})").group(1).decode()
-        client.access = client.call("login", challenge_id=challenge.challenge_id,
-                                    operation_id=uuid.uuid4().bytes, code=code).session.access_token
+        session = client.call("login", challenge_id=challenge.challenge_id,
+                              operation_id=uuid.uuid4().bytes, code=code).session
+        client.access = session.access_token
+        client.user_id = session.account.profile.user_id
         yield client
 
 
@@ -110,13 +113,24 @@ def expect_error(client, method, expected_code, **fields):
     raise AssertionError(f"{method} succeeded despite an expected rejection")
 
 
+def projected(client, message):
+    row = type(message)()
+    row.CopyFrom(message)
+    if row.sender_id == client.user_id:
+        row.author_summary.recipients = 1
+    else:
+        row.my_receipt.key.CopyFrom(row.key)
+        row.my_receipt.user_id = client.user_id
+    return row
+
+
 def check_history(client, expected):
     # The two-account demo exposes its history through GetUpdates.
     for seq, message in enumerate(expected, start=1):
         page = client.call("get_updates", after_seq=seq - 1, limit=1)
-        assert page.through_seq == len(expected) and page.has_more == (seq < len(expected))
+        assert page.through_seq == seq and page.has_more == (seq < len(expected))
         assert len(page.events) == 1 and page.events[0].sync_seq == seq
-        assert page.events[0].message == message
+        assert page.events[0].message == projected(client, message)
     tail = client.call("get_updates", after_seq=len(expected), limit=1)
     assert not tail.events and not tail.has_more and tail.through_seq == len(expected)
 
@@ -172,15 +186,130 @@ def bulk_recovery(running, frames, directory, history):
         seen = 0
         while True:
             page = bob.call("get_updates", after_seq=seen, limit=128)
-            assert page.through_seq == len(committed) and 0 < len(page.events) <= 128
+            assert 0 < len(page.events) <= 128 and page.through_seq == seen + len(page.events)
+            assert page.has_more == (page.through_seq < len(committed))
             for event in page.events:
                 seen += 1
                 assert event.sync_seq == event.message.key.message_id == seen
                 assert event.message.client_message_id == committed[seen]
+                if event.message.sender_id == bob.user_id:
+                    assert event.message.author_summary.recipients == 1 and not event.message.HasField("my_receipt")
+                else:
+                    assert event.message.my_receipt.key == event.message.key and not event.message.HasField("author_summary")
+                    assert event.message.my_receipt.user_id == bob.user_id
             if not page.has_more:
                 break
         assert seen == len(committed)
     print("Four concurrent writers, 4,100 additional messages, 68 retries and ordered recovery passed.")
+    return len(committed)
+
+
+def single_pixel_jpeg():
+    # The same complete grayscale JPEG as the server's avatar tests, with no private media.
+    data = bytes.fromhex("ffd8 ffdb 0043 00") + bytes([1]) * 64
+    data += bytes.fromhex("ffc0 000b 08 0001 0001 01 01 11 00")
+    for table in (0, 16):
+        data += bytes.fromhex("ffc4 0014") + bytes([table, 1]) + bytes(16)
+    return data + bytes.fromhex("ffda 0008 01 01 00 00 3f 00 3f ffd9")
+
+
+def check_account_events(client, base, first, second, third, read_first, read_third):
+    bob = client.user_id == 1002
+    initial = client.call("get_updates", after_seq=0, limit=3)
+    assert initial.through_seq == 3 and initial.has_more
+    one, two, three = initial.events
+    if bob:
+        assert list(one.deleted.message_ids) == [first.message_id]
+        assert three.message.author_summary.read == 1
+    else:
+        assert one.message.author_summary.read == 1
+        assert three.message.my_receipt == read_third
+    assert list(two.deleted.message_ids) == [second.message_id]
+    assert three.message.key == third
+    tail = client.call("get_updates", after_seq=base, limit=16)
+    kinds = ["suppressed", "deleted", "deleted", "receipt"] if bob else ["receipt", "deleted", "receipt"]
+    assert [event.WhichOneof("update") for event in tail.events] == kinds
+    assert not tail.has_more and tail.through_seq == base + len(kinds)
+    assert [event.sync_seq for event in tail.events] == list(range(base + 1, tail.through_seq + 1))
+    if bob:
+        assert list(tail.events[1].deleted.message_ids) == [first.message_id]
+    else:
+        assert tail.events[0].receipt.receipt == read_first
+    assert list(tail.events[-2].deleted.message_ids) == [second.message_id]
+    assert tail.events[-1].receipt.receipt == read_third
+    assert tail.events[-1].receipt.HasField("author_summary") == bob
+
+
+def check_mutations(running, frames, directory, history, base):
+    from ripple.v1 import error_pb2 as errors
+
+    first, second, third = (message.key for message in history)
+    info = history[1].body.image.image
+    read = dict(conversation_id=CHAT, message_ids=[first.message_id])
+    hide = dict(operation_id=uuid.uuid4().bytes, **read)
+    unsend = dict(operation_id=uuid.uuid4().bytes, conversation_id=CHAT,
+                  message_ids=[second.message_id], for_everyone=True)
+    jpeg = single_pixel_jpeg()
+    with (
+        running() as server,
+        login(server, "Alice", frames, directory) as alice,
+        login(server, "Bob", frames, directory) as bob,
+    ):
+        avatar = alice.upload("avatar.jpg", "image/jpeg", jpeg, purpose="FILE_PURPOSE_USER_AVATAR")
+        photo = dict(user_id=alice.user_id, file_id=avatar.file_id, offset=0, length=CHUNK)
+        edit = dict(operation_id=uuid.uuid4().bytes, nickname="山间 🌊", avatar_file_id=avatar.file_id)
+        expect_error(bob, "download_chunk", errors.ERROR_CODE_PERMISSION_DENIED, **photo)
+        expect_error(bob, "update_profile", errors.ERROR_CODE_PERMISSION_DENIED, **edit)
+        expect_error(alice, "update_profile", errors.ERROR_CODE_PERMISSION_DENIED,
+                     operation_id=uuid.uuid4().bytes, avatar_file_id=info.file_id)
+        expect_error(alice, "send_message", errors.ERROR_CODE_PERMISSION_DENIED, conversation_id=CHAT,
+                     client_message_id=uuid.uuid4().bytes, body={"image": {"image": avatar, "width": 1, "height": 1}})
+        profile = alice.call("update_profile", **edit).profile
+        assert profile.avatar_file_id == avatar.file_id and profile.avatar == avatar
+        assert profile.nickname == edit["nickname"] and profile.revision == 2
+        assert alice.call("update_profile", **edit).profile == profile
+        assert bob.call("find_user", user_id=alice.user_id).user == profile
+        expect_error(alice, "update_profile", errors.ERROR_CODE_IDEMPOTENCY_MISMATCH,
+                     **dict(edit, nickname="Conflicting edit"))
+        expect_error(bob, "download_chunk", errors.ERROR_CODE_PERMISSION_DENIED, **dict(photo, user_id=bob.user_id))
+        assert bob.call("download_chunk", **photo).data == jpeg
+        read_first = bob.call("report_read", **read).receipts[0]
+        assert read_first.key == first and 0 < read_first.delivered_at <= read_first.read_at
+        assert bob.call("report_read", **read).receipts[0] == read_first
+        pair = alice.call("get_updates", after_seq=0, limit=2).events
+        assert [event.message.author_summary.read for event in pair] == [1, 0]
+        expect_error(bob, "delete_messages", errors.ERROR_CODE_PERMISSION_DENIED, **dict(unsend, operation_id=uuid.uuid4().bytes))
+        hidden = bob.call("delete_messages", **hide)
+        assert list(hidden.deleted_message_ids) == [first.message_id]
+        expect_error(bob, "report_read", errors.ERROR_CODE_NOT_FOUND, **read)
+        erased = alice.call("delete_messages", **unsend)
+        assert list(erased.deleted_message_ids) == [second.message_id]
+        read_third = alice.call("report_read", conversation_id=CHAT, message_ids=[third.message_id]).receipts[0]
+        assert read_third.key == third and read_third.read_at > 0
+        for client in (alice, bob):
+            check_account_events(client, base, first, second, third, read_first, read_third)
+    with (
+        running() as server,
+        login(server, "Alice", frames, directory) as alice,
+        login(server, "Bob", frames, directory) as bob,
+    ):
+        assert bob.call("delete_messages", **hide) == hidden
+        assert alice.call("delete_messages", **unsend) == erased
+        expect_error(alice, "delete_messages", errors.ERROR_CODE_IDEMPOTENCY_MISMATCH, **dict(unsend, for_everyone=False))
+        for client in (alice, bob):
+            check_account_events(client, base, first, second, third, read_first, read_third)
+            expect_error(client, "download_chunk", errors.ERROR_CODE_NOT_FOUND,
+                         file_id=info.file_id, message=second, offset=0, length=CHUNK)
+        assert alice.call("get_profile").account.profile == profile
+        assert alice.call("update_profile", **edit).profile == profile
+        assert bob.call("find_user", user_id=alice.user_id).user == profile
+        assert bob.call("download_chunk", **photo).data == jpeg
+        removed = alice.call("update_profile", operation_id=uuid.uuid4().bytes, avatar_file_id=b"").profile
+        assert removed.nickname == profile.nickname and removed.revision == profile.revision + 1
+        assert not removed.HasField("avatar") and not removed.avatar_file_id
+        expect_error(bob, "download_chunk", errors.ERROR_CODE_PERMISSION_DENIED, **photo)
+        assert alice.call("update_profile", **edit).profile == removed
+    print("Durable read receipts, per-account deletion, unsend, profile operations and avatar authorization passed.")
 
 
 def exercise(binary, directory, database_url, bulk, sessions):
@@ -227,7 +356,7 @@ def exercise(binary, directory, database_url, bulk, sessions):
         history = [expected(first, 1001, text), expected(second, 1001, image)]
         check_history(alice, history)
         alice.wait_for_push(2)
-        assert [event.message for event in alice.pushes] == history
+        assert [event.message for event in alice.pushes] == [projected(alice, row) for row in history]
         partial = alice.call("begin_upload", **declaration)
         ref = dict(upload_id=partial.upload_id)
         chunk = alice.call("upload_chunk", **ref, offset=0, data=audio[:CHUNK])
@@ -241,6 +370,7 @@ def exercise(binary, directory, database_url, bulk, sessions):
             recovered.connect()
             reply = recovered.call("resume_session", access_token=access)
             assert reply.account.profile.user_id == 1001
+            recovered.user_id = reply.account.profile.user_id
             check_history(recovered, history)
             recovered.call("logout")
         with running() as server, closing(Sender(frames, directory, server.port)) as revoked:
@@ -280,10 +410,10 @@ def exercise(binary, directory, database_url, bulk, sessions):
         if not alice.pushes:
             assert alice.read_packet().HasField("event")
         assert len(alice.pushes) == 1 and alice.pushes[0].sync_seq == len(history)
-        assert alice.pushes[0].message == history[-1]
+        assert alice.pushes[0].message == projected(alice, history[-1])
     print("Restart, offline history, pagination, scoped retries, resumable upload and byte-exact recovery passed.")
-    if bulk:
-        bulk_recovery(running, frames, directory, history)
+    base = bulk_recovery(running, frames, directory, history) if bulk else len(history)
+    check_mutations(running, frames, directory, history, base)
 
 
 def main():

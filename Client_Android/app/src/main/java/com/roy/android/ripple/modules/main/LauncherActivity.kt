@@ -13,6 +13,7 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.Toast
+import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -42,6 +43,7 @@ import com.roy.android.ripple.modules.debug.DebugAccess
 import com.roy.android.ripple.modules.debug.DebugActivity
 import com.roy.android.ripple.modules.debug.DebugPresenter
 import com.roy.android.ripple.modules.profile.ProfileActivity
+import com.roy.android.ripple.modules.profile.ProfilePicker
 import com.roy.android.ripple.modules.settings.HelpActivity
 import com.roy.android.ripple.modules.settings.LanguageActivity
 import com.roy.android.ripple.modules.settings.SettingsActivity
@@ -53,7 +55,7 @@ import com.roy.android.ripple.utils.dpi
 import lib.roy.android.ktv.base.VirtualActivity
 import lib.roy.android.ktv.widget.ActivityLayout
 
-class LauncherActivity : AppCompatActivity(), PaletteHost {
+class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker {
   private companion object {
     const val DEBUG_PROMPT_SOURCE = "debug_prompt_source"
   }
@@ -91,6 +93,11 @@ class LauncherActivity : AppCompatActivity(), PaletteHost {
   }
   private val image = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
     prepareImage(uri)
+  }
+  private val avatar = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    if (null != uri && chat.signedIn) {
+      (activityLayout.currentActivity as? ProfileActivity)?.receiveAvatar(uri)
+    }
   }
   private var recordingActivity: ChatActivity? = null
   private val capturePermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
@@ -130,7 +137,16 @@ class LauncherActivity : AppCompatActivity(), PaletteHost {
       requestDebug()
     }
     onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+      override fun handleOnBackStarted(backEvent: BackEventCompat) {
+        (activityLayout.currentActivity as? ChatActivity)?.backGesture(true)
+      }
+
+      override fun handleOnBackCancelled() {
+        (activityLayout.currentActivity as? ChatActivity)?.backGesture(false)
+      }
+
       override fun handleOnBackPressed() {
+        handleOnBackCancelled()
         reveal.cancel()
         val state = (activityLayout.currentActivity as? BaseActivity<*>)?.actionbar
         if (drawer.closeIfOpen() || (presenters.debug?.saving ?: false)) {
@@ -244,7 +260,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost {
 
   private fun updateDrawer() {
     val dialogs = activityLayout.currentActivity as? DialogListActivity
-    drawer.bind(if (null != dialogs && !dialogs.actionbar.searchOpen) { chat.userId } else { 0 })
+    drawer.bind(if (null != dialogs && !dialogs.actionbar.searchOpen) { chat.userId } else { 0 }, chat.profile(chat.userId))
   }
 
   private fun requestDebug() {
@@ -275,7 +291,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost {
 
   private fun bindActivities(routes: List<String>) {
     val root = if (chat.signedIn) {
-      DialogListActivity(chat, drawer::open, ::chooseMedia)
+      DialogListActivity(chat, drawer::open, ::chooseMedia, drawer::updateProfile)
     } else {
       LoginActivity(chat, ::requestDebug)
     }
@@ -310,7 +326,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost {
     if (!chat.signedIn) {
       return null
     }
-    RippleRoutes.profileId(route)?.let { return ProfileActivity(it, self = it == chat.userId) }
+    RippleRoutes.profileId(route)?.let { return ProfileActivity(it, chat) }
     RippleRoutes.groupDetailsId(route)?.let { return (previous as? ChatActivity)?.groupDetails(it) }
     val id = RippleRoutes.groupChatId(route) ?: return null
     val group = chat.selectedGroup?.takeIf { it.id == id } ?: return null
@@ -325,6 +341,20 @@ class LauncherActivity : AppCompatActivity(), PaletteHost {
     bindActivities(emptyList())
     activityLayout.start()
     bars.start()
+  }
+
+  override fun chooseAvatar() {
+    if (activityLayout.currentActivity !is ProfileActivity || !chat.signedIn) {
+      return
+    }
+    try {
+      avatar.launch(arrayOf("image/*"))
+    } catch (x: Throwable) {
+      if (x !is ActivityNotFoundException && x !is SecurityException) {
+        throw x
+      }
+      Toast.makeText(this, R.string.media_invalid, Toast.LENGTH_SHORT).show()
+    }
   }
 
   private fun chooseMedia(choice: MediaChoice) {

@@ -7,7 +7,9 @@ pub(crate) mod email_auth;
 mod file_service;
 mod mailer;
 mod message_service;
+mod profile_service;
 mod rate_limiter;
+mod receipt_service;
 mod sync_service;
 #[cfg(test)]
 mod tests;
@@ -15,7 +17,8 @@ mod tests;
 use crate::{
     push::Subscription,
     repository::{
-        database, message_repository::MessageRepository, user_repository::UserRepository,
+        database, message_repository::MessageRepository, profile_repository::Profiles,
+        user_repository::UserRepository,
     },
     session::{DurableSessions, Identity, SessionManager},
 };
@@ -40,6 +43,7 @@ struct Backend {
     sessions: RwLock<SessionManager>,
     messages: MessageRepository,
     files: FileService,
+    profiles: RwLock<Profiles>,
 }
 
 impl Services {
@@ -52,7 +56,8 @@ impl Services {
             let store = DurableSessions::open(pool.clone(), true)?;
             backend.sessions = RwLock::new(SessionManager::persistent(store));
         }
-        backend.messages = MessageRepository::mysql(pool.clone(), &backend.chat)?;
+        backend.messages = MessageRepository::mysql(pool.clone(), backend.chat)?;
+        backend.profiles = RwLock::new(Profiles::open(pool.clone())?);
         backend.files = FileService::mysql(pool, directory)?;
         Ok(self)
     }
@@ -67,17 +72,19 @@ impl Services {
         deliver: DeliverCode,
     ) -> io::Result<Self> {
         let (users, ids) = UserRepository::new(accounts)?;
+        let chat = PrivateChat::new(ids)?;
         Ok(Self(Arc::new(Backend {
             auth: AuthService {
                 users,
                 limiter: Default::default(),
                 deliver,
             },
-            chat: PrivateChat::new(ids)?,
+            chat,
             max_text_bytes,
             sessions: RwLock::default(),
-            messages: MessageRepository::default(),
+            messages: MessageRepository::memory(chat),
             files: FileService::default(),
+            profiles: RwLock::default(),
         })))
     }
 }

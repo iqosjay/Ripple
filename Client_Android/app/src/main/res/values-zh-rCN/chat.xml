@@ -2,7 +2,6 @@
 <resources>
   <string name="chat_dialogs">会话</string>
   <string name="chat_no_dialogs">暂无会话</string>
-  <string name="chat_account">当前账号 · %1$s</string>
   <string name="chat_logout">退出登录</string>
   <string name="chat_logout_confirmation">确定要在此设备上退出当前账号吗？</string>
   <string name="chat_retry">重试</string>
@@ -18,4 +17,15 @@
   <string name="chat_more">更多</string>
   <string name="chat_group_unavailable">群消息暂不可用，可点右上角的更多查看群资料。</string>
   <string name="chat_storage_error">无法读写聊天记录，请检查设备存储空间后重试。</string>
+  <string name="chat_sent">%1$s，已发送</string>
+  <string name="chat_read">%1$s，已读</string>
+  <string name="chat_delete">删除</string>
+  <string name="chat_delete_title">删除这条消息？</string>
+  <string name="chat_delete_confirmation">将从你的账号和所有已登录设备中删除这条消息。同步后无法恢复。</string>
+  <string name="chat_delete_both">同时为 %1$s 删除</string>
+  <string name="chat_delete_failed">服务器未能删除这条消息，已恢复显示。</string>
+  <string name="chat_server_update">需要更新服务器才能删除消息。</string>
+  <plurals name="chat_unread">
+    <item quantity="other">%1$d 条未读消息</item>
+  </plurals>
 </resources>

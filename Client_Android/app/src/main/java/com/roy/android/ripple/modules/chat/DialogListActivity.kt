@@ -16,17 +16,22 @@ import com.roy.android.ripple.modules.about.AboutActivity
 import com.roy.android.ripple.modules.about.LicensesActivity
 import com.roy.android.ripple.modules.debug.DebugActivity
 import com.roy.android.ripple.modules.profile.ProfileActivity
-import com.roy.android.ripple.modules.profile.ProfilePresenter
+import com.roy.android.ripple.modules.profile.UserProfile
 import com.roy.android.ripple.modules.settings.SettingsActivity
 import com.roy.android.ripple.modules.theme.ThemeActivity
 import com.roy.android.ripple.modules.theme.palette
 import com.roy.android.ripple.utils.dp
 import com.roy.android.ripple.widgets.MenuDrawable
 
-internal class DialogListActivity(override val presenter: ChatPresenter, private val openDrawer: () -> Unit, private val choose: (MediaChoice) -> Unit) :
+internal class DialogListActivity(
+  override val presenter: ChatPresenter,
+  private val openDrawer: () -> Unit,
+  private val choose: (MediaChoice) -> Unit,
+  private val updateProfile: (UserProfile?) -> Unit
+) :
   BaseActivity<ChatPresenter>(), ChatPresenter.View {
   override val route = RippleRoutes.DIALOGS
-  override val titleRes = R.string.chat_dialogs
+  override val titleRes = R.string.app_brand
 
   private lateinit var empty: TextView
   private lateinit var list: RecyclerView
@@ -43,7 +48,7 @@ internal class DialogListActivity(override val presenter: ChatPresenter, private
 
   fun openProfile() {
     if (presenter.signedIn && 0 < presenter.userId) {
-      presentActivity(ProfileActivity(presenter.userId, self = true))
+      presentActivity(ProfileActivity(presenter.userId, presenter))
     }
   }
 
@@ -95,7 +100,11 @@ internal class DialogListActivity(override val presenter: ChatPresenter, private
     presenter.selectedGroup = null
     presenter.attach(this)
   }
-  override fun onStop() = presenter.detach(this)
+
+  override fun onStop() {
+    presenter.detach(this)
+    notice.finishAnimation()
+  }
 
   override fun onDestroy() {
     actionbar.rowAvatar = null
@@ -104,8 +113,7 @@ internal class DialogListActivity(override val presenter: ChatPresenter, private
 
   override fun render(state: ChatState) {
     latest = state
-    val name = ProfilePresenter(state.userId).nickname(context, self = true)
-    actionbar.subtitle = context.getString(R.string.chat_account, name)
+    updateProfile(state.profiles.entries[state.userId])
     notice.render(state)
     filter(state)
   }
@@ -113,8 +121,10 @@ internal class DialogListActivity(override val presenter: ChatPresenter, private
   private fun filter(state: ChatState) {
     val query = actionbar.searchText.trim()
     val peer = demoPeer(state.userId)
-    val items = if (null != peer && (context.getString(demoName(peer)).contains(query, ignoreCase = true) || peer.toString().contains(query))) {
-      listOf(DialogSummary(state.userId, peer, state.messages.lastOrNull(), presenter.draft))
+    val profile = peer?.let { state.profiles.entries[it] }
+    val name = peer?.let { profile?.name ?: context.getString(demoName(it)) }.orEmpty()
+    val items = if (null != peer && (name.contains(query, ignoreCase = true) || peer.toString().contains(query))) {
+      listOf(DialogSummary(state.userId, peer, state.messages.lastOrNull(), presenter.draft, state.visibleUnread, profile))
     } else {
       emptyList()
     }

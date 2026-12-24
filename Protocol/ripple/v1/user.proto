@@ -3,6 +3,7 @@ syntax = "proto3";
 package ripple.v1;
 
 import "ripple/v1/common.proto";
+import "ripple/v1/transfer.proto";
 
 // Public profiles never expose the sign-in email.
 message User {
@@ -10,6 +11,8 @@ message User {
   string nickname = 2;
   bytes avatar_file_id = 3;
   int64 revision = 4;
+  // Describes the current avatar so clients can verify size, type and digest before display.
+  FileInfo avatar = 5;
 }
 
 message Account {

@@ -1,0 +1,52 @@
+[Unit]
+Description=Ripple private demo (TLS and MySQL)
+After=network.target mysql.service
+Wants=mysql.service
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=exec
+User=ripple-demo
+Group=ripple-demo
+UMask=0077
+RuntimeDirectory=ripple-demo
+RuntimeDirectoryMode=0700
+StateDirectory=ripple-demo
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/ripple-demo
+EnvironmentFile=/etc/ripple-demo/server.env
+Environment=RIPPLE_DEMO_CODE_DIR=/run/ripple-demo
+Environment=RIPPLE_AUTH_KEY_FILE=/etc/ripple-demo/session.key
+Environment=TOKIO_WORKER_THREADS=2
+ExecStart=/opt/ripple-demo/ripple-server --bind 0.0.0.0:7443 --cert /etc/ripple-demo/server.pem --key /etc/ripple-demo/server.key --demo --mysql --media-dir /var/lib/ripple-demo/media
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=20
+LimitCORE=0
+LimitNOFILE=2048
+TasksMax=64
+MemoryHigh=256M
+MemoryMax=384M
+CPUQuota=100%
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

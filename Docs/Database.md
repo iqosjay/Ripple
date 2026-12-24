@@ -2,32 +2,42 @@
 
 ## MySQL 8.4 双账号私聊
 
-当前服务端支持显式开启 MySQL 持久化。只用于隔离联调，两个演示账号仍通过控制台验证码登录。默认重启后需要重新登录，可用 `GetUpdates` 分页读取历史。可额外启用[设备会话持久化与独立邮箱账号入口](Email.md)。跨会话同步、回执和按账号删除尚未接入。协议沿用 [v1 定义](../Protocol/ripple/v1/)。
+当前服务端支持显式开启 MySQL 持久化。只用于隔离联调，本机演示账号通过控制台验证码登录，[共享主机](HostedDemo.md)使用受限的交互式接收终端。默认重启后需要重新登录，可用 `GetUpdates` 分页读取消息、逐条回执和删除事件。私聊支持按账号删除以及作者撤回。演示资料、头像和消息分别保存。可额外启用[设备会话持久化与独立邮箱账号入口](Email.md)。协议沿用 [v1 定义](../Protocol/ripple/v1/)。
 
 ### 初始化与启动
 
-1. 在本机 MySQL 8.4 上新建独立空库，使用迁移账号依次执行 [0001_private_chat.sql](../Server/migrations/mysql/0001_private_chat.sql) 和 [0002_files.sql](../Server/migrations/mysql/0002_files.sql)。只执行一次。MySQL DDL 可能逐条提交，遇错先核对已创建的表。服务端不自动建库、建表或清空数据。
-2. 单独创建本机运行账号。`ripple_conversations` 需要 SELECT、INSERT、UPDATE，`ripple_messages` 和 `ripple_message_copies` 需要 SELECT、INSERT，`ripple_files` 需要 SELECT、INSERT、UPDATE、DELETE。运行账号无需 DDL 权限。不要复用其他业务账号。
+1. 在本机 MySQL 8.4 上新建独立空库，使用迁移账号依次执行 [0001_private_chat.sql](../Server/migrations/mysql/0001_private_chat.sql)、[0002_files.sql](../Server/migrations/mysql/0002_files.sql)、[0004_message_events.sql](../Server/migrations/mysql/0004_message_events.sql)、[0005_demo_profiles.sql](../Server/migrations/mysql/0005_demo_profiles.sql)。需要持久化会话时另加 0003。每份迁移只执行一次。MySQL DDL 可能逐条提交，遇错先核对已创建的表和已迁移的数据。服务端不自动建库、建表或清空数据。
+2. 单独创建本机运行账号，按下表授予所需权限。运行账号无需 DDL 权限。不要复用其他业务账号。
 3. 由本机凭据管理工具向服务进程注入环境变量 `RIPPLE_MYSQL_URL`。使用 MySQL 连接串，提供用户名、经过百分号编码的凭据、地址 `127.0.0.1`、端口及数据库名，不接受附加参数。此阶段只支持数据库与服务端同机。切勿在脚本、启动参数或日志中写入连接凭据。
 4. 在上述服务端环境中另设 `RIPPLE_STORAGE=mysql`，运行 [launch_server.cmd](../launch_server.cmd)。附件默认目录为 `.local/mysql-media/`，可用 `RIPPLE_MEDIA_DIR` 指向专用私有目录。直接启动二进制时，在原有 TLS 参数后加 `--demo --mysql --media-dir <私有目录>`。确认启动提示包含 `MySQL Alice/Bob chat`。缺少配置、数据库不可用或已发布附件缺失时启动失败。
-5. 一个库配一个固定的附件目录，限单个服务进程使用。备份和恢复时停服并成对保留库和附件。演示阶段的消息正文、文件元数据使用 Protobuf 编码，附件保存原始字节，尚未实现应用层静态加密。请使用合成测试数据，不要开放演示登录到公网。
+5. 一个库配一个固定的附件目录，限单个服务进程使用。备份和恢复时停服并成对保留库和附件。演示阶段的消息正文、文件元数据使用 Protobuf 编码，附件保存原始字节，尚未实现应用层静态加密。请使用合成测试数据。共享主机仅允许指定测试网络访问，并启用管理员值守的演示登录。
+
+| 私聊运行账号访问的表 | 所需权限 |
+| --- | --- |
+| `ripple_conversations`、`ripple_messages`、`ripple_message_copies`、`ripple_demo_profiles` | SELECT、INSERT、UPDATE |
+| `ripple_message_events`、`ripple_delete_operations`、`ripple_profile_operations` | SELECT、INSERT |
+| `ripple_files` | SELECT、INSERT、UPDATE、DELETE |
+
+已有私聊库升级时，先停服并备份数据库和附件目录，再执行缺少的迁移。0004 以每份旧副本原有的 `sync_seq` 写入消息创建事件，保留设备的增量起点。旧消息没有逐条回执，迁移时不推测阅读状态。检查事件表和双方原副本是否对应，再启动新版本。旧服务端不会识别删除标记，不能直接接管升级后的库。恢复旧备份也可能带回已删除内容，须在开放访问前核对后续的删除与撤回。
 
 ### 数据边界
 
 - [连接池](../Server/src/repository/database.rs) 最多使用 4 个数据库连接。数据库和磁盘读写由限并发的工作线程处理。数据库错误返回业务错误，持久化模式不会自动改用内存。
-- [发送事务](../Server/src/repository/mysql_messages.rs) 锁定私聊会话行，按发件人和客户端消息 ID 去重。同键同正文返回原消息号和创建时间，同键异文返回 `IDEMPOTENCY_MISMATCH`。消息、双方可见副本和最新消息号一起提交，提交成功后才确认和通知。失败用原操作 ID 重试。
-- 目前只有一个双人会话，每个账号的同步序号与消息号数值相同。补拉限定当前账号及本次查询的最高已提交序号，每批最多 128 条。同步进度不代表已读。扩展到多个会话前须改用独立的账号事件序列。
-- [附件仓库](../Server/src/repository/durable_files.rs) 只按服务端生成的 UUID 存取对象。先写入并同步文件，再提交连续偏移。重启后可重放相同块或继续上传。完成时检查长度和 SHA-256，下载每块都校验来源消息。双账号演示仍合计限制 128 MiB，未完成上传闲置 30 分钟后可回收。启动时检查已发布对象的存在和长度。
+- [写事务](../Server/src/repository/mysql_messages/mutations.rs)先锁定私聊会话行。发送时按发件人和客户端消息 ID 去重。同键同正文返回原消息号和创建时间，同键异文返回 `IDEMPOTENCY_MISMATCH`。消息、双方副本、最新消息号和账号事件一起提交，提交成功后才回复与通知。失败用原操作 ID 重试。
+- `ripple_message_copies.sync_seq` 仍是这份副本创建时的账号序号。所有增量从 `ripple_message_events` 读取，按 `(user_id, sync_seq)` 排序。每个账号单独从已提交的最大序号继续分配。单会话锁目前串行化两个账号的全部消息写入，扩展到多会话前须引入账号级序号分配锁。每页最多 128 个事件，补拉和推送按当前可见性投影，不把正文复制到事件表。
+- 接收者副本保存首次送达和已读时间。相同回执不重写首次时间，也不重复生成事件。删除使用 `ripple_delete_operations` 按账号和操作 ID 去重。仅自己删除时标记个人副本，作者撤回时标记双方副本。最后一份可见副本失效时，将 `ripple_messages.body` 替换为原序列化正文的 SHA-256 摘要并置 `body_erased`，用于判定重发冲突。此摘要未加密，不能保护低熵内容。授予运行账号权限时应把数据库视为敏感数据。
+- [资料仓库](../Server/src/repository/profile_repository.rs)使用 `ripple_demo_profiles` 保存当前公开资料，`ripple_profile_operations` 保存操作摘要。重复操作不会把已经替换的头像或昵称恢复为旧值。客户端通过资料接口刷新，资料变更目前未写入消息事件流。
+- [附件仓库](../Server/src/repository/durable_files.rs)只按服务端生成的 UUID 存取对象。先写入并同步文件，再提交连续偏移。重启后可重放相同块或继续上传。用途保存在 `ripple_files.declaration` 中。完成时检查长度和 SHA-256，头像还会校验 JPEG 头和尺寸。下载每块都校验来源消息或当前头像、所有者和文件用途。双账号演示仍合计限制 128 MiB，未完成上传闲置 30 分钟后可回收。启动时检查已发布对象的存在和长度。已发布文件即使不再被引用也仍占用配额。
 
 ### 本机回归测试
 
-[check_mysql.py](../tools/check_mysql.py) 只接受显式指定端口的回环地址和名称以 `_test` 结尾的独立空白测试库。先执行上述两份迁移，向测试进程注入该库的连接串。Windows 需有 OpenSSL 3、protoc 和匹配的 Python protobuf。默认使用已构建的 `target/debug/ripple-server.exe`，可用 `--server` 指定其他版本。
+[check_mysql.py](../tools/check_mysql.py) 只接受显式指定端口的回环地址和名称以 `_test` 结尾的独立空白测试库。先执行上述私聊迁移，向测试进程注入该库的连接串。Windows 需有 OpenSSL 3、protoc 和匹配的 Python protobuf。默认使用已构建的 `target/debug/ripple-server.exe`，可用 `--server` 指定其他版本。
 
 ```powershell
 python -B tools/check_mysql.py
 ```
 
-脚本会终止并重启自己创建的服务，校验并发重试、异文冲突、离线分页、推送、附件续传、越权拒绝和字节一致性。追加 `--bulk` 会让 4 条连接再发送 4,100 条消息，穿插 68 次重试，并在再次重启后逐条比对序号和客户端消息 ID。临时附件目录在测试结束时删除，数据库中的合成记录保留供检查。给独立测试库执行 0003 后，追加 `--sessions` 启用演示会话重启和退出回归。再次运行前需要新的空白测试库。
+脚本会终止并重启自己创建的服务，校验并发重试、异文冲突、离线分页、推送、逐条已读、按账号删除、撤回、资料持久化、头像与附件权限、断点续传和字节一致性。追加 `--bulk` 会让 4 条连接再发送 4,100 条消息，穿插 68 次重试，并在再次重启后逐条比对序号和客户端消息 ID。临时附件目录在测试结束时删除，数据库中的合成记录保留供检查。给独立测试库执行 0003 后，追加 `--sessions` 启用演示会话重启和退出回归。再次运行前需要新的空白测试库。
 
 ## PostgreSQL 历史设计
 

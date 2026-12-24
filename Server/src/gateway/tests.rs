@@ -15,6 +15,7 @@ fn hello() -> pb::HelloRequest {
             platform: pb::Platform::WindowsCli as i32,
         }),
         client_version: "1.0".into(),
+        supports_message_events: true,
     }
 }
 
@@ -63,6 +64,8 @@ fn hello_negotiates_v1_and_ping_preserves_the_request_id() {
             assert_eq!(result.selected_version, VERSION);
             assert_eq!(result.max_frame_bytes, MAX_FRAME_BYTES as u32);
             assert_eq!(result.heartbeat_interval_ms, 30_000);
+            assert!(!result.supports_message_events);
+            assert!(!result.supports_profiles);
         }
         _ => panic!("Expected Hello"),
     }
@@ -158,12 +161,37 @@ fn hello_is_required_once_and_grants_no_business_access() {
 #[test]
 fn push_requires_an_explicitly_supported_client_version() {
     let gateway = Gateway::new(Some(crate::demo::server()));
-    for version in ["0.1.0", "0.1.1", "0.1.10", "unknown"] {
+    for version in ["0.1.0", "0.1.1", "0.1.2", "0.1.10", "unknown"] {
         let mut state = RequestContext::default();
         let mut hello = hello();
         hello.client_version = version.into();
         let frame = request(3, pb::Method::Hello as i32, Some(Request::Hello(hello)));
-        assert!(!gateway.dispatch(&mut state, frame).unwrap().close);
-        assert_eq!(state.client.unwrap().push_enabled(), version == "0.1.1");
+        let reply = gateway.dispatch(&mut state, frame).unwrap();
+        assert!(!reply.close);
+        let Response::Hello(result) = payload(reply) else {
+            panic!("Expected Hello");
+        };
+        assert!(result.supports_message_events);
+        assert!(result.supports_profiles);
+        assert_eq!(
+            state.client.unwrap().push_enabled(),
+            matches!(version, "0.1.1" | "0.1.2")
+        );
     }
+}
+
+#[test]
+fn chat_rejects_clients_without_event_support_before_login() {
+    let mut hello = hello();
+    hello.supports_message_events = false;
+    hello.client_version = "0.1.2".into();
+    let frame = request(3, pb::Method::Hello as i32, Some(Request::Hello(hello)));
+    let gateway = Gateway::new(Some(crate::demo::server()));
+    let mut state = RequestContext::default();
+    expect_error(
+        gateway.dispatch(&mut state, frame).unwrap(),
+        ErrorCode::UnsupportedVersion,
+        true,
+    );
+    assert!(!state.negotiated && state.client.is_none());
 }

@@ -7,6 +7,8 @@ import com.roy.android.ripple.core.SessionController
 import com.roy.android.ripple.core.sqlite.SQLiteException
 import com.roy.android.ripple.modules.connection.Endpoint
 import com.roy.android.ripple.modules.connection.ServerStore
+import com.roy.android.ripple.modules.profile.ProfileSync
+import com.roy.android.ripple.modules.profile.Profiles
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,6 +19,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -28,12 +31,18 @@ internal data class ChatState(
   val userId: Int,
   val messages: List<ChatMessage> = emptyList(),
   val sequence: Long = 0,
+  val unread: Int = 0,
+  val messageEvents: Boolean? = null,
+  val profiles: Profiles = Profiles(),
   val online: Boolean = false,
   val sending: Boolean = false,
   val preparing: Boolean = false,
   val attachment: ChatAttachment? = null,
   val status: Int = 0
-)
+) {
+  // A legacy server never returns receipts. Do not display a permanently increasing badge.
+  val visibleUnread get() = if (messageEvents ?: true) { unread } else { 0 }
+}
 
 internal class ChatPresenter(
   private val servers: ServerStore,
@@ -66,11 +75,33 @@ internal class ChatPresenter(
   private var pending: Pending? = null
   private var preparation: Job? = null
   private val downloads = ArrayDeque<Download>()
+  private val actions = MessageActions()
+  private var profiles = ProfileSync()
+  private var pendingDeletes = emptyList<PendingDelete>()
+  private var historyRevision = 0L
+  private val deleteJobs = mutableSetOf<Job>()
   private var validation = 0
   var draft = ""
   var selectedGroup: ChatTarget.Group? = null
   val signedIn get() = SessionController.DIALOGS == controller.currentScreen()
   val userId get() = state.userId
+  fun profile(id: Int) = state.profiles.entries[id]
+
+  fun refreshProfile(id: Int) {
+    if (signedIn && null != demoPeer(userId)) {
+      profiles.request(id)
+      retry()
+    }
+  }
+
+  fun updateProfile(id: Int, nickname: String? = null, avatar: ByteArray? = null): Boolean {
+    if (!signedIn || userId != id || null == demoPeer(userId) || !state.online || !(state.profiles.available ?: false) || !profiles.save(nickname, avatar)) {
+      return false
+    }
+    publish(state.copy(profiles = profiles.state))
+    retry()
+    return true
+  }
 
   init {
     // Finish a switch if the previous process exited after the vault was cleared.
@@ -107,7 +138,7 @@ internal class ChatPresenter(
   fun attachLogin(view: LoginView) {
     loginView = view
     val server = servers.endpoint()?.let { "${it.ip}:${it.port}" }
-    updateLogin(login.copy(server = server))
+    updateLogin(login.bindServer(server))
   }
 
   fun detachLogin(view: LoginView) {
@@ -287,7 +318,7 @@ internal class ChatPresenter(
 
   // The presenter owns the connection. Recycled rows can withdraw a queued request without closing it.
   suspend fun download(message: ChatMessage): ByteArray? {
-    if (!signedIn || !state.online || message !in state.messages) {
+    if (!signedIn || !state.online || null == state.messages.message(message.id)) {
       return null
     }
     val request = Download(message)
@@ -297,6 +328,43 @@ internal class ChatPresenter(
       return request.result.await()
     } finally {
       downloads.remove(request)
+    }
+  }
+
+  fun reportVisible(source: ChatActivity, ids: Collection<Long>) {
+    if (view === source && signedIn && actions.queueRead(state, ids) && state.online && (state.messageEvents ?: false)) {
+      retry()
+    }
+  }
+
+  fun delete(source: ChatActivity, id: Long, forEveryone: Boolean) {
+    if (view !== source || !signedIn) {
+      return
+    }
+    if (!(state.messageEvents ?: true)) {
+      validation = R.string.chat_server_update
+      publish(state.copy(status = validation))
+      return
+    }
+    if (actions.queueDelete(state, id, forEveryone)) {
+      validation = 0
+      // The history worker is independent of a slow TLS connect or media transfer.
+      val job = scope.launch {
+        try {
+          val saved = history.enqueueDelete(id, forEveryone)
+          showHistory(saved)
+          retry()
+        } catch (x: Throwable) {
+          currentCoroutineContext().ensureActive()
+          validation = R.string.chat_storage_error
+          publish(state.copy(status = validation))
+        } finally {
+          if (deleteJobs.remove(currentCoroutineContext().job)) {
+            actions.finishDelete(id)
+          }
+        }
+      }
+      deleteJobs.add(job)
     }
   }
 
@@ -329,6 +397,26 @@ internal class ChatPresenter(
     }
   }
 
+  private fun showHistory(saved: HistorySnapshot, next: ChatState = state) {
+    // Queueing a deletion and committing a poll can finish on different main-loop turns.
+    if (historyRevision > saved.revision) {
+      publish(next)
+      return
+    }
+    historyRevision = saved.revision
+    val messages = saved.messages
+    pendingDeletes = saved.pendingDeletes
+    actions.reconcile(messages)
+    downloads.removeAll { request ->
+      val deleted = null == messages.message(request.message.id)
+      if (deleted) {
+        request.result.complete(null)
+      }
+      deleted
+    }
+    publish(next.copy(messages = messages, sequence = saved.sequence, unread = messages.unreadCount(next.userId)))
+  }
+
   private suspend fun restoreHistory(): Credentials {
     val endpoint = checkNotNull(servers.endpoint())
     val id = state.userId
@@ -337,7 +425,7 @@ internal class ChatPresenter(
     if (null != demoPeer(id)) {
       val saved = history.restore(id, endpoint, credentials.historyKey)
       clearDownloads()
-      publish(state.copy(messages = saved.messages, sequence = saved.sequence))
+      showHistory(saved)
     } else {
       history.release(erase = true)
     }
@@ -391,8 +479,49 @@ internal class ChatPresenter(
     }
   }
 
+  private fun terminalActionError(result: Int) = when (result) {
+    DemoClient.INVALID, DemoClient.UNSUPPORTED, DemoClient.NOT_FOUND, DemoClient.PERMISSION_DENIED -> true
+    else                                                                                         -> false
+  }
+
+  private suspend fun performAction(link: DemoClient, deletion: PendingDelete?): Int {
+    if (null != deletion) {
+      val result = withContext(Dispatchers.IO) {
+        link.deleteMessages(deletion.operation, longArrayOf(deletion.id), deletion.forEveryone)
+      }
+      if (!terminalActionError(result)) {
+        return result
+      }
+      validation = if (DemoClient.UNSUPPORTED == result) { R.string.chat_server_update } else { R.string.chat_delete_failed }
+      val saved = history.cancelDelete(deletion.id)
+      showHistory(saved, state.copy(status = validation))
+    } else {
+      val ids = actions.readBatch()
+      val result = withContext(Dispatchers.IO) { link.reportRead(ids) }
+      // An unsent message invalidates the whole batch. Poll and remove just the deleted IDs.
+      if (DemoClient.NOT_FOUND == result) {
+        actions.missingRead(ids)
+        return DemoClient.OK
+      }
+      if (DemoClient.OK != result && !terminalActionError(result)) {
+        return result
+      }
+      actions.finishReads(ids)
+    }
+    return DemoClient.OK
+  }
+
   // Only this loop touches the authenticated link. Reuse the message UUID if the reply was lost.
   private suspend fun exchange(link: DemoClient, catchUp: Boolean): Int {
+    val (events, more) = withContext(Dispatchers.IO) { link.supportsMessageEvents() to link.hasMore() }
+    val deletion = pendingDeletes.firstOrNull()
+    val act = !catchUp && !more && (null != deletion || (events && actions.hasReads))
+    if (act) {
+      val result = performAction(link, deletion)
+      if (DemoClient.OK != result) {
+        return result
+      }
+    }
     val message = pending
     if (null != message) {
       val media = message.media
@@ -419,9 +548,9 @@ internal class ChatPresenter(
     }
     // Give new messages a turn between downloads, even with an entire screen of images to fetch.
     val request = downloads.firstOrNull()
-    if (null != request && !catchUp && null == message) {
+    if (null != request && !catchUp && !more && !act && null == message) {
       val (data, status) = withContext(Dispatchers.IO) { link.download(request.message) to link.downloadStatus }
-      if (DemoClient.OK != status && DemoClient.INVALID != status && DemoClient.UNAVAILABLE != status && DemoClient.UNSUPPORTED != status) {
+      if (DemoClient.OK != status && DemoClient.UNAVAILABLE != status && !terminalActionError(status)) {
         return status
       }
       downloads.remove(request)
@@ -429,24 +558,32 @@ internal class ChatPresenter(
     }
     val after = state.sequence
     val (result, batch) = withContext(Dispatchers.IO) {
-      val status = if (catchUp || null != message || null != request || link.hasMore()) {
+      val status = if (catchUp || more || act || null != message || null != request) {
         link.poll(after)
       } else {
         link.awaitUpdates(after, 20.seconds.inWholeMilliseconds.toInt())
       }
-      status to if (DemoClient.OK == status) { link.messages } else { emptyArray<ChatMessage>() }
+      status to if (DemoClient.OK == status) { link.updates } else { emptyArray<DemoClient.Update>() }
     }
     if (DemoClient.OK == result) {
       if (batch.isEmpty()) {
-        publish(state.copy(online = true, status = validation))
+        publish(state.copy(online = true, messageEvents = events, status = validation))
       } else {
         if (null == demoPeer(state.userId)) {
           return DemoClient.PROTOCOL_ERROR
         }
         // A failed transaction must leave both the visible list and the next poll cursor untouched.
-        val through = history.append(after, batch)
-        publish(state.copy(messages = state.messages + batch, sequence = through, online = true, status = validation))
+        val saved = history.append(after, batch)
+        showHistory(saved, state.copy(online = true, messageEvents = events, status = validation))
       }
+      if (null == demoPeer(state.userId)) {
+        return DemoClient.OK
+      }
+      val status = profiles.synchronize(link, state.userId, catchUp)
+      if (profiles.state != state.profiles) {
+        publish(state.copy(profiles = profiles.state))
+      }
+      return status
     }
     return result
   }
@@ -529,6 +666,12 @@ internal class ChatPresenter(
     preparation?.cancel()
     preparation = null
     clearDownloads()
+    deleteJobs.toList().forEach { it.cancel() }
+    deleteJobs.clear()
+    actions.clear()
+    profiles = ProfileSync()
+    pendingDeletes = emptyList()
+    historyRevision = 0L
     pending = null
     val old = client
     val job = work

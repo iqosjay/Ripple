@@ -8,6 +8,8 @@ message HelloRequest {
   repeated uint32 supported_versions = 1;
   Device device = 2;
   string client_version = 3;
+  // The client can consume receipt, deletion and suppressed events in the account stream.
+  bool supports_message_events = 4;
 }
 
 message HelloResponse {
@@ -15,6 +17,9 @@ message HelloResponse {
   int64 server_time = 2;
   uint32 max_frame_bytes = 3;
   uint32 heartbeat_interval_ms = 4;
+  // Only issue read and delete requests when the server also advertises support.
+  bool supports_message_events = 5;
+  bool supports_profiles = 6;
 }
 
 message SendEmailCodeRequest {

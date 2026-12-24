@@ -1,6 +1,7 @@
 // Adapted from iqosjay/Reader (0bd63052), lib_common/widgets/ActionbarState.kt.
 package com.roy.android.ripple.widgets
 
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.view.View
@@ -10,7 +11,7 @@ import com.roy.android.ripple.R
 
 /** Each virtual activity owns its configuration. Only the visible activity can update the window's bar. */
 internal class ActionbarState(@param:IdRes internal val menuButtonId: Int) {
-  internal data class Avatar(val id: Int, val nickname: String, val openProfile: () -> Unit)
+  internal data class Avatar(val id: Int, val nickname: String, val openProfile: () -> Unit, val photo: Bitmap? = null)
   var avatar: Avatar? = null
   var rowAvatar: (() -> AvatarView?)? = null
   var profileAvatar: ProfileAvatar? = null

@@ -6,4 +6,13 @@
   <string name="profile_id">用户 ID</string>
   <string name="profile_copy_id">复制用户 ID</string>
   <string name="profile_copied">已复制用户 ID</string>
+  <string name="profile_edit_name">修改昵称</string>
+  <string name="profile_change_photo">更换头像</string>
+  <string name="profile_remove_photo">移除头像</string>
+  <string name="profile_remove_confirmation">确定移除当前头像吗？</string>
+  <string name="profile_save">保存</string>
+  <string name="profile_saving">正在保存…</string>
+  <string name="profile_invalid_name">昵称需为 1 至 32 个字符，不能包含控制字符或文字方向控制符。</string>
+  <string name="profile_update_failed">个人资料保存失败，请重试。</string>
+  <string name="profile_server_update">需要更新服务器才能编辑个人资料。</string>
 </resources>

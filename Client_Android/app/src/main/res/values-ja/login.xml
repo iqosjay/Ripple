@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <string name="login_hosted_intro">Alice または Bob を選びます。サーバー管理者にそのアカウントの確認コードを受け取る準備をしてもらってから、「確認コードを取得」をタップしてください。</string>
+  <string name="login_hosted_instructions">管理者から受け取った確認コードを 75 秒以内に入力してください。3 回まで試せます。</string>
   <string name="login_title">ログイン</string>
   <string name="login_intro">メールアドレスを入力して確認コードを取得します。初回の認証時にアカウントが自動で作成されます。</string>
   <string name="login_email">メールアドレス</string>

@@ -1,10 +1,14 @@
-use super::mysql_messages::MysqlMessages;
-use crate::common::clock::unix_millis;
+use super::{
+    memory_messages::MemoryMessages,
+    message_state::{Action, MessageState},
+    mysql_messages::MysqlMessages,
+};
 use crate::service::conversation_service::PrivateChat;
 use ripple_wire::pb::{self, ErrorCode};
-use std::{collections::HashMap, io, sync::RwLock};
+use std::{io, sync::RwLock};
 
-const MAX_MESSAGES: usize = 4096;
+// Positions follow the sorted account IDs in PrivateChat::members.
+pub(crate) type Positions = [usize; 2];
 
 pub(crate) struct MessageRepository(Storage);
 
@@ -13,14 +17,12 @@ enum Storage {
     Mysql(MysqlMessages),
 }
 
-impl Default for MessageRepository {
-    fn default() -> Self {
-        Self(Storage::Memory(RwLock::default()))
-    }
-}
-
 impl MessageRepository {
-    pub(crate) fn mysql(pool: mysql::Pool, chat: &PrivateChat) -> io::Result<Self> {
+    pub(crate) fn memory(chat: PrivateChat) -> Self {
+        Self(Storage::Memory(RwLock::new(MemoryMessages::new(chat))))
+    }
+
+    pub(crate) fn mysql(pool: mysql::Pool, chat: PrivateChat) -> io::Result<Self> {
         Ok(Self(Storage::Mysql(MysqlMessages::new(pool, chat)?)))
     }
 
@@ -28,11 +30,9 @@ impl MessageRepository {
         matches!(self.0, Storage::Mysql(_))
     }
 
-    pub(crate) fn latest(&self) -> Result<usize, ErrorCode> {
+    pub(crate) fn latest(&self) -> Result<Positions, ErrorCode> {
         match &self.0 {
-            Storage::Memory(store) => {
-                Ok(store.read().map_err(|_| ErrorCode::Internal)?.entries.len())
-            }
+            Storage::Memory(store) => Ok(store.read().map_err(|_| ErrorCode::Internal)?.latest()),
             Storage::Mysql(store) => store.latest(),
         }
     }
@@ -42,39 +42,35 @@ impl MessageRepository {
         viewer: i32,
         after: usize,
         limit: usize,
-    ) -> Result<(usize, Vec<pb::ChatMessage>), ErrorCode> {
+    ) -> Result<(usize, Vec<pb::SyncEvent>), ErrorCode> {
         match &self.0 {
-            Storage::Memory(store) => {
-                let store = store.read().map_err(|_| ErrorCode::Internal)?;
-                let page = store
-                    .entries
-                    .get(after..)
-                    .ok_or(ErrorCode::InvalidArgument)?;
-                Ok((store.entries.len(), page[..page.len().min(limit)].to_vec()))
-            }
+            Storage::Memory(store) => store
+                .read()
+                .map_err(|_| ErrorCode::Internal)?
+                .range(viewer, after, limit),
             Storage::Mysql(store) => store.range(viewer, after, limit),
         }
     }
 
-    pub(crate) fn get(&self, viewer: i32, index: usize) -> Result<pb::ChatMessage, ErrorCode> {
-        self.range(viewer, index, 1)
-            .map_err(|code| {
-                if code == ErrorCode::InvalidArgument {
-                    ErrorCode::NotFound
-                } else {
-                    code
-                }
-            })?
-            .1
-            .pop()
-            .ok_or(ErrorCode::NotFound)
+    pub(crate) fn get(
+        &self,
+        viewer: i32,
+        id: i64,
+    ) -> Result<(MessageState, pb::MessageBody), ErrorCode> {
+        match &self.0 {
+            Storage::Memory(store) => store
+                .read()
+                .map_err(|_| ErrorCode::Internal)?
+                .get(viewer, id),
+            Storage::Mysql(store) => store.get(viewer, id),
+        }
     }
 
     pub(crate) fn append(
         &self,
         sender: i32,
         input: pb::SendMessageRequest,
-    ) -> Result<pb::SendMessageResponse, ErrorCode> {
+    ) -> Result<(pb::SendMessageResponse, Positions), ErrorCode> {
         match &self.0 {
             Storage::Memory(store) => store
                 .write()
@@ -83,49 +79,19 @@ impl MessageRepository {
             Storage::Mysql(store) => store.append(sender, input),
         }
     }
-}
 
-#[derive(Default)]
-struct MemoryMessages {
-    entries: Vec<pb::ChatMessage>,
-    by_sender: HashMap<(i32, Vec<u8>), usize>,
-}
-
-impl MemoryMessages {
-    fn append(
-        &mut self,
-        sender_id: i32,
-        input: pb::SendMessageRequest,
-    ) -> Result<pb::SendMessageResponse, ErrorCode> {
-        let operation = (sender_id, input.client_message_id.clone());
-        if let Some(&index) = self.by_sender.get(&operation) {
-            let existing = &self.entries[index];
-            if input.body != existing.body {
-                return Err(ErrorCode::IdempotencyMismatch);
-            }
-            return Ok(pb::SendMessageResponse {
-                key: existing.key,
-                created_at: existing.created_at,
-            });
+    pub(crate) fn change(
+        &self,
+        actor: i32,
+        ids: &[i64],
+        action: Action<'_>,
+    ) -> Result<(Vec<pb::Receipt>, Positions), ErrorCode> {
+        match &self.0 {
+            Storage::Memory(store) => store
+                .write()
+                .map_err(|_| ErrorCode::Internal)?
+                .change(actor, ids, action),
+            Storage::Mysql(store) => store.change(actor, ids, action),
         }
-        let index = self.entries.len();
-        if index >= MAX_MESSAGES {
-            return Err(ErrorCode::Unavailable);
-        }
-        let key = Some(pb::MessageKey {
-            conversation_id: input.conversation_id,
-            message_id: index as i64 + 1,
-        });
-        let created_at = unix_millis();
-        self.entries.push(pb::ChatMessage {
-            key,
-            sender_id,
-            created_at,
-            client_message_id: input.client_message_id,
-            body: input.body,
-            ..Default::default()
-        });
-        self.by_sender.insert(operation, index);
-        Ok(pb::SendMessageResponse { key, created_at })
     }
 }

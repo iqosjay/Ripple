@@ -15,12 +15,14 @@ Rust/Tokio 入口默认处理 TLS 1.3、Hello 版本协商和 Ping/Pong。协商
 | 协议 | Rust 服务端和 CLI 共用 [codec](../Protocol/rust/src/codec.rs)、[frame](../Protocol/rust/src/frame.rs) 和 [envelope](../Protocol/rust/src/envelope.rs)，分别处理编解码、流式收发和包字段一致性检查。 |
 | 网关 | [Gateway](src/gateway/gateway.rs) 生成响应。[中间件](src/gateway/middleware.rs) 校验请求号、版本和设备。[分派器](src/gateway/dispatcher.rs) 在 Hello 后创建业务客户端，[上下文](src/gateway/request_context.rs) 随连接销毁。 |
 | 登录与会话 | [认证](src/service/auth_service.rs)、[限流](src/service/rate_limiter.rs)、[会话](src/session.rs)、[会话管理](src/session/session_manager.rs)、[令牌轮换](src/session/token_manager.rs)、[在线路由](src/session/online_registry.rs) 各自独立。 |
-| 业务与推送 | [客户端请求](src/service/client.rs) 从当前会话取得身份。[私聊](src/service/conversation_service.rs)、[消息](src/service/message_service.rs)、[附件](src/service/file_service.rs)、[补拉](src/service/sync_service.rs) 分别处理业务。[实时推送](src/push/push_manager.rs) 和补拉共用[事件可见性检查](src/push/event_router.rs)。 |
-| 存储 | [消息仓库](src/repository/message_repository.rs) 支持内存和 [MySQL 事务](src/repository/mysql_messages.rs)。[附件存储](src/repository/durable_files.rs) 按块写盘，MySQL 保存进度和发布状态。[连接池](src/repository/database.rs) 限制并发。 |
+| 业务与推送 | [客户端请求](src/service/client.rs) 从当前会话取得身份。[私聊](src/service/conversation_service.rs)、[消息](src/service/message_service.rs)、[回执与删除](src/service/receipt_service.rs)、[资料](src/service/profile_service.rs)、[附件](src/service/file_service.rs)、[补拉](src/service/sync_service.rs) 分别处理业务。[实时推送](src/push/push_manager.rs) 和补拉共用[事件可见性检查](src/push/event_router.rs)。 |
+| 存储 | [消息仓库](src/repository/message_repository.rs) 的[内存实现](src/repository/memory_messages.rs)和 [MySQL 事务](src/repository/mysql_messages/mutations.rs)共用[逐条回执与删除规则](src/repository/message_state.rs)。[资料仓库](src/repository/profile_repository.rs)保留公开资料和重试摘要。[附件存储](src/repository/durable_files.rs)按块写盘，MySQL 保存进度和发布状态。[连接池](src/repository/database.rs)限制并发。 |
 
 双账号聊天仅在 `--demo` 下装配，支持一个双人私聊。登录态与连接分开维护。业务访问按会话、消息、文件的顺序取得所需的锁，收发网络帧和等待通知时不持锁。消息以发送者和客户端消息 ID 去重，提交成功后向双方在线设备发布进度，乱序和重复通知不会回退游标。
 
 ## 演示模式
+
+Linux 上的[共享主机演示](../Docs/HostedDemo.md)通过 `RIPPLE_DEMO_CODE_DIR` 选择[本机数据报投递](src/demo/operator.rs)。只有管理员在专用目录中开启所选账号的接收端后才签发有效挑战。未设置此变量时保持原本机终端行为。
 
 [启动脚本](../launch_server.cmd) 显式传入 `--demo` 才会启用 [演示配置](src/demo.rs)。它使用 [两个固定身份](../Protocol/rust/src/demo.rs)，支持验证码登录、会话恢复、私聊收发、附件传输、同步和退出。仅在本地交互终端显示临时验证码，不发邮件。每个账号每 5 秒可申请一次，验证码绑定申请时的连接，有效期为 75 秒，最多尝试 3 次。
 
@@ -34,13 +36,21 @@ Windows CLI 登录仅对当前连接有效。Android 登录额外签发两个独
 
 ### 可选 MySQL 模式
 
-先按 [初始化与启动](../Docs/Database.md#初始化与启动) 在本机独立库执行两份 MySQL 迁移。由运行环境提供 `RIPPLE_MYSQL_URL`，避免将凭据放进命令行。设置 `RIPPLE_STORAGE=mysql` 后运行 [launch_server.cmd](../launch_server.cmd)，或在 TLS 启动命令后加 `--demo --mysql --media-dir <私有目录>`。数据库和目录需配对保留。如需恢复 Android 演示登录，按[会话说明](../Docs/Email.md) 另行配置 0003 与专用应用密钥。
+先按 [初始化与启动](../Docs/Database.md#初始化与启动) 在本机独立库依次执行 0001、0002、[0004](migrations/mysql/0004_message_events.sql) 和 [0005](migrations/mysql/0005_demo_profiles.sql)。已有私聊库先停服，配对备份数据库及附件目录，只执行尚未应用的迁移。0004 以原副本序号初始化账号事件流，不推断旧消息已读。运行账号需要对原消息和副本表追加 UPDATE 权限，对事件表、删除及资料操作表授予 SELECT、INSERT，对公开资料表授予 SELECT、INSERT、UPDATE。之后不得直接换回忽略删除标记的旧服务端。
+
+由运行环境提供 `RIPPLE_MYSQL_URL`，避免将凭据放进命令行。设置 `RIPPLE_STORAGE=mysql` 后运行 [launch_server.cmd](../launch_server.cmd)，或在 TLS 启动命令后加 `--demo --mysql --media-dir <私有目录>`。如需恢复 Android 演示登录，按[会话说明](../Docs/Email.md) 另行配置 0003 与专用应用密钥。
 
 [本机持久化回归](../tools/check_mysql.py) 使用临时 TLS 服务和合成数据，覆盖并发重试、离线分页、强制重启、未完成上传恢复和附件下载权限。仅用于已初始化的独立空白测试库。
 
+### 公开资料和头像
+
+登录和恢复会话时返回当前资料。`GetProfile` 仅返回本人的完整账号。`FindUser` 按预设的用户 ID 查询公开资料，结果不含登录邮箱。`UpdateProfile` 只允许修改本人昵称和头像，携带 UUIDv4 操作 ID。昵称去掉首尾空白后长度为 1 到 32 个 Unicode 码点，禁止控制字符和指定的双向文本控制符。成功后版本号递增。重复提交相同操作返回当前资料，变更请求内容却复用操作 ID 会返回 `IDEMPOTENCY_MISMATCH`。资料通过查询刷新，暂不推送资料变更。
+
+头像先以 `USER_AVATAR` 用途上传 JPEG 文件，最多 1 MiB，宽高均不超过 2048 像素。发布前检查大小、摘要、JPEG 文件头、尺寸、扫描段和结束标记，未完整解码压缩数据。更新资料时传入本人已完成上传的文件 ID，传入空字节串会移除头像，省略该字段保留现有头像。下载时每块核对来源用户与当前头像引用。头像和聊天附件不能混用。
+
 ### 图片、音频和圆形视频
 
-[附件处理器](src/service/file_service.rs) 只接受聊天用途，每个文件最小 1 字节，最大 16 MiB。图片使用 `image/jpeg`，宽高分别为 1 到 4096 像素，可省略缩略图。音频时长须大于 0 毫秒，支持的 MIME 类型为 `audio/mp4`、`audio/mpeg`、`audio/aac`、`audio/ogg`、`audio/wav`、`audio/flac`、`audio/webm`、`audio/3gpp` 和 `audio/opus`。服务端检查声明的元数据、实际字节数和 SHA-256，不解码媒体。
+[附件处理器](src/service/file_service.rs) 接受 `CHAT` 用途的聊天附件，每个文件最小 1 字节，最大 16 MiB。图片使用 `image/jpeg`，宽高分别为 1 到 4096 像素，可省略缩略图。音频时长须大于 0 毫秒，支持的 MIME 类型为 `audio/mp4`、`audio/mpeg`、`audio/aac`、`audio/ogg`、`audio/wav`、`audio/flac`、`audio/webm`、`audio/3gpp` 和 `audio/opus`。服务端检查声明的元数据、实际字节数和 SHA-256，不解码聊天媒体。
 
 圆形视频沿用 v1 的 `MessageBody.file`，要求 `FileInfo.name` 为 `round.mp4` 且 `mime_type` 为 `video/mp4`，区分大小写。演示服务拒绝其他普通文件消息。圆形裁剪由客户端负责，下载的文件仍为 MP4。
 
@@ -49,11 +59,18 @@ Windows CLI 登录仅对当前连接有效。Android 登录额外签发两个独
 - `SendMessage` 仅接受本人已完成上传的原始 `FileInfo`。每次 `DownloadChunk` 都检查账号能否查看来源消息、消息是否引用该文件，下载请求长度为 1 到 65536 字节。单独持有文件 ID 无法下载。
 - 更新后的 Windows CLI 展示附件消息号和类型，圆形视频标为 `Round video`。输入 `/save <消息号> <新文件路径>` 可保存附件，例如 `/save 2 photo.jpg` 或 `/save 3 clip.mp4`。CLI 按指定路径新建文件，保存前核对 SHA-256，不覆盖已有文件，不自动打开附件。发送新类型的媒体前请更新两端客户端与服务端。
 
-### 实时消息
+### 实时消息与账号同步
 
-只有在 Hello 中声明 `client_version = "0.1.1"` 的演示客户端启用实时推送。登录、恢复或续期成功后，服务端把新消息按 `sync_seq` 顺序发给双方已鉴权的连接，包括发送端。旧版客户端继续使用 `GetUpdates`。推送使用现有 `EVENT → sync → message`，请求号和方法号均为 0。等待 RPC 响应时也可能收到事件。
+演示聊天的 Hello 必须声明 `supports_message_events = true`。旧客户端无法处理删除和回执，登录前收到 `UNSUPPORTED_VERSION`。演示服务器在 Hello 响应中声明 `supports_message_events` 和 `supports_profiles`。客户端版本为 `0.1.1` 或 `0.1.2` 时启用实时推送，其他已声明支持账号事件的客户端可用 `GetUpdates` 补拉。推送使用 `EVENT → sync`，请求号和方法号均为 0。等待 RPC 响应时也可能收到事件。
 
-服务端为同一私聊保存最新消息序号。慢连接按各自的进度从所选仓库逐条补发，每次推送前再次检查会话和访问有效期。Windows CLI 登录后先拉取历史，按连续序号去重，遇到缺口立即补拉，平时每 20 秒再核对一次。演示消息号与同步序号相同，均不代表已读。
+每个账号单独分配 `sync_seq`。同一条消息的两个副本可以出现在不同的同步序号。`message_id` 仅标识会话内的消息。订阅从登录边界开始，历史由客户端按各自已提交的连续游标补拉。每次推送前复查会话和可见性。每页最多返回 128 个事件，`through_seq` 是本页实际覆盖的最后序号，空页保持原值。`has_more` 为真时继续拉取。
+
+### 逐条回执与删除
+
+- `ReportDelivered`、`ReportRead` 和 `DeleteMessages` 每次指定同一会话内 1 到 256 个互异的正消息 ID，任一项不合法则整批拒绝。只有接收者可上报回执。服务端保留首次时间，先收到已读则同时补送达。重复上报不追加事件，自己的不同设备共享同一回执。
+- 接收者只看自己的 `my_receipt`，作者看到 `author_summary` 并可调用 `ListReaders` 查询已读名单。私聊最多一位接收者。回执变更写入仍可见该消息的各账号事件流。消息与回执重放均投影当前状态，不能用同步游标计算未读数。
+- 删除时传入独立的 UUIDv4 操作 ID。默认仅删除当前账号在服务器保存的副本，所有设备同步生效。作者可设 `for_everyone = true` 撤回自己的消息。重复相同操作返回首次确认的消息号，复用该操作 ID 但改变参数会返回 `IDEMPOTENCY_MISMATCH`。内存模式最多记住 16384 个不同删除操作。
+- 删除后，旧消息事件投影为 `MessagesDeleted`，旧回执事件投影为 `Suppressed`。已隐藏的消息不能再上报回执、查询已读名单或授权下载。最后一个副本失效时清除正文，只保留用于识别发送重试的摘要和元数据。附件仍可被其他消息引用，目前未自动清理已发布的无引用文件。已导出的副本和已有备份不随此操作删除。
 
 ## 连接联调
 
@@ -70,6 +87,8 @@ ripple-server --bind 127.0.0.1:7443 --cert server.pem --key server.key
 最多同时处理 256 个连接，含尚未完成握手的连接。TLS 握手和首帧共用 10 秒，后续读取完整帧限 90 秒，单次写入限 15 秒。每个连接在第 65,536 个不同请求号响应完成后关闭。Ctrl+C 或 Unix SIGTERM 停止接入，最多等待 5 秒回收连接。
 
 ## 验证范围
+
+[回执与删除测试](src/service/tests/receipts.rs)覆盖跳读、重复上报、并发回执、整批回滚、两端不同步序号、历史重放和删除后重试。[资料测试](src/service/tests/profiles.rs)覆盖公开资料与账号隔离及更新幂等性。[附件测试](src/service/tests/transfer.rs)也验证逐块撤销、头像大小与用途、资料更换后的下载权限。
 
 [分派测试](src/gateway/tests.rs) 覆盖两个平台的协商、推送版本限制、无效设备、版本不兼容、重复请求、未知方法及业务访问限制。[演示测试](src/service/tests.rs) 覆盖验证码、设备绑定、跨平台共存、访问与刷新过期、刷新重试、替换、退出、按序推送及权限复查。[路由测试](src/service/tests/routing.rs) 覆盖双端并发重发、离线历史与实时推送的交界及自定义账号 ID。[附件测试](src/service/tests/transfer.rs) 覆盖断点续传、幂等重试、上传限制、摘要不符、消息鉴权与下载。[连接测试](src/network/connection.rs) 覆盖半帧超时和停止信号。[CLI 测试](../Client_Windows/src/demo/tests.rs) 覆盖推送与响应交错、半帧、去重、补拉、摘要校验与文件防覆盖。
 

@@ -11,6 +11,8 @@ use ripple_wire::{
 use std::time::{Duration, Instant};
 use uuid::Uuid;
 
+mod profiles;
+mod receipts;
 mod routing;
 mod transfer;
 
@@ -113,12 +115,20 @@ async fn multiline_text_survives_retry_push_and_history_without_normalization() 
         panic!("Expected message");
     };
     assert_eq!(message.body, input.body);
-    for client in [&mut sender, &mut peer] {
+    for (client, viewer) in [(&mut sender, 0), (&mut peer, 1)] {
         let push = tokio::time::timeout(Duration::from_secs(1), client.next_event())
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(&push, event);
+        let Some(pb::sync_event::Update::Message(row)) = &push.update else {
+            panic!("Expected message");
+        };
+        assert_eq!(row.body, input.body);
+        assert_eq!(row.author_summary.is_some(), viewer == 0);
+        assert_eq!(row.my_receipt.is_some(), viewer == 1);
+        if viewer == 1 {
+            assert_eq!(&push, event);
+        }
     }
 }
 
@@ -158,7 +168,12 @@ async fn pushes_catch_up_in_order_for_sender_and_peer_and_exclude_history() {
     assert_eq!(page.events.len(), 101);
     tokio::time::timeout(Duration::from_secs(2), async {
         for event in page.events {
-            assert_eq!(alice.next_event().await.unwrap(), event);
+            let sent = alice.next_event().await.unwrap();
+            assert_eq!(sent.sync_seq, event.sync_seq);
+            let Some(pb::sync_event::Update::Message(message)) = sent.update else {
+                panic!("Expected message");
+            };
+            assert!(message.author_summary.is_some() && message.my_receipt.is_none());
             if event.sync_seq > 1 {
                 assert_eq!(bob.next_event().await.unwrap(), event);
             }

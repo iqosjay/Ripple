@@ -18,7 +18,7 @@ use uuid::Uuid;
 use super::{
     database::{connection, unavailable},
     file_repository::{
-        identifier, CHUNK_BYTES, INCOMPLETE_IDLE_LIMIT, MAX_PENDING_PER_ACCOUNT,
+        avatar, identifier, CHUNK_BYTES, INCOMPLETE_IDLE_LIMIT, MAX_PENDING_PER_ACCOUNT,
         MAX_RECORDS_PER_ACCOUNT, MAX_TOTAL_BYTES,
     },
 };
@@ -279,7 +279,10 @@ impl DurableFiles {
         Ok(response)
     }
 
-    fn published(&self, file_id: &[u8]) -> Result<(PathBuf, i32, pb::FileInfo), ErrorCode> {
+    fn published(
+        &self,
+        file_id: &[u8],
+    ) -> Result<(PathBuf, i32, pb::FilePurpose, pb::FileInfo), ErrorCode> {
         identifier(file_id)?;
         let (id, owner, encoded): (Vec<u8>, i32, Vec<u8>) = connection(&self.pool)?
             .exec_first(
@@ -289,18 +292,31 @@ impl DurableFiles {
             .map_err(unavailable)?
             .ok_or(ErrorCode::NotFound)?;
         let path = self.path(identifier(&id)?);
-        let file = info(declaration(&encoded)?, file_id.to_vec());
+        let input = declaration(&encoded)?;
+        let purpose = input.purpose();
+        let file = info(input, file_id.to_vec());
         check_length(&path, file.size_bytes)?;
-        Ok((path, owner, file))
+        Ok((path, owner, purpose, file))
     }
 
-    pub(crate) fn metadata(&self, file_id: &[u8]) -> Result<(i32, pb::FileInfo), ErrorCode> {
-        let (_, owner, file) = self.published(file_id)?;
-        Ok((owner, file))
+    pub(crate) fn metadata(
+        &self,
+        file_id: &[u8],
+    ) -> Result<(i32, pb::FilePurpose, pb::FileInfo), ErrorCode> {
+        let (_, owner, purpose, file) = self.published(file_id)?;
+        Ok((owner, purpose, file))
     }
 
-    pub(crate) fn download(&self, input: pb::DownloadChunkRequest) -> Result<Response, ErrorCode> {
-        let (path, _, file) = self.published(&input.file_id)?;
+    pub(crate) fn download(
+        &self,
+        input: pb::DownloadChunkRequest,
+        owner: i32,
+        purpose: pb::FilePurpose,
+    ) -> Result<pb::DownloadChunkResponse, ErrorCode> {
+        let (path, actual_owner, actual_purpose, file) = self.published(&input.file_id)?;
+        if owner != actual_owner || purpose != actual_purpose {
+            return Err(ErrorCode::PermissionDenied);
+        }
         if !(1..=CHUNK_BYTES).contains(&u64::from(input.length)) {
             return Err(ErrorCode::InvalidArgument);
         }
@@ -309,11 +325,11 @@ impl DurableFiles {
         }
         let remaining = file.size_bytes - input.offset;
         let length = remaining.min(u64::from(input.length));
-        Ok(Response::DownloadChunk(pb::DownloadChunkResponse {
+        Ok(pb::DownloadChunkResponse {
             offset: input.offset,
             data: read_bytes(&path, input.offset, length as usize)?,
             eof: length == remaining,
-        }))
+        })
     }
 }
 
@@ -388,6 +404,16 @@ fn append(
 
 fn verify(path: &Path, input: &pb::BeginUploadRequest) -> Result<(), ErrorCode> {
     check_length(path, input.size_bytes)?;
+    if input.purpose() == pb::FilePurpose::UserAvatar {
+        if input.size_bytes > avatar::MAX_AVATAR_BYTES {
+            return Err(ErrorCode::FileTooLarge);
+        }
+        let bytes = read_bytes(path, 0, input.size_bytes as usize)?;
+        if digest::digest(&digest::SHA256, &bytes).as_ref() != input.sha256 {
+            return Err(ErrorCode::DigestMismatch);
+        }
+        return avatar::validate(&bytes);
+    }
     let mut file = File::open(path)
         .map_err(storage_error)?
         .take(input.size_bytes);

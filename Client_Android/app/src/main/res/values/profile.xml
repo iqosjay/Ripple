@@ -7,4 +7,13 @@
   <string name="profile_id">User ID</string>
   <string name="profile_copy_id">Copy user ID</string>
   <string name="profile_copied">User ID copied</string>
+  <string name="profile_edit_name">Edit nickname</string>
+  <string name="profile_change_photo">Change profile photo</string>
+  <string name="profile_remove_photo">Remove photo</string>
+  <string name="profile_remove_confirmation">Remove your profile photo?</string>
+  <string name="profile_save">Save</string>
+  <string name="profile_saving">Saving…</string>
+  <string name="profile_invalid_name">Use 1–32 characters without control characters or text direction overrides.</string>
+  <string name="profile_update_failed">Could not save your profile. Please try again.</string>
+  <string name="profile_server_update">Update the server to edit your profile.</string>
 </resources>

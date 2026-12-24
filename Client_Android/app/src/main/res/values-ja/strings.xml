@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <string name="server_ca_bundled">既定のサーバー用に内蔵された CA の SHA-256 フィンガープリント\n%1$s</string>
   <string name="app_name">Ripple</string>
   <string name="back">戻る</string>
   <string name="language_title">言語</string>
@@ -50,7 +51,7 @@
   <string name="help_group_question">グループのどのメッセージを閲覧できますか？</string>
   <string name="help_group_answer">参加中に送信されたメッセージを閲覧できます。参加前や、退出してから再参加するまでのメッセージは閲覧できません。ミュートにすると自分への通知だけが止まります。新しいメッセージは未読件数に加算されます。</string>
   <string name="help_delete_question">削除したメッセージを元に戻せますか？</string>
-  <string name="help_delete_answer">いいえ。完全に削除すると、サーバー上の自分の履歴と同じアカウントのすべての端末から消えます。オフラインの端末では次の同期時に削除されます。再ログインしても復元できず、そのメッセージから添付ファイルをダウンロードすることもできません。他の人の履歴には残ります。</string>
+  <string name="help_delete_answer">いいえ。完全に削除すると、サーバー上の自分の履歴と同じアカウントのすべての端末から消えます。オフラインの端末では次の同期時に削除されます。再ログインしても復元できず、そのメッセージから添付ファイルをダウンロードすることもできません。通常は相手の履歴に残ります。自分が送信した個別チャットのメッセージは、相手の画面からも削除できます。保存されたコピーやスクリーンショットは削除できません。</string>
   <string name="help_privacy_question">メッセージはどこに保存されますか？</string>
   <string name="help_privacy_answer">端末間で同期できるよう、メッセージ、メディア、ファイル、既読情報は期限を設けずにサーバーに保存されます。通信は暗号化されますが、エンドツーエンド暗号化には対応していないため、サーバーはメッセージの内容を読み取れます。</string>
 </resources>

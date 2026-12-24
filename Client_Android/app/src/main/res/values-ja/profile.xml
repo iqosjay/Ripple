@@ -6,4 +6,13 @@
   <string name="profile_id">ユーザー ID</string>
   <string name="profile_copy_id">ユーザー ID をコピー</string>
   <string name="profile_copied">ユーザー ID をコピーしました</string>
+  <string name="profile_edit_name">ニックネームを編集</string>
+  <string name="profile_change_photo">プロフィール写真を変更</string>
+  <string name="profile_remove_photo">写真を削除</string>
+  <string name="profile_remove_confirmation">プロフィール写真を削除しますか？</string>
+  <string name="profile_save">保存</string>
+  <string name="profile_saving">保存中…</string>
+  <string name="profile_invalid_name">制御文字や文字方向を指定する記号を含まない 1〜32 文字で入力してください。</string>
+  <string name="profile_update_failed">プロフィールを保存できませんでした。もう一度お試しください。</string>
+  <string name="profile_server_update">プロフィールの編集にはサーバーの更新が必要です。</string>
 </resources>

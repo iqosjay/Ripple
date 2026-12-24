@@ -18,6 +18,8 @@ class rpc_session {
   ~rpc_session();
   rpc_result open(std::string_view ip, std::uint16_t port, std::string_view pem_ca, std::string_view id_device);
   rpc_result call(v1::Request& request, v1::Response& response);
+  bool supports_message_events() const;
+  bool supports_profiles() const;
   rpc_result await_event(std::int64_t after, int timeout_ms, v1::SyncEvent& event, bool& synchronize);
   void wake() const;
 
@@ -32,6 +34,8 @@ class rpc_session {
   std::uint64_t id_request_ = 0;           // Includes Hello and Ping.
   bool ready_ = false;                     // Send close_notify only for a usable connection.
   bool authenticated_ = false;             // A probe must never receive a push.
+  bool message_events_ = false;            // Never downgrade an unsend to a local deletion.
+  bool profiles_ = false;                  // Legacy servers cannot authorize avatar downloads.
   std::deque<v1::SyncEvent> events_;       // Queue pushes while waiting for a matching RPC reply.
   bool overflow_ = false;                  // Repair dropped pushes using the committed cursor.
 };

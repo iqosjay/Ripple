@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <string name="server_ca_bundled">默认服务器内置 CA 的 SHA-256 指纹\n%1$s</string>
   <string name="app_name">涟音</string>
   <string name="back">返回</string>
   <string name="language_title">语言</string>
@@ -50,7 +51,7 @@
   <string name="help_group_question">我能看到哪些群聊记录？</string>
   <string name="help_group_answer">你在群里时，群成员发出的消息都可以查看。入群前的消息，以及退群后到再次入群之间的消息都不可见。将群聊设为静音只会关闭你自己的通知，新消息仍计入未读数。</string>
   <string name="help_delete_question">删除消息后还能找回吗？</string>
-  <string name="help_delete_answer">不能。永久删除消息后，服务器和你账号下的所有设备都会移除你的这份记录。离线设备会在下次同步时移除。重新登录也无法恢复，你也不能再通过这条消息下载附件。其他人的消息副本不受影响。</string>
+  <string name="help_delete_answer">不能。永久删除消息后，服务器和你账号下的所有设备都会移除你的这份记录。离线设备会在下次同步时移除。重新登录也无法恢复，你也不能再通过这条消息下载附件。默认保留对方的副本。删除自己发送的私聊消息时，可以勾选同时为对方删除。对方已保存的副本或截图无法一并清除。</string>
   <string name="help_privacy_question">我的消息保存在哪里？</string>
   <string name="help_privacy_answer">为了支持跨设备同步，服务器会保存消息、媒体、文件和已读回执，没有自动过期时间。消息在传输过程中会加密，但目前未采用端到端加密，服务器可以读取消息内容。</string>
 </resources>

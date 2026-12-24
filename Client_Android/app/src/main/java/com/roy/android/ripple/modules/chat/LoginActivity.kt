@@ -211,7 +211,11 @@ internal class LoginActivity(override val presenter: ChatPresenter, private val 
 
   override fun render(state: LoginState) {
     val demo = null != state.selected
-    intro.setText(if (demo) { R.string.login_demo_intro } else { R.string.login_intro })
+    intro.setText(when {
+      !demo            -> R.string.login_intro
+      state.hostedDemo -> R.string.login_hosted_intro
+      else             -> R.string.login_demo_intro
+    })
     mode.let {
       it.setText(if (demo) { R.string.login_use_email } else { R.string.login_use_demo })
       it.setOnClickListener { presenter.select(if (demo) { null } else { DemoAccount.ALICE }) }
@@ -227,7 +231,11 @@ internal class LoginActivity(override val presenter: ChatPresenter, private val 
     actionbar.actionEnabled = !state.busy
     listOf(version.label, alice, bob, mode, email, code).forEach { it.isEnabled = !state.busy }
     server.text = state.server?.let { context.getString(R.string.login_endpoint, it) } ?: context.getString(R.string.login_setup)
-    hint.setText(if (demo) { R.string.login_demo_instructions } else { R.string.login_instructions })
+    hint.setText(when {
+      !demo            -> R.string.login_instructions
+      state.hostedDemo -> R.string.login_hosted_instructions
+      else             -> R.string.login_demo_instructions
+    })
     hint.isVisible = state.challenge
     val focusCode = !field.isVisible && state.challenge
     field.isVisible = state.challenge

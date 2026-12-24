@@ -2,8 +2,10 @@
 
 #include <cstdint>
 
+#include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "media_transfer.h"
 
@@ -33,6 +35,14 @@ class demo_client {
   );
   rpc_result download(std::int64_t id_message, std::string_view id_file, std::string_view digest, int size, std::string& data);
   void cancel_transfer();
+  bool supports_message_events() const;
+  rpc_result report_read(const std::vector<std::int64_t>& ids);
+  rpc_result delete_messages(std::string_view id_operation, const std::vector<std::int64_t>& ids, bool for_everyone);
+  bool supports_profiles() const;
+  rpc_result find_user(int id_user);
+  rpc_result update_profile(std::string_view id_operation, std::optional<std::string_view> nickname, std::optional<std::string_view> avatar);
+  const v1::User& profile() const;
+  rpc_result download_avatar(int id_user, std::string_view id_file, std::string_view digest, int size, std::string& data);
   rpc_result poll(std::int64_t after);
   rpc_result await_updates(std::int64_t after, int timeout_ms);
   void wake() const;
@@ -44,6 +54,7 @@ class demo_client {
  private:
   rpc_result accept(const v1::Session& session, std::string_view expected);
   rpc_result publish(std::string_view id_message, v1::MessageBody& body);
+  rpc_result accept_profile(int expected, const v1::User& user);
 
   rpc_session rpc_;               // Authenticated identities and demo challenges belong to this stream.
   media_transfer media_;          // Keep uploads and downloads on the authenticated session.
@@ -54,6 +65,7 @@ class demo_client {
   std::string token_access_;      // Resume confirms the account without issuing credentials.
   std::string token_refresh_;     // Replace both tokens together.
   v1::GetUpdatesResponse batch_;  // Retain only one validated batch for the Java caller.
+  v1::User profile_;              // Profile queries never alter the signed-in account identity.
 };
 
 }

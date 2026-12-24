@@ -15,6 +15,7 @@ async fn run(wrong_id: bool) -> io::Result<Report> {
         };
         let device = hello.device.unwrap();
         assert_eq!(hello.client_version, "0.1.1");
+        assert!(hello.supports_message_events);
         assert_eq!(device.platform(), pb::Platform::WindowsCli);
         assert_eq!(
             Uuid::from_slice(&device.device_id)
@@ -35,6 +36,7 @@ async fn run(wrong_id: bool) -> io::Result<Report> {
                         server_time: 1,
                         max_frame_bytes: MAX_FRAME_BYTES as u32,
                         heartbeat_interval_ms: 30_000,
+                        ..Default::default()
                     })),
                 })),
             },

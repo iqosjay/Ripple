@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <string name="login_hosted_intro">選擇 Alice 或 Bob。請先讓管理員在伺服器上等候所選帳號的驗證碼，再點選「取得驗證碼」。</string>
+  <string name="login_hosted_instructions">請在 75 秒內輸入管理員提供的驗證碼。最多可嘗試 3 次。</string>
   <string name="login_title">登入</string>
   <string name="login_intro">輸入電子郵件地址以取得驗證碼。首次驗證成功後會自動建立帳號。</string>
   <string name="login_email">電子郵件地址</string>

@@ -78,7 +78,7 @@ internal class DebugPresenter(private val store: ServerStore, val signedIn: Bool
     runTask(R.string.server_loading, R.string.server_ca_invalid) {
       val certificate = withContext(Dispatchers.IO) { store.readCA(uri) }
       save { store.saveCA(certificate) }
-      Result(current.copy(fingerprint = certificate.fingerprint))
+      Result(current.copy(importedFingerprint = certificate.fingerprint))
     }
   }
 
@@ -89,7 +89,7 @@ internal class DebugPresenter(private val store: ServerStore, val signedIn: Bool
     val current = settings
     runTask(R.string.server_loading, R.string.server_storage_error) {
       save { store.removeCA() }
-      Result(current.copy(fingerprint = null))
+      Result(current.copy(importedFingerprint = null))
     }
   }
 

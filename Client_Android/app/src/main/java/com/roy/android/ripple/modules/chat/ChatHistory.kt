@@ -1,5 +1,6 @@
 package com.roy.android.ripple.modules.chat
 
+import com.roy.android.ripple.core.DemoClient
 import com.roy.android.ripple.core.sqlite.SQLiteDatabase
 import com.roy.android.ripple.core.sqlite.SQLiteException
 import com.roy.android.ripple.modules.connection.Endpoint
@@ -12,7 +13,12 @@ import javax.crypto.BadPaddingException
 import javax.crypto.SecretKey
 import kotlin.coroutines.CoroutineContext
 
-internal class HistorySnapshot(val sequence: Long, val messages: List<ChatMessage>)
+internal class HistorySnapshot(
+  val sequence: Long,
+  val messages: List<ChatMessage>,
+  val pendingDeletes: List<PendingDelete>,
+  val revision: Long
+)
 
 internal class ChatHistory(private val directory: () -> File) {
   private companion object {
@@ -25,9 +31,30 @@ internal class ChatHistory(private val directory: () -> File) {
     const val MAX_RECORD_BYTES = 4096 + 256
   }
 
-  private class Connection(val database: SQLiteDatabase, val records: HistoryRecords)
+  private class Connection(
+    val database: SQLiteDatabase,
+    val records: HistoryRecords,
+    var state: HistoryCheckpoint,
+    var rows: List<HistoryRow>
+  )
+
+  // A local delete and a network batch can post their results back to the UI in either order.
+  private var revision = 0L
   private var connection: Connection? = null
   private val file get() = File(directory().canonicalFile, "chat-v1.sqlite")
+
+  private fun Connection.snapshot(): HistorySnapshot {
+    val visible = ArrayList<ChatMessage>(rows.size)
+    val pending = ArrayList<PendingDelete>()
+    for (row in rows) {
+      if (null == row.pending) {
+        visible.add(row.message)
+      } else {
+        pending.add(row.pending)
+      }
+    }
+    return HistorySnapshot(state.sequence, visible, pending, ++revision)
+  }
 
   private fun close() {
     val previous = connection
@@ -76,56 +103,115 @@ internal class ChatHistory(private val directory: () -> File) {
         require(!database.hasTable("history"))
         database.transaction {
           database.execute("CREATE TABLE history(id INTEGER PRIMARY KEY CHECK(id >= 0), sealed BLOB NOT NULL) STRICT")
-          database.execute("INSERT INTO history VALUES(0, ?)", records.checkpoint(0))
+          database.execute("INSERT INTO history VALUES(0, ?)", records.checkpoint(HistoryCheckpoint(0, 0, 0)))
           database.version = SCHEMA
         }
       }
       require(SCHEMA == database.version && database.hasTable("history"))
-      val messages = ArrayList<ChatMessage>()
+      val rows = ArrayList<HistoryRow>()
       // Bound the BLOB in SQL before JNI allocates a byte array for untrusted storage.
       val query = "SELECT id, CASE WHEN length(sealed) <= $MAX_RECORD_BYTES THEN sealed END FROM history ORDER BY id"
-      val sequence = database.compile(query).use { statement ->
+      val state = database.compile(query).use { statement ->
         statement.query().use { cursor ->
           require(cursor.next() && 0L == cursor.getInt64(0))
-          val through = records.sequence(requireNotNull(cursor.getBlob(1)))
+          val checkpoint = records.state(requireNotNull(cursor.getBlob(1)))
           while (cursor.next()) {
             context.ensureActive()
             val id = cursor.getInt64(0)
-            require(messages.size + 1L == id && through >= id)
-            messages.add(records.open(id, requireNotNull(cursor.getBlob(1))))
+            require(rows.size < checkpoint.count && id <= checkpoint.lastId)
+            rows.add(records.open(id, requireNotNull(cursor.getBlob(1))))
           }
-          require(messages.size.toLong() == through)
-          through
+          require(rows.size == checkpoint.count)
+          checkpoint
         }
       }
-      connection = Connection(database, records)
-      return HistorySnapshot(sequence, messages)
+      val current = Connection(database, records, state, rows)
+      val saved = current.snapshot()
+      connection = current
+      return saved
     } catch (x: Throwable) {
       database.close()
       throw x
     }
   }
 
-  suspend fun append(after: Long, batch: Array<out ChatMessage>): Long = withContext(worker) {
-    val current = checkNotNull(connection)
-    val database = current.database
-    val records = current.records
-    var sequence = after
+  // Keep the working copy private until SQLite has committed the cursor and all affected rows.
+  private fun Connection.edit(block: (ArrayList<HistoryRow>) -> HistoryCheckpoint): HistorySnapshot {
+    val next = ArrayList(rows)
+    var checkpoint = state
     database.transaction {
       val query = "SELECT sealed FROM history WHERE id=0 AND length(sealed) <= $MAX_RECORD_BYTES"
-      val checkpoint = database.query(query) { records.sequence(it.getBlob(0)) }.single()
-      check(checkpoint == after)
-      database.compile("INSERT INTO history VALUES(?, ?)").use { insert ->
-        for (message in batch) {
+      check(state == database.query(query) { records.state(it.getBlob(0)) }.single())
+      checkpoint = block(next)
+      database.execute("UPDATE history SET sealed=? WHERE id=0", records.checkpoint(checkpoint))
+    }
+    state = checkpoint
+    rows = next
+    return snapshot()
+  }
+
+  private fun Connection.replace(rows: MutableList<HistoryRow>, index: Int, row: HistoryRow) {
+    database.execute("UPDATE history SET sealed=? WHERE id=?", records.seal(row), row.message.id)
+    rows[index] = row
+  }
+
+  suspend fun enqueueDelete(id: Long, forEveryone: Boolean): HistorySnapshot = setPending(id, PendingDelete(id, newOperationId(), forEveryone))
+
+  suspend fun cancelDelete(id: Long): HistorySnapshot = setPending(id, null)
+
+  private suspend fun setPending(id: Long, pending: PendingDelete?): HistorySnapshot = withContext(worker) {
+    val current = checkNotNull(connection)
+    val index = current.rows.binarySearchBy(id) { it.message.id }
+    val row = current.rows.getOrNull(index)
+    if (null == row || (null == row.pending) == (null == pending)) {
+      return@withContext current.snapshot()
+    }
+    current.edit { rows ->
+      current.replace(rows, index, row.copy(pending = pending))
+      current.state
+    }
+  }
+
+  suspend fun append(after: Long, batch: Array<out DemoClient.Update>): HistorySnapshot = withContext(worker) {
+    val current = checkNotNull(connection)
+    check(current.state.sequence == after)
+    current.edit { rows ->
+      var sequence = after
+      var lastId = current.state.lastId
+      current.database.compile("INSERT INTO history VALUES(?, ?)").use { insert ->
+        for (event in batch) {
           ensureActive()
-          // Only the current one-chat transport guarantees one message for every consecutive event.
-          require(Long.MAX_VALUE != sequence && sequence + 1 == message.id)
-          insert.bind(message.id, records.seal(message)).stepThis()
+          require(Long.MAX_VALUE != sequence && sequence + 1 == event.sequence)
+          val message = event.message
+          if (null != message) {
+            require(lastId < message.id)
+            val row = HistoryRow(message)
+            insert.bind(message.id, current.records.seal(row)).stepThis()
+            rows.add(row)
+            lastId = message.id
+          } else if (0 < event.readId) {
+            val index = rows.binarySearchBy(event.readId) { it.message.id }
+            val row = requireNotNull(rows.getOrNull(index))
+            require(row.message.sender != event.readerId)
+            if (!row.message.isRead) {
+              current.replace(rows, index, row.copy(message = row.message.asRead()))
+            }
+          } else {
+            // Replayed history can include both a redacted original and its final tombstone.
+            event.deletedIds?.forEach { id ->
+              require(0 < id)
+              lastId = maxOf(lastId, id)
+              val index = rows.binarySearchBy(id) { it.message.id }
+              if (0 <= index) {
+                current.database.execute("DELETE FROM history WHERE id=?", id)
+                rows.removeAt(index)
+              }
+            }
+          }
           ++sequence
         }
       }
-      database.execute("UPDATE history SET sealed=? WHERE id=0", records.checkpoint(sequence))
+      HistoryCheckpoint(sequence, rows.size, lastId)
     }
-    sequence
   }
 }

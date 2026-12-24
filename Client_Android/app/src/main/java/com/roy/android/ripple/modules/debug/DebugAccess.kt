@@ -114,6 +114,7 @@ internal class DebugAccess(private val host: AppCompatActivity) {
     val dialog = setTitle(R.string.debug_title)
       .setView(field)
       .setCancelable(false)
+      .setNegativeButton(android.R.string.cancel, null)
       .setPositiveButton(R.string.debug_verify, null)
       .setOnDismissListener { result.complete(DialogInterface.BUTTON_NEGATIVE) }
       .create()
@@ -138,6 +139,11 @@ internal class DebugAccess(private val host: AppCompatActivity) {
       dialog.show()
       input.viewTreeObserver.addOnWindowFocusChangeListener(focusListener)
       val colors = context.palette()
+      dialog.getButton(DialogInterface.BUTTON_NEGATIVE).let {
+        it.setTextColor(colors.actionIcon)
+        // End the request immediately, even if the native check is still running.
+        it.setOnClickListener { this@DebugAccess.cancel() }
+      }
       val submit = dialog.getButton(DialogInterface.BUTTON_POSITIVE)
       submit.let {
         it.isEnabled = false

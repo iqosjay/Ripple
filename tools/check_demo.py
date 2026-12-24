@@ -61,8 +61,15 @@ def main():
         server = Console("launch_server.cmd", env=env)
         sessions.append(server)
         server.wait_for(b"Ripple listening on")
+        probe = Console("launch_client_local.cmd", "probe", env=env)
+        try:
+            probe.wait_for(rb"Ripple v1 .*Ping")
+            if probe.process.wait(timeout=10):
+                raise RuntimeError("Local probe failed")
+        finally:
+            probe.close()
         for name in ("Alice", "Bob"):
-            client = Console("launch_client.cmd", name, env=env)
+            client = Console("launch_client_local.cmd", name, env=env)
             sessions.append(client)
             code = server.wait_for(name.encode() + rb" verification code: (\d{6})").group(1)
             if name == "Alice":
@@ -82,7 +89,7 @@ def main():
             client.wait_for(b"Signed out")
             if client.process.wait(timeout=10):
                 raise RuntimeError("Bad client exit status")
-        print("Both launchers, code retry, two sign-ins, bidirectional Unicode chat and logouts passed.")
+        print("Local server and client launchers, probe, code retry, both sign-ins, Unicode chat and logouts passed.")
     finally:
         for console in reversed(sessions):
             console.close()

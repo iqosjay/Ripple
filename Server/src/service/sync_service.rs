@@ -1,10 +1,8 @@
-use super::conversation_service::PrivateChat;
-use crate::{push, repository::message_repository::MessageRepository};
+use crate::repository::message_repository::MessageRepository;
 use ripple_wire::pb::{self, response::Payload as Response, ErrorCode};
 
 pub(super) fn updates(
     messages: &MessageRepository,
-    chat: &PrivateChat,
     viewer: i32,
     input: pb::GetUpdatesRequest,
 ) -> Result<Response, ErrorCode> {
@@ -17,16 +15,11 @@ pub(super) fn updates(
     } else {
         input.limit.min(128) as usize
     };
-    let (latest, page) = messages.range(viewer, start, limit)?;
-    let end = start + page.len();
-    let events = page
-        .into_iter()
-        .enumerate()
-        .map(|(offset, message)| push::event(message, chat, viewer, start + offset))
-        .collect::<Result<_, _>>()?;
+    let (latest, events) = messages.range(viewer, start, limit)?;
+    let end = start + events.len();
     Ok(Response::GetUpdates(pb::GetUpdatesResponse {
         events,
-        through_seq: latest as i64,
+        through_seq: end as i64,
         has_more: end < latest,
     }))
 }

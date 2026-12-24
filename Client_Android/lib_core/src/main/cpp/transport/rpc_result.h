@@ -16,7 +16,9 @@ enum class rpc_result {
   kRateLimited = 7,
   kRejected = 8,
   kUnsupported = 9,
-  kUnavailable = 10
+  kUnavailable = 10,
+  kNotFound = 11,
+  kPermissionDenied = 12
 };
 
 }

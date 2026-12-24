@@ -329,6 +329,13 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
 
   private fun update() {
     val owner = activityState ?: return
+    owner.avatar?.let { user ->
+      avatar.bind(user.id, user.nickname, user.photo) {
+        if (interactive && activityState === owner && user === owner.avatar) {
+          user.openProfile()
+        }
+      }
+    }
     val action = owner.action
     updateNavigation(interactive && owner.animated)
     trailing.let {
@@ -382,13 +389,6 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
     }
     activityState = owner
     owner.let {
-      it.avatar?.let { user ->
-        avatar.bind(user.id, user.nickname) {
-          if (interactive && activityState === owner && user === owner.avatar) {
-            user.openProfile()
-          }
-        }
-      }
       avatar.visibility = if (null != it.avatar) { VISIBLE } else { INVISIBLE }
       it.changed = ::update
       it.back = ::handleBack

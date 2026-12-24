@@ -1,22 +1,20 @@
 #include "demo_client.h"
 
-#include <limits>
 #include <utility>
 
 #include <openssl/crypto.h>
 #include <openssl/rand.h>
 
+#include "chat_sync.h"
 #include "login_identity.h"
 #include "message_text.h"
 
 namespace ripple {
 namespace {
 
+using chat_sync::kIdChat;
+using chat_sync::kSizeBatch;
 using login_identity::demo_email;
-using login_identity::kIdAlice;
-using login_identity::kIdBob;
-constexpr auto kIdChat = (static_cast<std::int64_t>(kIdBob) << 32) | kIdAlice;
-constexpr int kSizeBatch = 64;
 
 bool new_id(std::string* id) {
   id->resize(16);
@@ -29,18 +27,16 @@ bool new_id(std::string* id) {
   return true;
 }
 
-bool valid_batch(const v1::GetUpdatesResponse& batch, std::int64_t after, int id_user) {
-  // Only the fixture accounts can access this conversation. New accounts have no contacts yet.
-  if ((demo_email(id_user).empty() && 0 != batch.events_size()) || kSizeBatch < batch.events_size() || (batch.has_more() && 0 == batch.events_size())) {
+bool valid_batch(const v1::GetUpdatesResponse& batch, std::int64_t after, int id_user, bool message_events) {
+  if (!chat_sync::valid_metadata(batch, after, id_user, message_events)) {
     return false;
   }
-  auto cursor = after;
   for (const auto& event : batch.events()) {
+    if (!event.has_message()) {
+      continue;
+    }
     const auto& message = event.message();
-    // The disposable demo has one chat and only message events. This is not a general sync cursor.
-    if (std::numeric_limits<std::int64_t>::max() == cursor || cursor + 1 != event.sync_seq() || event.sync_seq() != message.key().message_id() ||
-        kIdChat != message.key().conversation_id() || 0 >= message.created_at() || demo_email(message.sender_id()).empty() ||
-        !valid_uuid(message.client_message_id())) {
+    if (!valid_uuid(message.client_message_id())) {
       return false;
     }
     const auto& body = message.body();
@@ -51,9 +47,8 @@ bool valid_batch(const v1::GetUpdatesResponse& batch, std::int64_t after, int id
     } else if (!media_transfer::valid(body)) {
       return false;
     }
-    ++cursor;
   }
-  return batch.has_more() ? cursor < batch.through_seq() : cursor == batch.through_seq();
+  return true;
 }
 
 void clear_token(std::string& token) {
@@ -248,14 +243,146 @@ rpc_result demo_client::download(std::int64_t id_message, std::string_view id_fi
   if (demo_email(id_user_).empty()) {
     return rpc_result::kInvalid;
   }
-  v1::MessageKey key;
-  key.set_conversation_id(kIdChat);
-  key.set_message_id(id_message);
-  return media_.download(key, id_file, digest, size, data);
+  v1::DownloadChunkRequest source;
+  source.mutable_message()->set_conversation_id(kIdChat);
+  source.mutable_message()->set_message_id(id_message);
+  return media_.download(source, id_file, digest, size, data);
 }
 
 void demo_client::cancel_transfer() {
   media_.cancel();
+}
+
+bool demo_client::supports_message_events() const {
+  return rpc_.supports_message_events();
+}
+
+bool demo_client::supports_profiles() const {
+  return rpc_.supports_profiles() && !demo_email(id_user_).empty();
+}
+
+rpc_result demo_client::accept_profile(int expected, const v1::User& user) {
+  if (expected != user.user_id() || 0 >= user.revision() || !message_text::valid_nickname(user.nickname())) {
+    return rpc_result::kProtocol;
+  }
+  if (user.has_avatar()) {
+    const auto& avatar = user.avatar();
+    if (!valid_uuid(avatar.file_id()) || user.avatar_file_id() != avatar.file_id() || "image/jpeg" != avatar.mime_type() ||
+        0 == avatar.size_bytes() || media_transfer::kLimitAvatarBytes < avatar.size_bytes() || media_transfer::kSizeDigest != avatar.sha256().size()) {
+      return rpc_result::kProtocol;
+    }
+  } else if (!user.avatar_file_id().empty()) {
+    return rpc_result::kProtocol;
+  }
+  profile_ = user;
+  return rpc_result::kOk;
+}
+
+rpc_result demo_client::find_user(int id_user) {
+  profile_.Clear();
+  if (!supports_profiles()) {
+    return rpc_result::kUnsupported;
+  }
+  if (demo_email(id_user).empty()) {
+    return rpc_result::kNotFound;
+  }
+  v1::Request request;
+  request.mutable_find_user()->set_user_id(id_user);
+  v1::Response response;
+  const auto result = rpc_.call(request, response);
+  return rpc_result::kOk == result ? accept_profile(id_user, response.find_user().user()) : result;
+}
+
+rpc_result demo_client::update_profile(std::string_view id_operation, std::optional<std::string_view> nickname, std::optional<std::string_view> avatar) {
+  profile_.Clear();
+  if (!supports_profiles()) {
+    return rpc_result::kUnsupported;
+  }
+  if (!valid_uuid(id_operation) || (!nickname && !avatar) || (nickname && !message_text::valid_nickname(*nickname))) {
+    return rpc_result::kInvalid;
+  }
+  v1::Request request;
+  auto* input = request.mutable_update_profile();
+  input->set_operation_id(id_operation.data(), id_operation.size());
+  if (nickname) {
+    input->set_nickname(nickname->data(), nickname->size());
+  }
+  if (avatar) {
+    v1::FileInfo file;
+    if (!avatar->empty()) {
+      const auto status = media_.upload_avatar(id_operation, *avatar, file);
+      if (rpc_result::kOk != status) {
+        return status;
+      }
+    }
+    input->set_avatar_file_id(file.file_id());
+  }
+  if (media_.cancelled()) {
+    return rpc_result::kUnavailable;
+  }
+  v1::Response response;
+  const auto result = rpc_.call(request, response);
+  return rpc_result::kOk == result ? accept_profile(id_user_, response.update_profile().profile()) : result;
+}
+
+const v1::User& demo_client::profile() const {
+  return profile_;
+}
+
+rpc_result demo_client::download_avatar(int id_user, std::string_view id_file, std::string_view digest, int size, std::string& data) {
+  if (!supports_profiles()) {
+    return rpc_result::kUnsupported;
+  }
+  if (demo_email(id_user).empty()) {
+    return rpc_result::kNotFound;
+  }
+  v1::DownloadChunkRequest source;
+  source.set_user_id(id_user);
+  return media_.download(source, id_file, digest, size, data);
+}
+
+rpc_result demo_client::report_read(const std::vector<std::int64_t>& ids) {
+  if (!supports_message_events()) {
+    return rpc_result::kUnsupported;
+  }
+  if (demo_email(id_user_).empty() || !chat_sync::valid_ids(ids)) {
+    return rpc_result::kInvalid;
+  }
+  v1::Request request;
+  auto* input = request.mutable_report_read();
+  input->set_conversation_id(kIdChat);
+  for (const auto id : ids) {
+    input->add_message_ids(id);
+  }
+  v1::Response response;
+  const auto result = rpc_.call(request, response);
+  if (rpc_result::kOk != result) {
+    return result;
+  }
+  return chat_sync::valid_read_reply(response.report_read(), ids, id_user_) ? rpc_result::kOk : rpc_result::kProtocol;
+}
+
+rpc_result demo_client::delete_messages(std::string_view id_operation, const std::vector<std::int64_t>& ids, bool for_everyone) {
+  if (!supports_message_events()) {
+    return rpc_result::kUnsupported;
+  }
+  if (demo_email(id_user_).empty() || !valid_uuid(id_operation) || !chat_sync::valid_ids(ids)) {
+    return rpc_result::kInvalid;
+  }
+  v1::Request request;
+  auto* input = request.mutable_delete_messages();
+  input->set_operation_id(id_operation.data(), id_operation.size());
+  input->set_conversation_id(kIdChat);
+  input->set_for_everyone(for_everyone);
+  for (const auto id : ids) {
+    input->add_message_ids(id);
+  }
+  v1::Response response;
+  const auto result = rpc_.call(request, response);
+  if (rpc_result::kOk != result) {
+    return result;
+  }
+  return chat_sync::valid_delete_reply(response.delete_messages(), ids) ? rpc_result::kOk : rpc_result::kProtocol;
 }
 
 rpc_result demo_client::poll(std::int64_t after) {
@@ -272,7 +399,7 @@ rpc_result demo_client::poll(std::int64_t after) {
   if (rpc_result::kOk != result) {
     return result;
   }
-  if (!valid_batch(response.get_updates(), after, id_user_)) {
+  if (!valid_batch(response.get_updates(), after, id_user_, supports_message_events())) {
     return rpc_result::kProtocol;
   }
   batch_.Swap(response.mutable_get_updates());
@@ -293,10 +420,10 @@ rpc_result demo_client::await_updates(std::int64_t after, int timeout_ms) {
   if (synchronize) {
     return poll(after);
   }
-  if (event.has_message()) {
+  if (0 != event.sync_seq()) {
     batch_.set_through_seq(event.sync_seq());
     batch_.add_events()->Swap(&event);
-    if (!valid_batch(batch_, after, id_user_)) {
+    if (!valid_batch(batch_, after, id_user_, supports_message_events())) {
       batch_.Clear();
       return rpc_result::kProtocol;
     }

@@ -2,7 +2,6 @@
 <resources>
   <string name="chat_dialogs">チャット</string>
   <string name="chat_no_dialogs">チャットはまだありません</string>
-  <string name="chat_account">%1$s としてログイン中</string>
   <string name="chat_logout">ログアウト</string>
   <string name="chat_logout_confirmation">この端末で現在のアカウントからログアウトしますか？</string>
   <string name="chat_retry">再試行</string>
@@ -18,4 +17,15 @@
   <string name="chat_more">その他</string>
   <string name="chat_group_unavailable">グループメッセージは現在利用できません。右上のメニューからグループ情報を確認できます。</string>
   <string name="chat_storage_error">チャット履歴を読み書きできません。端末の空き容量を確認して、もう一度お試しください。</string>
+  <string name="chat_sent">%1$s、送信済み</string>
+  <string name="chat_read">%1$s、既読</string>
+  <string name="chat_delete">削除</string>
+  <string name="chat_delete_title">メッセージを削除しますか？</string>
+  <string name="chat_delete_confirmation">すべての端末で自分のアカウントからこのメッセージが削除されます。同期後は元に戻せません。</string>
+  <string name="chat_delete_both">%1$s さんの画面からも削除</string>
+  <string name="chat_delete_failed">サーバーで削除できなかったため、メッセージを復元しました。</string>
+  <string name="chat_server_update">メッセージの削除にはサーバーの更新が必要です。</string>
+  <plurals name="chat_unread">
+    <item quantity="other">未読メッセージ %1$d 件</item>
+  </plurals>
 </resources>

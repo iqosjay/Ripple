@@ -89,11 +89,13 @@ message GetHistoryResponse {
   PageInfo page = 2;
 }
 
-// Affects only this account. An empty list must never mean delete all.
+// An empty list must never mean delete all.
 message DeleteMessagesRequest {
   bytes operation_id = 1;
   int64 conversation_id = 2;
   repeated int64 message_ids = 3;
+  // Only the sender can revoke a message for all participants. Default to this account.
+  bool for_everyone = 4;
 }
 
 message DeleteMessagesResponse {

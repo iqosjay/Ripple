@@ -1,4 +1,4 @@
-//! Validate file declarations and enforce access through the exact source message.
+//! Validate declarations and require the same purpose and owner on every publication and read.
 
 use ripple_wire::pb::{
     self, download_chunk_request::Source, message_body::Content, request::Payload as Request,
@@ -11,7 +11,7 @@ use crate::{
     common::valid_id,
     repository::{
         durable_files::DurableFiles,
-        file_repository::{FileRepository, CHUNK_BYTES, MAX_FILE_BYTES},
+        file_repository::{avatar::MAX_AVATAR_BYTES, FileRepository, CHUNK_BYTES, MAX_FILE_BYTES},
         message_repository::MessageRepository,
     },
 };
@@ -70,7 +70,6 @@ impl FileService {
 
     fn validate_declaration(input: &pb::BeginUploadRequest) -> Result<(), ErrorCode> {
         if !valid_id(&input.operation_id)
-            || input.purpose() != pb::FilePurpose::Chat
             || input.name.len() > 255
             || matches!(input.name.trim(), "" | "." | "..")
             || input.name.contains(['/', '\\'])
@@ -81,11 +80,40 @@ impl FileService {
         {
             return Err(ErrorCode::InvalidArgument);
         }
-        if input.size_bytes > MAX_FILE_BYTES {
+        let limit = match input.purpose() {
+            pb::FilePurpose::Chat => MAX_FILE_BYTES,
+            pb::FilePurpose::UserAvatar if input.mime_type == "image/jpeg" => MAX_AVATAR_BYTES,
+            _ => return Err(ErrorCode::InvalidArgument),
+        };
+        if input.size_bytes > limit {
             return Err(ErrorCode::FileTooLarge);
         }
 
         Ok(())
+    }
+
+    fn completed(
+        &self,
+        owner: i32,
+        file_id: &[u8],
+        purpose: pb::FilePurpose,
+    ) -> Result<pb::FileInfo, ErrorCode> {
+        let (actual_owner, actual_purpose, stored) = match self {
+            Self::Mysql(store) => store.metadata(file_id)?,
+            Self::Memory(repository) => {
+                let files = repository.read().map_err(|_| ErrorCode::Internal)?;
+                let upload = files.completed(file_id)?;
+                (upload.owner, upload.purpose, upload.info.clone())
+            }
+        };
+        if owner != actual_owner || purpose != actual_purpose {
+            return Err(ErrorCode::PermissionDenied);
+        }
+        Ok(stored)
+    }
+
+    pub(super) fn avatar(&self, owner: i32, file_id: &[u8]) -> Result<pb::FileInfo, ErrorCode> {
+        self.completed(owner, file_id, pb::FilePurpose::UserAvatar)
     }
 
     fn validate_file(
@@ -95,17 +123,7 @@ impl FileService {
         expected: MediaKind,
     ) -> Result<(), ErrorCode> {
         let info = info.ok_or(ErrorCode::InvalidArgument)?;
-        let (owner, stored) = match self {
-            Self::Mysql(store) => store.metadata(&info.file_id)?,
-            Self::Memory(repository) => {
-                let files = repository.read().map_err(|_| ErrorCode::Internal)?;
-                let upload = files.completed(&info.file_id)?;
-                (upload.owner, upload.info.clone())
-            }
-        };
-        if owner != sender {
-            return Err(ErrorCode::PermissionDenied);
-        }
+        let stored = self.completed(sender, &info.file_id, pb::FilePurpose::Chat)?;
         // Never accept substituted metadata or a different type for an existing file.
         if &stored != info || media_kind(&info.mime_type, &info.name) != Some(expected) {
             return Err(ErrorCode::InvalidArgument);
@@ -146,13 +164,9 @@ impl FileService {
             return Err(ErrorCode::PermissionDenied);
         }
         // Authorize each chunk from that exact message, never from the uploaded file ID alone.
-        let index = usize::try_from(key.message_id - 1).map_err(|_| ErrorCode::NotFound)?;
-        let message = messages.get(viewer, index)?;
-        if message.key != Some(key) {
-            return Err(ErrorCode::NotFound);
-        }
+        let (state, body) = messages.get(viewer, key.message_id)?;
         let matches_file = |file: &pb::FileInfo| file.file_id == input.file_id;
-        let referenced = match message.body.as_ref().and_then(|body| body.content.as_ref()) {
+        let referenced = match body.content.as_ref() {
             Some(Content::Image(image)) => {
                 image.image.as_ref().is_some_and(matches_file)
                     || image.thumbnail.as_ref().is_some_and(matches_file)
@@ -167,23 +181,47 @@ impl FileService {
         if !referenced {
             return Err(ErrorCode::PermissionDenied);
         }
+        self.read_chunk(input, state.author, pb::FilePurpose::Chat)
+            .map(Response::DownloadChunk)
+    }
+
+    // The caller must authorize the exact current profile reference, not just the user ID.
+    pub(super) fn download_avatar(
+        &self,
+        input: pb::DownloadChunkRequest,
+    ) -> Result<pb::DownloadChunkResponse, ErrorCode> {
+        let Some(Source::UserId(owner)) = input.source else {
+            return Err(ErrorCode::PermissionDenied);
+        };
+        self.read_chunk(input, owner, pb::FilePurpose::UserAvatar)
+    }
+
+    fn read_chunk(
+        &self,
+        input: pb::DownloadChunkRequest,
+        owner: i32,
+        purpose: pb::FilePurpose,
+    ) -> Result<pb::DownloadChunkResponse, ErrorCode> {
         if input.length == 0 || input.length as u64 > CHUNK_BYTES {
             return Err(ErrorCode::InvalidArgument);
         }
         let files = match self {
-            Self::Mysql(store) => return store.download(input),
+            Self::Mysql(store) => return store.download(input, owner, purpose),
             Self::Memory(repository) => repository.read().map_err(|_| ErrorCode::Internal)?,
         };
         let file = files.completed(&input.file_id)?;
+        if owner != file.owner || purpose != file.purpose {
+            return Err(ErrorCode::PermissionDenied);
+        }
         if input.offset > file.data.len() as u64 {
             return Err(ErrorCode::ChunkOffset);
         }
         let start = input.offset as usize;
         let end = (start + input.length as usize).min(file.data.len());
-        Ok(Response::DownloadChunk(pb::DownloadChunkResponse {
+        Ok(pb::DownloadChunkResponse {
             offset: input.offset,
             data: file.data[start..end].to_vec(),
             eof: end == file.data.len(),
-        }))
+        })
     }
 }

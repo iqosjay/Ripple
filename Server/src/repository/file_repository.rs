@@ -10,6 +10,8 @@ use uuid::Uuid;
 
 use crate::{common::valid_id, storage::file_storage::FileStorage};
 
+pub(crate) mod avatar;
+
 pub(crate) const CHUNK_BYTES: u64 = 65_536;
 pub(crate) const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
 pub(crate) const MAX_TOTAL_BYTES: u64 = 128 * 1024 * 1024;
@@ -41,6 +43,7 @@ pub(crate) fn identifier(bytes: &[u8]) -> Result<Uuid, ErrorCode> {
 
 pub(crate) struct PublishedFile<'a> {
     pub(crate) owner: i32,
+    pub(crate) purpose: pb::FilePurpose,
     pub(crate) info: &'a pb::FileInfo,
     pub(crate) data: &'a [u8],
 }
@@ -165,6 +168,9 @@ impl FileRepository {
         if !upload.data.matches_digest(&declaration.sha256) {
             return Err(ErrorCode::DigestMismatch);
         }
+        if declaration.purpose() == pb::FilePurpose::UserAvatar {
+            avatar::validate(upload.data.bytes())?;
+        }
         let file_id = Uuid::new_v4();
         let file = pb::FileInfo {
             file_id: file_id.as_bytes().to_vec(),
@@ -204,6 +210,7 @@ impl FileRepository {
         let upload = self.file(file_id)?;
         Ok(PublishedFile {
             owner: upload.owner,
+            purpose: upload.declaration.purpose(),
             info: upload.completed.as_ref().ok_or(ErrorCode::NotFound)?,
             data: upload.data.bytes(),
         })

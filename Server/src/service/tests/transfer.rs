@@ -136,7 +136,7 @@ fn invalid_metadata_digest_and_quota_cannot_publish_files() {
     );
     for invalid in [
         pb::BeginUploadRequest {
-            purpose: pb::FilePurpose::UserAvatar as i32,
+            purpose: pb::FilePurpose::GroupAvatar as i32,
             ..valid.clone()
         },
         pb::BeginUploadRequest {
@@ -294,4 +294,132 @@ async fn media_pushes_are_deduplicated_and_downloads_require_a_matching_message(
         );
     }
     expect_no_event(&mut bob).await;
+}
+
+fn upload_image(
+    client: &mut Client,
+    bytes: &[u8],
+    purpose: pb::FilePurpose,
+) -> Result<pb::FileInfo, ErrorCode> {
+    let mut input = declaration(bytes, "image/jpeg");
+    input.purpose = purpose as i32;
+    let id = begin(client, &input).upload_id;
+    client.request(chunk(&id, 0, bytes))?;
+    let Response::FinishUpload(result) = client.request(finish(&id))? else {
+        panic!("Expected uploaded file")
+    };
+    Ok(result.file.unwrap())
+}
+
+#[test]
+fn deletion_revokes_only_the_matching_attachment_reference_on_every_chunk() {
+    let server = crate::demo::server();
+    let mut alice = logged_in(server.clone(), 0);
+    let mut bob = logged_in(server, 1);
+    let image = upload_image(&mut alice, &[1, 2, 3], pb::FilePurpose::Chat).unwrap();
+    for _ in 0..2 {
+        alice.request(send(media_body(image.clone()))).unwrap();
+    }
+    let download = |message_id, offset| {
+        Request::DownloadChunk(pb::DownloadChunkRequest {
+            file_id: image.file_id.clone(),
+            offset,
+            length: 1,
+            source: Some(Source::Message(pb::MessageKey {
+                conversation_id: CHAT_ID,
+                message_id,
+            })),
+        })
+    };
+    bob.request(download(1, 0)).unwrap();
+    bob.request(receipts::delete(&[1], false)).unwrap();
+    assert_eq!(bob.request(download(1, 1)), Err(ErrorCode::NotFound));
+    alice.request(download(1, 1)).unwrap();
+    alice.request(receipts::delete(&[1], true)).unwrap();
+    assert_eq!(alice.request(download(1, 1)), Err(ErrorCode::NotFound));
+    bob.request(download(2, 1)).unwrap();
+    alice.request(receipts::delete(&[2], true)).unwrap();
+    assert_eq!(bob.request(download(2, 2)), Err(ErrorCode::NotFound));
+    assert_eq!(alice.request(download(2, 2)), Err(ErrorCode::NotFound));
+}
+
+fn single_pixel_jpeg() -> Vec<u8> {
+    // A grayscale baseline frame with one DC code and one end-of-block code.
+    let mut bytes = vec![0xff, 0xd8, 0xff, 0xdb, 0, 67, 0];
+    bytes.extend([1; 64]);
+    bytes.extend([0xff, 0xc0, 0, 11, 8, 0, 1, 0, 1, 1, 1, 0x11, 0]);
+    for table in [0, 16] {
+        bytes.extend([0xff, 0xc4, 0, 20, table, 1]);
+        bytes.extend([0; 16]);
+    }
+    bytes.extend([0xff, 0xda, 0, 8, 1, 1, 0, 0, 63, 0, 0x3f, 0xff, 0xd9]);
+    bytes
+}
+
+#[test]
+fn avatar_publication_requires_jpeg_limits_matching_owner_purpose_and_current_profile() {
+    let server = crate::demo::server();
+    let mut alice = logged_in(server.clone(), 0);
+    let mut bob = logged_in(server, 1);
+    let purpose = pb::FilePurpose::UserAvatar;
+    let mut invalid = declaration(&[1], "audio/mp4");
+    invalid.purpose = purpose as i32;
+    assert_eq!(
+        alice.request(Request::BeginUpload(invalid.clone())),
+        Err(ErrorCode::InvalidArgument)
+    );
+    invalid.mime_type = "image/jpeg".into();
+    invalid.size_bytes = 1_048_577;
+    assert_eq!(
+        alice.request(Request::BeginUpload(invalid)),
+        Err(ErrorCode::FileTooLarge)
+    );
+    let bytes = single_pixel_jpeg();
+    let mut large = bytes.clone();
+    large[78..80].copy_from_slice(&2049u16.to_be_bytes());
+    for rejected in [&large[..], &[1, 2], &bytes[..bytes.len() - 1]] {
+        assert_eq!(
+            upload_image(&mut alice, rejected, purpose),
+            Err(ErrorCode::InvalidArgument)
+        );
+    }
+    let chat = upload_image(&mut alice, &bytes, pb::FilePurpose::Chat).unwrap();
+    let avatar = upload_image(&mut alice, &bytes, purpose).unwrap();
+    let assign = |file_id: &[u8]| {
+        Request::UpdateProfile(pb::UpdateProfileRequest {
+            operation_id: Uuid::new_v4().as_bytes().to_vec(),
+            avatar_file_id: Some(file_id.to_vec()),
+            nickname: None,
+        })
+    };
+    let download = Request::DownloadChunk(pb::DownloadChunkRequest {
+        file_id: avatar.file_id.clone(),
+        offset: 0,
+        length: CHUNK as u32,
+        source: Some(Source::UserId(USERS[0].id)),
+    });
+    assert_eq!(
+        alice.request(assign(&chat.file_id)),
+        Err(ErrorCode::PermissionDenied)
+    );
+    assert_eq!(
+        alice.request(send(media_body(avatar.clone()))),
+        Err(ErrorCode::PermissionDenied)
+    );
+    assert_eq!(
+        bob.request(assign(&avatar.file_id)),
+        Err(ErrorCode::PermissionDenied)
+    );
+    assert_eq!(
+        bob.request(download.clone()),
+        Err(ErrorCode::PermissionDenied)
+    );
+    alice.request(assign(&avatar.file_id)).unwrap();
+    let Response::DownloadChunk(result) = bob.request(download.clone()).unwrap() else {
+        panic!()
+    };
+    assert_eq!(result.data, bytes);
+    assert!(result.eof);
+    alice.request(assign(&[])).unwrap();
+    assert_eq!(bob.request(download), Err(ErrorCode::PermissionDenied));
 }

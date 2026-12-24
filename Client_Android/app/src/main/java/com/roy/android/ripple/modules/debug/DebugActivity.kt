@@ -232,9 +232,9 @@ internal class DebugActivity(
     remove.isEnabled = !busy && !presenter.signedIn
     test.isEnabled = !busy
     save.isEnabled = !busy
-    remove.isVisible = !presenter.signedIn && null != settings.fingerprint
-    ca.text = settings.fingerprint?.let { context.getString(R.string.server_ca_fingerprint, it) }
-      ?: context.getString(R.string.server_ca_hint)
+    remove.isVisible = !presenter.signedIn && null != settings.importedFingerprint
+    val label = if (null == settings.importedFingerprint) { R.string.server_ca_bundled } else { R.string.server_ca_fingerprint }
+    ca.text = settings.fingerprint?.let { context.getString(label, it) } ?: context.getString(R.string.server_ca_hint)
     progress.isVisible = busy
     done.isVisible = !presenter.signedIn && R.string.debug_saved == status
     message.let {

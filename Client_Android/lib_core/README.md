@@ -51,7 +51,15 @@
 
 ## 邮箱与演示会话
 
-[DemoClient](src/main/java/com/roy/android/ripple/core/DemoClient.java) 的演示验证码申请和提交使用同一条 TLS 连接。[邮箱模式](../../Docs/Email.md) 使用 ASCII 邮箱和服务端分配的账号 ID，挑战绑定同一平台与设备，连接中断时可以复用原操作 ID 恢复请求。Hello 使用客户端版本 `0.1.1`，登录或恢复成功后，演示服务向收发双方推送 `SyncEvent.message`。演示会话支持一对一文字、图片、音频和圆形视频消息。消息 ID 与同步序号相同的约束仅用于 [demo_client](src/main/cpp/session/demo_client.cpp)。Java 和 C++ 之间用 UTF-8 字节数组传输文本和 MIME 类型。
+[DemoClient](src/main/java/com/roy/android/ripple/core/DemoClient.java) 的演示验证码申请和提交使用同一条 TLS 连接。[邮箱模式](../../Docs/Email.md) 使用 ASCII 邮箱和服务端分配的账号 ID，挑战绑定同一平台与设备，连接中断时可以复用原操作 ID 恢复请求。演示会话支持一对一文字、图片、音频和圆形视频消息。Java 和 C++ 之间用 UTF-8 字节数组传输文本和 MIME 类型。
+
+Hello 保留客户端版本 `0.1.1` 以兼容旧版推送，并声明 `supports_message_events`。仅在服务端确认同一能力后才允许上报已读和请求删除。旧服务器继续支持消息收发，不会将双向删除降级为仅删除自己一侧。
+
+[chat_sync](src/main/cpp/session/chat_sync.cpp) 按账号核对消息、回执、删除和内容已隐藏的事件。`getUpdates()` 返回的每个事件独占一个连续同步序号。消息 ID 仅用于标识会话内的消息，不能用来推进同步进度。`reportRead(ids)` 和 `deleteMessages(operation, ids, forEveryone)` 分别指定 1 至 256 个不同的消息 ID。删除重试沿用同一 UUIDv4，最终以账号事件为准。当前账号无权操作或目标不存在时分别返回 `PERMISSION_DENIED` 和 `NOT_FOUND`，不清除登录凭证。
+
+## 个人资料
+
+服务端声明 `supports_profiles` 后，演示账号可用 `findUser(id)` 查询公开资料，或用 `updateProfile(operation, nickname, avatar)` 更新本人资料。成功后读取 `getProfile()`。昵称支持 1 至 32 个 Unicode 码点。传入 `null` 保持对应字段，空头像字节数组表示移除。头像使用独立的 `FILE_PURPOSE_USER_AVATAR`，仅接受不超过 1 MiB 的 JPEG。用 `downloadAvatar(profile)` 下载时每块以用户 ID 和当前头像文件 ID 鉴权，完整校验 SHA-256 后交给应用。
 
 首次同步和重新连接后使用 `poll(after)` 分页拉取历史。追平后调用 `awaitUpdates(after, timeoutMs)` 等待推送，按已处理的连续同步序号去重。序号跳跃、队列溢出或空闲超时时使用 `GetUpdates` 补齐。应用将空闲等待设为 20 秒。主动唤醒返回空页，不推进同步进度。
 
@@ -193,7 +201,7 @@ cmake.exe --build $build --target ripple_codec_test --parallel 8
 ctest.exe --test-dir $build --output-on-failure
 ```
 
-[测试源码](src/test/cpp/codec_test.cpp) 对照 [Rust 的 Ping 向量](../../Protocol/rust/tests/framing.rs)，覆盖逐字节接收、分段期间发送、连续帧、未知字段、协商上限、1 MiB 边界、非法长度及帧字段冲突。
+[测试源码](src/test/cpp/codec_test.cpp) 对照 [Rust 的 Ping 向量](../../Protocol/rust/tests/framing.rs)，覆盖逐字节接收、分段期间发送、连续帧、未知字段、协商上限、1 MiB 边界、非法长度、帧字段冲突、跨账号回执、删除应答和混合事件的连续性。
 
 ### 可选的调试密码回归测试
 

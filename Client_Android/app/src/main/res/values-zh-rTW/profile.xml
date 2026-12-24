@@ -6,4 +6,13 @@
   <string name="profile_id">使用者 ID</string>
   <string name="profile_copy_id">複製使用者 ID</string>
   <string name="profile_copied">已複製使用者 ID</string>
+  <string name="profile_edit_name">修改暱稱</string>
+  <string name="profile_change_photo">更換大頭貼</string>
+  <string name="profile_remove_photo">移除大頭貼</string>
+  <string name="profile_remove_confirmation">確定移除目前的大頭貼嗎？</string>
+  <string name="profile_save">儲存</string>
+  <string name="profile_saving">儲存中…</string>
+  <string name="profile_invalid_name">暱稱需為 1 至 32 個字元，不能包含控制字元或文字方向控制符號。</string>
+  <string name="profile_update_failed">無法儲存個人資料，請再試一次。</string>
+  <string name="profile_server_update">需要更新伺服器才能編輯個人資料。</string>
 </resources>

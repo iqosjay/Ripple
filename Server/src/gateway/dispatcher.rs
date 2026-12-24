@@ -17,8 +17,13 @@ pub(super) fn request(
 ) -> Result<Response, ErrorCode> {
     match (context.negotiated, request.payload) {
         (false, Some(Request::Hello(hello))) => {
-            // Older clients expect only a matching reply on each read.
-            let push_enabled = hello.client_version == "0.1.1";
+            // A legacy client equates message IDs with account positions. It cannot
+            // safely advance across receipts or apply a deletion to its local cache.
+            let supports_message_events = gateway.services.is_some();
+            if supports_message_events && !hello.supports_message_events {
+                return Err(ErrorCode::UnsupportedVersion);
+            }
+            let push_enabled = matches!(hello.client_version.as_str(), "0.1.1" | "0.1.2");
             let device = middleware::validate_hello(hello)?;
             if let Some(mail) = &gateway.email {
                 context.email = Some(EmailClient::new(
@@ -35,6 +40,8 @@ pub(super) fn request(
                 server_time: unix_millis(),
                 max_frame_bytes: MAX_FRAME_BYTES as u32,
                 heartbeat_interval_ms: heartbeat::INTERVAL_MS,
+                supports_message_events,
+                supports_profiles: gateway.services.is_some(),
             }))
         }
         (false, _) | (true, Some(Request::Hello(_))) => Err(ErrorCode::Protocol),

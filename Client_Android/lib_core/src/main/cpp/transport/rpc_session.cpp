@@ -10,7 +10,17 @@ namespace {
 
 constexpr auto kTimeoutRpc = std::chrono::seconds(15);
 
-rpc_result classify(const v1::Error& error) {
+rpc_result classify(const v1::Error& error, const v1::Request& request) {
+  // These commands can fail permanently for one resource without revoking the session.
+  if (!error.retryable() && (request.has_delete_messages() || request.has_report_read() || request.has_find_user() ||
+                             request.has_update_profile() || request.download_chunk().has_user_id())) {
+    if (v1::ERROR_CODE_NOT_FOUND == error.code()) {
+      return rpc_result::kNotFound;
+    }
+    if (v1::ERROR_CODE_PERMISSION_DENIED == error.code()) {
+      return rpc_result::kPermissionDenied;
+    }
+  }
   switch (error.code()) {
     case v1::ERROR_CODE_INVALID_ARGUMENT:
     case v1::ERROR_CODE_IDEMPOTENCY_MISMATCH:
@@ -77,7 +87,8 @@ rpc_result rpc_session::receive(v1::Frame& frame, connection::deadline until, bo
 bool rpc_session::enqueue(v1::Frame& frame) {
   constexpr std::size_t kLimitEvents = 64;
   constexpr std::size_t kLimitQueueBytes = 1024 * 1024;
-  if (!authenticated_ || v1::PACKET_TYPE_EVENT != frame.type() || !frame.event().sync().has_message() || 0 >= frame.event().sync().sync_seq()) {
+  const auto& event = frame.event().sync();
+  if (!authenticated_ || v1::PACKET_TYPE_EVENT != frame.type() || v1::SyncEvent::UPDATE_NOT_SET == event.update_case() || 0 >= event.sync_seq()) {
     return false;
   }
   // Bound queued data even if the peer sends a burst of oversized messages during an RPC.
@@ -184,6 +195,7 @@ rpc_result rpc_session::open(std::string_view ip, std::uint16_t port, std::strin
   auto* hello = request.mutable_hello();
   hello->add_supported_versions(codec::kVersionProtocol);
   hello->set_client_version("0.1.1");
+  hello->set_supports_message_events(true);
   auto* device = hello->mutable_device();
   device->set_device_id(id_device.data(), id_device.size());
   device->set_platform(v1::PLATFORM_ANDROID);
@@ -194,6 +206,8 @@ rpc_result rpc_session::open(std::string_view ip, std::uint16_t port, std::strin
     return negotiated;
   }
   const auto& settings = response.hello();
+  message_events_ = settings.supports_message_events();
+  profiles_ = settings.supports_profiles();
   if (codec::kVersionProtocol != settings.selected_version() || 0 >= settings.server_time() || 0 == settings.heartbeat_interval_ms() ||
       !codec_.set_limit(settings.max_frame_bytes())) {
     return rpc_result::kProtocol;
@@ -217,6 +231,14 @@ rpc_result rpc_session::open(std::string_view ip, std::uint16_t port, std::strin
   return rpc_result::kOk;
 }
 
+bool rpc_session::supports_message_events() const {
+  return message_events_;
+}
+
+bool rpc_session::supports_profiles() const {
+  return profiles_;
+}
+
 rpc_result rpc_session::call(v1::Request& request, v1::Response& response) {
   if (!ready_) {
     return rpc_result::kIo;
@@ -238,7 +260,7 @@ rpc_result rpc_session::call(v1::Request& request, v1::Response& response) {
     return rpc_result::kProtocol;
   }
   if (incoming.response().has_error()) {
-    const auto result = classify(incoming.response().error());
+    const auto result = classify(incoming.response().error(), outgoing.request());
     // Upload recovery needs to distinguish a stale offset from a rejected attachment.
     response.Swap(incoming.mutable_response());
     ready_ = rpc_result::kProtocol != result;

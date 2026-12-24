@@ -1,0 +1,6 @@
+# Keep positions for retracing crashes with the mapping from the same APK.
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
+
+# JNI entry points and native-created result objects are covered by lib_core's consumer rules.
+# Virtual activities are constructed directly and need no package-wide exemption.

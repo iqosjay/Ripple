@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <string name="server_ca_bundled">Built-in CA for the default server · SHA-256\n%1$s</string>
   <string name="app_name">Ripple</string>
+  <string name="app_brand" translatable="false">Ripple</string>
   <string name="back">Back</string>
   <string name="language_title">Language</string>
   <string name="language_system">Follow system</string>
@@ -50,7 +52,7 @@
   <string name="help_group_question">Which group messages can I see?</string>
   <string name="help_group_answer">You can see messages sent while you were a member. Messages sent before you joined or between leaving and rejoining are not available to you. Muting a group only silences your notifications. New messages still count as unread.</string>
   <string name="help_delete_question">Can I undo a deletion?</string>
-  <string name="help_delete_answer">No. Permanently deleting a message removes your copy from the server and all devices on your account. Offline devices remove it when they next sync. You cannot restore it by signing in again or download its attachments through that message. Other people keep their copies.</string>
+  <string name="help_delete_answer">No. Permanently deleting a message removes your copy from the server and all devices on your account. Offline devices remove it when they next sync. You cannot restore it by signing in again or download its attachments through that message. By default, others keep their copies. When you delete a private message you sent, you can also delete it for the recipient. This cannot erase screenshots or saved copies.</string>
   <string name="help_privacy_question">Where are my messages stored?</string>
   <string name="help_privacy_answer">The server keeps messages, media, files and read receipts indefinitely so you can sync across devices. Messages are encrypted in transit. End-to-end encryption is unavailable, so the server can read message content.</string>
 </resources>

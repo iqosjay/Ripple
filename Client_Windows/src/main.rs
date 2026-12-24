@@ -113,9 +113,15 @@ async fn run(command: Command) -> io::Result<()> {
         report.round_trip.as_secs_f64() * 1000.0
     );
     let result = match command {
-        Command::Probe { .. } => Ok(()),
+        Command::Probe { .. } => {
+            println!(
+                "Message events {} | Profiles {}",
+                report.hello.supports_message_events, report.hello.supports_profiles
+            );
+            Ok(())
+        }
         Command::Login { .. } => login::run(&mut stream, report.hello.heartbeat_interval_ms).await,
-        Command::Demo { user, .. } => demo::run(&mut stream, &user).await,
+        Command::Demo { user, .. } => demo::run(&mut stream, &user, report.hello).await,
     };
     let _ = timeout(Duration::from_secs(1), stream.shutdown()).await;
     result

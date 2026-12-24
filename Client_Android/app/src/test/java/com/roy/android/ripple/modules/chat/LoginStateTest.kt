@@ -1,6 +1,7 @@
 package com.roy.android.ripple.modules.chat
 
 import com.roy.android.ripple.core.DemoClient
+import com.roy.android.ripple.modules.connection.DemoServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -9,6 +10,26 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LoginStateTest {
+  @Test
+  fun onlyTheDeploymentStartsInDemoModeAndReattachmentPreservesTheChoice() {
+    val demo = LoginState().bindServer(DemoServer.ADDRESS)
+    assertEquals(DemoAccount.ALICE, demo.selected)
+    assertTrue(demo.hostedDemo)
+    val bob = demo.select(DemoAccount.BOB)
+    assertSame(bob, bob.bindServer(DemoServer.ADDRESS))
+    val email = bob.select(null).edit("user@example.test")
+    assertNull(email.selected)
+    assertSame(email, email.bindServer(DemoServer.ADDRESS))
+    assertNull(LoginState().bindServer("192.0.2.1:7443").selected)
+    assertNull(LoginState().bindServer("${DemoServer.IP}:8443").selected)
+  }
+
+  @Test
+  fun switchingServersDropsThePreviousChallengeAndCooldown() {
+    val active = LoginState().bindServer(DemoServer.ADDRESS).copy(pending = LoginChallenge(newOperationId()), resendAtMs = 75_000)
+    assertEquals(LoginState(server = "192.0.2.1:7443"), active.bindServer("192.0.2.1:7443"))
+  }
+
   @Test
   fun emailIsDefaultAndNormalizationPreservesAliases() {
     val state = LoginState().edit("  First.Last+Tags@Example.Test  ")

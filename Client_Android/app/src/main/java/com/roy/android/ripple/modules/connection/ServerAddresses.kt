@@ -3,6 +3,20 @@ package com.roy.android.ripple.modules.connection
 import android.content.SharedPreferences
 import androidx.core.content.edit
 
+internal object DemoServer {
+  const val IP = "139.155.144.91"
+  const val PORT = 7443
+  const val ADDRESS = "$IP:$PORT"
+
+  // An imported CA replaces the default trust root. Never retry a failed TLS check with a second root.
+  fun trustedCA(ip: String, port: Int?, imported: String?, bundled: () -> String?): String? {
+    if (null != imported) {
+      return imported
+    }
+    return if (IP == ip && PORT == port) { bundled() } else { null }
+  }
+}
+
 internal class ServerAddresses(private val preferences: SharedPreferences, private val newDevice: () -> String) {
   class Active(val ip: String, val port: Int, val device: String)
 
@@ -12,6 +26,17 @@ internal class ServerAddresses(private val preferences: SharedPreferences, priva
     const val PREF_PENDING_IP = "pending_server_ip"
     const val PREF_PENDING_PORT = "pending_server_port"
     const val PREF_DEVICE = "device_id"
+  }
+
+  init {
+    // Seed only a fresh installation. Partial manual settings must never silently switch servers.
+    if (preferences.all.isEmpty()) {
+      preferences.edit {
+        putString(PREF_IP, DemoServer.IP)
+        putString(PREF_PORT, DemoServer.PORT.toString())
+        putString(PREF_DEVICE, newDevice())
+      }
+    }
   }
 
   private fun pendingAddress(): Pair<String, String>? {

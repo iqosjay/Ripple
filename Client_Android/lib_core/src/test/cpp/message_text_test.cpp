@@ -35,6 +35,15 @@ void check_message_text() {
   require(valid(boundary), "4096-byte input");
   boundary.push_back('\n');
   require(!valid(boundary), "4097-byte input");
+  using message_text::valid_nickname;
+  require(valid_nickname(u8"\u6d9f\u97f3 \U0001f30a"), "Unicode nickname");
+  require(!valid_nickname("a\nb") && !valid_nickname(u8"a\u202eb") && !valid_nickname(u8"a\u206f"), "nickname controls");
+  require(!valid_nickname(" a") && !valid_nickname(u8"a\u3000") && !valid_nickname("\xff"), "nickname whitespace and invalid UTF-8");
+  std::string name;
+  for (int index = 0; 32 > index; ++index) {
+    name.append(u8"\U0001f30a");
+  }
+  require(valid_nickname(name) && !valid_nickname(name + "a") && !valid_nickname(std::string(33, 'a')), "nickname scalar count");
 }
 
 }

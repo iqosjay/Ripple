@@ -30,7 +30,7 @@ sudo /opt/ripple/venv/bin/python -I -B /opt/ripple/mail/configure_ses.py
 
 ## 客户端与本地验证
 
-Android 在登录页填写邮箱，申请验证码，再输入收到的 6 位数字。首次连接需在调试页设置服务器和可信 CA。双账号演示需要切换至演示入口。Windows 终端使用下列命令，交互输入邮箱和验证码。
+Android 全新安装时预选[远程演示账号](HostedDemo.md)。要使用邮箱登录，先在调试页配置启用 `--email` 的服务地址和可信 CA，再于登录页选择邮箱、申请验证码并输入收到的 6 位数字。Windows 终端使用下列命令，交互输入邮箱和验证码。
 
 ```powershell
 .\target\release\ripple-cli.exe login --server 127.0.0.1:7443 --ca .\ca.pem

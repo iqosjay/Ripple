@@ -31,14 +31,9 @@ impl Backend {
         }
 
         // A published file is immutable. No file lock is held while appending the message.
-        let reply = self.messages.append(sender_id, input)?;
+        let (reply, positions) = self.messages.append(sender_id, input)?;
         // A retry also repairs a lost notification when a commit succeeded but its reply was lost.
-        let id = reply.key.ok_or(ErrorCode::Internal)?.message_id;
-        push::publish(
-            sessions,
-            &self.chat,
-            usize::try_from(id).map_err(|_| ErrorCode::Internal)?,
-        );
+        push::publish(sessions, &self.chat, positions);
         Ok(Response::SendMessage(reply))
     }
 }

@@ -9,7 +9,7 @@ internal fun ChatPresenter.privateChat(context: Context): ChatTarget.Private? {
     return null
   }
   val peer = demoPeer(userId) ?: return null
-  return ChatTarget.Private(peer, context.getString(demoName(peer)))
+  return ChatTarget.Private(peer, profile(peer)?.name ?: context.getString(demoName(peer)))
 }
 
 internal sealed interface ChatTarget {

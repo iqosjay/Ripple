@@ -2,6 +2,7 @@ package com.roy.android.ripple.modules.main
 
 import android.content.Context
 import android.graphics.Typeface
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -18,6 +19,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.roy.android.ripple.R
 import com.roy.android.ripple.common.BaseListAdapter
 import com.roy.android.ripple.modules.profile.ProfilePresenter
+import com.roy.android.ripple.modules.profile.UserProfile
 import com.roy.android.ripple.modules.theme.DayNightDrawable
 import com.roy.android.ripple.modules.theme.RipplePalette
 import com.roy.android.ripple.utils.dp
@@ -36,9 +38,17 @@ internal class MainDrawerAdapter(
   private val account: Int,
   private val colors: RipplePalette,
   private val openProfile: (Int) -> Unit,
-  private val select: (DrawerEntry, View) -> Unit
+  private val select: (DrawerEntry, View) -> Unit,
+  private var current: UserProfile?
 ) : BaseListAdapter<DrawerEntry, MainDrawerAdapter.Holder>({ it }) {
-  class Holder(root: View, val button: View) : RecyclerView.ViewHolder(root)
+  class Holder(root: View, val button: View, val bindProfile: ((UserProfile?) -> Unit)? = null) : RecyclerView.ViewHolder(root)
+
+  fun updateProfile(profile: UserProfile?) {
+    if (current !== profile) {
+      current = profile
+      notifyItemChanged(DrawerEntry.HEADER.ordinal)
+    }
+  }
 
   init {
     submitList(DrawerEntry.entries)
@@ -56,6 +66,7 @@ internal class MainDrawerAdapter(
 
   override fun onBindViewHolder(holder: Holder, position: Int) {
     val item = getItem(position)
+    holder.bindProfile?.invoke(current)
     holder.button.setOnClickListener { select(item, it) }
   }
 
@@ -67,11 +78,10 @@ internal class MainDrawerAdapter(
       this.setImageResource(R.drawable.drawer_landscape)
       this.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
-    val avatar = AvatarView(context).apply {
-      this.bind(account, name) { openProfile(account) }
-    }
+    val avatar = AvatarView(context)
     val nickname = TextView(context).apply {
-      this.text = name ?: context.getString(R.string.profile_name_unavailable)
+      this.maxLines = 1
+      this.ellipsize = TextUtils.TruncateAt.END
       this.textSize = 20f
       this.typeface = Typeface.DEFAULT_BOLD
       this.setTextColor(ink)
@@ -108,7 +118,11 @@ internal class MainDrawerAdapter(
         this.bottomMargin = context.dp(8)
       })
     }
-    return Holder(root, toggle)
+    return Holder(root, toggle) { user ->
+      val display = user?.name ?: name ?: context.getString(R.string.profile_name_unavailable)
+      nickname.text = display
+      avatar.bind(account, display, user?.photo) { openProfile(account) }
+    }
   }
 
   private fun action(context: Context, item: DrawerEntry): Holder {

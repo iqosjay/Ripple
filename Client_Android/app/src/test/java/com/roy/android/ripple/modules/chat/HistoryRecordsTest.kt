@@ -7,6 +7,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.security.MessageDigest
 import javax.crypto.BadPaddingException
@@ -20,9 +21,10 @@ internal fun fixtureEndpoint(
   device: ByteArray = ByteArray(16)
 ) = Endpoint(ip, port, ca, device)
 
-internal fun textMessage(id: Long, text: String) = ChatMessage(id, 1730000000000L + id, 1002, text.toByteArray(), null, 0, 0, 0, 0, null, null)
+internal fun textMessage(id: Long, text: String) = ChatMessage(id, 1730000000000L + id, 1002, text.toByteArray(), null, 0, 0, 0, 0, null, null, false)
 
 class HistoryRecordsTest {
+  private fun seal(message: ChatMessage) = records.seal(HistoryRow(message))
   private val key = SecretKeySpec(ByteArray(32) { it.toByte() }, "AES")
   private val endpoint = fixtureEndpoint()
   private val account = 10502
@@ -66,7 +68,7 @@ class HistoryRecordsTest {
   @Test
   fun historyAndCredentialsRejectAnotherScope() {
     val session = envelope.seal(access, refresh)
-    val sealed = records.seal(textMessage(42, "one"))
+    val sealed = seal(textMessage(42, "one"))
     val scopes = listOf(
       account + 1 to endpoint,
       account to fixtureEndpoint(ip = "127.0.0.2"),
@@ -83,12 +85,12 @@ class HistoryRecordsTest {
   @Test
   fun rejectsTamperingReorderingAndCursorSubstitution() {
     val message = textMessage(9, "合成\n🍏".repeat(128))
-    val sealed = records.seal(message)
-    assertEquals(message.text, records.open(9, sealed).text)
-    assertFalse(sealed.contentEquals(records.seal(message)))
+    val sealed = seal(message)
+    assertEquals(message.text, records.open(9, sealed).message.text)
+    assertFalse(sealed.contentEquals(seal(message)))
     assertThrows(BadPaddingException::class.java) { records.open(8, sealed) }
-    assertThrows(BadPaddingException::class.java) { records.sequence(sealed) }
-    assertThrows(BadPaddingException::class.java) { records.open(9, records.checkpoint(9)) }
+    assertThrows(BadPaddingException::class.java) { records.state(sealed) }
+    assertThrows(BadPaddingException::class.java) { records.open(9, records.checkpoint(HistoryCheckpoint(9, 2, 20))) }
     sealed[sealed.lastIndex] = sealed.last().inc()
     assertThrows(BadPaddingException::class.java) { records.open(9, sealed) }
     assertThrows(IllegalArgumentException::class.java) { records.open(9, ByteArray(10)) }
@@ -99,12 +101,13 @@ class HistoryRecordsTest {
     val file = newOperationId()
     val sha = ByteArray(32) { it.toByte() }
     val messages = listOf(
-      ChatMessage(1, 12, account, null, "image/jpeg".toByteArray(), 4096, 128, 0, 100, file, sha),
-      ChatMessage(2, 12, account, null, "audio/mp4".toByteArray(), 0, 0, 899, 100, file, sha),
-      ChatMessage(3, 12, account, null, "video/mp4".toByteArray(), 0, 0, 0, 100, file, sha)
+      ChatMessage(1, 12, account, null, "image/jpeg".toByteArray(), 4096, 128, 0, 100, file, sha, true),
+      ChatMessage(2, 12, account, null, "audio/mp4".toByteArray(), 0, 0, 899, 100, file, sha, true),
+      ChatMessage(3, 12, account, null, "video/mp4".toByteArray(), 0, 0, 0, 100, file, sha, true)
     )
     for (message in messages) {
-      val row = records.open(message.id, records.seal(message))
+      val row = records.open(message.id, seal(message)).message
+      assertTrue(row.isRead)
       assertEquals(account, row.sender)
       assertEquals(message.time, row.time)
       assertEquals(message.mimeType, row.mimeType)
@@ -115,10 +118,10 @@ class HistoryRecordsTest {
       assertArrayEquals(file, row.idFile)
       assertArrayEquals(sha, row.sha256)
     }
-    assertThrows(IllegalArgumentException::class.java) { records.seal(textMessage(0, "zero")) }
-    assertThrows(IllegalArgumentException::class.java) { records.seal(textMessage(1, "x".repeat(4097))) }
+    assertThrows(IllegalArgumentException::class.java) { seal(textMessage(0, "zero")) }
+    assertThrows(IllegalArgumentException::class.java) { seal(textMessage(1, "x".repeat(4097))) }
     assertThrows(IllegalArgumentException::class.java) {
-      records.seal(ChatMessage(4, 12, account, null, "image/jpeg".toByteArray(), 10, 10, 0, 100, null, sha))
+      seal(ChatMessage(4, 12, account, null, "image/jpeg".toByteArray(), 10, 10, 0, 100, null, sha, false))
     }
   }
 }

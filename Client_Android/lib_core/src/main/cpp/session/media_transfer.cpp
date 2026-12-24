@@ -123,6 +123,41 @@ rpc_result media_transfer::upload(
   if (!dimensions || !duration) {
     return rpc_result::kInvalid;
   }
+  v1::FileInfo completed;
+  const auto result = upload_file(id_message, data, v1::FILE_PURPOSE_CHAT, name, type_mime, completed);
+  if (rpc_result::kOk != result) {
+    return result;
+  }
+  if (image) {
+    auto* content = body.mutable_image();
+    content->set_width(static_cast<std::uint32_t>(width));
+    content->set_height(static_cast<std::uint32_t>(height));
+    content->mutable_image()->Swap(&completed);
+  } else if (video) {
+    body.mutable_file()->Swap(&completed);
+  } else {
+    auto* content = body.mutable_audio();
+    content->set_duration_ms(static_cast<std::uint64_t>(duration_ms));
+    content->mutable_file()->Swap(&completed);
+  }
+  return rpc_result::kOk;
+}
+
+rpc_result media_transfer::upload_avatar(std::string_view operation, std::string_view data, v1::FileInfo& completed) {
+  if (!valid_uuid(operation) || data.empty() || kLimitAvatarBytes < data.size()) {
+    return rpc_result::kInvalid;
+  }
+  return upload_file(operation, data, v1::FILE_PURPOSE_USER_AVATAR, "avatar.jpg", kMimeImage, completed);
+}
+
+rpc_result media_transfer::upload_file(
+  std::string_view operation,
+  std::string_view data,
+  v1::FilePurpose purpose,
+  std::string_view name,
+  std::string_view type_mime,
+  v1::FileInfo& completed
+) {
   if (cancelled()) {
     return rpc_result::kUnavailable;
   }
@@ -134,10 +169,10 @@ rpc_result media_transfer::upload(
   v1::Request request;
   auto* input = request.mutable_begin_upload();
   // Give the upload a distinct, stable UUID across reconnects without changing the version or variant bits.
-  std::string id_operation(id_message);
+  std::string id_operation(operation);
   id_operation.front() ^= 1;
   input->set_operation_id(id_operation);
-  input->set_purpose(v1::FILE_PURPOSE_CHAT);
+  input->set_purpose(purpose);
   input->set_name(name.data(), name.size());
   input->set_mime_type(type_mime.data(), type_mime.size());
   input->set_size_bytes(data.size());
@@ -151,7 +186,6 @@ rpc_result media_transfer::upload(
   if (!valid_uuid(start.upload_id()) || kSizeChunk != start.chunk_bytes() || data.size() < start.next_offset()) {
     return rpc_result::kProtocol;
   }
-  v1::FileInfo completed;
   const auto status = transfer(start, data, completed);
   if (rpc_result::kOk != status) {
     // A lost reply or expired credential can be retried with the same upload operation.
@@ -163,18 +197,6 @@ rpc_result media_transfer::upload(
   if (!valid_uuid(completed.file_id()) || name != completed.name() || type_mime != completed.mime_type() ||
       data.size() != completed.size_bytes() || digest != completed.sha256()) {
     return rpc_result::kProtocol;
-  }
-  if (image) {
-    auto* content = body.mutable_image();
-    content->set_width(static_cast<std::uint32_t>(width));
-    content->set_height(static_cast<std::uint32_t>(height));
-    content->mutable_image()->Swap(&completed);
-  } else if (video) {
-    body.mutable_file()->Swap(&completed);
-  } else {
-    auto* content = body.mutable_audio();
-    content->set_duration_ms(static_cast<std::uint64_t>(duration_ms));
-    content->mutable_file()->Swap(&completed);
   }
   return rpc_result::kOk;
 }
@@ -263,8 +285,15 @@ void media_transfer::abandon(std::string_view id_upload) {
   rpc_.call(request, response);
 }
 
-rpc_result media_transfer::download(const v1::MessageKey& key, std::string_view id_file, std::string_view digest, int size, std::string& data) {
-  if (0 >= key.message_id() || !valid_uuid(id_file) || kSizeDigest != digest.size() || 0 >= size || kLimitBytes < size) {
+rpc_result media_transfer::download(const v1::DownloadChunkRequest& source, std::string_view id_file, std::string_view digest, int size, std::string& data) {
+  if (!valid_uuid(id_file) || kSizeDigest != digest.size() || 0 >= size || kLimitBytes < size) {
+    return rpc_result::kInvalid;
+  }
+  if (source.has_user_id()) {
+    if (0 >= source.user_id() || kLimitAvatarBytes < size) {
+      return rpc_result::kInvalid;
+    }
+  } else if (0 >= source.message().message_id() || 0 >= source.message().conversation_id()) {
     return rpc_result::kInvalid;
   }
   const auto length = static_cast<std::size_t>(size);
@@ -277,10 +306,10 @@ rpc_result media_transfer::download(const v1::MessageKey& key, std::string_view 
     const auto count = std::min<std::size_t>(kSizeChunk, length - buffer.size());
     v1::Request request;
     auto* input = request.mutable_download_chunk();
+    *input = source;
     input->set_file_id(id_file.data(), id_file.size());
     input->set_offset(buffer.size());
     input->set_length(static_cast<std::uint32_t>(count));
-    *input->mutable_message() = key;
     v1::Response response;
     const auto result = rpc_.call(request, response);
     if (rpc_result::kOk != result) {

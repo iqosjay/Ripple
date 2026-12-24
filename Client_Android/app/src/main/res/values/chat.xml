@@ -4,7 +4,6 @@
   <string name="demo_bob" translatable="false">Bob</string>
   <string name="chat_dialogs">Chats</string>
   <string name="chat_no_dialogs">No chats yet</string>
-  <string name="chat_account">Signed in as %1$s</string>
   <string name="chat_logout">Sign out</string>
   <string name="chat_logout_confirmation">Sign out of your account on this device?</string>
   <string name="chat_retry">Retry</string>
@@ -20,4 +19,17 @@
   <string name="chat_more">More chat details</string>
   <string name="chat_group_unavailable">Group messaging is unavailable. Tap More to view group details.</string>
   <string name="chat_storage_error">Cannot access chat history. Check available storage and retry.</string>
+  <string name="chat_sent">%1$s, sent</string>
+  <string name="chat_read">%1$s, read</string>
+  <string name="chat_delete">Delete</string>
+  <string name="chat_delete_title">Delete message?</string>
+  <string name="chat_delete_confirmation">This removes the message from your account on all devices. Once synced, it cannot be undone.</string>
+  <string name="chat_delete_both">Also delete for %1$s</string>
+  <string name="chat_delete_failed">The server could not delete the message. It has been restored.</string>
+  <string name="chat_server_update">Update the server to delete messages.</string>
+  <string name="chat_unread_limit" translatable="false">99+</string>
+  <plurals name="chat_unread">
+    <item quantity="one">%1$d unread message</item>
+    <item quantity="other">%1$d unread messages</item>
+  </plurals>
 </resources>

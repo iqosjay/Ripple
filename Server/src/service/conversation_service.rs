@@ -1,6 +1,7 @@
 //! Access policy for a private conversation. Never trust an ID supplied by a client.
 use std::io;
 
+#[derive(Clone, Copy)]
 pub(crate) struct PrivateChat {
     pub(crate) id: i64,
     pub(crate) members: [i32; 2],
@@ -22,5 +23,12 @@ impl PrivateChat {
 
     pub(crate) fn can_read(&self, viewer: i32, conversation_id: i64) -> bool {
         conversation_id == self.id && self.members.contains(&viewer)
+    }
+
+    pub(crate) fn index(&self, viewer: i32) -> Result<usize, ripple_wire::pb::ErrorCode> {
+        self.members
+            .iter()
+            .position(|&member| member == viewer)
+            .ok_or(ripple_wire::pb::ErrorCode::PermissionDenied)
     }
 }

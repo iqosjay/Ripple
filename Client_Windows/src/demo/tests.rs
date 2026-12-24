@@ -60,7 +60,7 @@ fn client<W>(writer: W, incoming: mpsc::Receiver<io::Result<pb::Frame>>) -> Clie
         cursor: 0,
         latest: 0,
         authenticated: true,
-        attachments: HashMap::new(),
+        chat: Chat::new(1, pb::HelloResponse::default()),
     }
 }
 
@@ -107,7 +107,15 @@ async fn mixed_history_and_push_save_only_verified_attachments_and_keep_chat_usa
         });
         client.display(entry).unwrap();
     }
-    assert_eq!(client.attachments.len(), 3);
+    assert_eq!(
+        client
+            .chat
+            .entries
+            .values()
+            .filter(|e| e.file.is_some())
+            .count(),
+        3
+    );
     let path = std::env::temp_dir().join(format!("ripple test {}", Uuid::new_v4()));
     let args = format!("3 {}", path.display());
     for id in 3..=5 {

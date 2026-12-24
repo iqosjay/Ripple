@@ -110,14 +110,45 @@ class ServerAddressesTest {
   }
 
   @Test
-  fun firstSignedOutSaveCreatesTheDeviceOnlyOnce() {
+  fun freshInstallCanConnectWithoutSavingAndKeepsItsDeviceAcrossServerChanges() {
     values.clear()
     val store = openStore { "first-device" }
-    assertEquals(ServerSettings(), store.load(null))
-    assertNull(store.active())
+    assertEquals(ServerSettings(DemoServer.IP, DemoServer.PORT.toString()), store.load(null))
+    val active = checkNotNull(openStore().active())
+    assertEquals(DemoServer.ADDRESS, "${active.ip}:${active.port}")
+    assertEquals("first-device", active.device)
     assertFalse(store.saveAddress("192.0.2.1", 7443, signedIn = false))
     assertFalse(openStore().saveAddress("192.0.2.2", 8443, signedIn = false))
     assertEquals("first-device", checkNotNull(openStore().active()).device)
     assertFalse(values.containsKey("ca_pem"))
+  }
+
+  @Test
+  fun partialConfigurationNeverFallsBackToTheHostedServer() {
+    values.remove("server_ip")
+    val before = values.toMap()
+    assertNull(openStore().active())
+    assertEquals(before, values)
+  }
+
+  @Test
+  fun builtInCertificateIsAvailableOnlyForTheExactDeployment() {
+    val settings = ServerSettings(DemoServer.IP, DemoServer.PORT.toString(), bundledFingerprint = "bundled")
+    assertEquals("bundled", settings.fingerprint)
+    assertNull(settings.copy(ip = "192.0.2.1").fingerprint)
+    assertNull(settings.copy(port = "8443").fingerprint)
+    assertNull(settings.copy(port = "").fingerprint)
+    assertNull(DemoServer.trustedCA("192.0.2.1", DemoServer.PORT, null) { error("Unexpected built-in trust") })
+    assertNull(DemoServer.trustedCA(DemoServer.IP, 8443, null) { error("Unexpected built-in trust") })
+  }
+
+  @Test
+  fun explicitTrustTakesPrecedenceUntilRemoved() {
+    val settings = ServerSettings(DemoServer.IP, DemoServer.PORT.toString(), "manual", bundledFingerprint = "bundled")
+    assertEquals("manual", settings.fingerprint)
+    assertEquals("manual", settings.copy(ip = "192.0.2.1").fingerprint)
+    assertEquals("manual", DemoServer.trustedCA(DemoServer.IP, DemoServer.PORT, "manual") { error("Unexpected fallback") })
+    assertEquals("bundled", settings.copy(importedFingerprint = null).fingerprint)
+    assertNull(settings.copy(ip = "192.0.2.1", importedFingerprint = null).fingerprint)
   }
 }
