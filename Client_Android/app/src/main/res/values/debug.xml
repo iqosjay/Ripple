@@ -5,5 +5,12 @@
   <string name="debug_verify">Verify</string>
   <string name="debug_incorrect">Incorrect password. Try again.</string>
   <string name="debug_unavailable">Could not verify the password. Try again.</string>
-  <string name="debug_read_only">You can test the current connection. Sign out to change the address, port or CA certificate.</string>
+  <string name="debug_signed_in">Testing leaves your current connection unchanged and does not save settings. A saved address takes effect after you sign out. Sign out before replacing the CA certificate.</string>
+  <string name="debug_save">Save</string>
+  <string name="debug_saving">Saving…</string>
+  <string name="debug_saved">Settings saved.</string>
+  <string name="debug_saved_pending">The new address has been saved and will take effect after you sign out.</string>
+  <string name="debug_switch_prompt">The new server address takes effect after you sign out. Sign out now?</string>
+  <string name="debug_later">Later</string>
+  <string name="debug_sign_out">Sign out</string>
 </resources>

@@ -3,7 +3,7 @@
   <string name="login_title">演示登录</string>
   <string name="login_intro">选择演示账号。在电脑上运行 launch_server.cmd，验证码会显示在服务端窗口，不会发送邮件。</string>
   <string name="login_endpoint">服务器 · %1$s</string>
-  <string name="login_setup">请在 2 秒内连点底部版本号 6 次，输入调试密码后设置服务器并测试连接。</string>
+  <string name="login_setup">请在 1.2 秒内连点底部版本号 5 次，输入调试密码后设置服务器并测试连接。</string>
   <string name="login_return">返回登录</string>
   <string name="login_request">获取验证码</string>
   <string name="login_confirm">登录</string>

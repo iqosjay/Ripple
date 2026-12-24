@@ -27,8 +27,11 @@ import com.roy.android.ripple.modules.settings.SettingsActivity
 import com.roy.android.ripple.modules.theme.palette
 import com.roy.android.ripple.utils.dp
 
-internal class LoginActivity(presenter: ChatPresenter, private val requestDebug: () -> Unit) :
-  BaseActivity<ChatPresenter>(RippleRoutes.LOGIN, presenter, R.string.app_name), ChatPresenter.LoginView {
+internal class LoginActivity(override val presenter: ChatPresenter, private val requestDebug: () -> Unit) :
+  BaseActivity<ChatPresenter>(), ChatPresenter.LoginView {
+  override val route = RippleRoutes.LOGIN
+  override val titleRes = R.string.app_name
+
   private lateinit var accounts: RadioGroup
   private lateinit var alice: MaterialRadioButton
   private lateinit var bob: MaterialRadioButton

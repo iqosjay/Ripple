@@ -29,22 +29,22 @@ Android 应用的 namespace 和 applicationId 均为 `com.roy.android.ripple`。
 
 应用图标已选定 05 号方案，采用紫色渐变底、白色对话气泡和三条浅紫色声波。[普通图标](../Client_Android/app/src/main/res/mipmap-anydpi/ic_ripple.xml) 与 [自适应图标](../Client_Android/app/src/main/res/mipmap-anydpi-v26/ic_ripple.xml) 共用矢量资源，系统单色主题通过气泡的三处镂空呈现声波。图标配色独立于应用内主题。
 
-1. 在登录页的版本号上 2 秒内连续点按 6 次，输入六位调试密码进入 [DebugActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/debug/DebugActivity.kt)。输入 IPv4 和端口（默认 7443），从系统文件选择器导入单张 PEM 格式的 CA 证书，核对指纹后测试连接。只需在涟音内选择服务端窗口提示的公开 `ca.pem`，无需安装系统证书。源码根目录和解压目录的启动脚本各自生成 CA，必须与实际运行的服务端对应。参数和设备 UUID 在本机保存。测试在工作线程中调用 [RippleCore](../Client_Android/lib_core/src/main/java/com/roy/android/ripple/core/RippleCore.java)，不发送登录凭证。参阅 [联调步骤](Connection.md) 与 [原生依赖](../Client_Android/lib_core/README.md)。
+1. 在登录页的版本号上 1.2 秒内连点 5 次，输入六位调试密码进入 [DebugActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/debug/DebugActivity.kt)。输入 IPv4 和端口（默认 7443），从系统文件选择器导入单张 PEM 格式的 CA 证书，核对指纹后测试连接，再点击「保存」。只需在涟音内选择服务端窗口提示的公开 `ca.pem`，无需安装系统证书。源码根目录和解压目录的启动脚本各自生成 CA，必须与实际运行的服务端对应。参数和设备 UUID 在本机保存。测试在工作线程中调用 [RippleCore](../Client_Android/lib_core/src/main/java/com/roy/android/ripple/core/RippleCore.java)，不发送登录凭证。参阅 [联调步骤](Connection.md) 与 [原生依赖](../Client_Android/lib_core/README.md)。
 2. 由登录页右上角的齿轮，或会话列表左上角的三横菜单进入 [系统设置](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/settings/SettingsActivity.kt)，选择语言或帮助中心。使用 `lib_ktv` 虚拟页面栈，`SettingsAdapter` 基于 `lib_common` 的 BaseListAdapter。
 3. [HelpCenter](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/settings/HelpCenter.kt) 只保存资源 ID，HelpPresenter 按顺序输出八组问答。帮助内容描述最终产品规则，演示版只有双账号私聊，未接入正式邮件、回执或持久化。
 4. 系统设置的语言选项依次为跟随系统、英语、简体中文、繁体中文、日语、韩语。按 Reader 的应用语言切换方式更新语言，跟随系统时清除应用覆盖项。切换后重新绑定设置项和已打开的帮助内容。英语使用默认 [strings.xml](../Client_Android/app/src/main/res/values/strings.xml)，其余资源目录为 `values-zh-rCN`、`values-zh-rTW`、`values-ja`、`values-ko`。所有可见文案和无障碍说明均使用字符串资源。
 
 ## 调试入口与会话边界
 
-Debug 和 Release 都提供相同入口。未登录时点按登录页的版本号，登录后点按侧栏底部版本号。从第一次点按开始计时，超过 2 秒后重新计数。第 6 次点按弹出密码框。输入六位固定调试密码后，工作线程通过 JNI 调用 [C++ 校验](../Client_Android/lib_core/src/main/cpp/debug_password.cpp)。输入错误可重试，取消、切换页面或应用进入后台会关闭弹窗。无需手机锁屏验证。
+Debug 和 Release 都提供相同入口。未登录时点按登录页的版本号，登录后点按侧栏底部版本号。同一入口最近 5 次点按的时间跨度不超过 1,200 毫秒时弹出密码框，触发后清空计数。弹窗获得焦点后主动调起数字键盘。输入六位固定调试密码后，工作线程通过 JNI 调用 [C++ 校验](../Client_Android/lib_core/src/main/cpp/debug_password.cpp)。输入错误会清空密码并再次调起键盘。弹窗只有「验证」按钮。返回键可收起键盘，返回键和点击弹窗外都不能取消验证。应用进入后台时会清空输入并中止校验，回到同一入口或重建窗口时重新显示空密码框。切换到其他界面会结束请求。
 
 本机调试密码保存在 Git 忽略的 `.local/debug-password.txt` 中。按项目要求，[DebugActivity.kt](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/debug/DebugActivity.kt) 类上方的注释也记录当前调试密码，源码读者可见。常规构建只需[校验数据头文件](../Client_Android/lib_core/src/main/cpp/debug_password_data.h)，不会读取密码文件或重新生成密码。如需更换，先在该本机文件写入六位半角数字，保留开头的零，再于仓库根目录运行 `python -B tools/set_debug_password.py`，同步修改或移除旧注释后重新构建 APK。脚本每次生成 16 字节随机盐，更新 600,000 次 PBKDF2-HMAC-SHA256 的派生值。旧安装包仍使用原密码。
 
-调试页沿用 VirtualActivity 和全局 Actionbar。已登录时允许查看和测试当前连接，编辑服务器或更换 CA 需先退出登录，避免把现有会话带到其他服务器。连点边界可用 `:app:testDebugUnitTest` 运行[本地测试](../Client_Android/app/src/test/java/com/roy/android/ripple/modules/debug/DebugTapCounterTest.kt)。已在 PJX110 的 Debug 版验证侧栏入口、密码错误重试、取消、切后台、进程重启和只读连接测试。登录页编辑与旋转重建仍待真机验收。
+调试页沿用 VirtualActivity 和全局 Actionbar。已登录时可临时编辑 IPv4 和端口。点击「测试连接」会复用已配置的公开 CA 和临时生成的设备 UUID，建立独立探测连接，不带入原设备标识或登录凭据。「测试连接」不写入配置。「保存」校验地址、端口和 CA 配置，不依赖探测结果。未登录时立即启用保存的地址。已登录时新地址单独保存，原生弹窗提供「稍后」和「退出」。选择「稍后」或关闭弹窗后继续使用原连接，重启仍保持原连接。确认「退出」或以后通过侧栏退出登录时，清除旧会话，再启用新地址。重新保存当前生效的地址可撤销待切换的地址。更换 CA 需退出登录。连点边界可用 `:app:testDebugUnitTest` 运行[本地测试](../Client_Android/app/src/test/java/com/roy/android/ripple/modules/debug/DebugTapCounterTest.kt)。真机验证范围见[交接记录](Handoff.md#检查记录)。
 
 ## 共用资料页
 
-点击侧栏头像查看自己的资料，点击聊天顶部栏头像查看对方资料。两个入口都打开 [ProfileActivity(userId)](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/profile/ProfileActivity.kt)。页面沿用 VirtualActivity 栈和全局 Actionbar，重建时从 `profile/<用户 ID>` 恢复。当前只知道 Alice 和 Bob 的演示昵称，其他正整数 ID 显示占位头像、昵称不可用提示和可复制的 ID，尚未接入正式资料查询。
+点击侧栏头像查看自己的资料，点击聊天顶部栏头像查看对方资料。两个入口都打开 [ProfileActivity(userId)](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/profile/ProfileActivity.kt)。从私聊头像或三点按钮进入资料页时，[ProfileTransition](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/ProfileTransition.kt) 按用户 ID 匹配两端，仅头像执行 280 毫秒双向共享元素动画，昵称保留在各自界面的布局内。进入时读取头像布局完成后的实际位置，返回前记录仍在屏幕内的头像位置。侧栏、群成员入口不触发该过渡。页面沿用 VirtualActivity 栈和全局 Actionbar，重建时从 `profile/<用户 ID>` 恢复。当前只知道 Alice 和 Bob 的演示昵称，其他正整数 ID 显示占位头像、昵称不可用提示和可复制的 ID，尚未接入正式资料查询。
 
 ## 会话资料入口
 
@@ -80,7 +80,7 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 ## 界面与交互约定
 
-采用 Material Design 2、MVP、纯 Kotlin 布局和 [Reader](https://github.com/iqosjay/Reader) 的 VirtualActivity 机制。这是本工程对全局 Android MVVM 和 DataBinding 规则的特例。`app` 定义泛型 `BaseActivity<P>`，其中 `P` 为 Presenter，最终继承 `VirtualActivity`。列表使用 RecyclerView，适配器独立成文件。
+采用 Material Design 2、MVP、纯 Kotlin 布局和 [Reader](https://github.com/iqosjay/Reader) 的 VirtualActivity 机制。这是本工程对全局 Android MVVM 和 DataBinding 规则的特例。`app` 定义泛型 `BaseActivity<P>`，其中 `P` 为 Presenter，最终继承 `VirtualActivity`。`VirtualActivity`、`BaseActivity<P>`、`BaseSettingsActivity<P>` 的构造函数均无参数。具体 Activity 实现 `route`、`presenter` 和 `titleRes` 抽象属性，基类在挂载时读取这些属性。列表使用 RecyclerView，适配器独立成文件。
 
 默认采用 Reader 白色主题，主色 #FFFFFF，前景 #000000，页面背景 #FAF9F6，操作色 #DD2C00。初始明暗模式跟随系统。窗口只创建一个 [Actionbar](../Client_Android/app/src/main/java/com/roy/android/ripple/widgets/Actionbar.kt)，高度 56 dp，沿用 Reader 的 4 dp 阴影。虚拟页面只提供 ActionbarState，标题、操作和图标由当前页面决定，系统栏图标根据主色明暗调整。
 

@@ -2,20 +2,22 @@ package com.roy.android.ripple.modules.debug
 
 internal class DebugTapCounter {
   private companion object {
-    const val TAP_COUNT = 6
-    const val WINDOW_MILLIS = 2_000L
+    const val TAP_COUNT = 5
+    const val WINDOW_MILLIS = 1_200L
   }
 
-  private var firstTap = 0L
-  private var taps = 0
+  private val taps = ArrayDeque<Long>(TAP_COUNT)
 
   fun tap(nowMillis: Long): Boolean {
-    // The reference uses one window starting at the first tap, not a sliding timeout.
-    if (0 == taps || nowMillis < firstTap || WINDOW_MILLIS < nowMillis - firstTap) {
-      firstTap = nowMillis
-      taps = 0
+    if (taps.isNotEmpty() && nowMillis < taps.last()) {
+      reset()
     }
-    if (TAP_COUNT != ++taps) {
+    // A late tap can still complete a gesture that started with a more recent tap.
+    while (taps.isNotEmpty() && nowMillis - taps.first() !in 0L..WINDOW_MILLIS) {
+      taps.removeFirst()
+    }
+    taps.addLast(nowMillis)
+    if (TAP_COUNT != taps.size) {
       return false
     }
     reset()
@@ -23,6 +25,6 @@ internal class DebugTapCounter {
   }
 
   fun reset() {
-    taps = 0
+    taps.clear()
   }
 }

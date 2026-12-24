@@ -73,6 +73,13 @@ internal class ChatPresenter(private val servers: ServerStore, private val vault
   val signedIn get() = SessionController.DIALOGS == controller.currentScreen()
   val userId get() = state.userId
 
+  init {
+    // Finish a switch if the previous process exited after the vault was cleared.
+    if (0 == state.userId) {
+      servers.activatePending()
+    }
+  }
+
   fun start(navigate: () -> Unit) {
     switchRoot = navigate
     if (signedIn && null == work) {
@@ -416,6 +423,7 @@ internal class ChatPresenter(private val servers: ServerStore, private val vault
     val id = state.userId
     controller.onLogout()
     vault.clear()
+    servers.activatePending()
     release(explicit && state.online)
     client = DemoClient()
     controller = SessionController(SessionController.NO_ACCOUNT)

@@ -10,7 +10,7 @@
   <string name="language_japanese">日本語</string>
   <string name="language_korean">韓国語</string>
   <string name="server_title">サーバー設定</string>
-  <string name="server_intro">Ripple サーバーの IPv4 アドレスとポートを入力してください。テストでは接続先を保存し、ログインせずに安全な接続を確認します。</string>
+  <string name="server_intro">Ripple サーバーの IPv4 アドレスとポートを入力してください。接続テストでは安全に接続できるかを確認します。設定の保存やログインは行いません。変更を保存するには「保存」をタップしてください。</string>
   <string name="server_ip">サーバーの IPv4 アドレス</string>
   <string name="server_port">ポート</string>
   <string name="server_ca_title">信頼する CA 証明書</string>

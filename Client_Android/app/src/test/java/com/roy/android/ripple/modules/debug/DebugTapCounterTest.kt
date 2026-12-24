@@ -8,33 +8,45 @@ class DebugTapCounterTest {
   private val counter = DebugTapCounter()
 
   @Test
-  fun sixthTapAtWindowBoundaryTriggersOnce() {
-    for (index in 0..4) {
-      assertFalse(counter.tap(index * 400L))
-    }
-    assertTrue(counter.tap(2_000L))
-    assertFalse(counter.tap(2_001L))
+  fun fifthTapAtWindowBoundaryTriggersOnce() {
+    repeat(4) { assertFalse(counter.tap(it * 300L)) }
+    assertTrue(counter.tap(1_200L))
+    repeat(4) { assertFalse(counter.tap(1_201L + it * 100L)) }
+    assertTrue(counter.tap(1_601L))
+  }
+
+  @Test
+  fun oneMillisecondLateKeepsTheFourRecentTaps() {
+    repeat(4) { assertFalse(counter.tap(10_000L + it * 300L)) }
+    assertFalse(counter.tap(11_201L))
+    assertTrue(counter.tap(11_500L))
   }
 
   @Test
   fun slowTapsCannotExtendTheWindow() {
-    // Every pair is close together, but the sixth tap is too late for the first window.
-    for (index in 0..4) {
-      assertFalse(counter.tap(10_000L + index * 400L))
-    }
-    assertFalse(counter.tap(12_001L))
-    for (index in 1..4) {
-      assertFalse(counter.tap(12_001L + index * 100L))
-    }
-    assertTrue(counter.tap(12_501L))
+    repeat(12) { assertFalse(counter.tap(it * 301L)) }
+  }
+
+  @Test
+  fun longPauseExpiresAllPreviousTaps() {
+    repeat(4) { assertFalse(counter.tap(it * 100L)) }
+    repeat(4) { assertFalse(counter.tap(1_501L + it * 100L)) }
+    assertTrue(counter.tap(1_901L))
+  }
+
+  @Test
+  fun rollbackRelativeToTheLatestTapStartsANewGesture() {
+    repeat(4) { assertFalse(counter.tap(100L + it * 300L)) }
+    repeat(4) { assertFalse(counter.tap(800L + it * 100L)) }
+    assertTrue(counter.tap(1_200L))
   }
 
   @Test
   fun leavingTheActivityClearsPartialGestures() {
-    repeat(5) { assertFalse(counter.tap(20_000L + it * 100L)) }
+    repeat(4) { assertFalse(counter.tap(20_000L + it * 100L)) }
     counter.reset()
-    repeat(5) { assertFalse(counter.tap(20_500L + it * 100L)) }
-    assertTrue(counter.tap(21_000L))
+    repeat(4) { assertFalse(counter.tap(20_500L + it * 100L)) }
+    assertTrue(counter.tap(20_900L))
   }
 
   @Test
@@ -42,5 +54,9 @@ class DebugTapCounterTest {
     val other = DebugTapCounter()
     repeat(3) { assertFalse(counter.tap(30_000L + it * 100L)) }
     repeat(3) { assertFalse(other.tap(30_300L + it * 100L)) }
+    assertFalse(counter.tap(30_600L))
+    assertTrue(counter.tap(30_700L))
+    assertFalse(other.tap(30_800L))
+    assertTrue(other.tap(30_900L))
   }
 }

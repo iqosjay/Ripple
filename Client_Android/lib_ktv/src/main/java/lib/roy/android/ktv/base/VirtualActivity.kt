@@ -4,7 +4,9 @@ import android.content.Context
 import android.view.View
 import lib.roy.android.ktv.widget.ActivityLayout
 
-abstract class VirtualActivity(val route: String) {
+abstract class VirtualActivity {
+  abstract val route: String
+
   private lateinit var owner: ActivityLayout
   protected val context: Context get() = owner.context
 

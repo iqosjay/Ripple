@@ -503,6 +503,15 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
     navigation.alpha = if (outgoingWithoutNavigation) { fraction } else { 1f }
   }
 
+  fun profileTitleProgress(forward: Boolean, distance: Float) {
+    // Leave the chat labels in place and clear the bar as the avatar passes through.
+    val chat = if (forward) { previous } else { contents }
+    val profile = if (forward) { contents } else { previous }
+    chat.translationX = 0f
+    chat.alpha = (1f - distance / .25f).coerceIn(0f, 1f)
+    profile.alpha = ((distance - .55f) / .45f).coerceIn(0f, 1f)
+  }
+
   private fun clearTransition() {
     outgoing = null
     previous.let {

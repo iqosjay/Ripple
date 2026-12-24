@@ -8,11 +8,10 @@ import com.roy.android.ripple.widgets.ActionbarState
 import com.roy.android.ripple.widgets.MenuDrawable
 import lib.roy.android.ktv.base.VirtualActivity
 
-internal abstract class BaseActivity<P>(
-  route: String,
-  protected val presenter: P,
-  @param:StringRes private val title: Int
-) : VirtualActivity(route) {
+internal abstract class BaseActivity<P> : VirtualActivity() {
+  protected abstract val presenter: P
+  @get:StringRes protected abstract val titleRes: Int
+
   val actionbar = ActionbarState(R.id.bar_menu)
 
   protected abstract fun createBody(): View
@@ -23,7 +22,7 @@ internal abstract class BaseActivity<P>(
 
   final override fun onCreate(): View {
     actionbar.let {
-      it.title = context.getString(title)
+      it.title = context.getString(titleRes)
       val colors = context.palette()
       it.colors(colors.brand, colors.onBrand, colors.action, colors.onAction)
     }

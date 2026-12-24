@@ -5,5 +5,12 @@
   <string name="debug_verify">確認</string>
   <string name="debug_incorrect">パスワードが違います。もう一度入力してください。</string>
   <string name="debug_unavailable">パスワードを確認できません。しばらくしてからもう一度お試しください。</string>
-  <string name="debug_read_only">ログイン中は現在の接続をテストできます。アドレス、ポート、CA 証明書を変更するにはログアウトしてください。</string>
+  <string name="debug_signed_in">接続テストでは現在の接続は変わらず、設定も保存されません。保存した新しいアドレスはログアウト後に有効になります。CA 証明書を変更するには、先にログアウトしてください。</string>
+  <string name="debug_save">保存</string>
+  <string name="debug_saving">保存中…</string>
+  <string name="debug_saved">設定を保存しました。</string>
+  <string name="debug_saved_pending">新しいアドレスを保存しました。ログアウト後に有効になります。</string>
+  <string name="debug_switch_prompt">新しいサーバーアドレスはログアウト後に有効になります。今すぐログアウトしますか？</string>
+  <string name="debug_later">後で</string>
+  <string name="debug_sign_out">ログアウト</string>
 </resources>

@@ -19,9 +19,11 @@ internal class GroupDetailActivity(
   groupName: String,
   repository: GroupRepository?,
   private val onExit: (Int) -> Unit = {}
-) : BaseActivity<GroupDetailPresenter>(
-  RippleRoutes.groupDetails(groupId), GroupDetailPresenter(groupId, groupName, repository), R.string.group_details
-), GroupDetailPresenter.View {
+) : BaseActivity<GroupDetailPresenter>(), GroupDetailPresenter.View {
+  override val route = RippleRoutes.groupDetails(groupId)
+  override val presenter = GroupDetailPresenter(groupId, groupName, repository)
+  override val titleRes = R.string.group_details
+
   private val rows = GroupDetailAdapter { presenter.select(this, it) }
   private lateinit var list: RecyclerView
   private var dialog: AlertDialog? = null

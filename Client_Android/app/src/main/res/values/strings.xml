@@ -10,7 +10,7 @@
   <string name="language_japanese">Japanese</string>
   <string name="language_korean">Korean</string>
   <string name="server_title">Server settings</string>
-  <string name="server_intro">Enter the IPv4 address and port of your Ripple server. Testing saves this address and checks the secure connection without signing you in.</string>
+  <string name="server_intro">Enter the IPv4 address and port of your Ripple server. Testing checks the secure connection without saving settings or signing you in. Tap Save to keep your changes.</string>
   <string name="server_ip">Server IPv4 address</string>
   <string name="server_port">Port</string>
   <string name="server_ca_title">Trusted CA certificate</string>

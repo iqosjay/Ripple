@@ -3,7 +3,7 @@
   <string name="login_title">데모 로그인</string>
   <string name="login_intro">계정을 선택하세요. 컴퓨터에서 launch_server.cmd를 실행하면 서버 창에 인증 코드가 표시됩니다. 이메일은 발송되지 않습니다.</string>
   <string name="login_endpoint">서버 · %1$s</string>
-  <string name="login_setup">화면 하단의 버전 번호를 2초 안에 6번 탭하세요. 디버그 비밀번호를 입력한 후 서버를 설정하고 연결을 테스트하세요.</string>
+  <string name="login_setup">화면 하단의 버전 번호를 1.2초 안에 5번 탭하세요. 디버그 비밀번호를 입력한 후 서버를 설정하고 연결을 테스트하세요.</string>
   <string name="login_return">로그인으로 돌아가기</string>
   <string name="login_request">인증 코드 받기</string>
   <string name="login_confirm">로그인</string>

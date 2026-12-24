@@ -10,7 +10,11 @@ import com.roy.android.ripple.RippleRoutes
 import com.roy.android.ripple.base.BaseActivity
 import com.roy.android.ripple.utils.dp
 
-internal class ThemeActivity : BaseActivity<ThemePresenter>(RippleRoutes.THEME, ThemePresenter(), R.string.drawer_theme) {
+internal class ThemeActivity : BaseActivity<ThemePresenter>() {
+  override val route = RippleRoutes.THEME
+  override val presenter = ThemePresenter()
+  override val titleRes = R.string.drawer_theme
+
   private lateinit var gallery: RecyclerView
   private var dialog: AlertDialog? = null
   private val paletteHost get() = context.themeHost() as PaletteHost

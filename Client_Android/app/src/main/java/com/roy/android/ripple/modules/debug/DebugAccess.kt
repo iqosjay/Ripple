@@ -7,12 +7,16 @@ import android.text.Editable
 import android.text.InputFilter
 import android.text.InputType
 import android.view.View
+import android.view.ViewTreeObserver
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
@@ -40,15 +44,22 @@ internal class DebugAccess(private val host: AppCompatActivity) {
   }
 
   private var pending: Job? = null
+  val requested: Boolean get() = pending?.isActive ?: false
 
   fun request(context: Context, onVerified: () -> Unit) {
-    if (!resumed() || (pending?.isActive ?: false)) {
+    if (requested || host.isFinishing || host.isDestroyed) {
       return
     }
     pending = host.lifecycleScope.launch {
-      val button = MaterialAlertDialogBuilder(context).await()
-      if (DialogInterface.BUTTON_POSITIVE == button && isActive && resumed()) {
-        onVerified()
+      // Pause clears both the input and any in-flight check. Returning requires a fresh entry.
+      host.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+        val button = MaterialAlertDialogBuilder(context).await()
+        if (isActive && resumed()) {
+          this@DebugAccess.cancel()
+          if (DialogInterface.BUTTON_POSITIVE == button) {
+            onVerified()
+          }
+        }
       }
     }
   }
@@ -102,20 +113,32 @@ internal class DebugAccess(private val host: AppCompatActivity) {
     field.addView(input)
     val dialog = setTitle(R.string.debug_title)
       .setView(field)
-      .setNegativeButton(android.R.string.cancel) { _, _ -> result.complete(DialogInterface.BUTTON_NEGATIVE) }
+      .setCancelable(false)
       .setPositiveButton(R.string.debug_verify, null)
       .setOnDismissListener { result.complete(DialogInterface.BUTTON_NEGATIVE) }
       .create()
-    dialog.window?.let {
-      it.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-      it.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+    dialog.setCanceledOnTouchOutside(false)
+    val window = checkNotNull(dialog.window)
+    window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+    val showKeyboard = Runnable {
+      if (dialog.isShowing && input.isEnabled && input.hasFocus() && input.hasWindowFocus()) {
+        WindowCompat.getInsetsController(window, input).show(WindowInsetsCompat.Type.ime())
+      }
+    }
+    // A newly shown dialog can have editor focus before it owns the input connection.
+    val focusListener = ViewTreeObserver.OnWindowFocusChangeListener { focused ->
+      if (focused) {
+        input.post(showKeyboard)
+      }
     }
     var verification: Job? = null
     try {
+      input.requestFocus()
       dialog.show()
+      input.viewTreeObserver.addOnWindowFocusChangeListener(focusListener)
       val colors = context.palette()
       val submit = dialog.getButton(DialogInterface.BUTTON_POSITIVE)
-      dialog.getButton(DialogInterface.BUTTON_NEGATIVE).setTextColor(colors.actionIcon)
       submit.let {
         it.isEnabled = false
         it.setTextColor(colors.muted)
@@ -147,6 +170,7 @@ internal class DebugAccess(private val host: AppCompatActivity) {
             input.let {
               it.isEnabled = true
               it.requestFocus()
+              it.post(showKeyboard)
             }
           }
         }
@@ -162,11 +186,15 @@ internal class DebugAccess(private val host: AppCompatActivity) {
             false
           }
         }
-        it.requestFocus()
+        if (it.hasWindowFocus()) {
+          it.post(showKeyboard)
+        }
       }
       result.await()
     } finally {
       verification?.cancel()
+      input.viewTreeObserver.takeIf { it.isAlive }?.removeOnWindowFocusChangeListener(focusListener)
+      input.removeCallbacks(showKeyboard)
       input.text?.clear()
       dialog.dismiss()
     }

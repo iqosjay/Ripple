@@ -1,11 +1,14 @@
 package com.roy.android.ripple.modules.debug
 
+import android.app.AlertDialog
+import android.content.DialogInterface
 import android.text.InputFilter
 import android.text.InputType
 import android.text.method.DigitsKeyListener
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.inputmethod.EditorInfo
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -13,6 +16,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
+import androidx.lifecycle.lifecycleScope
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.google.android.material.textfield.TextInputEditText
@@ -24,23 +28,32 @@ import com.roy.android.ripple.modules.connection.ServerSettings
 import com.roy.android.ripple.modules.theme.palette
 import com.roy.android.ripple.modules.theme.themeHost
 import com.roy.android.ripple.widgets.MenuDrawable
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 // Debug PIN: 276612. Verification runs in lib_core.
 internal class DebugActivity(
-  presenter: DebugPresenter,
+  override val presenter: DebugPresenter,
   private val pickCA: () -> Unit,
-  private val probe: () -> Unit
-) : BaseActivity<DebugPresenter>(RippleRoutes.DEBUG, presenter, R.string.debug_title), DebugPresenter.View {
+  private val probe: () -> Unit,
+  private val logout: () -> Unit
+) : BaseActivity<DebugPresenter>(), DebugPresenter.View {
+  override val route = RippleRoutes.DEBUG
+  override val titleRes = R.string.debug_title
+
   private lateinit var ip: TextInputEditText
   private lateinit var port: TextInputEditText
   private lateinit var select: MaterialButton
   private lateinit var remove: MaterialButton
   private lateinit var ca: TextView
   private lateinit var test: MaterialButton
+  private lateinit var save: MaterialButton
   private lateinit var progress: LinearProgressIndicator
   private lateinit var message: TextView
   private lateinit var done: MaterialButton
   private var rendering = false
+  private var confirmation: Job? = null
 
   override fun configureActionbar() {
     actionbar.let {
@@ -76,12 +89,18 @@ internal class DebugActivity(
       }
       val edit = TextInputEditText(container.context).apply {
         this.setSingleLine()
+        this.imeOptions = if (address) { EditorInfo.IME_ACTION_NEXT } else { EditorInfo.IME_ACTION_DONE }
         this.inputType = InputType.TYPE_CLASS_NUMBER
         if (address) {
           this.keyListener = DigitsKeyListener.getInstance("0123456789.")
           this.setRawInputType(InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
         }
         this.filters = arrayOf(InputFilter.LengthFilter(max))
+        this.setOnClickListener { editor ->
+          if (editor.isEnabled && editor.requestFocus()) {
+            WindowCompat.getInsetsController(context.themeHost().window, editor).show(WindowInsetsCompat.Type.ime())
+          }
+        }
       }
       container.addView(edit, MATCH_PARENT, WRAP_CONTENT)
       row(container, 2)
@@ -89,7 +108,7 @@ internal class DebugActivity(
     }
     row(TextView(context).apply {
       this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Body2)
-      this.setText(if (presenter.readOnly) { R.string.debug_read_only } else { R.string.server_intro })
+      this.setText(if (presenter.signedIn) { R.string.debug_signed_in } else { R.string.server_intro })
     })
     ip = field(R.string.server_ip, 15, true)
     port = field(R.string.server_port, 5, false)
@@ -110,7 +129,7 @@ internal class DebugActivity(
     row(ca)
     select = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
       this.setText(R.string.server_ca_choose)
-      this.isVisible = !presenter.readOnly
+      this.isVisible = !presenter.signedIn
       this.setOnClickListener {
         hideKeyboard()
         pickCA()
@@ -122,7 +141,7 @@ internal class DebugActivity(
       this.setOnClickListener { presenter.removeCA() }
     }
     row(remove, 0)
-    test = MaterialButton(context).apply {
+    test = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
       this.setText(R.string.server_test)
       this.setOnClickListener {
         hideKeyboard()
@@ -130,6 +149,14 @@ internal class DebugActivity(
       }
     }
     row(test, 2)
+    save = MaterialButton(context).apply {
+      this.setText(R.string.debug_save)
+      this.setOnClickListener {
+        hideKeyboard()
+        presenter.saveAddress()
+      }
+    }
+    row(save)
     progress = LinearProgressIndicator(context).apply {
       this.setIndicatorColor(context.palette().actionIcon)
       this.isIndeterminate = true
@@ -150,7 +177,43 @@ internal class DebugActivity(
   }
 
   override fun onStart() = presenter.attach(this)
-  override fun onStop() = presenter.detach()
+
+  override fun onStop() {
+    confirmation?.cancel()
+    confirmation = null
+    presenter.detach()
+  }
+
+  override fun confirmSwitch() {
+    val host = context.themeHost()
+    if (null != confirmation || host.isFinishing || host.isDestroyed) {
+      return
+    }
+    confirmation = host.lifecycleScope.launch {
+      val button = AlertDialog.Builder(context)
+        .setTitle(R.string.server_title)
+        .setMessage(R.string.debug_switch_prompt)
+        .await()
+      confirmation = null
+      presenter.choiceHandled()
+      if (DialogInterface.BUTTON_POSITIVE == button && !host.isFinishing && !host.isDestroyed) {
+        logout()
+      }
+    }
+  }
+
+  private suspend fun AlertDialog.Builder.await(): Int {
+    val result = CompletableDeferred<Int>()
+    val dialog = setNegativeButton(R.string.debug_later, null)
+      .setPositiveButton(R.string.debug_sign_out) { _, button -> result.complete(button) }
+      .setOnDismissListener { result.complete(DialogInterface.BUTTON_NEGATIVE) }
+      .show()
+    try {
+      return result.await()
+    } finally {
+      dialog.dismiss()
+    }
+  }
 
   override fun render(settings: ServerSettings, busy: Boolean, status: Int) {
     rendering = true
@@ -163,13 +226,17 @@ internal class DebugActivity(
       }
     }
     rendering = false
-    listOf(ip, port, select, remove).forEach { it.isEnabled = !busy && !presenter.readOnly }
+    ip.isEnabled = !busy
+    port.isEnabled = !busy
+    select.isEnabled = !busy && !presenter.signedIn
+    remove.isEnabled = !busy && !presenter.signedIn
     test.isEnabled = !busy
-    remove.isVisible = !presenter.readOnly && null != settings.fingerprint
+    save.isEnabled = !busy
+    remove.isVisible = !presenter.signedIn && null != settings.fingerprint
     ca.text = settings.fingerprint?.let { context.getString(R.string.server_ca_fingerprint, it) }
       ?: context.getString(R.string.server_ca_hint)
     progress.isVisible = busy
-    done.isVisible = !presenter.readOnly && R.string.server_success == status
+    done.isVisible = !presenter.signedIn && R.string.debug_saved == status
     message.let {
       it.isVisible = 0 != status
       if (0 != status) {

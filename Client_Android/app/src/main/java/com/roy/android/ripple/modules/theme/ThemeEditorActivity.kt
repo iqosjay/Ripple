@@ -22,8 +22,11 @@ import com.roy.android.ripple.RippleRoutes
 import com.roy.android.ripple.base.BaseActivity
 import com.roy.android.ripple.utils.dp
 
-internal class ThemeEditorActivity(private val choiceId: String? = null) :
-  BaseActivity<ThemePresenter>(RippleRoutes.THEME_EDITOR, ThemePresenter(), if (null == choiceId) { R.string.theme_new } else { R.string.theme_edit }) {
+internal class ThemeEditorActivity(private val choiceId: String? = null) : BaseActivity<ThemePresenter>() {
+  override val route = RippleRoutes.THEME_EDITOR
+  override val presenter = ThemePresenter()
+  override val titleRes = if (null == choiceId) { R.string.theme_new } else { R.string.theme_edit }
+
   private lateinit var draft: ThemeChoice
   private lateinit var preview: ThemePreview
   private lateinit var primary: MaterialButton

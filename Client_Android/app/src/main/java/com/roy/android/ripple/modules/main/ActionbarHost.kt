@@ -25,7 +25,9 @@ internal class ActionbarHost(context: Context) {
       showCurrent(state)
       return
     }
+    val profile = ProfileTransition.create(bar, previous, state, forward)
     bar.prepare(state, forward)
+    profile?.prepare()
     val listActivity = if (forward) { previous } else { state }
     val chatActivity = if (forward) { state } else { previous }
     val avatar = bar.avatar
@@ -42,11 +44,12 @@ internal class ActionbarHost(context: Context) {
     val motion = ValueAnimator.ofFloat(0f, 1f)
     animation = motion
     motion.run {
-      duration = if (null == row) { 220L } else { 280L }
+      duration = if (null == row && null == profile) { 220L } else { 280L }
       interpolator = FastOutSlowInInterpolator()
       addUpdateListener {
         val progress = it.animatedFraction
         bar.progress(progress)
+        profile?.progress(progress)
         if (null != row) {
           // Track both centers in window coordinates, including insets and the list scroll offset.
           val distance = if (forward) { 1f - progress } else { progress }
@@ -62,6 +65,7 @@ internal class ActionbarHost(context: Context) {
       doOnEnd {
         if (animation === motion) {
           animation = null
+          profile?.finish()
           if (null != row) {
             row.isInvisible = false
             avatar.let {

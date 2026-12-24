@@ -13,36 +13,26 @@ import java.security.cert.X509Certificate
 import java.util.Locale
 import java.util.UUID
 
-internal data class ServerSettings(val ip: String = "", val port: String = "7443", val fingerprint: String? = null)
+internal data class ServerSettings(val ip: String = "", val port: String = "7443", val fingerprint: String? = null, val pending: Boolean = false)
 
 internal class Endpoint(val ip: String, val port: Int, val ca: ByteArray, val device: ByteArray)
 
 internal class ServerStore(private val context: Context) {
   data class Certificate(val pem: String, val fingerprint: String)
-  class Probe(val status: Int, val endpoint: Endpoint)
 
   private companion object {
     const val MAX_CERTIFICATE_SIZE = 64 * 1024
     const val BEGIN = "-----BEGIN CERTIFICATE-----"
     const val END = "-----END CERTIFICATE-----"
     const val PREF_CA = "ca_pem"
-    const val PREF_IP = "server_ip"
-    const val PREF_PORT = "server_port"
-    const val PREF_DEVICE = "device_id"
   }
 
   private val preferences by lazy { context.getSharedPreferences("connection", Context.MODE_PRIVATE) }
-
-  fun load(): ServerSettings {
-    val defaults = ServerSettings()
-    return preferences.run {
-      ServerSettings(
-        getString(PREF_IP, null) ?: defaults.ip,
-        getString(PREF_PORT, null) ?: defaults.port,
-        getString(PREF_CA, null)?.let(::fingerprint)
-      )
-    }
+  private val addresses by lazy {
+    ServerAddresses(preferences) { Base64.encodeToString(newDevice(), Base64.NO_WRAP) }
   }
+
+  fun load(): ServerSettings = addresses.load(preferences.getString(PREF_CA, null)?.let(::fingerprint))
 
   private fun fingerprint(pem: String): String {
     // Accept a single public CA certificate, never a bundle that could also include a private key.
@@ -81,31 +71,23 @@ internal class ServerStore(private val context: Context) {
     check(preferences.edit().remove(PREF_CA).commit())
   }
 
-  fun endpoint(): Endpoint? = preferences.run {
-    val pem = getString(PREF_CA, null) ?: return@run null
-    val ip = getString(PREF_IP, null) ?: return@run null
-    val port = getString(PREF_PORT, null)?.toIntOrNull() ?: return@run null
-    val device = getString(PREF_DEVICE, null) ?: return@run null
-    Endpoint(ip, port, pem.toByteArray(Charsets.US_ASCII), Base64.decode(device, Base64.NO_WRAP))
+  fun endpoint(): Endpoint? {
+    val pem = preferences.getString(PREF_CA, null) ?: return null
+    val active = addresses.active() ?: return null
+    return Endpoint(active.ip, active.port, pem.toByteArray(Charsets.US_ASCII), Base64.decode(active.device, Base64.NO_WRAP))
   }
 
-  fun probe(ip: String, port: Int): Probe {
+  private fun newDevice() = UUID.randomUUID().let {
+    ByteBuffer.allocate(16).putLong(it.mostSignificantBits).putLong(it.leastSignificantBits).array()
+  }
+
+  fun probe(ip: String, port: Int): Int {
     val pem = checkNotNull(preferences.getString(PREF_CA, null))
-    val device = preferences.getString(PREF_DEVICE, null)?.let { Base64.decode(it, Base64.NO_WRAP) } ?: UUID.randomUUID().let {
-      ByteBuffer.allocate(16).putLong(it.mostSignificantBits).putLong(it.leastSignificantBits).array()
-    }
-    check(16 == device.size)
-    val endpoint = Endpoint(ip, port, pem.toByteArray(Charsets.US_ASCII), device)
-    return Probe(RippleCore.probe(ip, port, endpoint.ca, device), endpoint)
+    // A temporary target must never receive the signed-in device identifier.
+    return RippleCore.probe(ip, port, pem.toByteArray(Charsets.US_ASCII), newDevice())
   }
 
-  fun save(probe: Probe) {
-    check(RippleCore.OK == probe.status)
-    val endpoint = probe.endpoint
-    check(preferences.edit()
-      .putString(PREF_DEVICE, Base64.encodeToString(endpoint.device, Base64.NO_WRAP))
-      .putString(PREF_IP, endpoint.ip)
-      .putString(PREF_PORT, endpoint.port.toString())
-      .commit())
-  }
+  fun saveAddress(ip: String, port: Int, signedIn: Boolean): Boolean = addresses.saveAddress(ip, port, signedIn)
+
+  fun activatePending() = addresses.activatePending()
 }

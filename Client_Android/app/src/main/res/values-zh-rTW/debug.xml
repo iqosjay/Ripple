@@ -5,5 +5,12 @@
   <string name="debug_verify">驗證</string>
   <string name="debug_incorrect">密碼錯誤，請再試一次。</string>
   <string name="debug_unavailable">暫時無法驗證密碼，請稍後再試。</string>
-  <string name="debug_read_only">登入時可以測試目前的連線。如需修改位址、連接埠或 CA 憑證，請先登出。</string>
+  <string name="debug_signed_in">測試連線不會影響目前的連線，也不會儲存設定。儲存的新位址將在登出後生效。更換 CA 憑證前請先登出。</string>
+  <string name="debug_save">儲存</string>
+  <string name="debug_saving">正在儲存…</string>
+  <string name="debug_saved">設定已儲存。</string>
+  <string name="debug_saved_pending">新位址已儲存，登出後生效。</string>
+  <string name="debug_switch_prompt">新伺服器位址將在登出後生效。要現在登出嗎？</string>
+  <string name="debug_later">稍後</string>
+  <string name="debug_sign_out">登出</string>
 </resources>

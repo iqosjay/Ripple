@@ -8,7 +8,11 @@ import com.roy.android.ripple.base.openExternal
 import com.roy.android.ripple.base.openURL
 import com.roy.android.ripple.modules.settings.BaseSettingsActivity
 
-internal class AboutActivity : BaseSettingsActivity<AboutPresenter>(RippleRoutes.ABOUT, AboutPresenter(), R.string.drawer_about) {
+internal class AboutActivity : BaseSettingsActivity<AboutPresenter>() {
+  override val route = RippleRoutes.ABOUT
+  override val presenter = AboutPresenter()
+  override val titleRes = R.string.drawer_about
+
   override fun configureActionbar() {
     super.configureActionbar()
     val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()

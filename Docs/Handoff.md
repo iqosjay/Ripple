@@ -1,20 +1,21 @@
 # 涟音 Ripple · 开发交接
 
-**更新于 2026-12-24 · 聊天输入、表情、键盘切换与会话资料入口。** 开发分支为 `dev`，本次变更基于 `a0a8a1d`。用户确认以成品质量为先，数据库设计暂留 PostgreSQL，双账号演示仍使用内存。USB 手机 PJX110 已保留数据覆盖安装 Debug，侧栏调试入口和 TLS 探测已实测。
+**更新于 2026-12-24 · 头像共享动画、调试设置保存、无参 BaseActivity。** 开发分支为 `dev`。用户在 PJX110 上试用最新单头像版 Debug，反馈整体正常，细节打磨留待后续。用户确认以成品质量为先，数据库设计暂留 PostgreSQL，双账号演示仍使用内存。
 
+- `VirtualActivity`、`BaseActivity<P>` 和 `BaseSettingsActivity<P>` 均为空构造。13 个具体页面通过 `route`、`presenter`、`titleRes` 提供页面配置，业务参数仍由具体页面接收。
 - [聊天页](Android.md#聊天输入与附件) 的三点和头像共用资料入口，已支持回车换行、录制图标动画、无边框波纹、按键盘高度切换表情面板。群聊按用户确认的范围只提供群资料界面、类型路由和数据接口。演示环境仍只有私聊。
 - [App](../Client_Android/app/src/main/java/com/roy/android/ripple/App.kt) 统一加载原生库。AndroidX 处理返回，Gradle 生成五种语言配置，备份仅纳入外观偏好。尺寸换算移到 [utils/Dimensions.kt](../Client_Android/app/src/main/java/com/roy/android/ripple/utils/Dimensions.kt)。
 - `ActivityLayout` 使用 `activities`、`Entry.activity`、`currentActivity` 和 `onActivityChanged`，设置类基类改为 `BaseSettingsActivity`。[RippleRoutes](../Client_Android/app/src/main/java/com/roy/android/ripple/RippleRoutes.kt) 统一标识和 ID 解析，15 个常量已补齐对齐的英文注释。`routes` 保留为重建虚拟 Activity 栈的标识序列。已按用户要求将当前调试密码写入 `DebugActivity.kt` 的源码注释，分享源码时可见，运行时仍由 C++ 验证。
 - [服务端模块入口](../Server/README.md) 已按接入、网关、会话、推送、业务、仓库和文件存储分开。Rust 共用 [codec](../Protocol/rust/src/codec.rs) 和 [frame](../Protocol/rust/src/frame.rs)，Android [codec.h](../Client_Android/lib_core/src/main/cpp/transport/codec.h) 与 [codec.cpp](../Client_Android/lib_core/src/main/cpp/transport/codec.cpp) 已抽出。v1 契约未变。
-- [DebugActivity](Android.md#调试入口与会话边界) 已接管服务器设置。Debug 和 Release 均在登录页或侧栏底部的版本号上 2 秒内连点 6 次，输入独立的六位调试密码，由 C++ 加盐派生后校验。已登录时只可查看、测试当前连接。变更地址、端口或 CA 需先退出登录。
-- 侧栏头像和聊天栏头像分别打开本人和对方的 [ProfileActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/profile/ProfileActivity.kt)。虚拟页面路径保留用户 ID。演示版使用本地已知资料，正式用户资料接口待接入。
+- [DebugActivity](Android.md#调试入口与会话边界) 已接管服务器设置。Debug 和 Release 均在登录页或侧栏底部的版本号上 1.2 秒内连点 5 次，输入独立的六位调试密码，由 C++ 加盐派生后校验。弹窗自动调起数字键盘，不提供取消按钮，返回键和点击外部均不能取消。切到后台清空输入，回到原入口重新验证。已登录时允许临时编辑 IP 和端口，使用当前 CA 和临时设备 UUID 测试连接，「测试连接」不写配置。「保存」在未登录时立即生效，已登录时保存的新地址会弹出「稍后」「退出」。稍后继续使用当前连接，退出登录后才启用新地址。更换 CA 仍需先退出登录。
+- 侧栏头像和聊天栏头像分别打开本人和对方的 [ProfileActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/profile/ProfileActivity.kt)。私聊的头像和三点菜单进入资料页时，最终按用户要求只保留头像双向共享动画，昵称不参与。虚拟页面路径保留用户 ID。演示版使用本地已知资料，正式用户资料接口待接入。
 - [聊天页](Android.md) 的回形针只选图。输入为空时轻点右侧按钮切换语音和圆形视频，按住录制、在线松手发送、左滑取消、上滑锁定，锁定后可停止并预览。语音最长 5 分钟，视频最长 60 秒。圆形是显示效果，MP4 可能包含圆外画面。
 - 侧栏「关于」打开独立 [AboutActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/about/AboutActivity.kt)。聊天页点笑脸可输入 [Telegram 内置静态表情](Emoji.md)。表情包已保留上游许可与出处，公开分发前需核对图像使用权。
 - 演示服务复用 v1 附件接口，支持 64 KiB 分块、续传、逐块鉴权和 SHA-256 校验。单文件上限 16 MiB，两个账号合计最多 128 MiB。圆形视频沿用 `MessageBody.file` 和 `round.mp4`。Android 发送，CLI 通过 `/save 消息号 新文件路径` 保存。旧版不支持视频，请同步更新服务端和两端客户端。详见 [联调步骤](Connection.md)。
 
 - [lib_core](../Client_Android/lib_core/README.md) 的三组桥接文件已按 `jni_ripple_core`、`jni_demo_client` 和 `jni_session_controller` 成对命名。DemoClient 新增发送媒体、下载和取消传输接口。所有构建配置和 ABI 共用 `Client_Android/lib_core/src/main/cpp/pb/` 下的 13 对 Protobuf 源文件和头文件，生成文件由 CMake 管理，Git 忽略。
 
-- 仅点击侧栏「退出登录」需要原生弹窗确认。取消、返回和点按弹窗外均保留会话，主页返回键行为未变。侧栏和关于页共用 [LicensesActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/about/LicensesActivity.kt)，已加入 Telegram 许可入口。
+- 侧栏「退出登录」使用原生确认框。取消、返回和点按弹窗外均保留会话，主页返回键行为未变。侧栏和关于页共用 [LicensesActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/about/LicensesActivity.kt)，已加入 Telegram 许可入口。
 - Windows 服务端、CLI 及解压包均已更新。[双账号演示](Connection.md) 使用进程内存，重启服务会清空聊天和会话。手机已保存源码目录的公开 CA。解压目录独立生成 CA，切换服务时需核对并重新导入。
 
 - 消息由已鉴权的长连接推送，缺失时补拉。演示服务端通过 Hello 中的客户端版本 `0.1.1` 识别支持推送的客户端，沿用 v1 协议。Android 原生传输拆为 [事件循环、通道、TLS 连接及 RPC](../Client_Android/lib_core/src/main/cpp/transport/)，原生依赖默认读取 `.local/native-deps/`。
@@ -70,7 +71,7 @@
 
 ## 建议的下一个可验收步骤
 
-本轮保留手机原有登录状态，未退出登录、修改配置或更换 CA。后续在未登录的测试环境核对登录页连点、旋转重建、导入证书、编辑地址及保存。随后核对侧栏与聊天头像打开的用户 ID、页面重建和返回时的共享头像动画。再复测首次授权、短按切换、按住松手、左滑取消、上滑锁定、预览后取消、相机切换、录制切后台及恢复。使用授权的测试素材核对圆形视频播放、语音试听、上传中断重连和新版 CLI 保存。联调需要启动新版演示服务并重新登录。
+本轮保留手机原有登录状态，未退出登录、覆盖已保存的配置或更换 CA。在未登录的测试环境核对登录页连点、旋转重建、导入证书、编辑地址及保存。在隔离的测试账号上检查「稍后」「退出」及重启后的地址生效时机。再复测首次授权、短按切换、按住松手、左滑取消、上滑锁定、预览后取消、相机切换、录制切后台及恢复。使用授权的测试素材核对圆形视频播放、语音试听、上传中断重连和新版 CLI 保存。联调需要启动新版演示服务并重新登录。
 
 按 [局域网联调步骤](Connection.md) 可复测连接，探测流程不发验证码。演示模式以外的业务 RPC 仍返回 UNSUPPORTED_METHOD，不能据此清理会话。
 
@@ -80,17 +81,31 @@
 
 ## 检查记录
 
-本轮已构建 ARM64 Debug 和 Release。18 项 Android JVM 测试、3 项宿主 CTest、五种语言资源检查及表情包校验通过。Debug Lint 为 0 错误、25 个警告，清单无警告。已核对两个 APK 的签名、16 KiB 对齐、29 个 JNI 导出、App 注册、语言配置及新旧系统备份规则。真机只安装 Debug，未实测旧系统、备份恢复和真实群服务。
+最终单头像版 ARM64 Debug 与 Release 已编译。27 项 JVM 测试通过，包括 6 项地址生效与撤销测试。Debug Lint 为 0 错误、25 个警告。已核对两个 APK 的签名、16 KiB 对齐、29 个 JNI 导出及单头像过渡类。5 种语言的资源和文档链接检查通过。
+
+此前双元素版在 PJX110 上实测了点按头像与三点按钮进入资料页、系统返回与顶部栏返回、动画中快速返回。应用户要求去掉昵称共享动画。14:42 已将单头像版 Debug 保留数据覆盖安装至 PJX110，核对了手机上 base.apk 的 SHA-256 和首次安装时间。用户随后反馈整体正常，未逐项确认保存弹窗与实际退出。录屏命令等待系统硬件服务超时，已关闭本机接收进程，手机拒绝终止等待中的进程。过渡检查使用单帧截图。
+
+### 上一阶段调试入口和键盘
+
+ARM64 Debug 和 Release 编译成功，21 项 JVM 测试通过，含 7 项连点回归测试。两个 APK 的 v2 签名、16 KiB 对齐和 29 个 JNI 导出检查通过。已保留数据覆盖安装 Debug 到 USB 手机 PJX110，冷启动 442 ms，进入会话列表。Debug Lint 为 0 错误、25 个警告。五套语言资源键、占位符和文档链接检查通过。Release 未安装。
+
+PJX110 实测侧栏连点 4 次、超时后再点 1 次不触发，快速连点 5 次弹出密码框和键盘。无取消按钮，返回键可收起键盘，再次返回和点击外部都不会关闭弹窗。已核对不足六位禁用验证、错误重试自动弹键盘、切后台清空输入、正确密码进入调试页。密码输入中让应用退到后台，结束后台进程后恢复原任务，已确认新进程重新弹出空密码框和数字键盘，必须重新验证。测试结束已回到原账号的会话列表。
+
+已登录状态下直接点按手机数字键盘输入 IPv4（含三个点号），「下一项」切到端口。通过临时 USB 端口转发访问本机回环地址上的非演示 TLS 服务，先验证连接成功，再关闭服务验证网络错误。两次测试后连接配置文件的摘要均与原值相同，重新进入调试页恢复原地址和端口。临时服务和转发均已移除。该机通过 ADB 模拟普通句点时会漏点，自动化复测可使用数字小键盘的点号键。
+
+### 上一阶段聊天与工程调整
+
+已构建 ARM64 Debug 和 Release。18 项 Android JVM 测试、3 项宿主 CTest、五种语言资源检查及表情包校验通过。Debug Lint 为 0 错误、25 个警告，清单无警告。已核对两个 APK 的签名、16 KiB 对齐、29 个 JNI 导出、App 注册、语言配置及新旧系统备份规则。真机只安装 Debug，未实测旧系统、备份恢复和真实群服务。
 
 PJX110 实测三点打开私聊对象资料、轻点录音与视频双向切换、数字输入后回车换行、表情分类与选中、插入和整字退格。初始输入框 40 dp，键盘有效高度 908 px，多行输入时切换前后底边差 0 px。覆盖安装后首次打开面板复用 908 px。后台终止进程后恢复原任务，资料页依次返回聊天和会话列表。测试草稿已清空，未录制、未发送。多行推送与历史回读由本机回环验证。
 
-本轮 Rust x64 Release 工作区编译、41 项测试、Clippy 和格式检查通过。源码及解压包的两个 Windows 启动脚本通过本机回环联调。使用 `Client_Windows/tests/check_media.py --transport-only` 检查三类附件的分块续传、幂等、顺序推送、CLI 保存和防覆盖。使用不透明字节，不验证解码和播放。协议静态检查覆盖 126 个消息、13 个枚举和 41 对 RPC。Android C++ 编解码器宿主机 CTest 通过，使用真实 Protobuf 库并对齐双方 Ping 字节。
+Rust x64 Release 工作区编译、41 项测试、Clippy 和格式检查通过。源码及解压包的两个 Windows 启动脚本通过本机回环联调。使用 `Client_Windows/tests/check_media.py --transport-only` 检查三类附件的分块续传、幂等、顺序推送、CLI 保存和防覆盖。使用不透明字节，不验证解码和播放。协议静态检查覆盖 126 个消息、13 个枚举和 41 对 RPC。Android C++ 编解码器宿主机 CTest 通过，使用真实 Protobuf 库并对齐双方 Ping 字节。
 
 ### 上一版调试入口
 
 Android ARM64 Debug 与 Release 编译通过，已核对两个 APK 的 v2 签名、16 KiB 对齐、29 个 JNI 导出、调试入口、校验数据和表情资源。连点计数的 4 项 JVM 测试通过。Windows 宿主使用实际 Java、JNI 和 C++ 校验代码通过 9 项输入测试，覆盖正确、错误、空输入、长度异常、附加和内嵌空字节以及非数字。宿主的可选密码 CTest 同样通过。
 
-PJX110 保留数据覆盖安装 Debug，冷启动 588 ms，直接进入会话列表。侧栏版本号点 5 次仍停留原页，2 秒内点 6 次出现密码框。核对了输入不足 6 位禁用验证、取消、错误重试、正确进入、切后台后弹窗关闭。调试页地址和端口只读。用本机非演示模式服务端验证 TLS、Hello、Ping，手机显示连接成功，随后已关闭临时服务。调试页退后台后结束进程再启动，恢复会话列表，未自动恢复调试权限。未在手机上测试 Release 或登录页编辑流程。
+PJX110 保留数据覆盖安装 Debug，冷启动 588 ms，直接进入会话列表。该版本的旧入口已被本轮交互替换。用本机非演示模式服务端验证 TLS、Hello、Ping，手机显示连接成功，随后已关闭临时服务。调试页退后台后结束进程再启动，恢复会话列表，未自动恢复调试权限。未在手机上测试 Release 或登录页编辑流程。
 
 ### 上一版资料页和按住录制
 

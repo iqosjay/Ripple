@@ -22,8 +22,11 @@ import com.roy.android.ripple.modules.theme.palette
 import com.roy.android.ripple.utils.dp
 import com.roy.android.ripple.widgets.MenuDrawable
 
-internal class DialogListActivity(presenter: ChatPresenter, private val openDrawer: () -> Unit, private val choose: (MediaChoice) -> Unit) :
-  BaseActivity<ChatPresenter>(RippleRoutes.DIALOGS, presenter, R.string.chat_dialogs), ChatPresenter.View {
+internal class DialogListActivity(override val presenter: ChatPresenter, private val openDrawer: () -> Unit, private val choose: (MediaChoice) -> Unit) :
+  BaseActivity<ChatPresenter>(), ChatPresenter.View {
+  override val route = RippleRoutes.DIALOGS
+  override val titleRes = R.string.chat_dialogs
+
   private lateinit var empty: TextView
   private lateinit var list: RecyclerView
   private var latest: ChatState? = null

@@ -10,7 +10,7 @@
   <string name="language_japanese">日语</string>
   <string name="language_korean">韩语</string>
   <string name="server_title">服务器设置</string>
-  <string name="server_intro">输入涟音服务器的 IPv4 地址和端口。测试时会保存地址并检查安全连接，不会登录账号。</string>
+  <string name="server_intro">输入涟音服务器的 IPv4 地址和端口后，点击「保存」。测试只检查安全连接，不会保存设置或登录账号。</string>
   <string name="server_ip">服务器 IPv4 地址</string>
   <string name="server_port">端口</string>
   <string name="server_ca_title">受信任的 CA 证书</string>

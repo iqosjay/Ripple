@@ -53,6 +53,10 @@ import lib.roy.android.ktv.base.VirtualActivity
 import lib.roy.android.ktv.widget.ActivityLayout
 
 class LauncherActivity : AppCompatActivity(), PaletteHost {
+  private companion object {
+    const val DEBUG_PROMPT_SOURCE = "debug_prompt_source"
+  }
+
   private lateinit var stage: FrameLayout
   private lateinit var reveal: ThemeReveal
   private lateinit var activityLayout: ActivityLayout
@@ -117,6 +121,11 @@ class LauncherActivity : AppCompatActivity(), PaletteHost {
     reveal = ThemeReveal(stage)
     setContentView(stage)
     mount(savedInstanceState?.getStringArrayList(RippleRoutes.STATE_KEY).orEmpty(), false)
+    // Only the source survives recreation. A fresh prompt must verify the password again.
+    val source = savedInstanceState?.getString(DEBUG_PROMPT_SOURCE)
+    if (null != source && source == activityLayout.currentActivity?.route) {
+      requestDebug()
+    }
     onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
       override fun handleOnBackPressed() {
         reveal.cancel()
@@ -250,12 +259,16 @@ class LauncherActivity : AppCompatActivity(), PaletteHost {
   }
 
   private fun newDebugActivity(): DebugActivity {
-    val presenter = DebugPresenter(presenters.servers, readOnly = chat.signedIn)
+    val presenter = DebugPresenter(presenters.servers, signedIn = chat.signedIn)
     presenters.debug = presenter
     return debugActivity(presenter)
   }
 
-  private fun debugActivity(presenter: DebugPresenter) = DebugActivity(presenter, ::selectCA, ::probe)
+  private fun debugActivity(presenter: DebugPresenter) = DebugActivity(presenter, ::selectCA, ::probe) {
+    if (presenters.debug === presenter && activityLayout.currentActivity is DebugActivity && chat.signedIn) {
+      chat.logout()
+    }
+  }
 
   private fun bindActivities(routes: List<String>) {
     val root = if (chat.signedIn) {
@@ -278,7 +291,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost {
     return when (route) {
       RippleRoutes.CHAT         -> if (chat.signedIn) { ChatActivity(chat, chat.privateChat(activityLayout.context), ::chooseMedia) } else { null }
       // Only a retained, verified presenter can reopen the debug activity.
-      RippleRoutes.DEBUG        -> presenters.debug?.takeIf { it.readOnly == chat.signedIn }?.let(::debugActivity)
+      RippleRoutes.DEBUG        -> presenters.debug?.takeIf { it.signedIn == chat.signedIn }?.let(::debugActivity)
       RippleRoutes.SETTINGS     -> SettingsActivity()
       RippleRoutes.LANGUAGE     -> LanguageActivity()
       RippleRoutes.HELP         -> HelpActivity()
@@ -360,7 +373,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost {
 
   private fun probe() {
     val debug = presenters.debug ?: return
-    if (activityLayout.currentActivity !is DebugActivity || debug.readOnly != chat.signedIn) {
+    if (activityLayout.currentActivity !is DebugActivity || debug.signedIn != chat.signedIn) {
       return
     }
     val granted = 37 > Build.VERSION.SDK_INT ||
@@ -380,7 +393,6 @@ class LauncherActivity : AppCompatActivity(), PaletteHost {
   }
 
   override fun onStop() {
-    debugAccess.cancel()
     recordingActivity = null
     reveal.cancel()
     bars.stop()
@@ -391,6 +403,9 @@ class LauncherActivity : AppCompatActivity(), PaletteHost {
 
   override fun onSaveInstanceState(outState: Bundle) {
     outState.putStringArrayList(RippleRoutes.STATE_KEY, ArrayList(activityLayout.routes))
+    if (debugAccess.requested) {
+      outState.putString(DEBUG_PROMPT_SOURCE, activityLayout.currentActivity?.route)
+    }
     super.onSaveInstanceState(outState)
   }
 

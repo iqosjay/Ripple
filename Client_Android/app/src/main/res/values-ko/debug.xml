@@ -5,5 +5,12 @@
   <string name="debug_verify">확인</string>
   <string name="debug_incorrect">비밀번호가 올바르지 않습니다. 다시 입력하세요.</string>
   <string name="debug_unavailable">비밀번호를 확인할 수 없습니다. 잠시 후 다시 시도하세요.</string>
-  <string name="debug_read_only">로그인 중에는 현재 연결을 테스트할 수 있습니다. 주소, 포트 또는 CA 인증서를 변경하려면 먼저 로그아웃하세요.</string>
+  <string name="debug_signed_in">연결 테스트는 현재 연결에 영향을 주지 않으며 설정을 저장하지 않습니다. 저장한 새 주소는 로그아웃 후에 적용됩니다. CA 인증서를 교체하려면 먼저 로그아웃하세요.</string>
+  <string name="debug_save">저장</string>
+  <string name="debug_saving">저장 중…</string>
+  <string name="debug_saved">설정을 저장했습니다.</string>
+  <string name="debug_saved_pending">새 주소를 저장했습니다. 로그아웃 후에 적용됩니다.</string>
+  <string name="debug_switch_prompt">새 서버 주소는 로그아웃 후에 적용됩니다. 지금 로그아웃할까요?</string>
+  <string name="debug_later">나중에</string>
+  <string name="debug_sign_out">로그아웃</string>
 </resources>

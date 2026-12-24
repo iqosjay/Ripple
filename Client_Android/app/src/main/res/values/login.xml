@@ -3,7 +3,7 @@
   <string name="login_title">Demo sign-in</string>
   <string name="login_intro">Choose an account. Run launch_server.cmd on your computer to see the sign-in code. No email is sent.</string>
   <string name="login_endpoint">Server · %1$s</string>
-  <string name="login_setup">Tap the version number at the bottom 6 times within 2 seconds. Enter the debug password to set up and test the server.</string>
+  <string name="login_setup">Tap the version number at the bottom 5 times within 1.2 seconds. Enter the debug password to set up and test the server.</string>
   <string name="login_return">Back to sign-in</string>
   <string name="login_request">Get sign-in code</string>
   <string name="login_confirm">Sign in</string>

@@ -10,7 +10,7 @@
   <string name="language_japanese">일본어</string>
   <string name="language_korean">한국어</string>
   <string name="server_title">서버 설정</string>
-  <string name="server_intro">Ripple 서버의 IPv4 주소와 포트를 입력하세요. 테스트 시 주소를 저장하고 로그인 없이 보안 연결을 확인합니다.</string>
+  <string name="server_intro">Ripple 서버의 IPv4 주소와 포트를 입력하세요. 테스트는 보안 연결만 확인하며 설정을 저장하거나 로그인하지 않습니다. 변경 사항을 저장하려면 ‘저장’을 누르세요.</string>
   <string name="server_ip">서버 IPv4 주소</string>
   <string name="server_port">포트</string>
   <string name="server_ca_title">신뢰할 CA 인증서</string>

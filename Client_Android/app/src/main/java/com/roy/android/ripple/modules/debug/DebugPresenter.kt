@@ -12,9 +12,10 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal class DebugPresenter(private val store: ServerStore, val readOnly: Boolean) : AutoCloseable {
+internal class DebugPresenter(private val store: ServerStore, val signedIn: Boolean) : AutoCloseable {
   interface View {
     fun render(settings: ServerSettings, busy: Boolean, status: Int)
+    fun confirmSwitch()
   }
 
   private val scope = MainScope()
@@ -22,12 +23,14 @@ internal class DebugPresenter(private val store: ServerStore, val readOnly: Bool
   private var settings = ServerSettings()
   private var busy = false
   private var status = 0
+  private var awaitingChoice = false
   var saving = false
     private set
 
   init {
     runTask(R.string.server_loading, R.string.server_storage_error) {
-      Result(withContext(Dispatchers.IO) { store.load() })
+      val loaded = withContext(Dispatchers.IO) { store.load() }
+      Result(loaded, if (loaded.pending) { R.string.debug_saved_pending } else { 0 })
     }
   }
 
@@ -45,19 +48,30 @@ internal class DebugPresenter(private val store: ServerStore, val readOnly: Bool
     scope.cancel()
   }
 
-  private fun render() = view?.render(settings, busy, status)
+  private fun render() {
+    view?.let {
+      it.render(settings, busy, status)
+      if (awaitingChoice) {
+        it.confirmSwitch()
+      }
+    }
+  }
+
+  fun choiceHandled() {
+    awaitingChoice = false
+  }
 
   fun edit(ip: String, port: String) {
-    if (readOnly || busy || ip == settings.ip && port == settings.port) {
+    if (busy || ip == settings.ip && port == settings.port) {
       return
     }
-    settings = settings.copy(ip = ip, port = port)
+    settings = settings.copy(ip = ip, port = port, pending = false)
     status = 0
     render()
   }
 
   fun importCA(uri: Uri) {
-    if (readOnly) {
+    if (signedIn) {
       return
     }
     val current = settings
@@ -69,7 +83,7 @@ internal class DebugPresenter(private val store: ServerStore, val readOnly: Bool
   }
 
   fun removeCA() {
-    if (readOnly) {
+    if (signedIn) {
       return
     }
     val current = settings
@@ -84,9 +98,9 @@ internal class DebugPresenter(private val store: ServerStore, val readOnly: Bool
     render()
   }
 
-  fun test(requestPermission: () -> Unit, hasPermission: Boolean) {
-    if (busy) {
-      return
+  private fun address(): Pair<String, Int>? {
+    if (busy || awaitingChoice) {
+      return null
     }
     val current = settings
     val ip = current.ip.trim()
@@ -100,18 +114,31 @@ internal class DebugPresenter(private val store: ServerStore, val readOnly: Bool
     }
     if (0 != status || null == port) {
       render()
-      return
+      return null
     }
+    return ip to port
+  }
+
+  fun saveAddress() {
+    val (ip, port) = address() ?: return
+    runTask(R.string.debug_saving, R.string.server_storage_error) {
+      val pending = save { store.saveAddress(ip, port, signedIn) }
+      val saved = settings.copy(ip = ip, port = port.toString(), pending = pending)
+      Result(saved, if (pending) { R.string.debug_saved_pending } else { R.string.debug_saved }, pending)
+    }
+  }
+
+  fun test(requestPermission: () -> Unit, hasPermission: Boolean) {
+    val (ip, port) = address() ?: return
+    val current = settings
+    val octets = ip.split('.')
     if (!hasPermission && localNetwork(octets[0].toInt(), octets[1].toInt())) {
       requestPermission()
       return
     }
     runTask(R.string.server_testing, R.string.server_probe_error) {
-      val probe = withContext(Dispatchers.IO) { store.probe(ip, port) }
-      if (!readOnly && RippleCore.OK == probe.status) {
-        save { store.save(probe) }
-      }
-      val message = when (probe.status) {
+      val result = withContext(Dispatchers.IO) { store.probe(ip, port) }
+      val message = when (result) {
         RippleCore.OK             -> R.string.server_success
         RippleCore.INVALID_INPUT  -> R.string.server_invalid
         RippleCore.IO_ERROR       -> R.string.server_network_error
@@ -133,13 +160,12 @@ internal class DebugPresenter(private val store: ServerStore, val readOnly: Bool
     10 == first || 172 == first && second in 16..31 || 192 == first && 168 == second ||
       169 == first && 254 == second || 100 == first && second in 64..127
 
-  private data class Result(val settings: ServerSettings, val message: Int = 0)
+  private data class Result(val settings: ServerSettings, val message: Int = 0, val confirmSwitch: Boolean = false)
 
   // Leaving the activity cancels unfinished reads and probes. Only the final disk commit is indivisible.
-  private suspend fun save(write: () -> Unit) {
-    check(!readOnly)
+  private suspend fun <T> save(write: () -> T): T {
     saving = true
-    try {
+    return try {
       withContext(Dispatchers.IO) { write() }
     } finally {
       saving = false
@@ -159,6 +185,7 @@ internal class DebugPresenter(private val store: ServerStore, val readOnly: Bool
         val result = task()
         settings = result.settings
         status = result.message
+        awaitingChoice = result.confirmSwitch
       } catch (x: Throwable) {
         if (!isActive) {
           return@launch

@@ -3,7 +3,7 @@
   <string name="login_title">デモログイン</string>
   <string name="login_intro">アカウントを選択し、パソコンで launch_server.cmd を実行してください。確認コードはサーバー画面に表示され、メールは送信されません。</string>
   <string name="login_endpoint">サーバー · %1$s</string>
-  <string name="login_setup">画面下部のバージョン番号を 2 秒以内に 6 回タップしてください。デバッグ用パスワードを入力してサーバーを設定し、接続をテストします。</string>
+  <string name="login_setup">画面下部のバージョン番号を 1.2 秒以内に 5 回タップしてください。デバッグ用パスワードを入力してサーバーを設定し、接続をテストします。</string>
   <string name="login_return">ログインに戻る</string>
   <string name="login_request">確認コードを取得</string>
   <string name="login_confirm">ログイン</string>

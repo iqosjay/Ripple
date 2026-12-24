@@ -19,9 +19,13 @@ import com.roy.android.ripple.base.BaseActivity
 import com.roy.android.ripple.modules.theme.palette
 import com.roy.android.ripple.utils.dpi
 import com.roy.android.ripple.widgets.AvatarView
+import com.roy.android.ripple.widgets.ProfileAvatar
 
-internal class ProfileActivity(userId: Int) :
-  BaseActivity<ProfilePresenter>(RippleRoutes.profile(userId), ProfilePresenter(userId), R.string.profile_title) {
+internal class ProfileActivity(userId: Int) : BaseActivity<ProfilePresenter>() {
+  override val route = RippleRoutes.profile(userId)
+  override val presenter = ProfilePresenter(userId)
+  override val titleRes = R.string.profile_title
+
   override fun createBody(): View {
     val colors = context.palette()
     val nickname = presenter.nickname?.let { context.getString(it) }
@@ -58,7 +62,13 @@ internal class ProfileActivity(userId: Int) :
     return ScrollView(context).apply {
       this.setBackgroundColor(colors.background)
       this.addView(details, MATCH_PARENT, WRAP_CONTENT)
+      actionbar.profileAvatar = ProfileAvatar(presenter.userId, this, avatar)
     }
+  }
+
+  override fun onStop() {
+    // ActivityLayout removes the outgoing view before the bar receives the pop event.
+    actionbar.profileAvatar?.captureReturn()
   }
 
   private fun copyId() {

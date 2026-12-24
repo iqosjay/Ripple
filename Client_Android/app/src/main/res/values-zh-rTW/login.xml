@@ -3,7 +3,7 @@
   <string name="login_title">示範登入</string>
   <string name="login_intro">選擇示範帳號。在電腦上執行 launch_server.cmd，驗證碼會顯示在伺服器視窗，不會寄送電子郵件。</string>
   <string name="login_endpoint">伺服器 · %1$s</string>
-  <string name="login_setup">請在 2 秒內連點底部版本號碼 6 次，輸入偵錯密碼後設定伺服器並測試連線。</string>
+  <string name="login_setup">請在 1.2 秒內連點底部版本號碼 5 次，輸入偵錯密碼後設定伺服器並測試連線。</string>
   <string name="login_return">返回登入</string>
   <string name="login_request">取得驗證碼</string>
   <string name="login_confirm">登入</string>

@@ -35,8 +35,10 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal class ChatActivity(presenter: ChatPresenter, private val target: ChatTarget, private val choose: (MediaChoice) -> Unit) :
-  BaseActivity<ChatPresenter>(target.route, presenter, R.string.chat_dialogs), ChatPresenter.View {
+internal class ChatActivity(override val presenter: ChatPresenter, private val target: ChatTarget, private val choose: (MediaChoice) -> Unit) :
+  BaseActivity<ChatPresenter>(), ChatPresenter.View {
+  override val route = target.route
+  override val titleRes = R.string.chat_dialogs
 
   private lateinit var notice: ChatNotice
   private lateinit var messages: ChatMessageAdapter
@@ -129,6 +131,7 @@ internal class ChatActivity(presenter: ChatPresenter, private val target: ChatTa
       this.addView(preview, MATCH_PARENT, MATCH_PARENT)
       this.addView(progress, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
       this.addView(videos.root, MATCH_PARENT, MATCH_PARENT)
+      actionbar.privateChatBody = this
     }
   }
 
@@ -258,6 +261,7 @@ internal class ChatActivity(presenter: ChatPresenter, private val target: ChatTa
   }
 
   override fun onDestroy() {
+    actionbar.privateChatBody = null
     scope.cancel()
     if (target is ChatTarget.Group) {
       return
