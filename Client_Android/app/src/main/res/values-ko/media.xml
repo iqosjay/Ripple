@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="media_image">사진</string>
+  <string name="media_audio_time">오디오 · %1$s</string>
+  <string name="media_play">▶  재생 · %1$s</string>
+  <string name="media_stop">■  정지 · %1$s</string>
+  <string name="media_cancel">첨부 취소</string>
+  <string name="media_close">사진 닫기</string>
+  <string name="media_sending">보내는 중…</string>
+  <string name="media_loading">불러오는 중…</string>
+  <string name="media_retry">탭하여 다시 시도</string>
+  <string name="media_failed">사진을 열 수 없습니다. 탭하여 다시 시도하세요.</string>
+  <string name="media_too_large">16 MiB 이하의 파일을 선택하세요.</string>
+  <string name="media_permission">녹음하려면 마이크 권한이 필요합니다.</string>
+  <string name="media_record_error">녹음하지 못했습니다. 다시 시도하세요.</string>
+  <string name="voice_hold">길게 눌러 녹음하고 탭하여 동영상으로 전환하세요.</string>
+  <string name="video_hold">길게 눌러 동영상을 녹화하고 탭하여 음성으로 전환하세요.</string>
+  <string name="voice_slide">왼쪽으로 밀어 취소</string>
+  <string name="voice_lock">녹음 또는 녹화 잠금</string>
+  <string name="voice_short">너무 짧습니다. 조금 더 길게 누르세요.</string>
+  <string name="voice_elapsed">●  %1$s</string>
+  <string name="video_permission">동영상 녹화에는 카메라와 마이크 권한이 필요합니다.</string>
+  <string name="video_error">동영상을 녹화할 수 없습니다. 다시 시도하세요.</string>
+  <string name="video_failed">동영상을 재생할 수 없습니다.</string>
+  <string name="video_switch">카메라 전환</string>
+  <string name="video_flash">조명 켜기 또는 끄기</string>
+  <string name="video_play">▶  동영상 재생</string>
+  <string name="video_close">동영상 닫기</string>
+  <string name="video_message">동영상 메시지</string>
+  <string name="media_finish">중지 후 미리 보기</string>
+  <string name="media_invalid">사진 또는 녹음·녹화 파일을 읽을 수 없습니다.</string>
+  <string name="media_recording">기록 중…</string>
+</resources>

@@ -1,0 +1,18 @@
+Telegram for Android — bundled emoji
+https://github.com/TelegramMessenger/Telegram-Android/tree/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7
+
+Upstream files under TMessagesProj/src/main
+  assets/emoji.pack
+  assets/emoji/compound/0_{-1..4}_{0,1}.png
+  java/org/telegram/messenger/EmojiData.java
+  java/org/telegram/messenger/EmojiPack.java
+
+EmojiData.java copyright Nikolai Kudashov, 2013–2018.
+Telegram for Android is listed under GNU GPL v2 or later at https://telegram.org/apps#source-code.
+The upstream GNU GPL v2 text is included as LICENSE. No separate artwork license was found in the asset directory.
+
+Ripple preserved the image pack and twelve PNG layers byte for byte.
+On 2026-12-24 Ripple generated index.tsv from EmojiData.java and adapted the
+package, constructor and asset path of EmojiPack.java. The source tree includes
+tools/import_telegram_emoji.py, the adapted decoder and the Kotlin UI code.
+No Telegram account, service or network access is needed to use these emoji.

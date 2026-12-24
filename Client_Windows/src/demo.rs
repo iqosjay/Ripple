@@ -1,4 +1,5 @@
 use std::{
+    collections::HashMap,
     io::{self, BufRead, IsTerminal, Write},
     time::Duration,
 };
@@ -15,6 +16,7 @@ use tokio::{
 };
 use uuid::Uuid;
 
+mod media;
 #[cfg(test)]
 mod tests;
 
@@ -35,6 +37,7 @@ struct Client<W> {
     cursor: i64,
     latest: i64,
     authenticated: bool,
+    attachments: HashMap<i64, pb::FileInfo>,
 }
 
 // Keep exactly one frame reader across stdin, timer and RPC transitions. Only a permanent
@@ -118,6 +121,17 @@ impl<W: AsyncWrite + Unpin> Client<W> {
             return Err(unexpected());
         };
         match response.payload.ok_or_else(unexpected)? {
+            Response::Error(error)
+                if method == Method::DownloadChunk
+                    && matches!(
+                        error.code(),
+                        pb::ErrorCode::NotFound
+                            | pb::ErrorCode::PermissionDenied
+                            | pb::ErrorCode::Unavailable
+                    ) =>
+            {
+                Ok(Response::Error(error))
+            }
             Response::Error(error) if error.code() != pb::ErrorCode::InvalidCode => {
                 let reason = match error.code() {
                     pb::ErrorCode::UnsupportedMethod => "start the server with --demo",
@@ -236,15 +250,24 @@ impl<W: AsyncWrite + Unpin> Client<W> {
             .iter()
             .find(|u| u.id == message.sender_id)
             .ok_or_else(unexpected)?;
-        let Some(pb::message_body::Content::Text(content)) =
-            message.body.and_then(|body| body.content)
-        else {
-            return Err(unexpected());
-        };
-        if content.text.len() > MAX_TEXT_BYTES || content.text.chars().any(char::is_control) {
-            return Err(unexpected());
+        match message
+            .body
+            .and_then(|body| body.content)
+            .ok_or_else(unexpected)?
+        {
+            pb::message_body::Content::Text(content) => {
+                if content.text.len() > MAX_TEXT_BYTES || content.text.chars().any(char::is_control)
+                {
+                    return Err(unexpected());
+                }
+                println!("{}: {}", user.name, content.text);
+            }
+            content => {
+                let (file, label) = media::describe(content)?;
+                println!("{}: [#{} {}]", user.name, event.sync_seq, label);
+                self.attachments.insert(event.sync_seq, file);
+            }
         }
-        println!("{}: {}", user.name, content.text);
         self.cursor = event.sync_seq;
         Ok(())
     }
@@ -294,6 +317,7 @@ pub(crate) async fn run<S: AsyncRead + AsyncWrite + Unpin>(
         cursor: 0,
         latest: 0,
         authenticated: false,
+        attachments: HashMap::new(),
     };
     let (_, result) = tokio::join!(receive(reader, tx), chat(client, index));
     result
@@ -305,6 +329,7 @@ async fn chat<W: AsyncWrite + Unpin>(mut client: Client<W>, index: usize) -> io:
         "Chat with {}. Enter a message or /quit. Demo messages disappear on server restart.",
         USERS[1 - index].name
     );
+    println!("Save an image, audio or round video with /save <message-id> <new-file-path>.");
 
     // A detached reader lets the network loop exit on Ctrl+C or a lost session, even mid-line.
     let (tx, mut rx) = mpsc::channel(8);
@@ -331,14 +356,13 @@ async fn chat<W: AsyncWrite + Unpin>(mut client: Client<W>, index: usize) -> io:
                 if text.trim() == "/quit" {
                     break;
                 }
-                if text.trim().is_empty() {
-                    continue;
-                }
-                if text.len() > MAX_TEXT_BYTES || text.chars().any(char::is_control) {
+                if let Some(args) = text.strip_prefix("/save ") {
+                    client.save(args.trim()).await?;
+                } else if text.len() > MAX_TEXT_BYTES || text.chars().any(char::is_control) {
                     eprintln!("Use a single text line of at most {MAX_TEXT_BYTES} UTF-8 bytes.");
-                    continue;
+                } else if !text.trim().is_empty() {
+                    client.send(text).await?;
                 }
-                client.send(text).await?;
             }
         }
         if client.latest > client.cursor {

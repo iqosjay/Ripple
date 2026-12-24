@@ -380,7 +380,13 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
     }
     page = owner
     owner.let {
-      it.avatar?.let { user -> avatar.bind(user.id, user.nickname) }
+      it.avatar?.let { user ->
+        avatar.bind(user.id, user.nickname) {
+          if (interactive && page === owner && user === owner.avatar) {
+            user.openProfile()
+          }
+        }
+      }
       avatar.visibility = if (null != it.avatar) { VISIBLE } else { INVISIBLE }
       it.changed = ::update
       it.back = ::handleBack
@@ -402,6 +408,7 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
 
   private fun unbind() {
     suspendInput()
+    avatar.clearProfileAction()
     trailing.let {
       TooltipCompat.setTooltipText(it, null)
       it.setOnLongClickListener(null)

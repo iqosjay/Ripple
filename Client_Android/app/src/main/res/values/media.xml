@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="media_image">Photo</string>
+  <string name="media_audio_time">Audio · %1$s</string>
+  <string name="media_play">▶  Play · %1$s</string>
+  <string name="media_stop">■  Stop · %1$s</string>
+  <string name="media_cancel">Discard attachment</string>
+  <string name="media_close">Close photo</string>
+  <string name="media_sending">Sending…</string>
+  <string name="media_loading">Loading…</string>
+  <string name="media_retry">Tap to retry</string>
+  <string name="media_failed">Could not open the photo. Tap to retry.</string>
+  <string name="media_too_large">Choose a file up to 16 MiB.</string>
+  <string name="media_permission">Allow microphone access to record voice messages.</string>
+  <string name="media_record_error">Could not record audio. Try again.</string>
+  <string name="voice_hold">Hold to record audio. Tap to switch to video.</string>
+  <string name="video_hold">Hold to record video. Tap to switch to audio.</string>
+  <string name="voice_slide">Slide to cancel</string>
+  <string name="voice_lock">Start hands-free recording</string>
+  <string name="voice_short">Recording too short. Hold a little longer.</string>
+  <string name="voice_elapsed">●  %1$s</string>
+  <string name="video_permission">Allow camera and microphone access to record a video message.</string>
+  <string name="video_error">Could not record video. Try again.</string>
+  <string name="video_failed">Could not play the video.</string>
+  <string name="video_switch">Switch camera</string>
+  <string name="video_flash">Toggle flashlight</string>
+  <string name="video_play">▶  Play video</string>
+  <string name="video_close">Close video</string>
+  <string name="video_message">Video message</string>
+  <string name="media_finish">Stop and review</string>
+  <string name="media_invalid">Could not read this picture or recording.</string>
+  <string name="media_recording">Recording…</string>
+</resources>

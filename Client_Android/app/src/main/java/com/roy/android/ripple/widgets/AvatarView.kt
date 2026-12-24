@@ -1,11 +1,15 @@
 package com.roy.android.ripple.widgets
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.Gravity
 import androidx.appcompat.widget.AppCompatTextView
+import androidx.core.graphics.ColorUtils
+import com.roy.android.ripple.R
 import com.roy.android.ripple.modules.theme.palette
 
 // Demo profiles have no photo yet. Both endpoints use the same identity and fallback artwork.
@@ -20,15 +24,35 @@ internal class AvatarView(context: Context, attrs: AttributeSet?, style: Int) : 
     setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Headline6)
   }
 
-  fun bind(id: Int, nickname: String) {
+  fun bind(id: Int, nickname: String?, openProfile: (() -> Unit)? = null) {
     val colors = context.palette()
     setTextColor(colors.onAction)
-    background = GradientDrawable().apply {
+    val disc = GradientDrawable().apply {
       this.shape = GradientDrawable.OVAL
       this.setColor(colors.action)
     }
     transitionName = "avatar_$id"
-    text = nickname.take(1)
+    text = nickname?.take(1) ?: id.toString().takeLast(2)
+    if (null == openProfile) {
+      clearProfileAction()
+      background = disc
+    } else {
+      val feedback = ColorStateList.valueOf(ColorUtils.setAlphaComponent(colors.onAction, 52))
+      background = RippleDrawable(feedback, disc, null)
+      importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+      contentDescription = context.getString(R.string.profile_open, nickname ?: id.toString())
+      isFocusable = true
+      setOnClickListener { openProfile() }
+    }
+  }
+
+  // Preserve the outgoing image and transition name until the return animation has finished.
+  fun clearProfileAction() {
+    setOnClickListener(null)
+    isClickable = false
+    isFocusable = false
+    contentDescription = null
+    importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
   }
 
   override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {

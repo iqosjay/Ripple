@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="emoji_open">開啟表情面板</string>
+  <string name="emoji_keyboard">顯示鍵盤</string>
+  <string name="emoji_delete">退格</string>
+  <string name="emoji_variants">%1$s，長按選擇膚色</string>
+  <string name="emoji_faces">表情與人物</string>
+  <string name="emoji_nature">動物與自然</string>
+  <string name="emoji_food">食物與飲品</string>
+  <string name="emoji_sports">活動與運動</string>
+  <string name="emoji_places">旅行與地點</string>
+  <string name="emoji_objects">物品</string>
+  <string name="emoji_symbols">符號</string>
+  <string name="emoji_flags">旗幟</string>
+</resources>

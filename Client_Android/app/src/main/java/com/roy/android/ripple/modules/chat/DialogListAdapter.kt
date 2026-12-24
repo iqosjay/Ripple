@@ -15,6 +15,7 @@ import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
 import com.roy.android.ripple.R
 import com.roy.android.ripple.common.BaseListAdapter
+import com.roy.android.ripple.modules.chat.emoji.EmojiText
 import com.roy.android.ripple.modules.theme.palette
 import com.roy.android.ripple.widgets.AvatarView
 import java.util.Date
@@ -98,12 +99,13 @@ internal class DialogListAdapter(private val openChat: () -> Unit) :
       time.setTextColor(colors.muted)
       summary.let {
         it.setTextColor(colors.muted)
-        it.text = when {
+        val text = when {
           row.draft.isNotBlank()    -> context.getString(R.string.chat_draft, row.draft)
           null == last              -> context.getString(R.string.chat_no_messages)
-          row.userId == last.sender -> context.getString(R.string.chat_outgoing, last.text)
-          else                      -> last.text
+          row.userId == last.sender -> context.getString(R.string.chat_outgoing, last.summary(context))
+          else                      -> last.summary(context)
         }
+        EmojiText.show(it, text)
       }
     }
   }

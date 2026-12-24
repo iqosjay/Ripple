@@ -13,6 +13,14 @@ Android 导入时会保存公开 CA，测试连接成功后保存地址、端口
 
 Android 各页面共用一条顶部栏。在「会话」页点左上角三横线按钮打开侧栏，选择「应用主题」进入 [主题页](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/theme/ThemeActivity.kt)，也可进入「系统设置」或「开源许可」。点击「退出登录」并确认后才注销本机账号。右上角的搜索按钮按对方名称或 ID 筛选会话。应用重开时先显示会话列表，后台静默恢复。暂时断网会保留会话，服务端重启则会使演示凭证失效。
 
+### 图片、语音和圆形视频联调
+
+1. 启动本次更新的服务端和 CLI，Android 使用对应版本的 APK。旧版附件客户端不识别圆形视频。演示服务重启会清空消息、附件和会话。
+2. 点聊天输入框左侧的笑脸插入表情，长按带标记的表情选肤色。点回形针选图片，预览后点发送。
+3. 清空输入框，轻点右侧按钮切换语音和视频。首次授权后重新按住，录制至少半秒，在线时松手发送。左滑取消，上滑锁定后可以停止并预览。文件上限 16 MiB，语音最长 5 分钟，视频最长 60 秒。
+4. Windows CLI 显示消息号及类型。输入 `/save 2 photo.jpg`、`/save 3 recording.m4a` 或 `/save 4 round.mp4`，按实际消息号和文件类型替换。路径可以包含空格，不能覆盖已有文件。CLI 只发送文字，附件由 Android 发送。圆形是客户端显示效果，保存的 MP4 可能包含圆外画面。
+5. 使用另一台 Android 登录对方账号时可点开照片、播放语音和圆形视频。断线后上传任务在当前应用进程内重试。进程内限额、传输校验与本机回环脚本见 [服务端说明](../Server/README.md)。
+
 ### 实时消息和兼容性
 
 - 当前 Android 与 Windows CLI 在 Hello 中发送 `client_version = "0.1.1"`。演示服务端只向声明这一版本且已鉴权的连接推送消息。这里的版本用于演示能力识别，协议仍为 v1，Windows 包名仍为 `Ripple-0.1.0-Windows-x64.zip`。
@@ -38,8 +46,8 @@ Android 各页面共用一条顶部栏。在「会话」页点左上角三横线
 | --- | --- | --- |
 | Rust 共享库 | [ripple-wire](../Protocol/rust/src/lib.rs) | [Protobuf 绑定入口](../Protocol/rust/build.rs)、1 MiB 帧边界、RPC 类型检查、TLS 配置 |
 | Rust 服务端 | [ripple-server](../Server/README.md) | Tokio 接入、Hello 分派、Ping 应答、资源限制和可选演示服务 |
-| Windows CLI | [ripple-cli](../Client_Windows/src/main.rs) | `probe` 检查连接，`demo` 登录并收发文本 |
-| Android | [LauncherActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/LauncherActivity.kt) | 演示登录、会话列表、文字聊天、服务器设置、语言和帮助。工作线程经 JNI 调用 C++ 传输层 |
+| Windows CLI | [ripple-cli](../Client_Windows/src/main.rs) | `probe` 检查连接，`demo` 登录并收发文本、接收和保存附件 |
+| Android | [LauncherActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/LauncherActivity.kt) | 演示登录、会话列表、共用资料页、文字、表情、图片、语音和圆形视频私聊、服务器设置、语言和帮助。工作线程经 JNI 调用 C++ 传输层 |
 
 ### 构建前提
 

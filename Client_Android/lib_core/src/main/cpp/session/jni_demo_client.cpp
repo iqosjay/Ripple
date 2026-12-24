@@ -12,6 +12,7 @@
 namespace {
 
 using ripple::demo_client;
+using ripple::media_transfer;
 using ripple::rpc_result;
 
 demo_client* client(jlong handle) {
@@ -36,12 +37,40 @@ std::string read_bytes(JNIEnv* env, jbyteArray array, int limit) {
 }
 
 jbyteArray copy_bytes(JNIEnv* env, std::string_view bytes) {
+  if (env->ExceptionCheck()) {
+    return nullptr;
+  }
   const auto length = static_cast<jsize>(bytes.size());
   const auto array = env->NewByteArray(length);
   if (nullptr != array && 0 < length) {
     env->SetByteArrayRegion(array, 0, length, reinterpret_cast<const jbyte*>(bytes.data()));
   }
   return array;
+}
+
+jobject make_message(JNIEnv* env, jclass type, jmethodID constructor, const ripple::v1::SyncEvent& event) {
+  const auto& message = event.message();
+  const auto& body = message.body();
+  jvalue fields[11]{};
+  fields[0].j = static_cast<jlong>(event.sync_seq());
+  fields[1].j = static_cast<jlong>(message.created_at());
+  fields[2].i = static_cast<jint>(message.sender_id());
+  const auto* file = media_transfer::file(body);
+  if (nullptr != file) {
+    fields[4].l = copy_bytes(env, file->mime_type());
+    if (body.has_image()) {
+      fields[5].i = static_cast<jint>(body.image().width());
+      fields[6].i = static_cast<jint>(body.image().height());
+    } else if (body.has_audio()) {
+      fields[7].j = static_cast<jlong>(body.audio().duration_ms());
+    }
+    fields[8].j = static_cast<jlong>(file->size_bytes());
+    fields[9].l = copy_bytes(env, file->file_id());
+    fields[10].l = copy_bytes(env, file->sha256());
+  } else {
+    fields[3].l = copy_bytes(env, body.text().text());
+  }
+  return env->ExceptionCheck() ? nullptr : env->NewObjectA(type, constructor, fields);
 }
 
 template<typename operation>
@@ -111,6 +140,36 @@ FXN_DEMO_CLIENT(jint, nativeSend, jlong handle, jbyteArray id_message, jbyteArra
   });
 }
 
+FXN_DEMO_CLIENT(jint, nativeSendMedia, jlong handle, jbyteArray id_message, jbyteArray data, jbyteArray type_mime, jint width, jint height, jlong duration_ms) {
+  return run(handle, [&](demo_client& instance) {
+    const auto id = read_bytes(env, id_message, 16);
+    const auto mime = read_bytes(env, type_mime, 32);
+    const auto bytes = read_bytes(env, data, media_transfer::kLimitBytes);
+    return instance.send_media(id, bytes, mime, width, height, duration_ms);
+  });
+}
+
+FXN_DEMO_CLIENT(jint, nativeDownload, jlong handle, jlong id_message, jbyteArray id_file, jbyteArray digest, jbyteArray data) {
+  return run(handle, [&](demo_client& instance) {
+    if (nullptr == data) {
+      return rpc_result::kInvalid;
+    }
+    const auto size = env->GetArrayLength(data);
+    const auto id = read_bytes(env, id_file, 16);
+    const auto sha256 = read_bytes(env, digest, media_transfer::kSizeDigest);
+    std::string bytes;
+    const auto result = instance.download(id_message, id, sha256, size, bytes);
+    if (rpc_result::kOk == result) {
+      env->SetByteArrayRegion(data, 0, size, reinterpret_cast<const jbyte*>(bytes.data()));
+    }
+    return result;
+  });
+}
+
+FXN_DEMO_CLIENT(void, nativeCancelTransfer, jlong handle) {
+  client(handle)->cancel_transfer();
+}
+
 FXN_DEMO_CLIENT(jint, nativePoll, jlong handle, jlong after) {
   return run(handle, [after](demo_client& instance) {
     return instance.poll(after);
@@ -146,7 +205,7 @@ FXN_DEMO_CLIENT(jobjectArray, nativeMessages, jlong handle) {
   if (nullptr == type) {
     return nullptr;
   }
-  const auto constructor = env->GetMethodID(type, "<init>", "(JJI[B)V");
+  const auto constructor = env->GetMethodID(type, "<init>", "(JJI[B[BIIJJ[B[B)V");
   if (nullptr == constructor) {
     return nullptr;
   }
@@ -156,22 +215,17 @@ FXN_DEMO_CLIENT(jobjectArray, nativeMessages, jlong handle) {
     return nullptr;
   }
   for (int index = 0; index < page.events_size(); ++index) {
-    const auto& event = page.events(index);
-    const auto& message = event.message();
-    const auto text = copy_bytes(env, message.body().text().text());
-    if (nullptr == text || env->ExceptionCheck()) {
+    // Release each message's temporary byte arrays before constructing the next entry.
+    if (0 > env->PushLocalFrame(8)) {
       return nullptr;
     }
-    const auto id = static_cast<jlong>(event.sync_seq());
-    const auto time = static_cast<jlong>(message.created_at());
-    const auto item = env->NewObject(type, constructor, id, time, static_cast<jint>(message.sender_id()), text);
-    env->DeleteLocalRef(text);
-    if (nullptr == item || env->ExceptionCheck()) {
-      return nullptr;
+    const auto item = make_message(env, type, constructor, page.events(index));
+    const bool created = nullptr != item && !env->ExceptionCheck();
+    if (created) {
+      env->SetObjectArrayElement(array, index, item);
     }
-    env->SetObjectArrayElement(array, index, item);
-    env->DeleteLocalRef(item);
-    if (env->ExceptionCheck()) {
+    env->PopLocalFrame(nullptr);
+    if (!created || env->ExceptionCheck()) {
       return nullptr;
     }
   }

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="emoji_open">絵文字パネルを開く</string>
+  <string name="emoji_keyboard">キーボードを表示</string>
+  <string name="emoji_delete">削除</string>
+  <string name="emoji_variants">%1$s、長押しで肌の色を選択</string>
+  <string name="emoji_faces">顔文字と人</string>
+  <string name="emoji_nature">動物と自然</string>
+  <string name="emoji_food">食べ物と飲み物</string>
+  <string name="emoji_sports">アクティビティ</string>
+  <string name="emoji_places">旅行と場所</string>
+  <string name="emoji_objects">物</string>
+  <string name="emoji_symbols">記号</string>
+  <string name="emoji_flags">旗</string>
+</resources>

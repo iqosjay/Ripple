@@ -65,6 +65,7 @@ add_library(ripple SHARED
   src/main/cpp/session/demo_client.cpp
   src/main/cpp/session/jni_demo_client.cpp
   src/main/cpp/session/jni_session_controller.cpp
+  src/main/cpp/session/media_transfer.cpp
   src/main/cpp/session/session_controller.cpp
   src/main/cpp/transport/channel.cpp
   src/main/cpp/transport/connection.cpp

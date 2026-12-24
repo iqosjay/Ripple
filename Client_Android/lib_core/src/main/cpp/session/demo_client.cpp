@@ -67,7 +67,15 @@ bool valid_page(const v1::GetUpdatesResponse& page, std::int64_t after) {
     // The disposable demo has one chat and only message events. This is not a general sync cursor.
     if (std::numeric_limits<std::int64_t>::max() == cursor || cursor + 1 != event.sync_seq() || event.sync_seq() != message.key().message_id() ||
         kIdChat != message.key().conversation_id() || 0 >= message.created_at() || nullptr == email(message.sender_id()) ||
-        !valid_uuid(message.client_message_id()) || !valid_text(message.body().text().text()) || 0 != message.body().text().mentions_size()) {
+        !valid_uuid(message.client_message_id())) {
+      return false;
+    }
+    const auto& body = message.body();
+    if (body.has_text()) {
+      if (!valid_text(body.text().text()) || 0 != body.text().mentions_size()) {
+        return false;
+      }
+    } else if (!media_transfer::valid(body)) {
       return false;
     }
     ++cursor;
@@ -81,6 +89,8 @@ void clear_token(std::string& token) {
 }
 
 }
+
+demo_client::demo_client() : media_(rpc_) {}
 
 demo_client::~demo_client() {
   clear_token(token_access_);
@@ -189,11 +199,36 @@ rpc_result demo_client::send(std::string_view id_message, std::string_view text)
   if (0 == id_user_ || !valid_uuid(id_message) || !valid_text(text)) {
     return rpc_result::kInvalid;
   }
+  v1::MessageBody body;
+  body.mutable_text()->set_text(text.data(), text.size());
+  return publish(id_message, body);
+}
+
+rpc_result demo_client::send_media(
+  std::string_view id_message,
+  std::string_view data,
+  std::string_view type_mime,
+  int width,
+  int height,
+  std::int64_t duration_ms
+) {
+  if (0 == id_user_) {
+    return rpc_result::kInvalid;
+  }
+  v1::MessageBody body;
+  const auto result = media_.upload(id_message, data, type_mime, width, height, duration_ms, body);
+  if (rpc_result::kOk != result) {
+    return result;
+  }
+  return media_.cancelled() ? rpc_result::kUnavailable : publish(id_message, body);
+}
+
+rpc_result demo_client::publish(std::string_view id_message, v1::MessageBody& body) {
   v1::Request request;
   auto* input = request.mutable_send_message();
   input->set_conversation_id(kIdChat);
   input->set_client_message_id(id_message.data(), id_message.size());
-  input->mutable_body()->mutable_text()->set_text(text.data(), text.size());
+  input->mutable_body()->Swap(&body);
   v1::Response response;
   const auto result = rpc_.call(request, response);
   if (rpc_result::kOk != result) {
@@ -204,6 +239,20 @@ rpc_result demo_client::send(std::string_view id_message, std::string_view text)
     return rpc_result::kProtocol;
   }
   return rpc_result::kOk;
+}
+
+rpc_result demo_client::download(std::int64_t id_message, std::string_view id_file, std::string_view digest, int size, std::string& data) {
+  if (0 == id_user_) {
+    return rpc_result::kInvalid;
+  }
+  v1::MessageKey key;
+  key.set_conversation_id(kIdChat);
+  key.set_message_id(id_message);
+  return media_.download(key, id_file, digest, size, data);
+}
+
+void demo_client::cancel_transfer() {
+  media_.cancel();
 }
 
 rpc_result demo_client::poll(std::int64_t after) {

@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <string name="license_gpl" translatable="false">GPL-3.0-only</string>
+  <string name="license_gpl_telegram" translatable="false">GPL-2.0-or-later</string>
+  <string name="component_telegram" translatable="false">Telegram for Android · Emoji</string>
+  <string name="license_telegram_url" translatable="false">https://github.com/TelegramMessenger/Telegram-Android/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/LICENSE</string>
   <string name="license_apache" translatable="false">Apache-2.0</string>
   <string name="license_bsd" translatable="false">BSD-3-Clause</string>
   <string name="license_mit" translatable="false">MIT</string>

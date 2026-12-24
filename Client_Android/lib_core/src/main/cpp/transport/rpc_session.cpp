@@ -19,6 +19,9 @@ rpc_result classify(const v1::Error& error) {
   switch (error.code()) {
     case v1::ERROR_CODE_INVALID_ARGUMENT:
     case v1::ERROR_CODE_IDEMPOTENCY_MISMATCH:
+    case v1::ERROR_CODE_CHUNK_OFFSET:
+    case v1::ERROR_CODE_DIGEST_MISMATCH:
+    case v1::ERROR_CODE_FILE_TOO_LARGE:
       return rpc_result::kInvalid;
     case v1::ERROR_CODE_INVALID_CODE:
       return rpc_result::kInvalidCode;
@@ -258,6 +261,8 @@ rpc_result rpc_session::call(v1::Request& request, v1::Response& response) {
   }
   if (incoming.response().has_error()) {
     const auto result = classify(incoming.response().error());
+    // Upload recovery needs to distinguish a stale offset from a rejected attachment.
+    response.Swap(incoming.mutable_response());
     ready_ = rpc_result::kProtocol != result;
     return result;
   }

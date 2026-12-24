@@ -11,6 +11,7 @@ internal class LicensesPresenter {
     }
     return listOf(
       entry(R.string.component_ripple, R.string.license_gpl, R.string.license_ripple_url),
+      entry(R.string.component_telegram, R.string.license_gpl_telegram, R.string.license_telegram_url),
       entry(R.string.component_androidx, R.string.license_apache, R.string.license_androidx_url),
       entry(R.string.component_material, R.string.license_apache, R.string.license_material_url),
       entry(R.string.component_kotlin, R.string.license_apache, R.string.license_kotlin_url),

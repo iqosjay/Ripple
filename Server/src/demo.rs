@@ -20,6 +20,7 @@ use session::Session;
 mod session;
 #[cfg(test)]
 mod tests;
+mod transfer;
 
 const CODE_TTL: Duration = Duration::from_secs(75);
 const COOLDOWN: Duration = Duration::from_secs(5);
@@ -33,6 +34,7 @@ struct State {
     last_sent: [Option<Instant>; 2],
     sessions: HashMap<(usize, i32), Session>,
     messages: Vec<pb::ChatMessage>,
+    transfers: transfer::Transfers,
     // A single high-water mark per chat bounds notification memory even for slow readers.
     latest: watch::Sender<usize>,
 }
@@ -165,6 +167,22 @@ impl Client {
                 _ if session.access_expired() => return Err(ErrorCode::Unauthenticated),
                 Request::SendMessage(input) => return state.send(USERS[index].id, input),
                 Request::GetUpdates(input) => return state.updates(input),
+                Request::BeginUpload(input) => {
+                    return state.transfers.begin(USERS[index].id, input)
+                }
+                Request::UploadChunk(input) => {
+                    return state.transfers.append(USERS[index].id, input)
+                }
+                Request::GetUpload(input) => {
+                    return state.transfers.progress(USERS[index].id, input)
+                }
+                Request::FinishUpload(input) => {
+                    return state.transfers.finish(USERS[index].id, input)
+                }
+                Request::CancelUpload(input) => {
+                    return state.transfers.cancel(USERS[index].id, input)
+                }
+                Request::DownloadChunk(input) => return state.download(USERS[index].id, input),
                 _ => return Err(ErrorCode::UnsupportedMethod),
             }
         }
@@ -254,7 +272,14 @@ impl Client {
                 }
                 Ok(response)
             }
-            Request::SendMessage(_) | Request::GetUpdates(_) => Err(ErrorCode::Unauthenticated),
+            Request::SendMessage(_)
+            | Request::GetUpdates(_)
+            | Request::BeginUpload(_)
+            | Request::UploadChunk(_)
+            | Request::GetUpload(_)
+            | Request::FinishUpload(_)
+            | Request::CancelUpload(_)
+            | Request::DownloadChunk(_) => Err(ErrorCode::Unauthenticated),
             _ => Err(ErrorCode::UnsupportedMethod),
         }
     }
@@ -286,17 +311,21 @@ impl State {
         if input.conversation_id != CHAT_ID || !valid_id(&input.client_message_id) {
             return Err(ErrorCode::InvalidArgument);
         }
-        let Some(pb::message_body::Content::Text(text)) =
-            input.body.as_ref().and_then(|body| body.content.as_ref())
-        else {
-            return Err(ErrorCode::InvalidArgument);
-        };
-        if text.text.trim().is_empty()
-            || text.text.len() > MAX_TEXT_BYTES
-            || text.text.chars().any(char::is_control)
-            || !text.mentions.is_empty()
-        {
-            return Err(ErrorCode::InvalidArgument);
+        let content = input
+            .body
+            .as_ref()
+            .and_then(|body| body.content.as_ref())
+            .ok_or(ErrorCode::InvalidArgument)?;
+        if let pb::message_body::Content::Text(text) = content {
+            if text.text.trim().is_empty()
+                || text.text.len() > MAX_TEXT_BYTES
+                || text.text.chars().any(char::is_control)
+                || !text.mentions.is_empty()
+            {
+                return Err(ErrorCode::InvalidArgument);
+            }
+        } else {
+            self.transfers.validate_media(sender_id, content)?;
         }
         let existing = self
             .messages

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="profile_title">Profile</string>
+  <string name="profile_open">View profile for %1$s</string>
+  <string name="profile_name_unavailable">Name unavailable</string>
+  <string name="profile_id">User ID</string>
+  <string name="profile_copy_id">Copy user ID</string>
+  <string name="profile_copied">User ID copied</string>
+</resources>

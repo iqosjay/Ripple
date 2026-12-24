@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="emoji_open">이모지 패널 열기</string>
+  <string name="emoji_keyboard">키보드 표시</string>
+  <string name="emoji_delete">지우기</string>
+  <string name="emoji_variants">%1$s, 길게 눌러 피부색 선택</string>
+  <string name="emoji_faces">표정 및 사람</string>
+  <string name="emoji_nature">동물 및 자연</string>
+  <string name="emoji_food">음식 및 음료</string>
+  <string name="emoji_sports">활동 및 스포츠</string>
+  <string name="emoji_places">여행 및 장소</string>
+  <string name="emoji_objects">사물</string>
+  <string name="emoji_symbols">기호</string>
+  <string name="emoji_flags">깃발</string>
+</resources>

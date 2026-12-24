@@ -2,7 +2,6 @@ package com.roy.android.ripple.modules.main
 
 import android.content.Context
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -18,9 +17,10 @@ import androidx.core.graphics.ColorUtils
 import androidx.recyclerview.widget.RecyclerView
 import com.roy.android.ripple.R
 import com.roy.android.ripple.common.BaseListAdapter
-import com.roy.android.ripple.modules.chat.demoName
+import com.roy.android.ripple.modules.profile.ProfilePresenter
 import com.roy.android.ripple.modules.theme.DayNightDrawable
 import com.roy.android.ripple.modules.theme.RipplePalette
+import com.roy.android.ripple.widgets.AvatarView
 import kotlin.math.roundToInt
 
 internal fun Context.drawerDp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
@@ -37,6 +37,7 @@ internal enum class DrawerEntry(val label: Int = 0, val icon: Int = 0, val divid
 internal class MainDrawerAdapter(
   private val account: Int,
   private val colors: RipplePalette,
+  private val openProfile: (Int) -> Unit,
   private val select: (DrawerEntry, View) -> Unit
 ) : BaseListAdapter<DrawerEntry, MainDrawerAdapter.Holder>({ it }) {
   class Holder(root: View, val button: View) : RecyclerView.ViewHolder(root)
@@ -62,25 +63,17 @@ internal class MainDrawerAdapter(
 
   private fun header(context: Context): Holder {
     val ink = colors.text
-    val name = context.getString(demoName(account))
+    val name = ProfilePresenter(account).nickname?.let { context.getString(it) }
     val scene = ImageView(context).apply {
       this.scaleType = ImageView.ScaleType.FIT_XY
       this.setImageResource(R.drawable.drawer_landscape)
       this.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
-    val avatar = TextView(context).apply {
-      this.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-      this.gravity = Gravity.CENTER
-      this.text = name.take(1)
-      this.textSize = 26f
-      this.setTextColor(colors.onAction)
-      this.background = GradientDrawable().apply {
-        this.shape = GradientDrawable.OVAL
-        this.setColor(this@MainDrawerAdapter.colors.action)
-      }
+    val avatar = AvatarView(context).apply {
+      this.bind(account, name) { openProfile(account) }
     }
     val nickname = TextView(context).apply {
-      this.text = name
+      this.text = name ?: context.getString(R.string.profile_name_unavailable)
       this.textSize = 20f
       this.typeface = Typeface.DEFAULT_BOLD
       this.setTextColor(ink)

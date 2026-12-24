@@ -1,0 +1,28 @@
+# Android 离线表情
+
+Ripple 使用 [Telegram for Android 的固定版本](https://github.com/TelegramMessenger/Telegram-Android/tree/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7)。资源来自该版本的 [assets](https://github.com/TelegramMessenger/Telegram-Android/tree/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/assets)，与上游逐字节一致。
+
+## 使用范围
+
+在聊天页打开表情面板，点顶部图标可以跳到人物、动物、饮食、活动、地点、物品、符号和旗帜八个分区。带小三角的项目可长按选肤色，握手可以选择两种不同肤色。单击退格删除选区或前一个字符，长按可连续删除。插入时替换选区，选区落在组合表情内部时扩展到完整边界。
+
+输入框、消息和会话摘要保留 Unicode 文本，复制、草稿和发送都沿用原有文本逻辑。[EmojiText](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/emoji/EmojiText.kt) 只给匹配的字符范围添加显示用的 span。映射忽略 VS16，明确指定文本样式的 VS15 留给系统。资源未就绪、解码失败或未收录时使用系统字形。自定义表情、动画、贴纸和在线表情包不在这个静态资源包内。
+
+## 文件与来源
+
+- [emoji.pack](../Client_Android/app/src/main/assets/emoji/emoji.pack) 包含 3,606 张 64 × 64 表情及 363 个遮罩。Android 打包配置保留原始 pack 文件，供解码器映射只读文件区间。后台串行解码，最多缓存 384 张图片。
+- [compound](../Client_Android/app/src/main/assets/emoji/compound/) 是 12 张原始握手图层。组合左右手可提供 25 种带肤色的握手。另有 108 种朝右的表情复用对应方向的图片进行水平翻转。
+- [index.tsv](../Client_Android/app/src/main/assets/emoji/index.tsv) 来自上游 [EmojiData.java](https://github.com/TelegramMessenger/Telegram-Android/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/java/org/telegram/messenger/EmojiData.java)。3,739 个可选符号按肤色合并为 1,894 组。每行首列为分区编号，余下各列按「Unicode 文本、图片编号」成对排列。普通图片编号为分区编号乘 4,096 加区内序号，镜像另置第 16 位。负值用来索引握手图层。
+- [EmojiPack.java](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/emoji/telegram/EmojiPack.java) 为 [上游解码器](https://github.com/TelegramMessenger/Telegram-Android/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/java/org/telegram/messenger/EmojiPack.java) 的随附副本，保留上游代码格式，改动限于包名、资源路径和传入 AssetManager 的构造方式。
+
+[Telegram 官方页面](https://telegram.org/apps#source-code) 将 Android 客户端标为 GNU GPL v2 或更高版本，EmojiData.java 也有同样说明。已随包保留上游 [许可证](../Client_Android/app/src/main/assets/emoji/LICENSE) 和 [来源说明](../Client_Android/app/src/main/assets/emoji/NOTICE.txt)。上游资源目录未见针对图像的单独授权说明，公开分发前仍需核实图像使用权。
+
+## 复现与核对
+
+在项目根目录将上述版本的 Telegram Android 源码放入 .local/telegram-emoji/，至少包含根目录 LICENSE、上述两个 Java 文件、emoji.pack 和 compound 目录。源文件也可以通过 --source 指向另一份本地副本。
+
+~~~powershell
+py -3 -B tools/import_telegram_emoji.py --check
+~~~
+
+[导入工具](../tools/import_telegram_emoji.py) 校验上游源文件摘要、EPK3 头部、各区图片编号、遮罩引用及数据范围，再比对项目中的解码器、索引和全部图像。去掉 --check 会重写导入文件。此检查不触发 Android 构建，不验证设备绘制或输入法行为。

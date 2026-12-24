@@ -11,24 +11,34 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.roy.android.ripple.R
 import com.roy.android.ripple.base.BaseActivity
+import com.roy.android.ripple.modules.about.AboutActivity
 import com.roy.android.ripple.modules.about.LicensesActivity
+import com.roy.android.ripple.modules.profile.ProfileActivity
 import com.roy.android.ripple.modules.settings.SettingsActivity
 import com.roy.android.ripple.modules.theme.ThemeActivity
 import com.roy.android.ripple.modules.theme.palette
 import com.roy.android.ripple.widgets.MenuDrawable
 
-internal class DialogListActivity(presenter: ChatPresenter, private val openDrawer: () -> Unit) :
+internal class DialogListActivity(presenter: ChatPresenter, private val openDrawer: () -> Unit, choose: (MediaChoice) -> Unit) :
   BaseActivity<ChatPresenter>(ROUTE, presenter, R.string.chat_dialogs), ChatPresenter.View {
   companion object {
     const val ROUTE = "dialogs"
   }
 
   private lateinit var empty: TextView
+  private lateinit var list: RecyclerView
   private var latest: ChatState? = null
   private lateinit var notice: ChatNotice
-  private val dialogs = DialogListAdapter { presentActivity(ChatActivity(presenter)) }
+  private val dialogs = DialogListAdapter { presentActivity(ChatActivity(presenter, choose)) }
+
+  fun openProfile() {
+    if (presenter.signedIn && 0 < presenter.userId) {
+      presentActivity(ProfileActivity(presenter.userId))
+    }
+  }
 
   fun openSettings() = presentActivity(SettingsActivity())
+  fun openAbout() = presentActivity(AboutActivity())
   fun openLicenses() = presentActivity(LicensesActivity())
   fun openTheme() = presentActivity(ThemeActivity())
 
@@ -56,7 +66,7 @@ internal class DialogListActivity(presenter: ChatPresenter, private val openDraw
       this.setText(R.string.bar_search_empty)
       this.setTextColor(context.palette().muted)
     }
-    val list = RecyclerView(context).apply {
+    list = RecyclerView(context).apply {
       this.layoutManager = LinearLayoutManager(context)
       this.adapter = dialogs
       this.itemAnimator = null
@@ -72,6 +82,11 @@ internal class DialogListActivity(presenter: ChatPresenter, private val openDraw
 
   override fun onStart() = presenter.attach(this)
   override fun onStop() = presenter.detach(this)
+
+  override fun onDestroy() {
+    actionbar.rowAvatar = null
+    list.adapter = null
+  }
 
   override fun render(state: ChatState) {
     latest = state

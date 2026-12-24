@@ -1,5 +1,7 @@
 use super::*;
 
+mod transfer;
+
 fn pending(server: Server, account: usize) -> (Client, pb::LoginRequest) {
     let mut client = Client::new(server);
     client.device = pb::Device {

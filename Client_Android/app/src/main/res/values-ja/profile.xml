@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="profile_title">プロフィール</string>
+  <string name="profile_open">%1$s のプロフィールを表示</string>
+  <string name="profile_name_unavailable">名前を取得できません</string>
+  <string name="profile_id">ユーザー ID</string>
+  <string name="profile_copy_id">ユーザー ID をコピー</string>
+  <string name="profile_copied">ユーザー ID をコピーしました</string>
+</resources>

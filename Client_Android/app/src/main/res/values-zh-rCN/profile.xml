@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="profile_title">个人资料</string>
+  <string name="profile_open">查看 %1$s 的个人资料</string>
+  <string name="profile_name_unavailable">暂无昵称</string>
+  <string name="profile_id">用户 ID</string>
+  <string name="profile_copy_id">复制用户 ID</string>
+  <string name="profile_copied">已复制用户 ID</string>
+</resources>

@@ -2,9 +2,14 @@ plugins {
   id("com.android.application")
 }
 
+val rippleAbi = providers.gradleProperty("rippleAbi").orElse("arm64-v8a")
+
 android {
   namespace = "com.roy.android.ripple"
   compileSdk = 37
+
+  // The emoji pack is indexed by byte offset and read directly from the APK.
+  androidResources.noCompress += "pack"
 
   defaultConfig {
     applicationId = "com.roy.android.ripple"
@@ -12,6 +17,10 @@ android {
     targetSdk = 37
     versionCode = 1
     versionName = "0.1.0"
+    // CameraX ships additional ABIs for which this build has no libripple.so.
+    ndk {
+      abiFilters += rippleAbi.get()
+    }
   }
 
   // Reader intentionally distributes this signing identity for public builds.
@@ -40,6 +49,11 @@ dependencies {
   implementation(project(":lib_ktv"))
   implementation("androidx.activity:activity-ktx:1.13.0")
   implementation("androidx.appcompat:appcompat:1.8.0")
+  val cameraVersion = "1.6.2"
+  implementation("androidx.camera:camera-camera2:$cameraVersion")
+  implementation("androidx.camera:camera-lifecycle:$cameraVersion")
+  implementation("androidx.camera:camera-video:$cameraVersion")
+  implementation("androidx.camera:camera-view:$cameraVersion")
   implementation("androidx.core:core-ktx:1.19.1")
   implementation("androidx.drawerlayout:drawerlayout:1.2.0")
   implementation("com.google.android.material:material:1.14.0")

@@ -1,0 +1,205 @@
+"""Run against local Release binaries, a multi-chunk JPEG and a PCM WAV fixture."""
+
+import argparse
+import hashlib
+import os
+from pathlib import Path
+import shutil
+import socket
+import ssl
+import struct
+import subprocess
+import sys
+import tempfile
+import uuid
+import wave
+
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+import check_demo
+
+CHAT = (1002 << 32) | 1001
+CHUNK = 65536
+
+
+def bindings(directory):
+    protoc = ROOT / ".local/native-deps/bin/protoc.exe"
+    protocol = ROOT / "Protocol"
+    files = sorted((protocol / "ripple/v1").glob("*.proto"))
+    subprocess.run([str(protoc) if protoc.is_file() else "protoc", f"-I{protocol}",
+                    f"--python_out={directory}", *files], check=True)
+    sys.path.insert(0, str(directory))
+    from ripple.v1 import frame_pb2
+    return frame_pb2
+
+
+class Sender:
+    """A disposable Android-platform wire client. No phone or external service is involved."""
+
+    def __init__(self, frames, directory, port):
+        self.frames = frames
+        self.port = port
+        self.tls = ssl.create_default_context(cafile=str(directory / ".local/smoke-tls/ca.pem"))
+        self.tls.minimum_version = ssl.TLSVersion.TLSv1_3
+        self.device = uuid.uuid4().bytes
+        self.connection = None
+        self.counter = 0
+        self.pushes = []
+
+    def close(self):
+        if self.connection:
+            self.connection.close()
+            self.connection = None
+
+    def connect(self):
+        self.close()
+        with socket.create_connection(("127.0.0.1", self.port), timeout=10) as sock:
+            with self.tls.wrap_socket(sock, server_hostname="127.0.0.1") as secure:
+                self.connection = secure.makefile("rwb")
+        self.call("hello", supported_versions=[1], client_version="0.1.1",
+                  device={"device_id": self.device, "platform": "PLATFORM_ANDROID"})
+
+    def read_packet(self):
+        size, = struct.unpack(">I", self.connection.read(4))
+        assert 0 < size <= 1024 * 1024
+        packet = self.frames.Frame.FromString(self.connection.read(size))
+        if packet.HasField("event"):
+            assert packet.request_id == packet.method == 0
+            self.pushes.append(packet.event.sync.sync_seq)
+        return packet
+
+    def wait_for_push(self, seq):
+        while len(self.pushes) < seq:
+            packet = self.read_packet()
+            assert packet.HasField("event")
+        assert self.pushes == list(range(1, seq + 1))
+
+    def call(self, method, **fields):
+        self.counter += 1
+        tag = self.frames.Request.DESCRIPTOR.fields_by_name[method].number
+        request = self.frames.Frame(version=1, type=self.frames.PACKET_TYPE_REQUEST, method=tag,
+                                    request_id=self.counter, request={method: fields})
+        body = request.SerializeToString()
+        self.connection.write(struct.pack(">I", len(body)) + body)
+        self.connection.flush()
+        while True:
+            packet = self.read_packet()
+            if packet.HasField("event"):
+                continue
+            assert packet.request_id == self.counter and packet.method == tag
+            assert packet.response.HasField(method), (method, packet.response.error.code)
+            return getattr(packet.response, method)
+
+    def upload(self, name, mime, data):
+        declaration = dict(operation_id=uuid.uuid4().bytes, purpose="FILE_PURPOSE_CHAT",
+                           name=name, mime_type=mime, size_bytes=len(data), sha256=hashlib.sha256(data).digest())
+        started = self.call("begin_upload", **declaration)
+        assert started.next_offset == 0 and started.chunk_bytes == CHUNK
+        ref = dict(upload_id=started.upload_id)
+        for offset in range(0, len(data), CHUNK):
+            part = dict(offset=offset, data=data[offset:offset + CHUNK], **ref)
+            ack = self.call("upload_chunk", **part)
+            assert ack.next_offset == offset + len(part["data"])
+            if offset == 0:
+                self.connect()
+                self.call("resume_session", access_token=self.access)
+                retry = self.call("begin_upload", **declaration)
+                assert retry.upload_id == started.upload_id and retry.next_offset == CHUNK
+                status = self.call("get_upload", **ref)
+                replay = self.call("upload_chunk", **part)
+                assert status.next_offset == CHUNK and replay == ack
+        info = self.call("finish_upload", **ref).file
+        assert info.sha256 == declaration["sha256"] and info.size_bytes == len(data)
+        retry = self.call("finish_upload", **ref)
+        status = self.call("get_upload", **ref)
+        assert retry.file == status.completed == info
+        return info
+
+
+def exercise(sender, cli, directory, args):
+    for seq, fixture, mime, label in [(1, args.jpeg, "image/jpeg", b"Image"),
+                                      (2, args.wav, "audio/wav", b"Audio")]:
+        assert CHUNK < fixture.stat().st_size <= 16 * 1024 * 1024
+        data = fixture.read_bytes()
+        info = sender.upload(f"test{fixture.suffix}", mime, data)
+        if seq == 1:
+            body = {"image": {"image": info, "width": args.width, "height": args.height}}
+        else:
+            with wave.open(str(fixture), "rb") as audio:
+                duration = round(audio.getnframes() * 1000 / audio.getframerate())
+            body = {"audio": {"file": info, "duration_ms": duration}}
+        message = dict(conversation_id=CHAT, client_message_id=uuid.uuid4().bytes, body=body)
+        sent = sender.call("send_message", **message)
+        retry = sender.call("send_message", **message)
+        assert sent.key.message_id == seq and retry == sent
+        sender.wait_for_push(seq)
+        cli.wait_for(rb"Alice: \[#" + str(seq).encode() + b" " + label)
+        path = f"saved test {seq}.bin"
+        command = f"/save {seq} {path}".encode()
+        cli.send(command)
+        cli.wait_for(b"Saved attachment #" + str(seq).encode())
+        assert (directory / path).read_bytes() == data
+        cli.send(command)
+        cli.wait_for(b"Could not create the new file")
+        assert (directory / path).read_bytes() == data
+        print(label.decode(), "resumed upload, idempotent send, push, save and overwrite protection passed.")
+    cli.send(b"after media")
+    cli.wait_for(b"Bob: after media")
+    sender.wait_for_push(3)
+    page = sender.call("get_updates", after_seq=0, limit=64)
+    assert [event.message.body.WhichOneof("content") for event in page.events] == ["image", "audio", "text"]
+    assert sender.pushes == [1, 2, 3]
+    print("Mixed history, ordered push and subsequent text passed.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("jpeg", type=Path)
+    parser.add_argument("width", type=int)
+    parser.add_argument("height", type=int)
+    parser.add_argument("wav", type=Path)
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as temp:
+        directory = Path(temp)
+        frames = bindings(directory)
+        (directory / "tools").mkdir()
+        for file in ("launch_server.cmd", "launch_client.cmd", "tools/launch_demo.ps1"):
+            shutil.copyfile(ROOT / file, directory / file)
+        for file in ("ripple-server.exe", "ripple-cli.exe"):
+            shutil.copyfile(ROOT / "target/release" / file, directory / file)
+        check_demo.ROOT = directory
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
+        env = dict(os.environ, RIPPLE_IP="127.0.0.1", RIPPLE_PORT=str(port),
+                   RIPPLE_DEMO_ALLOW_PIPE="1", RIPPLE_CA="")
+        server = check_demo.Console("launch_server.cmd", env=env)
+        cli = sender = None
+        try:
+            server.wait_for(b"Ripple listening on")
+            sender = Sender(frames, directory, port)
+            sender.connect()
+            challenge = sender.call("send_email_code", email="alice@example.test", operation_id=uuid.uuid4().bytes)
+            code = server.wait_for(rb"Alice verification code: (\d{6})").group(1).decode()
+            sender.access = sender.call("login", challenge_id=challenge.challenge_id,
+                                        operation_id=uuid.uuid4().bytes, code=code).session.access_token
+            cli = check_demo.Console("launch_client.cmd", "Bob", env=env)
+            cli.send(server.wait_for(rb"Bob verification code: (\d{6})").group(1))
+            cli.wait_for(b"Logged in as Bob")
+            exercise(sender, cli, directory, args)
+            sender.call("logout")
+            cli.send(b"/quit")
+            cli.wait_for(b"Signed out")
+            if cli.process.wait(timeout=10):
+                raise RuntimeError("Bad client exit status")
+        finally:
+            if sender:
+                sender.close()
+            if cli:
+                cli.close()
+            server.close()
+
+
+if __name__ == "__main__":
+    main()

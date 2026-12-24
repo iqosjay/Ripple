@@ -19,6 +19,13 @@ internal fun demoName(userId: Int) = if (1001 == userId) { R.string.demo_alice }
 
 internal fun demoPeer(userId: Int) = if (1001 == userId) { 1002 } else { 1001 }
 
+internal fun ChatMessage.summary(context: Context) = when {
+  isImage -> context.getString(R.string.media_image)
+  isAudio -> context.getString(R.string.media_audio_time, audioTime(durationMs))
+  isVideo -> context.getString(R.string.video_message)
+  else    -> text
+}
+
 internal class ChatNotice(context: Context, retryConnection: () -> Unit) {
   private val status = TextView(context).apply {
     this.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE

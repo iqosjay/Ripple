@@ -1,6 +1,6 @@
 # 涟音 · Ripple
 
-涟音是一款可自建服务的即时通信应用，面向原生 Android 和 Windows 命令行用户。当前可用 Alice 和 Bob 体验实时文字私聊。演示会话和消息只保存在服务进程内，重启服务端即清空。正式账号和消息持久化仍在开发中。
+涟音是一款可自建服务的即时通信应用，面向原生 Android 和 Windows 命令行用户。当前可用 Alice 和 Bob 体验实时私聊。Android 可发送文字、表情、图片、语音和圆形视频，Windows CLI 可发送文字并接收和保存附件。演示会话、消息和附件只保存在服务进程内，重启服务端即清空。正式账号和消息持久化仍在开发中。
 
 **接手开发请先读 [开发交接](Docs/Handoff.md) 和 [工程约定](AGENTS.md)。**
 
@@ -9,6 +9,8 @@
 1. 手机和电脑接入同一局域网。在电脑运行 [launch_server.cmd](launch_server.cmd)，保留服务端窗口。
 2. 手机首次打开涟音，进入「服务器设置」，按窗口提示填写地址和端口，导入公开的 `ca.pem`，核对指纹并测试连接。应用会保存证书和连接设置。
 3. 手机选择 Alice，电脑运行 [launch_client.cmd](launch_client.cmd) 选择 Bob。在服务端窗口查看各自的临时验证码，分别登录。手机点 Bob 进入聊天，电脑输入文字后按回车发送。
+4. 手机点笑脸打开表情面板，点回形针选图。输入为空时，轻点右侧按钮切换语音和圆形视频，按住录制，松手发送，左滑取消，上滑锁定。首次授权后需重新按住。电脑收到附件后使用 `/save 消息号 新文件路径` 保存，例如 `/save 2 photo.jpg`。请使用本次更新的服务端和客户端。
+5. 点击侧栏头像查看自己的资料，点击聊天顶部栏头像查看对方资料。两处共用同一个资料页。
 
 在线时服务端向双方推送消息。Android 返回前台会补齐遗漏消息。会话列表左上角的三横线按钮打开侧栏，可切换应用主题、进入系统设置或查看开源许可。点击「退出登录」后需确认才会注销。详见 [跨端联调和版本兼容](Docs/Connection.md)。
 
@@ -40,7 +42,7 @@
 
 感谢 [pinealctx/nexus-proto](https://github.com/pinealctx/nexus-proto) 提供的协议设计参考，尤其是用两个用户 ID 确定性生成私聊会话 ID 的方法。Ripple 独立定义通信协议、逐条回执与同步逻辑。
 
-Android 交互参考 [Reader](https://github.com/iqosjay/Reader)，扫码参考 [MFA](https://github.com/iqosjay/MFA)，聊天布局和 Unicode 表情映射参考 [Telegram Android](https://github.com/TelegramMessenger/Telegram-Android)。具体组件及素材的来源和使用条件须在引入时核对。
+Android 交互参考 [Reader](https://github.com/iqosjay/Reader)，扫码参考 [MFA](https://github.com/iqosjay/MFA)。聊天输入参考 [Telegram Android](https://github.com/TelegramMessenger/Telegram-Android)，内置其静态表情、Unicode 映射和适配后的解码器。来源、许可与公开分发前的注意事项见 [Android 离线表情](Docs/Emoji.md)。
 
 ## 开源许可
 

@@ -41,7 +41,90 @@ fn client<W>(writer: W, incoming: mpsc::Receiver<io::Result<pb::Frame>>) -> Clie
         cursor: 0,
         latest: 0,
         authenticated: true,
+        attachments: HashMap::new(),
     }
+}
+
+#[tokio::test]
+async fn mixed_history_and_push_save_only_verified_attachments_and_keep_chat_usable() {
+    use aws_lc_rs::digest;
+    use pb::message_body::Content;
+    let (tx, rx) = mpsc::channel(4);
+    let mut client = client(tokio::io::sink(), rx);
+    let data = vec![10_u8, 20, 30];
+    for (seq, name, mime) in [
+        (1, "sender-name", "image/jpeg"),
+        (2, "sender-name", "audio/wav"),
+        (3, "round.mp4", "video/mp4"),
+    ] {
+        let mut entry = event(seq);
+        let file = pb::FileInfo {
+            file_id: new_id(),
+            name: name.into(),
+            mime_type: mime.into(),
+            size_bytes: data.len() as u64,
+            sha256: digest::digest(&digest::SHA256, &data).as_ref().to_vec(),
+        };
+        let Some(pb::sync_event::Update::Message(message)) = &mut entry.update else {
+            panic!()
+        };
+        message.body.as_mut().unwrap().content = Some(match seq {
+            1 => Content::Image(pb::ImageContent {
+                image: Some(file),
+                thumbnail: None,
+                width: 15,
+                height: 15,
+            }),
+            2 => Content::Audio(pb::AudioContent {
+                file: Some(file),
+                duration_ms: 500,
+            }),
+            _ => {
+                let mut other = file.clone();
+                other.name = "other.mp4".into();
+                assert!(media::describe(Content::File(other)).is_err());
+                Content::File(file)
+            }
+        });
+        client.display(entry).unwrap();
+    }
+    assert_eq!(client.attachments.len(), 3);
+    let path = std::env::temp_dir().join(format!("ripple test {}", Uuid::new_v4()));
+    let args = format!("3 {}", path.display());
+    for id in 3..=5 {
+        let chunk = pb::DownloadChunkResponse {
+            offset: 0,
+            data: if id == 3 {
+                vec![0; data.len()]
+            } else {
+                data.clone()
+            },
+            eof: true,
+        };
+        tx.send(Ok(pb::Frame {
+            request_id: id,
+            version: VERSION,
+            r#type: pb::PacketType::Response as i32,
+            method: Method::DownloadChunk as i32,
+            packet: Some(Packet::Response(pb::Response {
+                payload: Some(Response::DownloadChunk(chunk)),
+            })),
+        }))
+        .await
+        .unwrap();
+        client.save(&args).await.unwrap();
+        match id {
+            3 => assert!(!path.exists()),
+            4 => {
+                assert_eq!(std::fs::read(&path).unwrap(), data);
+                std::fs::write(&path, b"keep").unwrap();
+            }
+            _ => assert_eq!(std::fs::read(&path).unwrap(), b"keep"),
+        }
+    }
+    std::fs::remove_file(&path).unwrap();
+    client.push(pushed(4)).unwrap();
+    assert_eq!(client.cursor, 4);
 }
 
 #[tokio::test]

@@ -553,6 +553,7 @@ dependencies = [
 name = "ripple-cli"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
  "clap",
  "ripple-wire",
  "rpassword",
@@ -565,6 +566,7 @@ dependencies = [
 name = "ripple-server"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
  "clap",
  "getrandom 0.4.4",
  "ripple-wire",

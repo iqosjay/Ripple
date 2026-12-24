@@ -34,15 +34,32 @@
 | [connection](src/main/cpp/transport/connection.cpp) | 用同一 IPv4 地址建立 TCP 连接并验证证书。负责 TLS 握手、短读短写和关闭，按 TLS 对象、套接字、事件循环的顺序释放资源。 |
 | [rpc_session](src/main/cpp/transport/rpc_session.cpp) | 处理长度前缀、帧解码、Hello、Ping 和请求响应匹配。将等待响应期间到达的消息推送暂存到有界队列。 |
 
-只有 `DemoClient.wake()` 可以从其他线程直接唤醒空闲等待。唤醒不会中断正在进行的 RPC。已读取的半个帧头或正文保留在同一连接的 `rpc_session` 中，下次接收从原偏移继续。关闭连接时先唤醒并等待工作线程退出，再释放原生对象。
+其他线程可用 `DemoClient.wake()` 唤醒空闲等待，用 `cancelTransfer()` 请求停止当前连接上的媒体传输。两者都不会中断正在进行的 RPC。已读取的半个帧头或正文保留在同一连接的 `rpc_session` 中，下次接收从原偏移继续。销毁会话时先取消传输并唤醒等待，再由工作线程关闭连接、释放原生对象。
 
 ## 演示会话
 
-[DemoClient](src/main/java/com/roy/android/ripple/core/DemoClient.java) 的验证码申请和提交使用同一条 TLS 连接。Hello 使用客户端版本 `0.1.1`，登录或恢复成功后，演示服务向收发双方推送 `SyncEvent.message`。演示会话只有一对一文字事件，消息 ID 与同步序号相同，此约束仅用于 [demo_client](src/main/cpp/session/demo_client.cpp)。Java 和 C++ 之间用 UTF-8 字节数组传输文本。
+[DemoClient](src/main/java/com/roy/android/ripple/core/DemoClient.java) 的验证码申请和提交使用同一条 TLS 连接。Hello 使用客户端版本 `0.1.1`，登录或恢复成功后，演示服务向收发双方推送 `SyncEvent.message`。演示会话支持一对一文字、图片、音频和圆形视频消息。消息 ID 与同步序号相同的约束仅用于 [demo_client](src/main/cpp/session/demo_client.cpp)。Java 和 C++ 之间用 UTF-8 字节数组传输文本和 MIME 类型。
 
 首次同步和重新连接后使用 `poll(after)` 分页拉取历史。追平后调用 `awaitUpdates(after, timeoutMs)` 等待推送，按已处理的连续同步序号去重。序号跳跃、队列溢出或空闲超时时使用 `GetUpdates` 补齐。应用将空闲等待设为 20 秒。主动唤醒返回空页，不推进同步进度。
 
 [SessionController](src/main/java/com/roy/android/ripple/core/SessionController.java) 的生命周期独立于网络连接。由 [ChatPresenter](../app/src/main/java/com/roy/android/ripple/modules/chat/ChatPresenter.kt) 控制恢复、刷新和重试。设备端与服务端的凭证处理见 [安全说明](../../Docs/Security.md)。
+
+## 图片、音频和圆形视频
+
+[media_transfer](src/main/cpp/session/media_transfer.cpp) 复用已鉴权的 TLS 连接，单个文件为 1 字节至 16 MiB，按 64 KiB 分块。历史页和实时推送均只包含消息及附件元数据。通过 `Message.isImage()`、`isAudio()` 和 `isVideo()` 区分媒体类型，`getIdFile()` 和 `getSha256()` 返回副本。
+
+| `sendMedia` 类型 | 参数 |
+| --- | --- |
+| `image/jpeg` | 宽、高均为 1–4096 像素，时长为 0 |
+| `audio/mp4`、`audio/mpeg`、`audio/ogg`、`audio/aac`、`audio/wav`、`audio/flac`、`audio/webm`、`audio/3gpp`、`audio/opus` | 宽、高均为 0，时长为正整数毫秒 |
+| `video/mp4` | 宽、高和时长均为 0。沿用 v1 的 `MessageBody.file`，由原生层固定文件名为 `round.mp4` |
+
+圆形视频仅接受上述文件名和 MIME 类型的组合。`FileInfo` 不携带视频尺寸或时长，播放前应根据下载后的内容核实媒体信息。
+
+- 上传使用通用文件名和完整数据的 SHA-256。重连重试时须传入相同的消息 UUIDv4、字节及元数据。`BeginUpload` 复用同一上传操作，通过 `GetUpload` 确认已有进度或已完成的文件。分块上传并完成后，核对服务端返回的文件信息再发送消息。
+- `download(message)` 每块都附带原会话和消息 ID。收齐后校验偏移、长度、结束标记及 SHA-256，成功时返回字节数组。失败返回 `null`，在同一工作线程读取 `getDownloadStatus()`。原生层不落盘。
+- 参数、类型、大小或上传摘要有误返回 `INVALID`。不支持的方法返回 `UNSUPPORTED`，演示服务容量不足返回 `UNAVAILABLE`。仅明确且不可重试的鉴权拒绝返回 `REJECTED`。连接中断、超时、TLS 或协议错误会关闭连接。
+- `cancelTransfer()` 用于退出或销毁会话。取消标记保持到下次打开连接，在分块之间生效。若上传尚未完成，会尝试发送 `CancelUpload`。已经发出的消息不会撤回。
 
 ## 外部构建输入
 

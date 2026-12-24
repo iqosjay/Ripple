@@ -1,6 +1,6 @@
 # 涟音 Android 客户端
 
-最低支持 Android 7.0（API 24）。已建立应用、虚拟页面、通用列表和 C++ 核心四个模块。可连接启用双账号演示的 Rust 服务端，与 Windows CLI 进行文字私聊。
+最低支持 Android 7.0（API 24）。已建立应用、虚拟页面、通用列表和 C++ 核心四个模块。双账号演示支持文字、表情、图片、语音和圆形视频。Windows CLI 可收取和保存附件。
 
 ## Release 构建和签名
 
@@ -21,8 +21,24 @@ Android 应用的 namespace 和 applicationId 均为 `com.roy.android.ripple`。
 
 1. 输入 IPv4 和端口（默认 7443），从系统文件选择器导入单张 PEM 格式的 CA 证书，核对指纹后测试连接。只需在涟音内选择服务端窗口提示的公开 `ca.pem`，无需安装系统证书。源码根目录和解压目录的启动脚本各自生成 CA，必须与实际运行的服务端对应。参数和设备 UUID 在本机保存。测试在工作线程中调用 [RippleCore](../Client_Android/lib_core/src/main/java/com/roy/android/ripple/core/RippleCore.java)，不发送登录凭证。参阅 [联调步骤](Connection.md) 与 [原生依赖](../Client_Android/lib_core/README.md)。
 2. 由登录页右上角的齿轮，或会话列表左上角的三横菜单进入 [系统设置](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/settings/SettingsActivity.kt)，选择语言或帮助中心。使用 `lib_ktv` 虚拟页面栈，`SettingsAdapter` 基于 `lib_common` 的 BaseListAdapter。
-3. [HelpCenter](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/settings/HelpCenter.kt) 只保存资源 ID，HelpPresenter 按顺序输出八组问答。帮助内容描述最终产品规则，演示版仅有双账号文字私聊，未接入正式邮件、回执或持久化。
+3. [HelpCenter](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/settings/HelpCenter.kt) 只保存资源 ID，HelpPresenter 按顺序输出八组问答。帮助内容描述最终产品规则，演示版只有双账号私聊，未接入正式邮件、回执或持久化。
 4. 系统设置的语言选项依次为跟随系统、英语、简体中文、繁体中文、日语、韩语。按 Reader 的应用语言切换方式更新语言，跟随系统时清除应用覆盖项。切换后重新绑定设置项和已打开的帮助内容。英语使用默认 [strings.xml](../Client_Android/app/src/main/res/values/strings.xml)，其余资源目录为 `values-zh-rCN`、`values-zh-rTW`、`values-ja`、`values-ko`。所有可见文案和无障碍说明均使用字符串资源。
+
+## 共用资料页
+
+点击侧栏头像查看自己的资料，点击聊天顶部栏头像查看对方资料。两个入口都打开 [ProfileActivity(userId)](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/profile/ProfileActivity.kt)。页面沿用 VirtualActivity 栈和全局 Actionbar，重建时从 `profile/<用户 ID>` 恢复。当前只知道 Alice 和 Bob 的演示昵称，其他正整数 ID 显示占位头像、昵称不可用提示和可复制的 ID，尚未接入正式资料查询。
+
+## 聊天输入与附件
+
+[ChatComposer](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/ChatComposer.kt) 的左侧按钮切换键盘和 [Telegram 离线表情面板](Emoji.md)，输入框、消息气泡和会话摘要共用 Unicode 映射。单个附件上限 16 MiB。
+
+- 回形针只打开系统图片选择器，不申请全盘存储权限。图片按最长边不超过 2048 像素采样，校正 EXIF 方向，去除原始元数据并编码为 JPEG。透明背景铺白色，动态图仅保留静态画面。预览后点发送，保留原有文字草稿。
+- 输入为空时轻点右侧按钮切换语音和视频，按住开始录制。语音需要麦克风权限，视频还需要相机权限。首次授权后要重新按住。录制不足半秒会丢弃。在线时松手即发送，离线时保留待确认的附件。
+- [录制手势](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/HoldToRecord.kt) 支持左滑取消、上滑锁定。锁定后松手继续录制，可直接发送、取消或点停止后预览。返回、窗口失焦或离开页面均取消正在进行的录制。计时从录制就绪开始。
+- 语音使用单声道 AAC，封装为 M4A，最长 5 分钟。[视频](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/RoundVideoRecorder.kt) 使用 CameraX，最长 60 秒，优先前置镜头，按硬件能力提供切换镜头和补光。预览和播放采用圆形裁剪，保存的标准 MP4 可能包含圆外画面。应用与 `lib_core` 使用相同的 `rippleAbi`，默认仅打包 ARM64。
+- 消息内的图片可点开，语音点按播放或停止，圆形视频点按播放。离开页面停止播放，列表项解绑会取消排队中的缩略图加载，避免旧结果覆盖其他行。
+
+[ChatPresenter](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/ChatPresenter.kt) 在同一条已鉴权的 TLS 连接上串行处理收发和下载。消息历史仅包含附件引用。图片和视频在列表可见时下载并提取缩略图，缩略图缓存在内存中，音频在点按播放后下载。应用进程退出后会丢失尚未完成的本地任务。上传和下载见 [原生传输](../Client_Android/lib_core/README.md) 和 [演示服务限制](../Server/README.md)。
 
 ## 启动与重新登录
 
@@ -44,7 +60,7 @@ Android 应用的 namespace 和 applicationId 均为 `com.roy.android.ripple`。
 
 会话列表左上角的三横菜单打开侧栏，右上角搜索按昵称或用户 ID 过滤会话。点击会话时，[ActionbarHost](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/ActionbarHost.kt) 按窗口坐标将 48 dp 的列表头像移到聊天标题旁的 40 dp 位置，返回时原路复位。双向均为 280 ms，使用 FastOutSlowIn 插值。演示资料缺少照片，当前以昵称首字母代替。
 
-侧栏「开源许可」通过 `presentActivity` 打开 [LicensesActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/about/LicensesActivity.kt)。它经 [SettingsPage](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/settings/SettingsPage.kt) 继承 `BaseActivity`，复用虚拟页面栈、全局 Actionbar 和设置列表。每行显示组件与许可证，点击后用系统浏览器查看对应许可，返回会话列表时不额外打开侧栏。
+侧栏「关于」打开 [AboutActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/about/AboutActivity.kt)，顶部显示应用名与版本，列表提供完整邮箱、项目地址及开源许可入口。侧栏或关于页均可打开 [LicensesActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/about/LicensesActivity.kt)。两页经 [SettingsPage](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/settings/SettingsPage.kt) 继承 `BaseActivity`，复用虚拟页面栈、全局 Actionbar 和设置列表，支持按原路径返回和重建。
 
 侧栏的「应用主题」打开独立 [ThemeActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/theme/ThemeActivity.kt)。支持 12 个预设、聊天预览和自定义主色与强调色，长按右上角日夜图标可选跟随系统、白天或夜晚。侧栏和主题页共用 [ThemeReveal](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/ThemeReveal.kt)，深色层从按钮向外铺开进入夜晚，收拢到按钮返回白天。圆形动画 420 ms，波纹与圆边错开 56 ms。旧画面仅暂存在内存，目标页面先在同一窗口完成布局，动画结束后清除覆盖层，保留侧栏状态、主题列表位置、全局顶部栏和聊天连接。
 

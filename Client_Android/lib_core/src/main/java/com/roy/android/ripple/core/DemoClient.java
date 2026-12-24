@@ -15,22 +15,71 @@ public final class DemoClient implements AutoCloseable {
   public static final int REJECTED = 8;
   public static final int UNSUPPORTED = 9;
   public static final int UNAVAILABLE = 10;
+  public static final int MAX_MEDIA_BYTES = 16 * 1024 * 1024;
 
   static {
     System.loadLibrary("ripple");
   }
 
   public static final class Message {
+    private static final byte[] EMPTY = new byte[0];
+
     public final long id;
     public final long time;
     public final int sender;
     public final String text;
+    public final String mimeType;
+    public final int width;
+    public final int height;
+    public final long durationMs;
+    public final long sizeBytes;
+    private final byte[] idFile;
+    private final byte[] sha256;
 
-    private Message(final long id, final long time, final int sender, final byte[] text) {
+    private Message(
+      final long id,
+      final long time,
+      final int sender,
+      final byte[] text,
+      final byte[] mimeType,
+      final int width,
+      final int height,
+      final long durationMs,
+      final long sizeBytes,
+      final byte[] idFile,
+      final byte[] sha256
+    ) {
       this.id = id;
       this.time = time;
       this.sender = sender;
-      this.text = new String(text, StandardCharsets.UTF_8);
+      this.text = null == text ? "" : new String(text, StandardCharsets.UTF_8);
+      this.mimeType = null == mimeType ? "" : new String(mimeType, StandardCharsets.UTF_8);
+      this.width = width;
+      this.height = height;
+      this.durationMs = durationMs;
+      this.sizeBytes = sizeBytes;
+      this.idFile = null == idFile ? EMPTY : idFile;
+      this.sha256 = null == sha256 ? EMPTY : sha256;
+    }
+
+    public boolean isImage() {
+      return "image/jpeg".equals(mimeType);
+    }
+
+    public boolean isAudio() {
+      return mimeType.startsWith("audio/");
+    }
+
+    public boolean isVideo() {
+      return "video/mp4".equals(mimeType);
+    }
+
+    public byte[] getIdFile() {
+      return idFile.clone();
+    }
+
+    public byte[] getSha256() {
+      return sha256.clone();
     }
   }
 
@@ -38,6 +87,7 @@ public final class DemoClient implements AutoCloseable {
   private final Object lockSignal = new Object();
   private boolean wakePending;
   private long handle;
+  private int statusDownload = UNAVAILABLE;
 
   public DemoClient() {}
 
@@ -89,6 +139,45 @@ public final class DemoClient implements AutoCloseable {
       return INVALID;
     }
     return check(nativeSend(handle, idClientMessage, text.getBytes(StandardCharsets.UTF_8)));
+  }
+
+  public synchronized int sendMedia(
+    final byte[] idClientMessage,
+    final byte[] data,
+    final String mimeType,
+    final int width,
+    final int height,
+    final long durationMs
+  ) {
+    if (null == data || 0 == data.length || MAX_MEDIA_BYTES < data.length || null == mimeType || 32 < mimeType.length()) {
+      return INVALID;
+    }
+    return check(nativeSendMedia(handle, idClientMessage, data, mimeType.getBytes(StandardCharsets.UTF_8), width, height, durationMs));
+  }
+
+  // Download uses the original message key on every chunk. Publish only bytes verified against the full digest.
+  public synchronized byte[] download(final Message message) {
+    if (null == message || (!message.isImage() && !message.isAudio() && !message.isVideo()) ||
+      0 >= message.sizeBytes || MAX_MEDIA_BYTES < message.sizeBytes) {
+      statusDownload = INVALID;
+      return null;
+    }
+    final byte[] data = new byte[(int) message.sizeBytes];
+    statusDownload = check(nativeDownload(handle, message.id, message.idFile, message.sha256, data));
+    return OK == statusDownload ? data : null;
+  }
+
+  public synchronized int getDownloadStatus() {
+    return statusDownload;
+  }
+
+  // Teardown only. Latch cancellation until the next open so a queued transfer cannot start during logout.
+  public void cancelTransfer() {
+    synchronized (lockSignal) {
+      if (0 != handle) {
+        nativeCancelTransfer(handle);
+      }
+    }
   }
 
   public synchronized int poll(final long after) {
@@ -157,6 +246,17 @@ public final class DemoClient implements AutoCloseable {
   private static native int nativeResume(final long handle, final byte[] tokenAccess);
   private static native int nativeRefresh(final long handle, final byte[] tokenRefresh, final byte[] idOperation);
   private static native int nativeSend(final long handle, final byte[] idClientMessage, final byte[] text);
+  private static native int nativeSendMedia(
+    final long handle,
+    final byte[] idClientMessage,
+    final byte[] data,
+    final byte[] mimeType,
+    final int width,
+    final int height,
+    final long durationMs
+  );
+  private static native int nativeDownload(final long handle, final long idMessage, final byte[] idFile, final byte[] sha256, final byte[] data);
+  private static native void nativeCancelTransfer(final long handle);
   private static native int nativePoll(final long handle, final long after);
   private static native int nativeAwaitUpdates(final long handle, final long after, final int timeoutMs);
   private static native void nativeWake(final long handle);

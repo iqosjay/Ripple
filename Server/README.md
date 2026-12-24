@@ -4,7 +4,7 @@ Rust/Tokio 入口默认处理 TLS 1.3、Hello 版本协商和 Ping/Pong。协商
 
 ## 演示模式
 
-[启动脚本](../launch_server.cmd) 显式传入 `--demo` 才会启用 [演示处理器](src/demo.rs)。它使用 [两个固定身份](../Protocol/rust/src/demo.rs)，支持 `SendEmailCode`、`Login`、`SendMessage`、`GetUpdates` 和 `Logout` 的演示子集。仅在本地交互终端显示临时验证码，不发邮件。每个账号每 5 秒可申请一次，验证码绑定申请时的连接，有效期为 75 秒，最多尝试 3 次。
+[启动脚本](../launch_server.cmd) 显式传入 `--demo` 才会启用 [演示处理器](src/demo.rs)。它使用 [两个固定身份](../Protocol/rust/src/demo.rs)，支持验证码登录、会话恢复、私聊收发、附件传输、同步和退出。仅在本地交互终端显示临时验证码，不发邮件。每个账号每 5 秒可申请一次，验证码绑定申请时的连接，有效期为 75 秒，最多尝试 3 次。
 
 Windows CLI 登录仅对当前连接有效。Android 登录额外签发两个独立的 32 字节随机令牌，分别用于访问（15 分钟）和刷新（30 天），仅保留在当前服务进程内。[演示会话](src/demo/session.rs) 绑定到 Hello 中的平台和设备 UUID。每个账号的 Android 和 CLI 可同时在线。同平台重新登录会替换旧会话，原连接在下次业务请求时收到 `SESSION_REPLACED` 并断开。
 
@@ -12,7 +12,18 @@ Windows CLI 登录仅对当前连接有效。Android 登录额外签发两个独
 - 刷新成功后会话 ID 不变，两个令牌同时轮换。若响应丢失，在下次轮换前用同一 `operation_id` 和原刷新令牌重试，可取回相同结果。新令牌沿用上一次操作 ID 会收到 `IDEMPOTENCY_MISMATCH`。
 - 令牌无效、过期或设备不匹配时返回 `UNAUTHENTICATED`。退出、同平台替换和服务进程重启均使原令牌及刷新重试失效。
 
-仅允许这两个账号在预设私聊中收发单行文本，每条最多 4096 个 UTF-8 字节。进程内最多存放 4096 条消息，满后拒绝新增。重新登录可读取本次服务进程中的消息。重启清空演示状态。构建、使用和网络配置见 [联调说明](../Docs/Connection.md)。
+两个账号在预设私聊中可以收发单行文本、图片、音频和圆形视频。每条文本最多 4096 个 UTF-8 字节。进程内最多存放 4096 条消息，满后拒绝新增。重新登录可读取本次服务进程中的消息。重启清空演示状态，包括附件。构建、使用和网络配置见 [联调说明](../Docs/Connection.md)。
+
+### 图片、音频和圆形视频
+
+[附件处理器](src/demo/transfer.rs) 只接受聊天用途，每个文件最小 1 字节，最大 16 MiB。图片使用 `image/jpeg`，宽高分别为 1 到 4096 像素，可省略缩略图。音频时长须大于 0 毫秒，支持的 MIME 类型为 `audio/mp4`、`audio/mpeg`、`audio/aac`、`audio/ogg`、`audio/wav`、`audio/flac`、`audio/webm`、`audio/3gpp` 和 `audio/opus`。服务端检查声明的元数据、实际字节数和 SHA-256，不解码媒体。
+
+圆形视频沿用 v1 的 `MessageBody.file`，要求 `FileInfo.name` 为 `round.mp4` 且 `mime_type` 为 `video/mp4`，区分大小写。演示服务拒绝其他普通文件消息。圆形裁剪由客户端负责，下载的文件仍为 MP4。
+
+- 登录后用 `BeginUpload` 声明文件，以 64 KiB 分块顺序调用 `UploadChunk`，最后一块可短于 64 KiB。同一账号重试相同的 `operation_id` 和声明可取回上传进度，也可用 `GetUpload` 查询。原样重发已接收的块不会追加数据。`FinishUpload` 校验成功后返回 `FileInfo`，重试返回同一文件。`CancelUpload` 只能取消本账号未完成的上传。
+- 每个账号最多保留 4096 条上传记录，其中最多 4 条未完成。两个账号的上传声明总量上限为 128 MiB，包含已完成的文件。未完成的上传闲置 30 分钟后失效，在下次开始上传时回收。单文件过大返回 `FILE_TOO_LARGE`，容量或记录数达到上限返回 `UNAVAILABLE`。
+- `SendMessage` 仅接受本人已完成上传的原始 `FileInfo`。每次 `DownloadChunk` 都检查账号能否查看来源消息、消息是否引用该文件，下载请求长度为 1 到 65536 字节。单独持有文件 ID 无法下载。
+- 更新后的 Windows CLI 展示附件消息号和类型，圆形视频标为 `Round video`。输入 `/save <消息号> <新文件路径>` 可保存附件，例如 `/save 2 photo.jpg` 或 `/save 3 clip.mp4`。CLI 按指定路径新建文件，保存前核对 SHA-256，不覆盖已有文件，不自动打开附件。发送新类型的媒体前请更新两端客户端与服务端。
 
 ### 实时消息
 
@@ -36,4 +47,12 @@ ripple-server --bind 127.0.0.1:7443 --cert server.pem --key server.key
 
 ## 验证范围
 
-[分派测试](src/rpc/tests.rs) 覆盖两个平台的协商、推送版本限制、无效设备、版本不兼容、重复请求、未知方法及业务访问限制。[演示测试](src/demo/tests.rs) 覆盖验证码、设备绑定、跨平台共存、访问与刷新过期、刷新重试、替换、退出、按序推送及权限复查。[连接测试](src/transport.rs) 覆盖半帧超时和停止信号。[CLI 测试](../Client_Windows/src/demo/tests.rs) 覆盖推送与响应交错、半帧、去重及补拉。真实证书校验、跨端连接和并发压测需要单独执行。
+[分派测试](src/rpc/tests.rs) 覆盖两个平台的协商、推送版本限制、无效设备、版本不兼容、重复请求、未知方法及业务访问限制。[演示测试](src/demo/tests.rs) 覆盖验证码、设备绑定、跨平台共存、访问与刷新过期、刷新重试、替换、退出、按序推送及权限复查。[附件测试](src/demo/tests/transfer.rs) 覆盖断点续传、幂等重试、上传限制、摘要不符、消息鉴权与下载。[连接测试](src/transport.rs) 覆盖半帧超时和停止信号。[CLI 测试](../Client_Windows/src/demo/tests.rs) 覆盖推送与响应交错、半帧、去重、补拉、摘要校验与文件防覆盖。
+
+Windows 上已有 `target/release` 下两个可执行文件时，可以在仓库根目录执行 [本机附件联调脚本](../Client_Windows/tests/check_media.py)。需要兼容的 Python `protobuf` 与 `protoc`，优先使用 `.local/native-deps/bin/protoc.exe`，也可使用 PATH 中的编译器。准备一个 JPEG 和一个 PCM WAV，两个文件各自大于 64 KiB 且不超过 16 MiB，按实际宽高传参。
+
+```text
+py -3 -B Client_Windows/tests/check_media.py photo.jpg 1920 1200 sample.wav
+```
+
+脚本使用临时目录、回环地址和独立端口，通过 TLS 模拟 Android 协议客户端，验证多块上传、重连续传、推送、CLI 保存和后续文本收发。真机互通及并发压测需单独执行。

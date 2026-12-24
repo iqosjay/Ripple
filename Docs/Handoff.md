@@ -1,10 +1,15 @@
 # 涟音 Ripple · 开发交接
 
-**更新于 2026-12-24 · JNI 桥接命名和 Protobuf 源码目录。** 手机仍为上一版 Android Debug，尚未包含本轮原生代码调整、界面风格整理、侧栏变更及 05 号桌面图标。
+**更新于 2026-12-24 · 共用用户资料页和按住录制。** 本次提交基于 `dev` 的 `70f7dfd`，包含表情、图片、共用资料页、语音和圆形视频。按用户要求先提交推送，最新版已编译，尚未安装或实测。PJX110 上仍是之前的表情与附件菜单版。
 
-- [lib_core](../Client_Android/lib_core/README.md) 的三组桥接文件已按 `jni_ripple_core`、`jni_demo_client` 和 `jni_session_controller` 成对命名。Java 接口保持不变。所有构建配置和 ABI 共用 `Client_Android/lib_core/src/main/cpp/pb/` 下的 13 对 Protobuf 源文件和头文件，生成文件由 CMake 管理，Git 忽略。
+- 侧栏头像和聊天栏头像分别打开本人和对方的 [ProfileActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/profile/ProfileActivity.kt)。虚拟页面路径保留用户 ID。演示版使用本地已知资料，正式用户资料接口待接入。
+- [聊天页](Android.md) 的回形针只选图。输入为空时轻点右侧按钮切换语音和圆形视频，按住录制、在线松手发送、左滑取消、上滑锁定，锁定后可停止并预览。语音最长 5 分钟，视频最长 60 秒。圆形是显示效果，MP4 可能包含圆外画面。
+- 侧栏「关于」打开独立 [AboutActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/about/AboutActivity.kt)。聊天页点笑脸可输入 [Telegram 内置静态表情](Emoji.md)。表情包已保留上游许可与出处，公开分发前需核对图像使用权。
+- 演示服务复用 v1 附件接口，支持 64 KiB 分块、续传、逐块鉴权和 SHA-256 校验。单文件上限 16 MiB，两个账号合计最多 128 MiB。圆形视频沿用 `MessageBody.file` 和 `round.mp4`。Android 发送，CLI 通过 `/save 消息号 新文件路径` 保存。旧版不支持视频，请同步更新服务端和两端客户端。详见 [联调步骤](Connection.md)。
 
-- 仅点击侧栏「退出登录」需要原生弹窗确认。取消、返回和点按弹窗外均保留会话，主页返回键行为未变。侧栏「开源许可」改为独立 [LicensesActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/about/LicensesActivity.kt)，复用全局 Actionbar 和设置列表，保留原有八个许可链接。
+- [lib_core](../Client_Android/lib_core/README.md) 的三组桥接文件已按 `jni_ripple_core`、`jni_demo_client` 和 `jni_session_controller` 成对命名。DemoClient 新增发送媒体、下载和取消传输接口。所有构建配置和 ABI 共用 `Client_Android/lib_core/src/main/cpp/pb/` 下的 13 对 Protobuf 源文件和头文件，生成文件由 CMake 管理，Git 忽略。
+
+- 仅点击侧栏「退出登录」需要原生弹窗确认。取消、返回和点按弹窗外均保留会话，主页返回键行为未变。侧栏和关于页共用 [LicensesActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/about/LicensesActivity.kt)，已加入 Telegram 许可入口。
 - Windows 服务端、CLI 及解压包均已更新。[双账号演示](Connection.md) 使用进程内存，重启服务会清空聊天和会话。手机已保存源码目录的公开 CA。解压目录独立生成 CA，切换服务时需核对并重新导入。
 
 - 消息由已鉴权的长连接推送，缺失时补拉。演示服务端通过 Hello 中的客户端版本 `0.1.1` 识别支持推送的客户端，沿用 v1 协议。Android 原生传输拆为 [事件循环、通道、TLS 连接及 RPC](../Client_Android/lib_core/src/main/cpp/transport/)，原生依赖默认读取 `.local/native-deps/`。
@@ -13,6 +18,7 @@
 
 | 本机构建文件 | 用法 |
 | --- | --- |
+| `Client_Android/app/build/outputs/apk/debug/app-debug.apk` | ARM64 Debug，含共用资料页、按住录音和圆形视频，未安装 |
 | `dist/Ripple-0.1.0-Windows-x64.zip` | 解压到可写目录，先运行 `launch_server.cmd`，再运行两次 `launch_client.cmd`。本机已有解压版 `dist/Windows/` |
 | `dist/Ripple-0.1.0-Android-deps-Windows-x64.zip` | 换机可选。解压到项目根目录的 `.local/`，得到 `.local/native-deps/`，随后按 [Android 构建步骤](Android.md) 配置环境 |
 | `dist/SHA256SUMS.txt` | 两个压缩包的 SHA-256 摘要 |
@@ -45,8 +51,8 @@
 | --- | --- | --- |
 | 协议 | [13 份契约](../Protocol/ripple/v1/)，[Frame 与 41 对 RPC](../Protocol/ripple/v1/frame.proto)，[静态检查](../Protocol/tests/check_protocol.py)，[Rust 共享帧和 TLS](../Protocol/rust/src/lib.rs)，Android 与 Rust 已通过 Hello 和 Ping 联调 | 正式业务 RPC 联调 |
 | 服务端 | [Tokio 服务入口](../Server/src/main.rs)、[Hello 与 Ping](../Server/src/rpc.rs)、[双账号演示](../Server/src/demo.rs)、[PostgreSQL 初始迁移](../Server/migrations/0001_ripple.sql)、[消息用例](../Server/tests/message_lifecycle.sql) | 邮件登录、正式会话、持久化、推送和文件服务。数据库尚未执行迁移 |
-| Android | `app`、`lib_ktv`、`lib_common`、`lib_core` 四个模块，[服务器设置](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/connection/ConnectionActivity.kt)、[C++ 探测](../Client_Android/lib_core/src/main/cpp/transport/probe.cpp)、[静默登录控制器](../Client_Android/lib_core/src/main/cpp/session/session_controller.cpp)、[演示私聊](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/)、语言设置与帮助中心 | 正式邮箱登录、本地消息持久化与媒体 |
-| Windows CLI | [Rust 命令行入口](../Client_Windows/src/main.rs)、[probe](../Client_Windows/src/probe.rs)、[demo](../Client_Windows/src/demo.rs) 支持登录、收发文本和退出 | 正式账号、静默恢复、持久化和同步 |
+| Android | `app`、`lib_ktv`、`lib_common`、`lib_core` 四个模块，[服务器设置](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/connection/ConnectionActivity.kt)、[C++ 探测](../Client_Android/lib_core/src/main/cpp/transport/probe.cpp)、[静默登录控制器](../Client_Android/lib_core/src/main/cpp/session/session_controller.cpp)、[演示私聊与媒体](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/)、语言设置与帮助中心 | 正式邮箱登录、本地消息及附件持久化 |
+| Windows CLI | [Rust 命令行入口](../Client_Windows/src/main.rs)、[probe](../Client_Windows/src/probe.rs)、[demo](../Client_Windows/src/demo.rs) 支持登录、收发文本、保存附件和退出 | 正式账号、静默恢复、持久化和同步 |
 
 ### 开发时查哪里
 
@@ -58,7 +64,7 @@
 
 ## 建议的下一个可验收步骤
 
-下次用户要求编译时，验证 Android 完整构建和增量构建，确认 Android Studio 中的 `pb` 分组和手机桌面 05 号图标。真机复测侧栏退出确认及各取消路径、开源许可列表与返回、主题切换、JNI 收发与重连。
+本轮授权仅编译。获得真机测试授权后，先核对侧栏与聊天头像打开的用户 ID、页面重建和返回时的共享头像动画。再复测首次授权、短按切换、按住松手、左滑取消、上滑锁定、预览后取消、相机切换、录制切后台及恢复。使用授权的测试素材核对圆形视频播放、语音试听、上传中断重连和新版 CLI 保存。联调需要启动新版演示服务并重新登录。
 
 按 [局域网联调步骤](Connection.md) 可复测连接，探测流程不发验证码。演示模式以外的业务 RPC 仍返回 UNSUPPORTED_METHOD，不能据此清理会话。
 
@@ -68,7 +74,15 @@
 
 ## 检查记录
 
-本轮未运行编译和设备测试。静态解析了 45 份 Kotlin 源码、6 份 Gradle Kotlin 脚本、3 份 Java 源码、23 份自研 C++ 头文件与实现及 59 份 XML。已比对 25 个 JNI 方法的参数和返回类型、五种语言的确认提示、八项许可名称与目标地址、虚拟页面注册和本地文档链接。Rust 格式和协议静态检查通过。
+本轮 Android `:app:assembleDebug`、Windows 服务端和 CLI x64 Release 编译成功。CameraX 与 `libripple.so` 均只打包 ARM64。已核对 APK v2 签名、16 KiB 对齐、28 个 JNI 导出、表情资源、五种语言资料和媒体文案、Windows 解压包与 ZIP 摘要。未安装、未启动程序、未执行测试。资料页导航、录制手势、视频播放和跨端收发尚未实测。
+
+### 前一版表情和附件菜单
+
+此前 `:app:assembleDebug` 成功，验证 APK v2 签名、16 KiB 对齐、28 个 JNI 导出、五种语言的新增文案、16 个表情资源文件及未压缩的 pack。JVM 使用实际 Kotlin 分段逻辑检查全部 3,739 个符号和相邻重复组合。服务端和 CLI Release 构建、27 项 Rust 测试、Clippy、格式与协议静态检查通过。[回环测试](../Client_Windows/tests/check_media.py) 用 Python 模拟 Android 协议端，JPEG、WAV 分块断线续传、幂等重试、顺序推送、CLI 逐字节保存、防覆盖和后续文字消息通过。
+
+PJX110 覆盖安装后冷启动 431 ms，直接进入会话列表。实测侧栏「关于」进入「开源许可」再逐级返回，确认 Telegram 许可入口。进入聊天后打开面板、插入单个表情并退格清空，核对图片、音频文件和录制语音三个菜单项后关闭。未选择私人文件、未录音或发送消息，未实测手机端播放及媒体收发。
+
+### 更早的验证
 
 将 ARM64 Debug 缓存中的 26 个生成文件迁入 `src/main/cpp/pb/`，逐文件核对 SHA-256，`.cxx` 内已无协议生成源码。以现有文件还原 protoc 输出目录，使用 `cmake -P` 验证[整理脚本](../Client_Android/lib_core/cmake/collect_pb.cmake)首次写入和重复运行。44 处头文件引用均指向 `pb/`，重复运行保留文件摘要与时间戳。未调用 protoc 或编译器。图标已检查 XML、矢量轮廓、选稿色块和自适应安全区域。
 

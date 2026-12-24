@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.View
@@ -24,15 +25,19 @@ import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.color.MaterialColors
 import com.roy.android.ripple.R
 import com.roy.android.ripple.base.BaseActivity
+import com.roy.android.ripple.modules.about.AboutActivity
 import com.roy.android.ripple.modules.about.LicensesActivity
 import com.roy.android.ripple.modules.chat.ChatActivity
+import com.roy.android.ripple.modules.chat.ChatAttachment
 import com.roy.android.ripple.modules.chat.ChatPresenter
 import com.roy.android.ripple.modules.chat.DialogListActivity
 import com.roy.android.ripple.modules.chat.LoginActivity
+import com.roy.android.ripple.modules.chat.MediaChoice
 import com.roy.android.ripple.modules.chat.SessionVault
 import com.roy.android.ripple.modules.connection.ConnectionActivity
 import com.roy.android.ripple.modules.connection.ConnectionPresenter
 import com.roy.android.ripple.modules.connection.ServerStore
+import com.roy.android.ripple.modules.profile.ProfileActivity
 import com.roy.android.ripple.modules.settings.HelpActivity
 import com.roy.android.ripple.modules.settings.LanguageActivity
 import com.roy.android.ripple.modules.settings.SettingsActivity
@@ -70,6 +75,25 @@ class LauncherActivity : AppCompatActivity(), PaletteHost {
       connection.permissionDenied()
     }
   }
+  private val image = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    prepareImage(uri)
+  }
+  private var recordingPage: ChatActivity? = null
+  private val capturePermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+    val page = recordingPage ?: return@registerForActivityResult
+    recordingPage = null
+    if (page !== pages.current) {
+      return@registerForActivityResult
+    }
+    // The original press ended when Android opened the permission prompt.
+    val video = grants.containsKey(Manifest.permission.CAMERA)
+    val message = when {
+      grants.isEmpty() || grants.values.any { !it } -> if (video) { R.string.video_permission } else { R.string.media_permission }
+      video                                         -> R.string.video_hold
+      else                                          -> R.string.voice_hold
+    }
+    Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+  }
 
   @Suppress("DEPRECATION")
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -88,6 +112,10 @@ class LauncherActivity : AppCompatActivity(), PaletteHost {
         reveal.cancel()
         val state = (pages.current as? BaseActivity<*>)?.actionbar
         if (drawer.closeIfOpen()) {
+          return
+        }
+        val activeChat = pages.current as? ChatActivity
+        if (null != activeChat && activeChat.consumeBack()) {
           return
         }
         if (null != state && state.searchOpen) {
@@ -133,7 +161,9 @@ class LauncherActivity : AppCompatActivity(), PaletteHost {
     drawer = MainDrawer(
       this,
       content,
+      profile = { (pages.current as? DialogListActivity)?.openProfile() },
       settings = { (pages.current as? DialogListActivity)?.openSettings() },
+      about = { (pages.current as? DialogListActivity)?.openAbout() },
       licenses = { (pages.current as? DialogListActivity)?.openLicenses() },
       logout = chat::logout,
       theme = { (pages.current as? DialogListActivity)?.openTheme() }
@@ -191,7 +221,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost {
 
   private fun bindPages(routes: List<String>) {
     val root = if (chat.signedIn) {
-      DialogListActivity(chat, drawer::open)
+      DialogListActivity(chat, drawer::open, ::chooseMedia)
     } else {
       LoginActivity(chat, ::serverPage)
     }
@@ -200,15 +230,16 @@ class LauncherActivity : AppCompatActivity(), PaletteHost {
     } else {
       routes.drop(1).mapNotNull {
         when (it) {
-          ChatActivity.ROUTE        -> if (chat.signedIn) { ChatActivity(chat) } else { null }
+          ChatActivity.ROUTE        -> if (chat.signedIn) { ChatActivity(chat, ::chooseMedia) } else { null }
           ConnectionActivity.ROUTE  -> if (chat.signedIn) { null } else { serverPage() }
           SettingsActivity.ROUTE    -> SettingsActivity()
           LanguageActivity.ROUTE    -> LanguageActivity()
           HelpActivity.ROUTE        -> HelpActivity()
+          AboutActivity.ROUTE       -> if (chat.signedIn) { AboutActivity() } else { null }
           LicensesActivity.ROUTE    -> if (chat.signedIn) { LicensesActivity() } else { null }
           ThemeActivity.ROUTE       -> ThemeActivity()
           ThemeEditorActivity.ROUTE -> ThemeEditorActivity()
-          else                      -> null
+          else                      -> if (chat.signedIn) { ProfileActivity.restore(it) } else { null }
         }
       }
     }
@@ -223,6 +254,38 @@ class LauncherActivity : AppCompatActivity(), PaletteHost {
     bindPages(emptyList())
     pages.start()
     bars.start()
+  }
+
+  private fun chooseMedia(choice: MediaChoice) {
+    if (pages.current !is ChatActivity || !chat.signedIn) {
+      return
+    }
+    try {
+      when (choice) {
+        MediaChoice.IMAGE                    -> image.launch(arrayOf("image/*"))
+        MediaChoice.VOICE, MediaChoice.VIDEO -> {
+          recordingPage = pages.current as? ChatActivity
+          val permissions = if (MediaChoice.VIDEO == choice) {
+            arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
+          } else {
+            arrayOf(Manifest.permission.RECORD_AUDIO)
+          }
+          capturePermissions.launch(permissions)
+        }
+      }
+    } catch (x: Throwable) {
+      if (x !is ActivityNotFoundException && x !is SecurityException) {
+        throw x
+      }
+      Toast.makeText(this, R.string.media_invalid, Toast.LENGTH_SHORT).show()
+    }
+  }
+
+  private fun prepareImage(uri: Uri?) {
+    if (null != uri && pages.current is ChatActivity && chat.signedIn) {
+      val resolver = applicationContext.contentResolver
+      chat.prepareAttachment { ChatAttachment.readImage(resolver, uri) }
+    }
   }
 
   private fun selectCA() {
@@ -255,6 +318,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost {
   }
 
   override fun onStop() {
+    recordingPage = null
     reveal.cancel()
     bars.stop()
     chat.stop()

@@ -6,6 +6,7 @@ license = "GPL-3.0-only"
 publish = false
 
 [dependencies]
+aws-lc-rs = { version = "1.20", default-features = false, features = ["non-fips"] }
 clap = { version = "4", features = ["derive"] }
 ripple-wire = { path = "../Protocol/rust" }
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "time", "sync", "signal"] }

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="emoji_delete_glyph" translatable="false">⌫</string>
+  <string name="emoji_marker" translatable="false">▾</string>
+  <string name="emoji_open">Open emoji panel</string>
+  <string name="emoji_keyboard">Show keyboard</string>
+  <string name="emoji_delete">Backspace</string>
+  <string name="emoji_variants">%1$s, long press for skin tones</string>
+  <string name="emoji_faces">Smileys and people</string>
+  <string name="emoji_nature">Animals and nature</string>
+  <string name="emoji_food">Food and drink</string>
+  <string name="emoji_sports">Activities</string>
+  <string name="emoji_places">Travel and places</string>
+  <string name="emoji_objects">Objects</string>
+  <string name="emoji_symbols">Symbols</string>
+  <string name="emoji_flags">Flags</string>
+</resources>

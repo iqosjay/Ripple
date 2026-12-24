@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="media_image">圖片</string>
+  <string name="media_audio_time">音訊 · %1$s</string>
+  <string name="media_play">▶  播放 · %1$s</string>
+  <string name="media_stop">■  停止 · %1$s</string>
+  <string name="media_cancel">取消附件</string>
+  <string name="media_close">關閉圖片</string>
+  <string name="media_sending">傳送中…</string>
+  <string name="media_loading">正在載入…</string>
+  <string name="media_retry">點按重試</string>
+  <string name="media_failed">圖片載入失敗，請點按重試。</string>
+  <string name="media_too_large">請選擇不超過 16 MiB 的檔案。</string>
+  <string name="media_permission">錄製語音需要麥克風權限。</string>
+  <string name="media_record_error">錄音失敗，請重新錄製。</string>
+  <string name="voice_hold">按住錄製語音，輕點切換至影片</string>
+  <string name="video_hold">按住錄製影片，輕點切換至語音</string>
+  <string name="voice_slide">向左滑動取消</string>
+  <string name="voice_lock">鎖定錄製</string>
+  <string name="voice_short">錄製時間太短，請按住久一點</string>
+  <string name="voice_elapsed">●  %1$s</string>
+  <string name="video_permission">錄製影片需要相機和麥克風權限。</string>
+  <string name="video_error">影片錄製失敗，請重試。</string>
+  <string name="video_failed">無法播放此影片。</string>
+  <string name="video_switch">切換前後鏡頭</string>
+  <string name="video_flash">開關補光燈</string>
+  <string name="video_play">▶  播放影片</string>
+  <string name="video_close">關閉影片</string>
+  <string name="video_message">影片訊息</string>
+  <string name="media_finish">停止錄製並預覽</string>
+  <string name="media_invalid">無法讀取圖片或錄製內容。</string>
+  <string name="media_recording">正在錄製…</string>
+</resources>

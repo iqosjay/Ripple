@@ -24,7 +24,9 @@ import kotlinx.coroutines.launch
 internal class MainDrawer(
   private val host: AppCompatActivity,
   content: View,
+  private val profile: () -> Unit,
   private val settings: () -> Unit,
+  private val about: () -> Unit,
   private val licenses: () -> Unit,
   private val logout: () -> Unit,
   private val theme: () -> Unit
@@ -77,12 +79,13 @@ internal class MainDrawer(
   }
 
   fun bind(userId: Int) {
-    if (account == userId) {
+    val active = userId.coerceAtLeast(0)
+    if (account == active) {
       return
     }
     dismissDialogs()
-    account = userId
-    menu.adapter = if (0 == userId) { null } else { MainDrawerAdapter(userId, colors, ::select) }
+    account = active
+    menu.adapter = if (0 == active) { null } else { MainDrawerAdapter(active, colors, ::showProfile, ::select) }
     updateLock()
   }
 
@@ -139,6 +142,13 @@ internal class MainDrawer(
     }
   }
 
+  private fun showProfile(userId: Int) {
+    if (userId == account && root.isAttachedToWindow && root.isDrawerOpen(panel)) {
+      root.closeDrawer(panel, false)
+      profile()
+    }
+  }
+
   private fun select(item: DrawerEntry, source: View) {
     if (0 == account || !root.isDrawerOpen(panel)) {
       return
@@ -153,7 +163,10 @@ internal class MainDrawer(
         root.closeDrawer(panel, false)
         settings()
       }
-      DrawerEntry.ABOUT    -> dialogs.about()
+      DrawerEntry.ABOUT    -> {
+        root.closeDrawer(panel, false)
+        about()
+      }
       DrawerEntry.LICENSES -> {
         root.closeDrawer(panel, false)
         licenses()

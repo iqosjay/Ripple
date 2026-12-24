@@ -5,6 +5,7 @@ import com.roy.android.ripple.core.DemoClient
 import com.roy.android.ripple.core.SessionController
 import com.roy.android.ripple.modules.connection.Endpoint
 import com.roy.android.ripple.modules.connection.ServerStore
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -19,13 +20,15 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration.Companion.seconds
 
-internal data class ChatMessage(val id: Long, val sender: Int, val time: Long, val text: String)
+internal typealias ChatMessage = DemoClient.Message
 
 internal data class ChatState(
   val userId: Int,
   val messages: List<ChatMessage> = emptyList(),
   val online: Boolean = false,
   val sending: Boolean = false,
+  val preparing: Boolean = false,
+  val attachment: ChatAttachment? = null,
   val status: Int = 0
 )
 
@@ -46,7 +49,8 @@ internal class ChatPresenter(private val servers: ServerStore, private val vault
     fun render(state: LoginState)
   }
 
-  private class Pending(val text: String, val id: ByteArray = newOperationId())
+  private class Pending(val text: String, val media: ChatAttachment?, val id: ByteArray = newOperationId())
+  private class Download(val message: ChatMessage, val result: CompletableDeferred<ByteArray?> = CompletableDeferred())
 
   private val scope = MainScope()
   private val wake = Channel<Unit>(Channel.CONFLATED)
@@ -61,6 +65,8 @@ internal class ChatPresenter(private val servers: ServerStore, private val vault
   )
   private var work: Job? = null
   private var pending: Pending? = null
+  private var preparation: Job? = null
+  private val downloads = ArrayDeque<Download>()
   private var validation = 0
   var draft = ""
   val signedIn get() = SessionController.DIALOGS == controller.currentScreen()
@@ -188,18 +194,64 @@ internal class ChatPresenter(private val servers: ServerStore, private val vault
     vault.save(id, envelope)
   }
 
-  fun send() {
-    if (!state.online || null != pending) {
+  fun prepareAttachment(sendWhenReady: Boolean = false, load: () -> ChatAttachment) {
+    if (!signedIn || null != pending || state.preparing) {
       return
     }
-    val text = draft
-    if (text.isBlank() || 4096 < text.toByteArray().size || text.any { it.isISOControl() }) {
+    validation = 0
+    publish(state.copy(preparing = true, attachment = null, status = 0))
+    preparation = scope.launch {
+      val attachment = try {
+        withContext(Dispatchers.IO) { load() }
+      } catch (x: Throwable) {
+        currentCoroutineContext().ensureActive()
+        validation = if (x is MediaTooLarge) { R.string.media_too_large } else { R.string.media_invalid }
+        null
+      }
+      publish(state.copy(preparing = false, attachment = attachment, status = validation))
+      if (sendWhenReady && null != attachment && state.online) {
+        send()
+      }
+    }
+  }
+
+  fun clearAttachment() {
+    if (null == pending) {
+      preparation?.cancel()
+      preparation = null
+      validation = 0
+      publish(state.copy(preparing = false, attachment = null, status = 0))
+    }
+  }
+
+  // The presenter owns the connection. Recycled rows can withdraw a queued request without closing it.
+  suspend fun download(message: ChatMessage): ByteArray? {
+    if (!signedIn || !state.online || message !in state.messages) {
+      return null
+    }
+    val request = Download(message)
+    downloads.addLast(request)
+    retry()
+    try {
+      return request.result.await()
+    } finally {
+      downloads.remove(request)
+    }
+  }
+
+  fun send() {
+    if (!state.online || null != pending || state.preparing) {
+      return
+    }
+    val media = state.attachment
+    val text = if (null == media) { draft } else { "" }
+    if (null == media && (text.isBlank() || 4096 < text.toByteArray().size || text.any { it.isISOControl() })) {
       validation = R.string.demo_invalid_message
       publish(state.copy(status = validation))
       return
     }
     validation = 0
-    pending = Pending(text)
+    pending = Pending(text, media)
     publish(state.copy(sending = true, status = 0))
     retry()
   }
@@ -267,27 +319,48 @@ internal class ChatPresenter(private val servers: ServerStore, private val vault
   private suspend fun exchange(link: DemoClient, catchUp: Boolean): Int {
     val message = pending
     if (null != message) {
-      val result = withContext(Dispatchers.IO) { link.send(message.id, message.text) }
-      if (DemoClient.OK != result && DemoClient.INVALID != result && DemoClient.UNAVAILABLE != result) {
+      val media = message.media
+      val result = withContext(Dispatchers.IO) {
+        if (null == media) {
+          link.send(message.id, message.text)
+        } else {
+          link.sendMedia(message.id, media.data, media.mimeType, media.width, media.height, media.durationMs)
+        }
+      }
+      if (DemoClient.OK != result && DemoClient.INVALID != result && DemoClient.UNAVAILABLE != result && DemoClient.UNSUPPORTED != result) {
         return result
       }
       pending = null
-      if (DemoClient.OK == result && draft == message.text) {
+      if (DemoClient.OK == result && null == media && draft == message.text) {
         draft = ""
       }
-      validation = if (DemoClient.OK == result) { 0 } else { error(result) }
-      publish(state.copy(sending = false, status = validation))
+      validation = when {
+        DemoClient.OK == result                       -> 0
+        null != media && DemoClient.INVALID == result -> R.string.media_invalid
+        else                                          -> error(result)
+      }
+      publish(state.copy(sending = false, attachment = if (DemoClient.OK == result) { null } else { media }, status = validation))
+    }
+    // Give new messages a turn between downloads, even with an entire screen of images to fetch.
+    val request = downloads.firstOrNull()
+    if (null != request && !catchUp && null == message) {
+      val (data, status) = withContext(Dispatchers.IO) { link.download(request.message) to link.downloadStatus }
+      if (DemoClient.OK != status && DemoClient.INVALID != status && DemoClient.UNAVAILABLE != status && DemoClient.UNSUPPORTED != status) {
+        return status
+      }
+      downloads.remove(request)
+      request.result.complete(data)
     }
     val after = state.messages.lastOrNull()?.id ?: 0L
     val result = withContext(Dispatchers.IO) {
-      if (catchUp || null != message || link.hasMore()) {
+      if (catchUp || null != message || null != request || link.hasMore()) {
         link.poll(after)
       } else {
         link.awaitUpdates(after, 20.seconds.inWholeMilliseconds.toInt())
       }
     }
     if (DemoClient.OK == result) {
-      val page = link.messages.map { ChatMessage(it.id, it.sender, it.time, it.text) }
+      val page = link.messages
       val messages = if (page.isEmpty()) { state.messages } else { state.messages + page }
       publish(state.copy(messages = messages, online = true, status = validation))
     }
@@ -354,10 +427,16 @@ internal class ChatPresenter(private val servers: ServerStore, private val vault
   }
 
   private fun release(logout: Boolean) {
+    preparation?.cancel()
+    preparation = null
+    downloads.toList().forEach { it.result.complete(null) }
+    downloads.clear()
+    pending = null
     val old = client
     val job = work
     work = null
     job?.cancel()
+    old.cancelTransfer()
     old.wake()
     controller.close()
     // Never close a native handle underneath an in-flight blocking call.
