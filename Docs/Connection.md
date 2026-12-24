@@ -5,11 +5,11 @@ Android 和 CLI 都可单独验证 TLS、Hello 和 Ping。双账号演示使用�
 ## 手机和 Windows 互发消息
 
 1. 手机和电脑接入同一局域网。在电脑运行 `launch_server.cmd`，保留服务端窗口。确认显示的 IPv4 是手机能访问的局域网地址。若显示 `127.0.0.1`，按下文的多网卡说明指定地址后重新启动。
-2. 手机首次打开涟音，点「服务器设置」，填写窗口显示的 IPv4 和端口。只将窗口提示的公开 `ca.pem` 传到手机，点「选择 CA 证书」，核对 SHA-256 指纹后点「测试连接」。测试成功后点「返回登录」。
+2. 首次打开涟音，在登录页版本号上 2 秒内连点 6 次，输入[六位调试密码](Android.md#调试入口与会话边界)进入调试页，填写窗口显示的 IPv4 和端口。只将窗口提示的公开 `ca.pem` 传到手机，点「选择 CA 证书」，核对 SHA-256 指纹后点「测试连接」。测试成功后返回登录页。
 3. 选择 Alice，点「获取验证码」，在 75 秒内输入服务端窗口为 Alice 显示的 6 位验证码，点「登录」。在会话列表点 Bob 进入聊天。
-4. 在电脑从同一目录启动 `launch_client.cmd`，选择 Bob，输入 Bob 的验证码。两端均可发送单行文字和 Unicode 表情，每条最多 4096 个 UTF-8 字节。
+4. 在电脑从同一目录启动 `launch_client.cmd`，选择 Bob，输入 Bob 的验证码。Android 可用回车插入换行，点发送按钮提交。CLI 按回车发送一行，收到多行消息时逐行显示发送者。两端均使用 Unicode 文本，每条最多 4096 个 UTF-8 字节。旧版会拒绝含换行的消息，请配套更新服务端与客户端。
 
-Android 导入时会保存公开 CA，测试连接成功后保存地址、端口和设备 UUID。无需安装系统证书。再次连接同一服务端可直接登录。源码根目录和解压目录的脚本分别生成 CA，切换时请在登录页点服务器地址，选用当前服务端的证书并重新测试。已登录时先从侧栏退出。
+Android 导入时会保存公开 CA，测试连接成功后保存地址、端口和设备 UUID。无需安装系统证书。再次连接同一服务端可直接登录。源码根目录和解压目录的脚本分别生成 CA，切换时请在登录页通过版本号进入调试页，选用当前服务端的证书并重新测试。已登录时可在侧栏底部版本号上执行同样的手势，查看和测试当前配置。修改配置前需先退出登录。
 
 Android 各页面共用一条顶部栏。在「会话」页点左上角三横线按钮打开侧栏，选择「应用主题」进入 [主题页](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/theme/ThemeActivity.kt)，也可进入「系统设置」或「开源许可」。点击「退出登录」并确认后才注销本机账号。右上角的搜索按钮按对方名称或 ID 筛选会话。应用重开时先显示会话列表，后台静默恢复。暂时断网会保留会话，服务端重启则会使演示凭证失效。
 
@@ -44,8 +44,8 @@ Android 各页面共用一条顶部栏。在「会话」页点左上角三横线
 
 | 组件 | 入口 | 作用 |
 | --- | --- | --- |
-| Rust 共享库 | [ripple-wire](../Protocol/rust/src/lib.rs) | [Protobuf 绑定入口](../Protocol/rust/build.rs)、1 MiB 帧边界、RPC 类型检查、TLS 配置 |
-| Rust 服务端 | [ripple-server](../Server/README.md) | Tokio 接入、Hello 分派、Ping 应答、资源限制和可选演示服务 |
+| Rust 共享库 | [ripple-wire](../Protocol/rust/src/lib.rs) | [Protobuf 绑定入口](../Protocol/rust/build.rs)、[帧编解码](../Protocol/rust/src/codec.rs)、[异步读写](../Protocol/rust/src/frame.rs)、RPC 类型检查、TLS 配置 |
+| Rust 服务端 | [ripple-server](../Server/README.md) | Tokio 连接管理、RPC 网关、会话、路由、推送及可选演示服务 |
 | Windows CLI | [ripple-cli](../Client_Windows/src/main.rs) | `probe` 检查连接，`demo` 登录并收发文本、接收和保存附件 |
 | Android | [LauncherActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/LauncherActivity.kt) | 演示登录、会话列表、共用资料页、文字、表情、图片、语音和圆形视频私聊、服务器设置、语言和帮助。工作线程经 JNI 调用 C++ 传输层 |
 
@@ -67,7 +67,7 @@ Android 各页面共用一条顶部栏。在「会话」页点左上角三横线
    ```powershell
    .\ripple-cli.exe probe --server 192.168.1.10:7443 --ca .\ca.pem
    ```
-3. Android 设备与电脑处在相同网段。在服务器设置界面填写同一个 IP 和端口，选择 CA，核对指纹后点击测试连接。系统请求局域网权限时予以允许。不依赖 USB 端口转发。
+3. Android 设备与电脑处在相同网段。在登录页版本号上 2 秒内连点 6 次，通过调试密码验证后在调试页填写同一个 IP 和端口，选择 CA，核对指纹后点击测试连接。系统请求局域网权限时予以允许。不依赖 USB 端口转发。
 4. 预期两端都得到成功应答。CLI 应显示版本 1、最大帧长 1048576、心跳 30000 毫秒及本次 Ping 的实际耗时。此时未完成用户登录。
 
 ## 检查点

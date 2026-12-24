@@ -14,4 +14,6 @@
   <string name="chat_send">傳送訊息</string>
   <string name="chat_latest">查看最新訊息</string>
   <string name="chat_sender">%1$s：%2$s</string>
+  <string name="chat_more">更多</string>
+  <string name="chat_group_unavailable">群組訊息暫時無法使用，可點右上角的更多查看群組資料。</string>
 </resources>

@@ -2,13 +2,11 @@ package com.roy.android.ripple.modules.chat
 
 import android.content.Context
 import android.content.res.ColorStateList
-import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.text.InputType
 import android.text.format.DateUtils
 import android.view.Gravity
-import android.view.KeyEvent
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.inputmethod.EditorInfo
@@ -18,17 +16,14 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.widget.AppCompatEditText
 import androidx.appcompat.widget.AppCompatImageButton
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
 import androidx.core.widget.doAfterTextChanged
 import com.google.android.material.color.MaterialColors
 import com.roy.android.ripple.R
-import com.roy.android.ripple.modules.chat.emoji.EmojiPanel
 import com.roy.android.ripple.modules.chat.emoji.EmojiText
 import com.roy.android.ripple.modules.theme.palette
-import com.roy.android.ripple.modules.theme.themeHost
+import com.roy.android.ripple.utils.dp
 
 internal enum class MediaChoice { IMAGE, VOICE, VIDEO }
 
@@ -42,27 +37,25 @@ internal class ChatComposer(
 ) {
   private val colors = context.palette()
   private val ink = colors.text
-  private val size = context.chatDp(48)
-  private val panel = EmojiPanel(context)
+  private val size = context.dp(48)
+  private val mode = RecordModeDrawable(context.dp(24), colors.muted)
   val overlay = RecordOverlay(context)
   val camera = RecordingCamera(context)
   private var state = ChatState(presenter.userId)
-  private val keyboard get() = WindowCompat.getInsetsController(context.themeHost().window, input)
 
-  private fun button(icon: Int, label: Int, accent: Boolean = false) = AppCompatImageButton(context).apply {
-    val tint = if (accent) { colors.onAction } else { colors.muted }
+  private fun button(icon: Int, label: Int) = AppCompatImageButton(context).apply {
     this.setImageResource(icon)
-    this.setColorFilter(tint)
+    this.setColorFilter(colors.muted)
     this.contentDescription = context.getString(label)
-    val circle = GradientDrawable().apply {
-      this.shape = GradientDrawable.OVAL
-      this.setColor(if (accent) { this@ChatComposer.colors.action } else { Color.TRANSPARENT })
+    val tint = ColorStateList.valueOf(MaterialColors.compositeARGBWithAlpha(ink, 42))
+    this.background = RippleDrawable(tint, null, null).apply {
+      this.radius = context.dp(22)
     }
-    this.background = RippleDrawable(ColorStateList.valueOf(MaterialColors.compositeARGBWithAlpha(tint, 48)), circle, null)
     this.setPadding(0, 0, 0, 0)
   }
 
-  private val send: AppCompatImageButton = button(R.drawable.ic_chat_send, R.string.chat_send, true).apply {
+  private val send: AppCompatImageButton = button(R.drawable.ic_chat_send, R.string.chat_send).apply {
+    this.setColorFilter(colors.actionIcon)
     this.setOnClickListener {
       if (record.locked) {
         record.finish(true)
@@ -75,7 +68,7 @@ internal class ChatComposer(
     }
   }
   private val emoji = button(R.drawable.ic_chat_emoji, R.string.emoji_open).apply {
-    this.setOnClickListener { showPanel(!panel.isVisible, panel.isVisible) }
+    this.setOnClickListener { togglePanel() }
   }
   private val attach = button(R.drawable.ic_chat_attach, R.string.media_image).apply {
     this.setOnClickListener {
@@ -103,40 +96,25 @@ internal class ChatComposer(
     this.gravity = Gravity.CENTER_VERTICAL
     this.minimumHeight = size
     this.setTextColor(colors.actionText)
-    this.setPaddingRelative(context.chatDp(8), 0, 0, 0)
+    this.setPaddingRelative(context.dp(8), 0, 0, 0)
   }
   private val input = AppCompatEditText(context).apply {
     this.background = GradientDrawable().apply {
       this.setColor(MaterialColors.layer(this@ChatComposer.colors.surface, ink, 0.06f))
-      this.cornerRadius = context.chatDp(24).toFloat()
+      this.cornerRadius = context.dp(20).toFloat()
     }
     this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Body1)
     this.setHint(R.string.chat_hint)
     this.setTextColor(ink)
     this.setHintTextColor(MaterialColors.compositeARGBWithAlpha(ink, 150))
-    this.setPadding(context.chatDp(16), context.chatDp(10), context.chatDp(16), context.chatDp(10))
+    this.setPadding(context.dp(14), context.dp(7), context.dp(14), context.dp(7))
     this.gravity = Gravity.CENTER_VERTICAL or Gravity.START
-    this.minimumHeight = context.chatDp(48)
-    // Allow visual wrapping while keeping the keyboard's send action for the single-line protocol.
+    this.minimumHeight = 0
+    this.minHeight = context.dp(40)
+    this.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE
     this.setHorizontallyScrolling(false)
-    this.maxLines = 4
-    this.setRawInputType(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
-    this.imeOptions = EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_EXTRACT_UI
-    this.setOnEditorActionListener { _, action, event ->
-      if (EditorInfo.IME_ACTION_SEND == action || KeyEvent.KEYCODE_ENTER == event?.keyCode) {
-        if (send.isEnabled && (null == event || KeyEvent.ACTION_DOWN == event.action && 0 == event.repeatCount)) {
-          send.performClick()
-        }
-        true
-      } else {
-        false
-      }
-    }
-    this.setOnClickListener {
-      if (panel.isVisible) {
-        showPanel(false, true)
-      }
-    }
+    this.maxLines = 5
+    this.imeOptions = EditorInfo.IME_ACTION_NONE or EditorInfo.IME_FLAG_NO_ENTER_ACTION or EditorInfo.IME_FLAG_NO_EXTRACT_UI
     EmojiText.attach(this)
     this.doAfterTextChanged {
       presenter.draft = it.toString()
@@ -144,11 +122,22 @@ internal class ChatComposer(
     }
   }
 
+  private val keyboard = ChatKeyboard(context, input) { show ->
+    emoji.let {
+      it.setImageResource(if (show) { R.drawable.ic_chat_keyboard } else { R.drawable.ic_chat_emoji })
+      it.contentDescription = context.getString(if (show) { R.string.emoji_keyboard } else { R.string.emoji_open })
+    }
+  }
+
   private val bar = LinearLayout(context).apply {
+    this.isBaselineAligned = false
     this.gravity = Gravity.BOTTOM
-    this.setPadding(context.chatDp(4), context.chatDp(8), context.chatDp(8), context.chatDp(8))
+    this.setPadding(context.dp(4), context.dp(2), context.dp(8), context.dp(2))
     this.addView(emoji, size, size)
-    this.addView(input, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+    this.addView(input, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply {
+      this.topMargin = context.dp(4)
+      this.bottomMargin = context.dp(4)
+    })
     this.addView(attach, size, size)
     this.addView(photo, size, size)
     this.addView(label, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
@@ -159,15 +148,10 @@ internal class ChatComposer(
 
   val root = LinearLayout(context).apply {
     this.orientation = LinearLayout.VERTICAL
-    this.elevation = context.chatDp(4).toFloat()
+    this.elevation = context.dp(4).toFloat()
     this.setBackgroundColor(colors.surface)
     this.addView(bar, MATCH_PARENT, WRAP_CONTENT)
-    panel.let {
-      it.isVisible = false
-      it.bind(input)
-    }
-    val height = (context.resources.configuration.screenHeightDp * 0.36f).toInt().coerceIn(144, 320)
-    this.addView(panel, MATCH_PARENT, context.chatDp(height))
+    this.addView(keyboard.space, MATCH_PARENT, 0)
   }
 
   private val record: HoldToRecord = HoldToRecord(
@@ -184,41 +168,30 @@ internal class ChatComposer(
 
   private fun beginRecording() {
     playback.stop()
-    val offset = if (panel.isVisible) { panel.height } else { 0 }
+    val offset = keyboard.space.height
     overlay.translationY = -offset.toFloat()
     camera.root.updateLayoutParams<FrameLayout.LayoutParams> {
-      bottomMargin = offset + context.chatDp(64)
+      bottomMargin = offset + bar.height
     }
   }
 
   private fun canRecord() = presenter.draft.isBlank() && !state.preparing && !state.sending && null == state.attachment
 
-  private fun showPanel(show: Boolean, openKeyboard: Boolean) {
-    input.showSoftInputOnFocus = !show
-    panel.isVisible = show
-    emoji.let {
-      it.setImageResource(if (show) { R.drawable.ic_chat_keyboard } else { R.drawable.ic_chat_emoji })
-      it.contentDescription = context.getString(if (show) { R.string.emoji_keyboard } else { R.string.emoji_open })
-    }
-    if (show || openKeyboard) {
-      input.requestFocus()
+  private fun togglePanel() {
+    if (0 == keyboard.space.height) {
       scroll()
     }
-    if (openKeyboard) {
-      keyboard.show(WindowInsetsCompat.Type.ime())
-    } else {
-      keyboard.hide(WindowInsetsCompat.Type.ime())
-    }
+    keyboard.toggle()
   }
 
-  fun hideKeyboard() = showPanel(false, false)
+  fun hideKeyboard() = keyboard.hide()
 
   fun consumeBack(): Boolean {
     if (record.active || record.tracking) {
       record.cancel()
       return true
     }
-    if (panel.isVisible) {
+    if (keyboard.showing) {
       hideKeyboard()
       return true
     }
@@ -239,12 +212,18 @@ internal class ChatComposer(
     send.let {
       it.isEnabled = enabled
       it.alpha = if (enabled) { 1f } else { 0.38f }
-      val icon = when {
-        !idle        -> R.drawable.ic_chat_send
-        record.video -> R.drawable.ic_chat_video
-        else         -> R.drawable.ic_chat_mic
+      if (idle) {
+        val attached = it.drawable === mode
+        if (!attached) {
+          it.setColorFilter(colors.muted)
+          it.setImageDrawable(mode)
+        }
+        mode.setVideo(record.video, attached && it.isShown)
+      } else if (it.drawable === mode) {
+        mode.jumpToCurrentState()
+        it.setColorFilter(colors.actionIcon)
+        it.setImageResource(R.drawable.ic_chat_send)
       }
-      it.setImageResource(icon)
       val description = when {
         !idle        -> R.string.chat_send
         record.video -> R.string.video_hold
@@ -312,16 +291,22 @@ internal class ChatComposer(
   }
 
   init {
+    input.setOnClickListener { keyboard.showKeyboard() }
     record.bind()
     updateMode()
   }
 
+  fun start() = keyboard.start()
+
   fun stop() {
     record.cancel()
-    hideKeyboard()
+    keyboard.stop()
+    mode.jumpToCurrentState()
   }
 
   fun close() {
     record.close()
+    mode.jumpToCurrentState()
+    EmojiText.release(input)
   }
 }

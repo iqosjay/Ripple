@@ -2,6 +2,7 @@ package com.roy.android.ripple.modules.chat
 
 import android.text.InputFilter
 import android.text.InputType
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -9,6 +10,7 @@ import android.view.inputmethod.EditorInfo
 import android.widget.LinearLayout
 import android.widget.RadioGroup
 import android.widget.ScrollView
+import android.widget.Space
 import android.widget.TextView
 import androidx.core.view.isVisible
 import com.google.android.material.button.MaterialButton
@@ -17,17 +19,21 @@ import com.google.android.material.radiobutton.MaterialRadioButton
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import com.roy.android.ripple.R
+import com.roy.android.ripple.RippleRoutes
 import com.roy.android.ripple.base.BaseActivity
-import com.roy.android.ripple.modules.connection.ConnectionActivity
+import com.roy.android.ripple.modules.debug.DebugActivity
+import com.roy.android.ripple.modules.debug.DebugVersion
 import com.roy.android.ripple.modules.settings.SettingsActivity
 import com.roy.android.ripple.modules.theme.palette
+import com.roy.android.ripple.utils.dp
 
-internal class LoginActivity(presenter: ChatPresenter, private val serverPage: () -> ConnectionActivity) :
-  BaseActivity<ChatPresenter>("login", presenter, R.string.app_name), ChatPresenter.LoginView {
+internal class LoginActivity(presenter: ChatPresenter, private val requestDebug: () -> Unit) :
+  BaseActivity<ChatPresenter>(RippleRoutes.LOGIN, presenter, R.string.app_name), ChatPresenter.LoginView {
   private lateinit var accounts: RadioGroup
   private lateinit var alice: MaterialRadioButton
   private lateinit var bob: MaterialRadioButton
-  private lateinit var server: MaterialButton
+  private lateinit var server: TextView
+  private lateinit var version: DebugVersion
   private lateinit var hint: TextView
   private lateinit var field: TextInputLayout
   private lateinit var code: TextInputEditText
@@ -42,9 +48,9 @@ internal class LoginActivity(presenter: ChatPresenter, private val serverPage: (
     }
   }
 
-  private fun configureServer() {
+  fun openDebug(activity: DebugActivity) {
     presenter.resetChallenge()
-    presentActivity(serverPage())
+    presentActivity(activity)
   }
 
   private fun confirm() {
@@ -58,14 +64,14 @@ internal class LoginActivity(presenter: ChatPresenter, private val serverPage: (
 
   override fun createBody(): View {
     val colors = context.palette()
-    val padding = context.chatDp(24)
+    val padding = context.dp(24)
     val content = LinearLayout(context).apply {
       this.orientation = LinearLayout.VERTICAL
       this.setPadding(padding, padding, padding, padding)
     }
     fun row(view: View, gap: Int) {
       content.addView(view, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
-        this.topMargin = context.chatDp(gap)
+        this.topMargin = context.dp(gap)
       })
     }
 
@@ -82,7 +88,7 @@ internal class LoginActivity(presenter: ChatPresenter, private val serverPage: (
     accounts = RadioGroup(context).apply { this.orientation = RadioGroup.HORIZONTAL }
     fun choice(id: Int) = MaterialRadioButton(context).apply {
       this.id = View.generateViewId()
-      this.minHeight = context.chatDp(48)
+      this.minHeight = context.dp(48)
       this.setText(demoName(id))
       accounts.addView(this, RadioGroup.LayoutParams(0, WRAP_CONTENT, 1f))
     }
@@ -90,9 +96,9 @@ internal class LoginActivity(presenter: ChatPresenter, private val serverPage: (
     bob = choice(1002)
     accounts.setOnCheckedChangeListener { _, id -> presenter.select(if (alice.id == id) { 1001 } else { 1002 }) }
     row(accounts, 12)
-    server = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-      this.isAllCaps = false
-      this.setOnClickListener { configureServer() }
+    server = TextView(context).apply {
+      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Body2)
+      this.setTextColor(colors.muted)
     }
     row(server, 12)
     hint = TextView(context).apply {
@@ -139,36 +145,43 @@ internal class LoginActivity(presenter: ChatPresenter, private val serverPage: (
       this.setTextColor(colors.muted)
     }
     row(status, 8)
-    return ScrollView(context).apply { this.addView(content, MATCH_PARENT, WRAP_CONTENT) }
+    version = DebugVersion(context, requestDebug)
+    content.let {
+      it.addView(Space(context), LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+      it.addView(version.label, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
+        this.gravity = Gravity.END
+      })
+    }
+    return ScrollView(context).apply {
+      this.isFillViewport = true
+      this.addView(content, MATCH_PARENT, WRAP_CONTENT)
+    }
   }
 
   override fun onStart() = presenter.attachLogin(this)
-  override fun onStop() = presenter.detachLogin()
+  override fun onStop() {
+    version.reset()
+    presenter.detachLogin()
+  }
 
   override fun render(state: LoginState) {
     accounts.check(if (1001 == state.selected) { alice.id } else { bob.id })
     actionbar.actionEnabled = !state.busy
-    listOf(server, alice, bob, submit, resend, code).forEach { it.isEnabled = !state.busy }
-    server.let {
-      it.isVisible = null != state.server
-      it.text = context.getString(R.string.login_endpoint, state.server.orEmpty())
-    }
+    listOf(version.label, alice, bob, resend, code).forEach { it.isEnabled = !state.busy }
+    server.text = state.server?.let { context.getString(R.string.login_endpoint, it) } ?: context.getString(R.string.login_setup)
     hint.isVisible = state.challenge
     field.isVisible = state.challenge
     if (!state.challenge) {
       code.text?.clear()
     }
     submit.let {
-      it.setText(when {
-        null == state.server -> R.string.server_title
-        state.challenge      -> R.string.login_confirm
-        else                 -> R.string.login_request
-      })
+      it.isEnabled = !state.busy && null != state.server
+      it.setText(if (state.challenge) { R.string.login_confirm } else { R.string.login_request })
       it.setOnClickListener {
-        when {
-          null == state.server -> configureServer()
-          state.challenge      -> confirm()
-          else                 -> presenter.requestCode()
+        if (state.challenge) {
+          confirm()
+        } else {
+          presenter.requestCode()
         }
       }
     }

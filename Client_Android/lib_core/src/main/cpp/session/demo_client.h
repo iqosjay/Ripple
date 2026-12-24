@@ -11,8 +11,7 @@ namespace ripple {
 
 class demo_client {
  public:
-  static constexpr int kLimitTextBytes = 4096;  // Enforce the same UTF-8 byte limit as the demo server.
-  static constexpr int kSizeTokenBytes = 32;    // Reject truncated credentials before replacing local tokens.
+  static constexpr int kSizeTokenBytes = 32;  // Reject truncated credentials before replacing local tokens.
 
   demo_client();
   ~demo_client();
@@ -38,7 +37,7 @@ class demo_client {
   rpc_result logout();
   int id_user() const;
   std::string_view token(bool refresh) const;
-  const v1::GetUpdatesResponse& page() const;
+  const v1::GetUpdatesResponse& batch() const;
 
  private:
   rpc_result accept(const v1::Session& session, int id_user_expected);
@@ -51,7 +50,7 @@ class demo_client {
   int id_user_ = 0;              // Publish only after checking the complete response.
   std::string token_access_;     // Resume confirms the account without issuing credentials.
   std::string token_refresh_;    // Replace both tokens together.
-  v1::GetUpdatesResponse page_;  // Retain only one validated page for the Java caller.
+  v1::GetUpdatesResponse batch_; // Retain only one validated batch for the Java caller.
 };
 
 }

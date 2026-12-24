@@ -1,0 +1,43 @@
+package com.roy.android.ripple
+
+// These strings also identify activities in saved instance state. Keep their values stable.
+internal object RippleRoutes {
+  const val STATE_KEY = "routes"                // Bundle key for the ordered activity stack.
+  const val LOGIN = "login"                     // Root for a signed-out account.
+  const val DIALOGS = "dialogs"                 // Root for a signed-in account.
+  const val CHAT = "chat"                       // Current private conversation.
+  const val DEBUG = "debug"                     // Server settings after local verification.
+  const val SETTINGS = "settings"               // Language and help entry points.
+  const val LANGUAGE = "language"               // App language selection.
+  const val HELP = "help"                       // Help topics and answers.
+  const val ABOUT = "about"                     // App version, project links and contact information.
+  const val LICENSES = "licenses"               // Third-party notices and licenses.
+  const val THEME = "theme"                     // Theme selection and appearance options.
+  const val THEME_EDITOR = "theme_editor"       // Create or edit a color scheme.
+
+  private const val PROFILE = "profile/"        // Suffix identifies the user whose profile is open.
+  private const val GROUP_CHAT = "chat/group/"  // Suffix identifies the active group conversation.
+  private const val GROUP_DETAILS = "group/"    // Suffix must match the group ID in the parent chat.
+
+  fun profile(userId: Int) = build(PROFILE, userId)
+  fun groupChat(groupId: Int) = build(GROUP_CHAT, groupId)
+  fun groupDetails(groupId: Int) = build(GROUP_DETAILS, groupId)
+
+  fun profileId(route: String) = parse(PROFILE, route)
+  fun groupChatId(route: String) = parse(GROUP_CHAT, route)
+  fun groupDetailsId(route: String) = parse(GROUP_DETAILS, route)
+
+  private fun build(prefix: String, id: Int): String {
+    require(0 < id)
+    return "$prefix$id"
+  }
+
+  private fun parse(prefix: String, route: String): Int? {
+    if (!route.startsWith(prefix)) {
+      return null
+    }
+    val id = route.substring(prefix.length).toIntOrNull() ?: return null
+    // Accept only the canonical decimal representation emitted by build().
+    return id.takeIf { 0 < it && route == "$prefix$it" }
+  }
+}

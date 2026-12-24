@@ -44,6 +44,8 @@ import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import com.roy.android.ripple.R
+import com.roy.android.ripple.utils.dpf
+import com.roy.android.ripple.utils.dpi
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
@@ -118,7 +120,7 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
   constructor(context: Context, attrs: AttributeSet?) : this(context, attrs, 0)
   constructor(context: Context) : this(context, null)
 
-  private var page: ActionbarState? = null
+  private var activityState: ActionbarState? = null
   val avatar = AvatarView(context).apply { this.visibility = INVISIBLE }
   private val arrow = MenuDrawable()
   private val navigation = button().apply {
@@ -187,11 +189,11 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
   private var closeText = ""
   private var touch: Point? = null
   private var revealOffset: Point? = null
-  private val keepsNavigation get() = null != page?.searchBackDescription
+  private val keepsNavigation get() = null != activityState?.searchBackDescription
   private val navigationIcon get() = if (searchOpen && keepsNavigation) {
     MenuDrawable.Icon.BACK
   } else {
-    page?.navigation?.icon ?: MenuDrawable.Icon.BACK
+    activityState?.navigation?.icon ?: MenuDrawable.Icon.BACK
   }
   private var reveal: Animator? = null
   private var preparingReveal: OneShotPreDrawListener? = null
@@ -210,7 +212,7 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
   private var onAccent = Color.BLACK
   private var searchTint = Color.TRANSPARENT
   private var searchInk: Int? = null
-  private val animated get() = page?.animated ?: false
+  private val animated get() = activityState?.animated ?: false
   private var searchOpen = false
   private var pendingKeyboard = false
   private val showKeyboard = Runnable {
@@ -241,7 +243,7 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
     query.let { field ->
       field.doAfterTextChanged {
         clearButton.contentDescription = if (it.isNullOrEmpty()) { closeText } else { clearText }
-        page?.let { owner ->
+        activityState?.let { owner ->
           owner.searchText = it.toString()
           owner.onSearchChanged(owner.searchText)
         }
@@ -257,7 +259,7 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
     }
   }
 
-  // A click on one page must not debounce the same physical button on the next page.
+  // A click on one activity must not debounce the same physical button on the next activity.
   private fun View.setClickAction(action: () -> Unit) {
     var previous = -200L
     setOnClickListener {
@@ -275,7 +277,7 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
         if (searchOpen && keepsNavigation) {
           closeSearch()
         } else if (!searchTransitionActive && !searchOpen) {
-          page?.navigation?.click?.invoke()
+          activityState?.navigation?.click?.invoke()
         }
       }
     }
@@ -294,7 +296,7 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
   }
 
   private fun performAction() {
-    val owner = page ?: return
+    val owner = activityState ?: return
     val action = owner.action ?: return
     if (!interactive || !owner.actionEnabled) {
       return
@@ -309,7 +311,7 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
   }
 
   private fun updateNavigation(animate: Boolean, revealing: Boolean = searchTransitionActive) {
-    val owner = page ?: return
+    val owner = activityState ?: return
     val nav = owner.navigation
     navigation.let {
       it.id = if (MenuDrawable.Icon.MENU == nav?.icon) { owner.menuButtonId } else { View.NO_ID }
@@ -326,7 +328,7 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
   }
 
   private fun update() {
-    val owner = page ?: return
+    val owner = activityState ?: return
     val action = owner.action
     updateNavigation(interactive && owner.animated)
     trailing.let {
@@ -337,7 +339,7 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
       if (null != longClick) {
         TooltipCompat.setTooltipText(it, null)
         it.setOnLongClickListener { anchor ->
-          if (interactive && owner.actionEnabled && page === owner && action === owner.action) {
+          if (interactive && owner.actionEnabled && activityState === owner && action === owner.action) {
             longClick(anchor)
           }
           true
@@ -378,11 +380,11 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
         it.setSelection(it.length())
       }
     }
-    page = owner
+    activityState = owner
     owner.let {
       it.avatar?.let { user ->
         avatar.bind(user.id, user.nickname) {
-          if (interactive && page === owner && user === owner.avatar) {
+          if (interactive && activityState === owner && user === owner.avatar) {
             user.openProfile()
           }
         }
@@ -415,11 +417,11 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
       it.isLongClickable = false
       it.setImageDrawable(null)
     }
-    page?.let {
+    activityState?.let {
       it.changed = null
       it.back = null
     }
-    page = null
+    activityState = null
   }
 
   fun suspendInput() {
@@ -435,7 +437,7 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
   }
 
   fun resumeInput() {
-    val owner = page ?: return
+    val owner = activityState ?: return
     interactive = true
     importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_AUTO
     if (owner.requestKeyboard && searchOpen) {
@@ -446,7 +448,7 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
 
   fun show(owner: ActionbarState) {
     clearTransition()
-    if (page !== owner) {
+    if (activityState !== owner) {
       bind(owner)
     }
     arrow.setIcon(navigationIcon, false)
@@ -585,7 +587,7 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
       return true
     }
     touch = null
-    if (MotionEvent.ACTION_UP == event.actionMasked && !searchOpen && null != page?.search && trailing.isShown) {
+    if (MotionEvent.ACTION_UP == event.actionMasked && !searchOpen && null != activityState?.search && trailing.isShown) {
       val bounds = searchButtonBounds()
       val x = event.x.roundToInt()
       val y = event.y.roundToInt()
@@ -653,7 +655,7 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
     val cancelledBeforeDraw = null != preparingReveal
     stopAnimation()
     searchOpen = open
-    page?.searchOpen = open
+    activityState?.searchOpen = open
     clearButton.visibility = View.INVISIBLE
     query.isEnabled = false
     if (!open) {
@@ -675,7 +677,7 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
       IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
     }
     if (open) {
-      page?.onSearchMode?.invoke(true)
+      activityState?.onSearchMode?.invoke(true)
     }
     val motion = animated && isAttachedToWindow &&
       (Build.VERSION_CODES.O > Build.VERSION.SDK_INT || ValueAnimator.areAnimatorsEnabled())
@@ -748,7 +750,7 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
 
   private fun finishTransition(focus: Boolean, notifyClose: Boolean = true) {
     navigation.let {
-      it.isVisible = null != page?.navigation && (keepsNavigation || !searchOpen)
+      it.isVisible = null != activityState?.navigation && (keepsNavigation || !searchOpen)
       it.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_AUTO
     }
     // Keep the underlying button measured for the reverse reveal, even after rotation.
@@ -767,7 +769,7 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
       if (!query.text.isNullOrEmpty()) {
         query.text?.clear()
       }
-      page?.onSearchMode?.invoke(false)
+      activityState?.onSearchMode?.invoke(false)
     } else if (focus) {
       focusSearch()
     }
@@ -792,7 +794,7 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
   private fun settleSearch() {
     val revealing = searchTransitionActive
     if (revealing || null != searchFade) {
-      // A pause may keep the same page alive, including its Back callback and drawer lock.
+      // A pause may keep the same activity alive, including its Back callback and drawer lock.
       stopAnimation()
       resetSearchColor()
       if (revealing) {

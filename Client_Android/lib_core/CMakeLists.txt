@@ -24,9 +24,13 @@ foreach(input IN ITEMS "${absl_dir}/CMakeLists.txt" "${protobuf_dir}/third_party
   endif()
 endforeach()
 
-# Cross-compile the runtime and all its transitive C++ dependencies for the same ABI.
+# Use the same runtime sources for the host codec test and each Android ABI.
 set(ABSL_PROPAGATE_CXX_STD ON CACHE BOOL "" FORCE)
 add_subdirectory("${absl_dir}" absl EXCLUDE_FROM_ALL)
+if(MSVC)
+  # Match the dynamic C runtime used by the host executable and Abseil.
+  set(protobuf_MSVC_STATIC_RUNTIME OFF CACHE BOOL "" FORCE)
+endif()
 set(protobuf_BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 set(protobuf_BUILD_PROTOC_BINARIES OFF CACHE BOOL "" FORCE)
 set(protobuf_BUILD_LIBUPB OFF CACHE BOOL "" FORCE)
@@ -40,7 +44,11 @@ add_subdirectory("${protobuf_dir}" protobuf EXCLUDE_FROM_ALL)
 get_filename_component(protocol_dir "${CMAKE_CURRENT_SOURCE_DIR}/../../Protocol" ABSOLUTE)
 set(cpp_dir "${CMAKE_CURRENT_SOURCE_DIR}/src/main/cpp")
 set(pb_dir "${cpp_dir}/pb")
-set(staging_dir "${CMAKE_CURRENT_SOURCE_DIR}/build/protobuf/${CMAKE_BUILD_TYPE}/${ANDROID_ABI}")
+if(ANDROID)
+  set(staging_dir "${CMAKE_CURRENT_SOURCE_DIR}/build/protobuf/${CMAKE_BUILD_TYPE}/${ANDROID_ABI}")
+else()
+  set(staging_dir "${CMAKE_CURRENT_BINARY_DIR}/protobuf-staging")
+endif()
 set(collect_pb "${CMAKE_CURRENT_SOURCE_DIR}/cmake/collect_pb.cmake")
 file(GLOB schemas CONFIGURE_DEPENDS "${protocol_dir}/ripple/v1/*.proto")
 set(pb_files)
@@ -60,14 +68,45 @@ add_custom_command(
 )
 source_group("pb" FILES ${pb_files})
 
+if(NOT ANDROID)
+  # Exercise the production framing code without a JVM, network connection or device.
+  enable_testing()
+  add_executable(ripple_codec_test src/test/cpp/codec_test.cpp src/main/cpp/transport/codec.cpp ${pb_files})
+  target_include_directories(ripple_codec_test PRIVATE "${cpp_dir}")
+  target_link_libraries(ripple_codec_test PRIVATE protobuf::libprotobuf)
+  if(MSVC)
+    target_compile_options(ripple_codec_test PRIVATE /utf-8 /bigobj)
+  endif()
+  add_test(NAME ripple_codec COMMAND ripple_codec_test)
+
+  add_executable(ripple_message_text_test src/test/cpp/message_text_test.cpp src/main/cpp/session/message_text.cpp)
+  target_include_directories(ripple_message_text_test PRIVATE "${cpp_dir}")
+  target_link_libraries(ripple_message_text_test PRIVATE utf8_validity)
+  add_test(NAME ripple_message_text COMMAND ripple_message_text_test)
+
+  # Only the path may enter the CMake cache. The test reads the fixture at runtime.
+  set(RIPPLE_TEST_DEBUG_PASSWORD_FILE "" CACHE FILEPATH "Private input file for the optional host password test")
+  if(RIPPLE_TEST_DEBUG_PASSWORD_FILE)
+    find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
+    add_executable(ripple_debug_password_test src/test/cpp/debug_password_test.cpp src/main/cpp/debug_password.cpp)
+    target_include_directories(ripple_debug_password_test PRIVATE "${cpp_dir}")
+    target_link_libraries(ripple_debug_password_test PRIVATE OpenSSL::Crypto)
+    add_test(NAME ripple_debug_password COMMAND ripple_debug_password_test "${RIPPLE_TEST_DEBUG_PASSWORD_FILE}")
+  endif()
+  return()
+endif()
+
 add_library(ripple SHARED
+  src/main/cpp/debug_password.cpp
   src/main/cpp/jni_ripple_core.cpp
   src/main/cpp/session/demo_client.cpp
   src/main/cpp/session/jni_demo_client.cpp
   src/main/cpp/session/jni_session_controller.cpp
   src/main/cpp/session/media_transfer.cpp
+  src/main/cpp/session/message_text.cpp
   src/main/cpp/session/session_controller.cpp
   src/main/cpp/transport/channel.cpp
+  src/main/cpp/transport/codec.cpp
   src/main/cpp/transport/connection.cpp
   src/main/cpp/transport/event_looper.cpp
   src/main/cpp/transport/probe.cpp

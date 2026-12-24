@@ -6,6 +6,8 @@
 #include <openssl/crypto.h>
 #include <openssl/rand.h>
 
+#include "message_text.h"
+
 namespace ripple {
 namespace {
 
@@ -13,7 +15,7 @@ namespace {
 constexpr int kIdAlice = 1001;
 constexpr int kIdBob = 1002;
 constexpr auto kIdChat = (static_cast<std::int64_t>(kIdBob) << 32) | kIdAlice;
-constexpr int kSizePage = 64;
+constexpr int kSizeBatch = 64;
 
 constexpr const char* email(int id) {
   switch (id) {
@@ -42,27 +44,12 @@ bool new_id(std::string* id) {
   return true;
 }
 
-bool valid_text(std::string_view text) {
-  if (text.empty() || demo_client::kLimitTextBytes < text.size()) {
-    return false;
-  }
-  // The demo accepts a single line. Protobuf already checks UTF-8 on decode.
-  bool prefix = false;
-  for (const unsigned char byte : text) {
-    if (0x20 > byte || 0x7f == byte || (prefix && 0x80 <= byte && 0x9f >= byte)) {
-      return false;
-    }
-    prefix = 0xc2 == byte;
-  }
-  return std::string_view::npos != text.find_first_not_of(' ');
-}
-
-bool valid_page(const v1::GetUpdatesResponse& page, std::int64_t after) {
-  if (kSizePage < page.events_size() || (page.has_more() && 0 == page.events_size())) {
+bool valid_batch(const v1::GetUpdatesResponse& batch, std::int64_t after) {
+  if (kSizeBatch < batch.events_size() || (batch.has_more() && 0 == batch.events_size())) {
     return false;
   }
   auto cursor = after;
-  for (const auto& event : page.events()) {
+  for (const auto& event : batch.events()) {
     const auto& message = event.message();
     // The disposable demo has one chat and only message events. This is not a general sync cursor.
     if (std::numeric_limits<std::int64_t>::max() == cursor || cursor + 1 != event.sync_seq() || event.sync_seq() != message.key().message_id() ||
@@ -72,7 +59,7 @@ bool valid_page(const v1::GetUpdatesResponse& page, std::int64_t after) {
     }
     const auto& body = message.body();
     if (body.has_text()) {
-      if (!valid_text(body.text().text()) || 0 != body.text().mentions_size()) {
+      if (!message_text::valid(body.text().text()) || 0 != body.text().mentions_size()) {
         return false;
       }
     } else if (!media_transfer::valid(body)) {
@@ -80,7 +67,7 @@ bool valid_page(const v1::GetUpdatesResponse& page, std::int64_t after) {
     }
     ++cursor;
   }
-  return page.has_more() ? cursor < page.through_seq() : cursor == page.through_seq();
+  return batch.has_more() ? cursor < batch.through_seq() : cursor == batch.through_seq();
 }
 
 void clear_token(std::string& token) {
@@ -196,7 +183,7 @@ rpc_result demo_client::refresh(std::string_view token_refresh, std::string_view
 }
 
 rpc_result demo_client::send(std::string_view id_message, std::string_view text) {
-  if (0 == id_user_ || !valid_uuid(id_message) || !valid_text(text)) {
+  if (0 == id_user_ || !valid_uuid(id_message) || !message_text::valid(text)) {
     return rpc_result::kInvalid;
   }
   v1::MessageBody body;
@@ -256,28 +243,28 @@ void demo_client::cancel_transfer() {
 }
 
 rpc_result demo_client::poll(std::int64_t after) {
-  page_.Clear();
+  batch_.Clear();
   if (0 > after || 0 == id_user_) {
     return rpc_result::kInvalid;
   }
   v1::Request request;
   auto* input = request.mutable_get_updates();
   input->set_after_seq(after);
-  input->set_limit(kSizePage);
+  input->set_limit(kSizeBatch);
   v1::Response response;
   const auto result = rpc_.call(request, response);
   if (rpc_result::kOk != result) {
     return result;
   }
-  if (!valid_page(response.get_updates(), after)) {
+  if (!valid_batch(response.get_updates(), after)) {
     return rpc_result::kProtocol;
   }
-  page_.Swap(response.mutable_get_updates());
+  batch_.Swap(response.mutable_get_updates());
   return rpc_result::kOk;
 }
 
 rpc_result demo_client::await_updates(std::int64_t after, int timeout_ms) {
-  page_.Clear();
+  batch_.Clear();
   if (0 > after || 0 > timeout_ms || 0 == id_user_) {
     return rpc_result::kInvalid;
   }
@@ -291,10 +278,10 @@ rpc_result demo_client::await_updates(std::int64_t after, int timeout_ms) {
     return poll(after);
   }
   if (event.has_message()) {
-    page_.set_through_seq(event.sync_seq());
-    page_.add_events()->Swap(&event);
-    if (!valid_page(page_, after)) {
-      page_.Clear();
+    batch_.set_through_seq(event.sync_seq());
+    batch_.add_events()->Swap(&event);
+    if (!valid_batch(batch_, after)) {
+      batch_.Clear();
       return rpc_result::kProtocol;
     }
   }
@@ -320,8 +307,8 @@ std::string_view demo_client::token(bool refresh) const {
   return refresh ? token_refresh_ : token_access_;
 }
 
-const v1::GetUpdatesResponse& demo_client::page() const {
-  return page_;
+const v1::GetUpdatesResponse& demo_client::batch() const {
+  return batch_;
 }
 
 }

@@ -18,6 +18,9 @@ internal data class ServerSettings(val ip: String = "", val port: String = "7443
 internal class Endpoint(val ip: String, val port: Int, val ca: ByteArray, val device: ByteArray)
 
 internal class ServerStore(private val context: Context) {
+  data class Certificate(val pem: String, val fingerprint: String)
+  class Probe(val status: Int, val endpoint: Endpoint)
+
   private companion object {
     const val MAX_CERTIFICATE_SIZE = 64 * 1024
     const val BEGIN = "-----BEGIN CERTIFICATE-----"
@@ -52,7 +55,7 @@ internal class ServerStore(private val context: Context) {
     return MessageDigest.getInstance("SHA-256").digest(der).joinToString(":") { String.format(Locale.ROOT, "%02X", it) }
   }
 
-  fun importCA(uri: Uri): String {
+  fun readCA(uri: Uri): Certificate {
     require(ContentResolver.SCHEME_CONTENT == uri.scheme)
     val bytes = ByteArrayOutputStream()
     requireNotNull(context.contentResolver.openInputStream(uri)).use { input ->
@@ -67,9 +70,11 @@ internal class ServerStore(private val context: Context) {
       }
     }
     val pem = bytes.toString(Charsets.US_ASCII.name()).trim()
-    val digest = fingerprint(pem)
-    check(preferences.edit().putString(PREF_CA, pem).commit())
-    return digest
+    return Certificate(pem, fingerprint(pem))
+  }
+
+  fun saveCA(certificate: Certificate) {
+    check(preferences.edit().putString(PREF_CA, certificate.pem).commit())
   }
 
   fun removeCA() {
@@ -84,21 +89,23 @@ internal class ServerStore(private val context: Context) {
     Endpoint(ip, port, pem.toByteArray(Charsets.US_ASCII), Base64.decode(device, Base64.NO_WRAP))
   }
 
-  fun probe(ip: String, port: Int): Int {
+  fun probe(ip: String, port: Int): Probe {
     val pem = checkNotNull(preferences.getString(PREF_CA, null))
     val device = preferences.getString(PREF_DEVICE, null)?.let { Base64.decode(it, Base64.NO_WRAP) } ?: UUID.randomUUID().let {
       ByteBuffer.allocate(16).putLong(it.mostSignificantBits).putLong(it.leastSignificantBits).array()
     }
     check(16 == device.size)
-    val result = RippleCore.probe(ip, port, pem.toByteArray(Charsets.US_ASCII), device)
-    if (RippleCore.OK != result) {
-      return result
-    }
+    val endpoint = Endpoint(ip, port, pem.toByteArray(Charsets.US_ASCII), device)
+    return Probe(RippleCore.probe(ip, port, endpoint.ca, device), endpoint)
+  }
+
+  fun save(probe: Probe) {
+    check(RippleCore.OK == probe.status)
+    val endpoint = probe.endpoint
     check(preferences.edit()
-      .putString(PREF_DEVICE, Base64.encodeToString(device, Base64.NO_WRAP))
-      .putString(PREF_IP, ip)
-      .putString(PREF_PORT, port.toString())
+      .putString(PREF_DEVICE, Base64.encodeToString(endpoint.device, Base64.NO_WRAP))
+      .putString(PREF_IP, endpoint.ip)
+      .putString(PREF_PORT, endpoint.port.toString())
       .commit())
-    return result
   }
 }

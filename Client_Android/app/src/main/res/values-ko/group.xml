@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="group_details">그룹 정보</string>
+  <string name="group_id">그룹 ID %1$s</string>
+  <string name="group_policy_open">그룹 ID %1$s · 누구나 가입 가능</string>
+  <string name="group_policy_approval">그룹 ID %1$s · 가입 승인 필요</string>
+  <string name="group_mute">알림 끄기</string>
+  <string name="group_mute_hint">내 알림만 꺼집니다. 읽지 않은 메시지 수는 계속 표시됩니다.</string>
+  <string name="group_muted">알림 꺼짐</string>
+  <string name="group_unmuted">알림 켜짐</string>
+  <string name="group_members">멤버 (%1$d)</string>
+  <string name="group_owner">그룹장</string>
+  <string name="group_member">멤버</string>
+  <string name="group_member_unknown">역할 미확인</string>
+  <string name="group_self">%1$s · 나</string>
+  <string name="group_requests">가입 요청 (%1$d)</string>
+  <string name="group_review">가입 요청 검토</string>
+  <string name="group_review_confirm">%1$s 님(ID %2$s)의 그룹 가입을 승인할까요?</string>
+  <string name="group_accept">승인</string>
+  <string name="group_decline">거절</string>
+  <string name="group_leave">그룹 나가기</string>
+  <string name="group_leave_confirm">‘%1$s’ 그룹을 나갈까요? 이 그룹의 새 메시지를 더 이상 받지 않습니다.</string>
+  <string name="group_dissolve">그룹 해산</string>
+  <string name="group_dissolve_confirm">‘%1$s’ 그룹을 해산할까요? 모든 멤버가 이 그룹에 더 이상 메시지를 보낼 수 없습니다. 이 작업은 취소할 수 없습니다.</string>
+  <string name="group_loading">그룹 정보를 불러오는 중…</string>
+  <string name="group_unavailable">그룹 정보를 이용할 수 없습니다.</string>
+  <string name="group_load_failed">그룹 정보를 불러오지 못했습니다.</string>
+  <string name="group_retry">눌러서 다시 시도</string>
+  <string name="group_no_access">그룹 멤버 자격을 확인할 수 없습니다.</string>
+  <string name="group_dissolved">해산된 그룹입니다.</string>
+  <string name="group_action_failed">변경 결과를 확인할 수 없습니다. 그룹 정보를 확인하고 다시 시도해 주세요.</string>
+</resources>

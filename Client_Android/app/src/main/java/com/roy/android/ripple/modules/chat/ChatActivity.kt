@@ -20,8 +20,10 @@ import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.color.MaterialColors
 import com.roy.android.ripple.R
 import com.roy.android.ripple.base.BaseActivity
+import com.roy.android.ripple.modules.group.GroupDetailActivity
 import com.roy.android.ripple.modules.profile.ProfileActivity
 import com.roy.android.ripple.modules.theme.palette
+import com.roy.android.ripple.utils.dp
 import com.roy.android.ripple.widgets.ActionbarState
 import com.roy.android.ripple.widgets.MenuDrawable
 import kotlinx.coroutines.Dispatchers
@@ -33,11 +35,8 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal class ChatActivity(presenter: ChatPresenter, private val choose: (MediaChoice) -> Unit) :
-  BaseActivity<ChatPresenter>(ROUTE, presenter, R.string.chat_dialogs), ChatPresenter.View {
-  companion object {
-    const val ROUTE = "chat"
-  }
+internal class ChatActivity(presenter: ChatPresenter, private val target: ChatTarget, private val choose: (MediaChoice) -> Unit) :
+  BaseActivity<ChatPresenter>(target.route, presenter, R.string.chat_dialogs), ChatPresenter.View {
 
   private lateinit var notice: ChatNotice
   private lateinit var messages: ChatMessageAdapter
@@ -59,17 +58,45 @@ internal class ChatActivity(presenter: ChatPresenter, private val choose: (Media
         finish()
       }
     }
-    val peer = demoPeer(presenter.userId)
-    val name = context.getString(demoName(peer))
     actionbar.let {
-      it.title = name
-      it.avatar = ActionbarState.Avatar(peer, name) {
-        presentActivity(ProfileActivity(peer))
-      }
+      it.title = target.name
+      it.avatar = ActionbarState.Avatar(target.id, target.name, ::openDetails)
+      it.action(R.id.bar_action, R.drawable.ic_theme_more, context.getString(R.string.chat_more), ::openDetails)
+    }
+  }
+
+  private fun openDetails() {
+    val details = when (target) {
+      is ChatTarget.Private -> ProfileActivity(target.id)
+      is ChatTarget.Group   -> groupDetails(target.id) ?: return
+    }
+    presentActivity(details)
+  }
+
+  fun groupDetails(id: Int): GroupDetailActivity? {
+    val group = target as? ChatTarget.Group ?: return null
+    if (id != group.id) {
+      return null
+    }
+    return GroupDetailActivity(group.id, group.name, group.repository, ::groupExited)
+  }
+
+  private fun groupExited(id: Int) {
+    if (target is ChatTarget.Group && target.id == id) {
+      presenter.selectedGroup = null
+      finish()
     }
   }
 
   override fun createBody(): View {
+    // The current transport carries a single private conversation. Never bind it to a group.
+    if (target is ChatTarget.Group) {
+      return TextView(context).apply {
+        this.gravity = Gravity.CENTER
+        this.setTextColor(context.palette().muted)
+        this.setText(R.string.chat_group_unavailable)
+      }
+    }
     notice = ChatNotice(context, presenter::retry)
     playback = ChatPlayback(context)
     videos = RoundVideoPlayer(context)
@@ -123,14 +150,14 @@ internal class ChatActivity(presenter: ChatPresenter, private val choose: (Media
     val ink = colors.text
     latest = circleButton(R.drawable.ic_chat_latest, R.string.chat_latest, colors.surface, ink).apply {
       this.isVisible = false
-      this.elevation = context.chatDp(4).toFloat()
+      this.elevation = context.dp(4).toFloat()
       this.setOnClickListener { scrollToLatest() }
     }
     empty = TextView(context).apply {
       this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Body1)
       this.setTextColor(MaterialColors.compositeARGBWithAlpha(ink, 175))
       this.gravity = Gravity.CENTER
-      this.setPadding(context.chatDp(24), 0, context.chatDp(24), 0)
+      this.setPadding(context.dp(24), 0, context.dp(24), 0)
     }
     list = RecyclerView(context).apply {
       this.layoutManager = LinearLayoutManager(context).apply {
@@ -139,7 +166,7 @@ internal class ChatActivity(presenter: ChatPresenter, private val choose: (Media
       this.adapter = messages
       this.itemAnimator = null
       this.clipToPadding = false
-      this.setPadding(0, context.chatDp(8), 0, context.chatDp(8))
+      this.setPadding(0, context.dp(8), 0, context.dp(8))
       this.addOnScrollListener(object : RecyclerView.OnScrollListener() {
         override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
           latest.isVisible = recyclerView.canScrollVertically(1)
@@ -150,14 +177,17 @@ internal class ChatActivity(presenter: ChatPresenter, private val choose: (Media
       this.setBackgroundColor(MaterialColors.layer(colors.background, ink, 0.04f))
       this.addView(list, MATCH_PARENT, MATCH_PARENT)
       this.addView(empty, MATCH_PARENT, MATCH_PARENT)
-      this.addView(latest, FrameLayout.LayoutParams(context.chatDp(48), context.chatDp(48), Gravity.BOTTOM or Gravity.END).apply {
-        this.marginEnd = context.chatDp(12)
-        this.bottomMargin = context.chatDp(12)
+      this.addView(latest, FrameLayout.LayoutParams(context.dp(48), context.dp(48), Gravity.BOTTOM or Gravity.END).apply {
+        this.marginEnd = context.dp(12)
+        this.bottomMargin = context.dp(12)
       })
     }
   }
 
   fun consumeBack(): Boolean {
+    if (target is ChatTarget.Group) {
+      return false
+    }
     if (videos.root.isVisible) {
       videos.hide()
       return true
@@ -209,9 +239,17 @@ internal class ChatActivity(presenter: ChatPresenter, private val choose: (Media
     }
   }
 
-  override fun onStart() = presenter.attach(this)
+  override fun onStart() {
+    if (target is ChatTarget.Private) {
+      composer.start()
+      presenter.attach(this)
+    }
+  }
 
   override fun onStop() {
+    if (target is ChatTarget.Group) {
+      return
+    }
     presenter.detach(this)
     hidePhoto()
     videos.hide()
@@ -221,6 +259,9 @@ internal class ChatActivity(presenter: ChatPresenter, private val choose: (Media
 
   override fun onDestroy() {
     scope.cancel()
+    if (target is ChatTarget.Group) {
+      return
+    }
     composer.close()
     list.adapter = null
     messages.close()
@@ -229,12 +270,11 @@ internal class ChatActivity(presenter: ChatPresenter, private val choose: (Media
   }
 
   override fun render(state: ChatState) {
-    val peer = context.getString(demoName(demoPeer(state.userId)))
     notice.render(state)
     composer.render(state)
     empty.let {
       it.isVisible = state.online && state.messages.isEmpty()
-      it.text = context.getString(R.string.chat_empty, peer)
+      it.text = context.getString(R.string.chat_empty, target.name)
     }
     if (displayed == state.messages) {
       return

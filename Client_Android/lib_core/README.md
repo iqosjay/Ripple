@@ -15,6 +15,8 @@
 
 ## JNI 桥接
 
+宿主 [App.onCreate](../app/src/main/java/com/roy/android/ripple/App.kt) 是应用内唯一的 `System.loadLibrary("ripple")` 入口。三个 Java 类不自行加载。独立测试宿主需在调用原生方法前准备好库。
+
 每个 Java 类对应一对同名的 `jni_xxx.h` 和 `jni_xxx.cpp`，头文件声明导出函数，实现在同目录下。
 
 | Java 类 | 头文件 | 实现 |
@@ -22,6 +24,14 @@
 | RippleCore | [jni_ripple_core.h](src/main/cpp/jni_ripple_core.h) | [jni_ripple_core.cpp](src/main/cpp/jni_ripple_core.cpp) |
 | DemoClient | [jni_demo_client.h](src/main/cpp/session/jni_demo_client.h) | [jni_demo_client.cpp](src/main/cpp/session/jni_demo_client.cpp) |
 | SessionController | [jni_session_controller.h](src/main/cpp/session/jni_session_controller.h) | [jni_session_controller.cpp](src/main/cpp/session/jni_session_controller.cpp) |
+
+## 调试页密码
+
+在工作线程调用 `RippleCore.verifyDebugPassword(byte[] input)`，传入 6 位 ASCII 数字。JNI 和 C++ 均检查长度，原生校验拒绝非数字字节。调用方在 `finally` 中清空自己的字节数组。JNI 使用有界的栈上副本，校验结束后立即清空副本。
+
+[原生校验](src/main/cpp/debug_password.cpp) 使用已静态链接的 OpenSSL，以 16 字节盐和 600,000 次 PBKDF2-HMAC-SHA256 迭代派生 32 字节结果，用 `CRYPTO_memcmp` 做恒定时间比较。派生失败时拒绝访问，成功和失败路径均用 `OPENSSL_cleanse` 清空派生缓冲区。客户端只内置盐、迭代次数和校验值。
+
+该密码仅限制本机调试页入口。服务端仍需独立完成用户认证和权限检查。客户端内置的校验值可能被提取，禁止复用账号密码或将调试页密码用于服务端授权。
 
 ## 原生传输分层
 
@@ -32,9 +42,12 @@
 | [event_looper](src/main/cpp/transport/event_looper.cpp) | 在 epoll ET 上等待就绪事件，使用单调时钟计算剩余时间。独立的非阻塞 eventfd 保留等待前到达的唤醒信号。 |
 | [channel](src/main/cpp/transport/channel.cpp) | 持有非阻塞 TCP 套接字，启用 TCP_NODELAY，订阅读写和对端关闭事件，通过 SO_ERROR 确认异步连接结果。 |
 | [connection](src/main/cpp/transport/connection.cpp) | 用同一 IPv4 地址建立 TCP 连接并验证证书。负责 TLS 握手、短读短写和关闭，按 TLS 对象、套接字、事件循环的顺序释放资源。 |
-| [rpc_session](src/main/cpp/transport/rpc_session.cpp) | 处理长度前缀、帧解码、Hello、Ping 和请求响应匹配。将等待响应期间到达的消息推送暂存到有界队列。 |
+| [codec](src/main/cpp/transport/codec.cpp) | 编解码 4 字节大端长度和 Protobuf `Frame`。校验版本、包类型、请求号格式、方法号和载荷分支。保留当前连接未收齐的帧。 |
+| [rpc_session](src/main/cpp/transport/rpc_session.cpp) | 处理 Hello、Ping、超时及请求响应匹配。将等待响应期间到达的消息推送暂存到有界队列。 |
 
-其他线程可用 `DemoClient.wake()` 唤醒空闲等待，用 `cancelTransfer()` 请求停止当前连接上的媒体传输。两者都不会中断正在进行的 RPC。已读取的半个帧头或正文保留在同一连接的 `rpc_session` 中，下次接收从原偏移继续。销毁会话时先取消传输并唤醒等待，再由工作线程关闭连接、释放原生对象。
+每条连接独享一个 [codec](src/main/cpp/transport/codec.h)。长度只计算正文，默认上限为 1 MiB，Hello 协商后可调低。`input()` 仅提供当前帧头或正文尚缺的缓冲区。每次读到数据后，`decode()` 接收实际字节数，收齐并校验后才交付帧。非法长度、无效 Protobuf 或不匹配的帧字段会终止该连接的编解码。详见 [帧格式](../../Docs/Protocol.md)。
+
+其他线程可用 `DemoClient.wake()` 唤醒空闲等待，用 `cancelTransfer()` 请求停止当前连接上的媒体传输。两者都不会中断正在进行的 RPC。唤醒后即使先发送新请求，也会从原偏移继续读取尚未收齐的帧。收到首字节后，当前帧的 15 秒期限不会因分段或唤醒而延长。销毁会话时先取消传输并唤醒等待，再由工作线程关闭连接、释放原生对象。
 
 ## 演示会话
 
@@ -166,9 +179,35 @@ llvm-readelf -h libcrypto.a libssl.a | grep 'Machine:' | sort | uniq -c
 
 预期输出 `libprotoc 37.1`。默认目录无需额外设置，可直接用 Android Studio 打开 `Client_Android`。如需使用其他目录，可在用户级 `~/.gradle/gradle.properties` 设置 `rippleNativeDeps`，使用本机绝对路径和正斜杠。换机后不要复用旧项目的 `.cxx` 构建缓存。
 
+## 宿主编解码测试
+
+在已配置 MSVC x64、CMake 和 Ninja 的 Developer PowerShell 中，从工程根目录运行以下命令。宿主目标复用 Android 的编解码实现和生成的 Protobuf 源文件，无需手机、服务器或 Android OpenSSL 库。
+
+```powershell
+$deps = (Resolve-Path '.local/native-deps').Path
+$build = 'Client_Android/lib_core/build/codec-host'
+cmake.exe -S Client_Android/lib_core -B $build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl "-DRIPPLE_NATIVE_DEPS:PATH=$deps"
+cmake.exe --build $build --target ripple_codec_test --parallel 8
+ctest.exe --test-dir $build --output-on-failure
+```
+
+[测试源码](src/test/cpp/codec_test.cpp) 对照 [Rust 的 Ping 向量](../../Protocol/rust/tests/framing.rs)，覆盖逐字节接收、分段期间发送、连续帧、未知字段、协商上限、1 MiB 边界、非法长度及帧字段冲突。
+
+### 可选的调试密码回归测试
+
+该测试默认关闭。启用时需要宿主机的 OpenSSL 3 开发头文件和 Crypto 库。沿用上一步的构建目录，将环境变量 `RIPPLE_TEST_DEBUG_PASSWORD_FILE` 设为本机私有输入文件的绝对路径。文件只含正确的 6 位 ASCII 数字，末尾可有一个 LF 或 CRLF。不要提交输入文件，也不要在命令行传入密码内容。
+
+```powershell
+cmake.exe -S Client_Android/lib_core -B $build "-DRIPPLE_TEST_DEBUG_PASSWORD_FILE:FILEPATH=$env:RIPPLE_TEST_DEBUG_PASSWORD_FILE"
+cmake.exe --build $build --target ripple_debug_password_test
+ctest.exe --test-dir $build -R '^ripple_debug_password$' --output-on-failure
+```
+
+CMake 和 CTest 只记录文件路径。[测试程序](src/test/cpp/debug_password_test.cpp) 运行时读取输入，直接调用 Android 使用的 `verify_debug_password()`。它检查正确输入、单个数字变化、空值、长度不足或超出、非数字、末尾及中间的 NUL 字节。程序退出前清空输入缓冲区，失败信息不含密码。用 `cmake.exe -S Client_Android/lib_core -B $build -U RIPPLE_TEST_DEBUG_PASSWORD_FILE` 可关闭该测试。
+
 ## 联调验收
 
-1. 检查 APK 内对应 ABI 仅打包 `libripple.so`。在同一局域网导入开发 CA，使用服务端证书 IP SAN 中的地址连接，预期返回 0。
+1. 检查 APK 内对应 ABI 的传输依赖已静态链接进 `libripple.so`，CameraX 的原生库独立打包。在同一局域网导入开发 CA，使用服务端证书 IP SAN 中的地址连接，预期返回 0。
 2. 更换不匹配的 CA、过期证书、仅含 DNS SAN 的证书或只允许 TLS 1.2 的监听器，预期 TLS 失败。拒绝格式错误的 PEM 和设备 UUID。
 3. 对照 [协议](../../Docs/Protocol.md) 模拟拆分头部、分段载荷及短写，完整合法响应仍成功。零长度、超过 1 MiB、错误响应号、错误类型或非法协商参数须拒绝。
 4. 对端一直只发送部分数据时，完整帧期限到达后返回 3。反复测试成功与失败连接，检查文件描述符数量和现有账号状态。

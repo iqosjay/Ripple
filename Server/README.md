@@ -2,21 +2,35 @@
 
 Rust/Tokio 入口默认处理 TLS 1.3、Hello 版本协商和 Ping/Pong。协商成功不代表登录成功。默认模式下其他业务 RPC 返回 `UNSUPPORTED_METHOD`。正式消息持久化仍处于 [数据库定义与事务设计](../Docs/Database.md) 阶段。
 
+## 代码入口
+
+| 职责 | 实现 |
+| --- | --- |
+| 启动与配置 | [main](src/main.rs)、[config](src/config.rs)、[application](src/application.rs) 选择服务、加载 TLS、绑定端口并处理停机信号。 |
+| 连接管理 | [listener](src/network/listener.rs) 接入连接，[connection_manager](src/network/connection_manager.rs) 限制并发并回收任务。[connection](src/network/connection.rs) 管理单连接收发循环，[transport](src/network/transport.rs) 控制 TLS、读写和关闭期限，[heartbeat](src/network/heartbeat.rs) 处理心跳。 |
+| 协议 | Rust 服务端和 CLI 共用 [codec](../Protocol/rust/src/codec.rs)、[frame](../Protocol/rust/src/frame.rs) 和 [envelope](../Protocol/rust/src/envelope.rs)，分别处理编解码、流式收发和包字段一致性检查。 |
+| 网关 | [Gateway](src/gateway/gateway.rs) 生成响应。[中间件](src/gateway/middleware.rs) 校验请求号、版本和设备。[分派器](src/gateway/dispatcher.rs) 在 Hello 后创建业务客户端，[上下文](src/gateway/request_context.rs) 随连接销毁。 |
+| 登录与会话 | [认证](src/service/auth_service.rs)、[限流](src/service/rate_limiter.rs)、[会话](src/session.rs)、[会话管理](src/session/session_manager.rs)、[令牌轮换](src/session/token_manager.rs)、[在线路由](src/session/online_registry.rs) 各自独立。 |
+| 业务与推送 | [客户端请求](src/service/client.rs) 从当前会话取得身份。[私聊](src/service/conversation_service.rs)、[消息](src/service/message_service.rs)、[附件](src/service/file_service.rs)、[补拉](src/service/sync_service.rs) 分别处理业务。[实时推送](src/push/push_manager.rs) 和补拉共用[事件可见性检查](src/push/event_router.rs)。 |
+| 存储 | [内存仓库](src/repository/) 分别保存用户、会话、消息和上传记录。[文件缓冲区](src/storage/file_storage.rs) 负责内容和增量校验。尚未连接数据库或磁盘附件目录。 |
+
+已有业务仅在 `--demo` 下装配，支持一个双人私聊。登录态与连接分开维护。业务访问按会话、消息、文件的顺序取得所需的锁，收发网络帧和等待通知时不持锁。消息以发送者和客户端消息 ID 去重，只有新记录追加后才向双方在线设备发布进度。
+
 ## 演示模式
 
-[启动脚本](../launch_server.cmd) 显式传入 `--demo` 才会启用 [演示处理器](src/demo.rs)。它使用 [两个固定身份](../Protocol/rust/src/demo.rs)，支持验证码登录、会话恢复、私聊收发、附件传输、同步和退出。仅在本地交互终端显示临时验证码，不发邮件。每个账号每 5 秒可申请一次，验证码绑定申请时的连接，有效期为 75 秒，最多尝试 3 次。
+[启动脚本](../launch_server.cmd) 显式传入 `--demo` 才会启用 [演示配置](src/demo.rs)。它使用 [两个固定身份](../Protocol/rust/src/demo.rs)，支持验证码登录、会话恢复、私聊收发、附件传输、同步和退出。仅在本地交互终端显示临时验证码，不发邮件。每个账号每 5 秒可申请一次，验证码绑定申请时的连接，有效期为 75 秒，最多尝试 3 次。
 
-Windows CLI 登录仅对当前连接有效。Android 登录额外签发两个独立的 32 字节随机令牌，分别用于访问（15 分钟）和刷新（30 天），仅保留在当前服务进程内。[演示会话](src/demo/session.rs) 绑定到 Hello 中的平台和设备 UUID。每个账号的 Android 和 CLI 可同时在线。同平台重新登录会替换旧会话，原连接在下次业务请求时收到 `SESSION_REPLACED` 并断开。
+Windows CLI 登录仅对当前连接有效。Android 登录额外签发两个独立的 32 字节随机令牌，分别用于访问（15 分钟）和刷新（30 天），仅保留在当前服务进程内。[会话](src/session.rs) 绑定到 Hello 中的平台和设备 UUID。每个账号的 Android 和 CLI 可同时在线。同平台重新登录会替换旧会话，原连接在下次业务请求时收到 `SESSION_REPLACED` 并断开。
 
 - Android 断线后重新发送 Hello，使用访问令牌调用 `ResumeSession`，成功返回原会话 ID 和账号。访问令牌被拒时可在同一连接调用 `RefreshSession`。
 - 刷新成功后会话 ID 不变，两个令牌同时轮换。若响应丢失，在下次轮换前用同一 `operation_id` 和原刷新令牌重试，可取回相同结果。新令牌沿用上一次操作 ID 会收到 `IDEMPOTENCY_MISMATCH`。
 - 令牌无效、过期或设备不匹配时返回 `UNAUTHENTICATED`。退出、同平台替换和服务进程重启均使原令牌及刷新重试失效。
 
-两个账号在预设私聊中可以收发单行文本、图片、音频和圆形视频。每条文本最多 4096 个 UTF-8 字节。进程内最多存放 4096 条消息，满后拒绝新增。重新登录可读取本次服务进程中的消息。重启清空演示状态，包括附件。构建、使用和网络配置见 [联调说明](../Docs/Connection.md)。
+两个账号在预设私聊中可以收发多行文本、图片、音频和圆形视频。每条文本最多 4096 个 UTF-8 字节。允许 LF 换行，拒绝其他控制字符及纯空白消息。进程内最多存放 4096 条消息，满后拒绝新增。重新登录可读取本次服务进程中的消息。重启清空演示状态，包括附件。构建、使用和网络配置见 [联调说明](../Docs/Connection.md)。
 
 ### 图片、音频和圆形视频
 
-[附件处理器](src/demo/transfer.rs) 只接受聊天用途，每个文件最小 1 字节，最大 16 MiB。图片使用 `image/jpeg`，宽高分别为 1 到 4096 像素，可省略缩略图。音频时长须大于 0 毫秒，支持的 MIME 类型为 `audio/mp4`、`audio/mpeg`、`audio/aac`、`audio/ogg`、`audio/wav`、`audio/flac`、`audio/webm`、`audio/3gpp` 和 `audio/opus`。服务端检查声明的元数据、实际字节数和 SHA-256，不解码媒体。
+[附件处理器](src/service/file_service.rs) 只接受聊天用途，每个文件最小 1 字节，最大 16 MiB。图片使用 `image/jpeg`，宽高分别为 1 到 4096 像素，可省略缩略图。音频时长须大于 0 毫秒，支持的 MIME 类型为 `audio/mp4`、`audio/mpeg`、`audio/aac`、`audio/ogg`、`audio/wav`、`audio/flac`、`audio/webm`、`audio/3gpp` 和 `audio/opus`。服务端检查声明的元数据、实际字节数和 SHA-256，不解码媒体。
 
 圆形视频沿用 v1 的 `MessageBody.file`，要求 `FileInfo.name` 为 `round.mp4` 且 `mime_type` 为 `video/mp4`，区分大小写。演示服务拒绝其他普通文件消息。圆形裁剪由客户端负责，下载的文件仍为 MP4。
 
@@ -47,11 +61,12 @@ ripple-server --bind 127.0.0.1:7443 --cert server.pem --key server.key
 
 ## 验证范围
 
-[分派测试](src/rpc/tests.rs) 覆盖两个平台的协商、推送版本限制、无效设备、版本不兼容、重复请求、未知方法及业务访问限制。[演示测试](src/demo/tests.rs) 覆盖验证码、设备绑定、跨平台共存、访问与刷新过期、刷新重试、替换、退出、按序推送及权限复查。[附件测试](src/demo/tests/transfer.rs) 覆盖断点续传、幂等重试、上传限制、摘要不符、消息鉴权与下载。[连接测试](src/transport.rs) 覆盖半帧超时和停止信号。[CLI 测试](../Client_Windows/src/demo/tests.rs) 覆盖推送与响应交错、半帧、去重、补拉、摘要校验与文件防覆盖。
+[分派测试](src/gateway/tests.rs) 覆盖两个平台的协商、推送版本限制、无效设备、版本不兼容、重复请求、未知方法及业务访问限制。[演示测试](src/service/tests.rs) 覆盖验证码、设备绑定、跨平台共存、访问与刷新过期、刷新重试、替换、退出、按序推送及权限复查。[路由测试](src/service/tests/routing.rs) 覆盖双端并发重发、离线历史与实时推送的交界及自定义账号 ID。[附件测试](src/service/tests/transfer.rs) 覆盖断点续传、幂等重试、上传限制、摘要不符、消息鉴权与下载。[连接测试](src/network/connection.rs) 覆盖半帧超时和停止信号。[CLI 测试](../Client_Windows/src/demo/tests.rs) 覆盖推送与响应交错、半帧、去重、补拉、摘要校验与文件防覆盖。
 
-Windows 上已有 `target/release` 下两个可执行文件时，可以在仓库根目录执行 [本机附件联调脚本](../Client_Windows/tests/check_media.py)。需要兼容的 Python `protobuf` 与 `protoc`，优先使用 `.local/native-deps/bin/protoc.exe`，也可使用 PATH 中的编译器。准备一个 JPEG 和一个 PCM WAV，两个文件各自大于 64 KiB 且不超过 16 MiB，按实际宽高传参。
+Windows 上已有 `target/release` 下两个可执行文件时，可以在仓库根目录执行 [本机附件联调脚本](../Client_Windows/tests/check_media.py)。需要兼容的 Python `protobuf` 与 `protoc`，优先使用 `.local/native-deps/bin/protoc.exe`，也可使用 PATH 中的编译器。使用不含私人内容的测试字节可覆盖三种附件的传输和存盘，不验证媒体解码或播放。也可传入自备 JPEG 和 PCM WAV 样本，两个文件各自大于 64 KiB 且不超过 16 MiB，按图片实际宽高传参。加 `--round-video` 可补测圆形视频的字节传输。
 
 ```text
+py -3 -B Client_Windows/tests/check_media.py --transport-only
 py -3 -B Client_Windows/tests/check_media.py photo.jpg 1920 1200 sample.wav
 ```
 

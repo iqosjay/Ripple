@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="group_details">群組詳情</string>
+  <string name="group_id">群組 ID %1$s</string>
+  <string name="group_policy_open">群組 ID %1$s · 自由加入</string>
+  <string name="group_policy_approval">群組 ID %1$s · 加入需審核</string>
+  <string name="group_mute">訊息靜音</string>
+  <string name="group_mute_hint">只關閉你的通知，仍會計算未讀訊息。</string>
+  <string name="group_muted">已靜音</string>
+  <string name="group_unmuted">通知已開啟</string>
+  <string name="group_members">群組成員（%1$d）</string>
+  <string name="group_owner">群主</string>
+  <string name="group_member">成員</string>
+  <string name="group_member_unknown">身分不明</string>
+  <string name="group_self">%1$s · 我</string>
+  <string name="group_requests">加入申請（%1$d）</string>
+  <string name="group_review">審核加入申請</string>
+  <string name="group_review_confirm">允許 %1$s（ID %2$s）加入群組嗎？</string>
+  <string name="group_accept">同意</string>
+  <string name="group_decline">拒絕</string>
+  <string name="group_leave">退出群組</string>
+  <string name="group_leave_confirm">確定退出「%1$s」嗎？退出後將不再收到此群組的新訊息。</string>
+  <string name="group_dissolve">解散群組</string>
+  <string name="group_dissolve_confirm">確定解散「%1$s」嗎？解散後所有成員都無法再在群組中傳送訊息。此操作無法復原。</string>
+  <string name="group_loading">正在載入群組資料…</string>
+  <string name="group_unavailable">暫時無法取得群組資料。</string>
+  <string name="group_load_failed">群組資料載入失敗。</string>
+  <string name="group_retry">點一下重試</string>
+  <string name="group_no_access">無法確認你在此群組的成員身分。</string>
+  <string name="group_dissolved">此群組已解散。</string>
+  <string name="group_action_failed">暫時無法確認操作結果，請核對群組資料後重試。</string>
+</resources>

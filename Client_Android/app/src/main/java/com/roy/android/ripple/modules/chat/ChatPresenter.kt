@@ -69,6 +69,7 @@ internal class ChatPresenter(private val servers: ServerStore, private val vault
   private val downloads = ArrayDeque<Download>()
   private var validation = 0
   var draft = ""
+  var selectedGroup: ChatTarget.Group? = null
   val signedIn get() = SessionController.DIALOGS == controller.currentScreen()
   val userId get() = state.userId
 
@@ -244,8 +245,8 @@ internal class ChatPresenter(private val servers: ServerStore, private val vault
       return
     }
     val media = state.attachment
-    val text = if (null == media) { draft } else { "" }
-    if (null == media && (text.isBlank() || 4096 < text.toByteArray().size || text.any { it.isISOControl() })) {
+    val text = if (null == media) { MessageText.normalize(draft) } else { "" }
+    if (null == media && !MessageText.valid(text)) {
       validation = R.string.demo_invalid_message
       publish(state.copy(status = validation))
       return
@@ -331,7 +332,7 @@ internal class ChatPresenter(private val servers: ServerStore, private val vault
         return result
       }
       pending = null
-      if (DemoClient.OK == result && null == media && draft == message.text) {
+      if (DemoClient.OK == result && null == media && MessageText.normalize(draft) == message.text) {
         draft = ""
       }
       validation = when {
@@ -360,8 +361,8 @@ internal class ChatPresenter(private val servers: ServerStore, private val vault
       }
     }
     if (DemoClient.OK == result) {
-      val page = link.messages
-      val messages = if (page.isEmpty()) { state.messages } else { state.messages + page }
+      val batch = link.messages
+      val messages = if (batch.isEmpty()) { state.messages } else { state.messages + batch }
       publish(state.copy(messages = messages, online = true, status = validation))
     }
     return result
@@ -420,6 +421,7 @@ internal class ChatPresenter(private val servers: ServerStore, private val vault
     controller = SessionController(SessionController.NO_ACCOUNT)
     login = LoginState(selected = id, status = if (explicit) { 0 } else { R.string.login_expired })
     state = ChatState(0)
+    selectedGroup = null
     pending = null
     validation = 0
     draft = ""

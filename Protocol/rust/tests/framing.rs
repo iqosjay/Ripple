@@ -5,7 +5,7 @@ use ripple_wire::{
     pb::{self, frame::Packet, request, response, Method, PacketType},
     read_frame, write_frame, MAX_FRAME_BYTES, VERSION,
 };
-use tokio::io::{duplex, AsyncWriteExt};
+use tokio::io::{duplex, BufWriter};
 
 const PING: &[u8] = &[0, 0, 0, 8, 8, 1, 16, 1, 24, 4, 106, 0];
 
@@ -33,14 +33,55 @@ async fn matches_the_published_ping() {
 async fn one_byte_buffer_splits_both_header_and_body() {
     let (mut sender, mut receiver) = duplex(1);
     let writer = tokio::spawn(async move {
-        sender.write_all(PING).await.unwrap();
-        sender.write_all(PING).await.unwrap();
+        write_frame(&mut sender, &ping()).await.unwrap();
+        // Dropping a BufWriter discards any bytes the frame writer forgot to flush.
+        let mut writer = BufWriter::new(sender);
+        write_frame(&mut writer, &ping()).await.unwrap();
     });
     for _ in 0..2 {
         assert_eq!(read_frame(&mut receiver).await.unwrap(), Some(ping()));
     }
     writer.await.unwrap();
     assert_eq!(read_frame(&mut receiver).await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn unknown_request_payload_keeps_the_method_for_error_dispatch() {
+    // A v1 reader skips the nested oneof field numbered 134. The outer method still identifies it.
+    let mut source: &[u8] = &[
+        0, 0, 0, 14, 0x08, 1, 0x10, 8, 0x18, 1, 0x20, 0x86, 1, 0x52, 3, 0xb2, 8, 0,
+    ];
+    let frame = read_frame(&mut source).await.unwrap().unwrap();
+    assert_eq!(frame.request_id, 8);
+    assert_eq!(frame.method, 134);
+    assert_eq!(
+        frame.packet,
+        Some(Packet::Request(pb::Request { payload: None }))
+    );
+    assert!(source.is_empty());
+}
+
+#[tokio::test]
+async fn events_cannot_claim_a_request_id_or_rpc_method() {
+    let mut event = pb::Frame {
+        version: VERSION,
+        request_id: 0,
+        r#type: PacketType::Event as i32,
+        method: 0,
+        packet: Some(Packet::Event(pb::Event {
+            payload: Some(pb::event::Payload::Revoked(pb::SessionRevoked::default())),
+        })),
+    };
+    let mut bytes = Vec::new();
+    write_frame(&mut bytes, &event).await.unwrap();
+    let valid = bytes.clone();
+    for (request_id, method) in [(1, 0), (0, Method::Logout as i32)] {
+        event.request_id = request_id;
+        event.method = method;
+        let error = write_frame(&mut bytes, &event).await.unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::InvalidData);
+        assert_eq!(bytes, valid);
+    }
 }
 
 #[tokio::test]

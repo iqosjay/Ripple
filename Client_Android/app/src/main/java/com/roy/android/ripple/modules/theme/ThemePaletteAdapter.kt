@@ -21,6 +21,7 @@ import androidx.core.view.ViewCompat
 import androidx.recyclerview.widget.RecyclerView
 import com.roy.android.ripple.R
 import com.roy.android.ripple.common.BaseListAdapter
+import com.roy.android.ripple.utils.dp
 
 internal enum class ThemeRow { PREVIEW, CURATED, PRESET, PERSONAL, CREATE, SAVED }
 internal data class ThemeEntry(val kind: ThemeRow, val choice: ThemeChoice? = null)
@@ -74,7 +75,7 @@ internal class ThemePaletteAdapter(
         this.textSize = 14f
         this.typeface = Typeface.DEFAULT_BOLD
         this.setTextColor(colors.text)
-        this.minHeight = context.themeDp(44)
+        this.minHeight = context.dp(44)
         this.gravity = Gravity.CENTER_VERTICAL
         this.setText(if (ThemeRow.CURATED == kind) { R.string.theme_curated } else { R.string.theme_personal })
         ViewCompat.setAccessibilityHeading(this, true)
@@ -84,9 +85,9 @@ internal class ThemePaletteAdapter(
         this.gravity = Gravity.CENTER_VERTICAL
         this.textSize = 16f
         this.setTextColor(colors.text)
-        this.minHeight = context.themeDp(56)
-        this.compoundDrawablePadding = context.themeDp(20)
-        this.setPaddingRelative(context.themeDp(12), 0, context.themeDp(12), 0)
+        this.minHeight = context.dp(56)
+        this.compoundDrawablePadding = context.dp(20)
+        this.setPaddingRelative(context.dp(12), 0, context.dp(12), 0)
         val plus = context.getDrawable(R.drawable.ic_theme_add)?.mutate()
         plus?.setTint(colors.actionIcon)
         this.setCompoundDrawablesRelativeWithIntrinsicBounds(plus, null, null, null)
@@ -94,7 +95,7 @@ internal class ThemePaletteAdapter(
         this.setOnClickListener { create() }
       })
     }
-    val height = if (ThemeRow.PREVIEW == kind) { context.themeDp(180) } else { WRAP_CONTENT }
+    val height = if (ThemeRow.PREVIEW == kind) { context.dp(180) } else { WRAP_CONTENT }
     holder.itemView.layoutParams = RecyclerView.LayoutParams(MATCH_PARENT, height)
     return holder
   }
@@ -107,8 +108,8 @@ internal class ThemePaletteAdapter(
     }
     val dot = View(context)
     val pair = FrameLayout(context).apply {
-      this.addView(color, FrameLayout.LayoutParams(context.themeDp(44), context.themeDp(44), Gravity.CENTER))
-      this.addView(dot, FrameLayout.LayoutParams(context.themeDp(18), context.themeDp(18), Gravity.END or Gravity.BOTTOM))
+      this.addView(color, FrameLayout.LayoutParams(context.dp(44), context.dp(44), Gravity.CENTER))
+      this.addView(dot, FrameLayout.LayoutParams(context.dp(18), context.dp(18), Gravity.END or Gravity.BOTTOM))
     }
     val label = TextView(context).apply {
       this.textSize = if (saved) { 16f } else { 12f }
@@ -128,13 +129,13 @@ internal class ThemePaletteAdapter(
     val root = LinearLayout(context).apply {
       this.orientation = if (saved) { LinearLayout.HORIZONTAL } else { LinearLayout.VERTICAL }
       this.gravity = Gravity.CENTER
-      this.minimumHeight = context.themeDp(if (saved) { 64 } else { 84 })
+      this.minimumHeight = context.dp(if (saved) { 64 } else { 84 })
       this.ripple()
-      this.addView(pair, context.themeDp(52), context.themeDp(52))
+      this.addView(pair, context.dp(52), context.dp(52))
       if (null != more) {
-        label.setPaddingRelative(context.themeDp(16), 0, context.themeDp(8), 0)
+        label.setPaddingRelative(context.dp(16), 0, context.dp(8), 0)
         this.addView(label, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        this.addView(more, context.themeDp(48), context.themeDp(48))
+        this.addView(more, context.dp(48), context.dp(48))
       } else {
         label.gravity = Gravity.CENTER
         this.addView(label, MATCH_PARENT, WRAP_CONTENT)
@@ -146,7 +147,7 @@ internal class ThemePaletteAdapter(
   private fun disc(context: Context, fill: Int) = GradientDrawable().apply {
     this.shape = GradientDrawable.OVAL
     this.setColor(fill)
-    this.setStroke(context.themeDp(1), ColorUtils.setAlphaComponent(RipplePalette.onSwatch(fill), 76))
+    this.setStroke(context.dp(1), ColorUtils.setAlphaComponent(RipplePalette.onSwatch(fill), 76))
   }
 
   override fun onBindViewHolder(holder: Holder, position: Int) {

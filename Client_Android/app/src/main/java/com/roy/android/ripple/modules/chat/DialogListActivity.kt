@@ -10,26 +10,32 @@ import androidx.core.view.isVisible
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.roy.android.ripple.R
+import com.roy.android.ripple.RippleRoutes
 import com.roy.android.ripple.base.BaseActivity
 import com.roy.android.ripple.modules.about.AboutActivity
 import com.roy.android.ripple.modules.about.LicensesActivity
+import com.roy.android.ripple.modules.debug.DebugActivity
 import com.roy.android.ripple.modules.profile.ProfileActivity
 import com.roy.android.ripple.modules.settings.SettingsActivity
 import com.roy.android.ripple.modules.theme.ThemeActivity
 import com.roy.android.ripple.modules.theme.palette
+import com.roy.android.ripple.utils.dp
 import com.roy.android.ripple.widgets.MenuDrawable
 
-internal class DialogListActivity(presenter: ChatPresenter, private val openDrawer: () -> Unit, choose: (MediaChoice) -> Unit) :
-  BaseActivity<ChatPresenter>(ROUTE, presenter, R.string.chat_dialogs), ChatPresenter.View {
-  companion object {
-    const val ROUTE = "dialogs"
-  }
-
+internal class DialogListActivity(presenter: ChatPresenter, private val openDrawer: () -> Unit, private val choose: (MediaChoice) -> Unit) :
+  BaseActivity<ChatPresenter>(RippleRoutes.DIALOGS, presenter, R.string.chat_dialogs), ChatPresenter.View {
   private lateinit var empty: TextView
   private lateinit var list: RecyclerView
   private var latest: ChatState? = null
   private lateinit var notice: ChatNotice
-  private val dialogs = DialogListAdapter { presentActivity(ChatActivity(presenter, choose)) }
+  private val dialogs = DialogListAdapter { openChat(presenter.privateChat(context)) }
+
+  fun openChat(target: ChatTarget) {
+    if (presenter.signedIn) {
+      presenter.selectedGroup = target as? ChatTarget.Group
+      presentActivity(ChatActivity(presenter, target, choose))
+    }
+  }
 
   fun openProfile() {
     if (presenter.signedIn && 0 < presenter.userId) {
@@ -41,6 +47,7 @@ internal class DialogListActivity(presenter: ChatPresenter, private val openDraw
   fun openAbout() = presentActivity(AboutActivity())
   fun openLicenses() = presentActivity(LicensesActivity())
   fun openTheme() = presentActivity(ThemeActivity())
+  fun openDebug(activity: DebugActivity) = presentActivity(activity)
 
   override fun configureActionbar() {
     actionbar.let { bar ->
@@ -62,7 +69,7 @@ internal class DialogListActivity(presenter: ChatPresenter, private val openDraw
     empty = TextView(context).apply {
       this.isVisible = false
       this.gravity = Gravity.CENTER
-      this.setPadding(0, context.chatDp(32), 0, 0)
+      this.setPadding(0, context.dp(32), 0, 0)
       this.setText(R.string.bar_search_empty)
       this.setTextColor(context.palette().muted)
     }
@@ -80,7 +87,10 @@ internal class DialogListActivity(presenter: ChatPresenter, private val openDraw
     }
   }
 
-  override fun onStart() = presenter.attach(this)
+  override fun onStart() {
+    presenter.selectedGroup = null
+    presenter.attach(this)
+  }
   override fun onStop() = presenter.detach(this)
 
   override fun onDestroy() {

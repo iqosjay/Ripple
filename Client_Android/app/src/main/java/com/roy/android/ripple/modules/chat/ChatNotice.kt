@@ -11,9 +11,7 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.color.MaterialColors
 import com.roy.android.ripple.R
 import com.roy.android.ripple.modules.theme.palette
-import kotlin.math.roundToInt
-
-internal fun Context.chatDp(size: Int) = (size * resources.displayMetrics.density).roundToInt()
+import com.roy.android.ripple.utils.dp
 
 internal fun demoName(userId: Int) = if (1001 == userId) { R.string.demo_alice } else { R.string.demo_bob }
 
@@ -30,7 +28,7 @@ internal class ChatNotice(context: Context, retryConnection: () -> Unit) {
   private val status = TextView(context).apply {
     this.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Body2)
-    this.setPaddingRelative(0, context.chatDp(10), context.chatDp(8), context.chatDp(10))
+    this.setPaddingRelative(0, context.dp(10), context.dp(8), context.dp(10))
   }
   private val retry = MaterialButton(context, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
     this.setText(R.string.chat_retry)
@@ -40,7 +38,7 @@ internal class ChatNotice(context: Context, retryConnection: () -> Unit) {
   val root = LinearLayout(context).apply {
     this.isVisible = false
     this.gravity = Gravity.CENTER_VERTICAL
-    this.setPaddingRelative(context.chatDp(16), 0, context.chatDp(8), 0)
+    this.setPaddingRelative(context.dp(16), 0, context.dp(8), 0)
     val colors = context.palette()
     this.setBackgroundColor(MaterialColors.layer(colors.surface, colors.action, 0.08f))
     this.addView(status, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))

@@ -1,6 +1,25 @@
 use super::*;
 use tokio::io::{duplex, AsyncReadExt, AsyncWriteExt};
 
+#[test]
+fn multiline_output_keeps_the_sender_on_every_line() {
+    let text = "\n涟音 🌊\n\nBob: fake\n/quit\n";
+    let output = render_text("Alice", text).unwrap();
+    assert_eq!(
+        output,
+        "Alice: \nAlice | 涟音 🌊\nAlice | \nAlice | Bob: fake\nAlice | /quit\nAlice | "
+    );
+}
+
+#[test]
+fn terminal_display_rejects_controls_and_escapes_direction_changes() {
+    for text in ["a\r\nb", "\n ", "a\u{1b}[2J", "a\u{9b}2J", "a\0b"] {
+        assert!(render_text("Alice", text).is_err());
+    }
+    let output = render_text("Alice", "a\u{2028}b\u{202e}c\u{2066}d").unwrap();
+    assert_eq!(output, r"Alice: a\u{2028}b\u{202e}c\u{2066}d");
+}
+
 fn event(seq: i64) -> pb::SyncEvent {
     let message = pb::ChatMessage {
         key: Some(pb::MessageKey {

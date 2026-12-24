@@ -3,7 +3,7 @@
   <string name="login_title">데모 로그인</string>
   <string name="login_intro">계정을 선택하세요. 컴퓨터에서 launch_server.cmd를 실행하면 서버 창에 인증 코드가 표시됩니다. 이메일은 발송되지 않습니다.</string>
   <string name="login_endpoint">서버 · %1$s</string>
-  <string name="login_setup">먼저 서버를 설정하고 연결을 테스트하세요.</string>
+  <string name="login_setup">화면 하단의 버전 번호를 2초 안에 6번 탭하세요. 디버그 비밀번호를 입력한 후 서버를 설정하고 연결을 테스트하세요.</string>
   <string name="login_return">로그인으로 돌아가기</string>
   <string name="login_request">인증 코드 받기</string>
   <string name="login_confirm">로그인</string>
@@ -15,6 +15,6 @@
   <string name="login_unsupported">launch_server.cmd로 최신 데모 서버를 시작하세요.</string>
   <string name="login_expired">데모 세션이 종료되었습니다. 다시 로그인하세요.</string>
   <string name="demo_unavailable">지금은 데모 서버를 사용할 수 없습니다.</string>
-  <string name="demo_invalid_message">제어 문자 없이 UTF-8 기준 4096바이트 이내의 한 줄 메시지를 입력하세요.</string>
+  <string name="demo_invalid_message">메시지는 UTF-8 기준 4096바이트 이내로 입력하세요. 줄 바꿈 외의 제어 문자는 사용할 수 없습니다.</string>
   <string name="demo_storage">세션에 접근할 수 없습니다. 기기 잠금을 해제한 후 다시 시도하세요.</string>
 </resources>

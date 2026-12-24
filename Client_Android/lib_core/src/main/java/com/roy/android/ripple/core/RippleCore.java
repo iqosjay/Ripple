@@ -8,12 +8,11 @@ public final class RippleCore {
   public static final int TLS_ERROR = 4;
   public static final int PROTOCOL_ERROR = 5;
 
-  static {
-    System.loadLibrary("ripple");
-  }
-
   private RippleCore() {}
 
   // Blocking. Only call from a worker thread. The probe never authenticates an account.
   public static native int probe(final String ip, final int port, final byte[] pemCA, final byte[] idDevice);
+
+  // Pass six ASCII digits from a worker thread and clear the caller's array in a finally block.
+  public static native boolean verifyDebugPassword(final byte[] input);
 }

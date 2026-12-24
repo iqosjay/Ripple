@@ -17,6 +17,7 @@ import androidx.core.widget.doAfterTextChanged
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import com.roy.android.ripple.R
+import com.roy.android.ripple.utils.dp
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -83,8 +84,8 @@ internal class ThemeColorPicker(private val context: Context, private val change
     }
     return LinearLayout(context).apply {
       this.gravity = Gravity.CENTER_VERTICAL
-      this.addView(label, context.themeDp(92), WRAP_CONTENT)
-      this.addView(slider, LinearLayout.LayoutParams(0, context.themeDp(48), 1f))
+      this.addView(label, context.dp(92), WRAP_CONTENT)
+      this.addView(slider, LinearLayout.LayoutParams(0, context.dp(48), 1f))
     }
   }
 
@@ -116,8 +117,8 @@ internal class ThemeColorPicker(private val context: Context, private val change
       syncing = false
     }
     fun track(vararg colors: Int) = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, colors).apply {
-      this.cornerRadius = context.themeDp(6).toFloat()
-      this.setSize(0, context.themeDp(12))
+      this.cornerRadius = context.dp(6).toFloat()
+      this.setSize(0, context.dp(12))
     }
     hue.progressDrawable = track(Color.RED, Color.YELLOW, Color.GREEN, Color.CYAN, Color.BLUE, Color.MAGENTA, Color.RED)
     saturation.progressDrawable = track(Color.WHITE, Color.HSVToColor(floatArrayOf(hsv[0], 1f, 1f)))

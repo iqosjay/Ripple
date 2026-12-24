@@ -6,13 +6,11 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.roy.android.ripple.R
+import com.roy.android.ripple.RippleRoutes
 import com.roy.android.ripple.base.BaseActivity
+import com.roy.android.ripple.utils.dp
 
-internal class ThemeActivity : BaseActivity<ThemePresenter>(ROUTE, ThemePresenter(), R.string.drawer_theme) {
-  companion object {
-    const val ROUTE = "theme"
-  }
-
+internal class ThemeActivity : BaseActivity<ThemePresenter>(RippleRoutes.THEME, ThemePresenter(), R.string.drawer_theme) {
   private lateinit var gallery: RecyclerView
   private var dialog: AlertDialog? = null
   private val paletteHost get() = context.themeHost() as PaletteHost
@@ -50,7 +48,7 @@ internal class ThemeActivity : BaseActivity<ThemePresenter>(ROUTE, ThemePresente
       this.itemAnimator = null
       this.clipToPadding = false
       this.isVerticalScrollBarEnabled = true
-      val inset = context.themeDp(16)
+      val inset = context.dp(16)
       this.setPadding(inset, inset, inset, inset)
       this.setBackgroundColor(context.palette().background)
       this.adapter = themes

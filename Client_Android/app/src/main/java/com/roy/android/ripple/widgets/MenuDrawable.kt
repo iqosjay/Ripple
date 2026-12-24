@@ -14,6 +14,7 @@ import android.view.View
 import androidx.annotation.ColorInt
 import androidx.core.animation.doOnEnd
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator
+import com.roy.android.ripple.utils.dpi
 import kotlin.math.abs
 import kotlin.math.roundToLong
 
@@ -87,7 +88,7 @@ internal class MenuDrawable : Drawable() {
   }
 
   internal fun setTransition(from: Icon, to: Icon, fraction: Float) {
-    // The page animator already applies its interpolator. Keep the two directions on the same path.
+    // The activity animator already applies its interpolator. Keep the two directions on the same path.
     cancelAnimation()
     icon = to
     progress = from.endpoint + (to.endpoint - from.endpoint) * fraction.coerceIn(0f, 1f)

@@ -13,7 +13,7 @@ abstract class VirtualActivity(val route: String) {
   protected open fun onStop() {}
   protected open fun onDestroy() {}
 
-  protected fun presentActivity(page: VirtualActivity) = owner.present(this, page)
+  protected fun presentActivity(activity: VirtualActivity) = owner.present(this, activity)
   protected fun finish() = owner.pop(this)
 
   internal fun attach(layout: ActivityLayout): View {

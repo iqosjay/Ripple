@@ -12,6 +12,7 @@ import androidx.core.graphics.ColorUtils
 import androidx.core.view.isVisible
 import com.roy.android.ripple.R
 import com.roy.android.ripple.modules.theme.palette
+import com.roy.android.ripple.utils.dp
 
 internal class RecordingCamera(private val context: Context) {
   private val colors = context.palette()
@@ -25,10 +26,10 @@ internal class RecordingCamera(private val context: Context) {
   }
   private val controls = LinearLayout(context).apply {
     this.background = GradientDrawable().apply {
-      this.cornerRadius = context.chatDp(24).toFloat()
+      this.cornerRadius = context.dp(24).toFloat()
       this.setColor(this@RecordingCamera.colors.surface)
     }
-    val size = context.chatDp(46)
+    val size = context.dp(46)
     this.addView(swap, size, size)
     this.addView(light, size, size)
   }
@@ -36,7 +37,7 @@ internal class RecordingCamera(private val context: Context) {
     this.isVisible = false
     this.isClickable = true
     this.setBackgroundColor(ColorUtils.setAlphaComponent(colors.background, 220))
-    val margin = context.chatDp(8)
+    val margin = context.dp(8)
     this.addView(circle, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.CENTER).apply {
       this.setMargins(margin, margin, margin, margin)
     })

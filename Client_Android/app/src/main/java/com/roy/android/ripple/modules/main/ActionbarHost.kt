@@ -10,7 +10,7 @@ import com.roy.android.ripple.R
 import com.roy.android.ripple.widgets.Actionbar
 import com.roy.android.ripple.widgets.ActionbarState
 
-// The window owns one live bar. Pages keep only their text, actions and search state.
+// The window owns one live bar. Activities keep only their text, actions and search state.
 internal class ActionbarHost(context: Context) {
   val bar = Actionbar(context).apply { this.id = R.id.bar }
   private var current: ActionbarState? = null
@@ -26,11 +26,11 @@ internal class ActionbarHost(context: Context) {
       return
     }
     bar.prepare(state, forward)
-    val listPage = if (forward) { previous } else { state }
-    val chatPage = if (forward) { state } else { previous }
+    val listActivity = if (forward) { previous } else { state }
+    val chatActivity = if (forward) { state } else { previous }
     val avatar = bar.avatar
-    val row = listPage.rowAvatar?.invoke()
-      ?.takeIf { it.isLaidOut && it.transitionName == avatar.transitionName && null != chatPage.avatar }
+    val row = listActivity.rowAvatar?.invoke()
+      ?.takeIf { it.isLaidOut && it.transitionName == avatar.transitionName && null != chatActivity.avatar }
     val start = IntArray(2)
     val end = IntArray(2)
     if (null != row) {

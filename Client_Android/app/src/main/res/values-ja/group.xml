@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="group_details">グループ情報</string>
+  <string name="group_id">グループ ID %1$s</string>
+  <string name="group_policy_open">グループ ID %1$s · 誰でも参加可能</string>
+  <string name="group_policy_approval">グループ ID %1$s · 参加には承認が必要</string>
+  <string name="group_mute">通知をミュート</string>
+  <string name="group_mute_hint">自分の通知のみオフになります。未読件数は引き続き表示されます。</string>
+  <string name="group_muted">ミュート中</string>
+  <string name="group_unmuted">通知オン</string>
+  <string name="group_members">メンバー（%1$d）</string>
+  <string name="group_owner">オーナー</string>
+  <string name="group_member">メンバー</string>
+  <string name="group_member_unknown">役割不明</string>
+  <string name="group_self">%1$s · 自分</string>
+  <string name="group_requests">参加申請（%1$d）</string>
+  <string name="group_review">参加申請を確認</string>
+  <string name="group_review_confirm">%1$s（ID %2$s）のグループ参加を承認しますか？</string>
+  <string name="group_accept">承認</string>
+  <string name="group_decline">拒否</string>
+  <string name="group_leave">グループを退会</string>
+  <string name="group_leave_confirm">「%1$s」を退会しますか？このグループの新しいメッセージは届かなくなります。</string>
+  <string name="group_dissolve">グループを解散</string>
+  <string name="group_dissolve_confirm">「%1$s」を解散しますか？全員がこのグループにメッセージを送れなくなります。この操作は取り消せません。</string>
+  <string name="group_loading">グループ情報を読み込み中…</string>
+  <string name="group_unavailable">グループ情報を取得できません。</string>
+  <string name="group_load_failed">グループ情報を読み込めませんでした。</string>
+  <string name="group_retry">タップして再試行</string>
+  <string name="group_no_access">グループの参加状況を確認できません。</string>
+  <string name="group_dissolved">このグループは解散しました。</string>
+  <string name="group_action_failed">変更を確認できませんでした。グループ情報を確認してから再試行してください。</string>
+</resources>

@@ -8,7 +8,7 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.IdRes
 import com.roy.android.ripple.R
 
-/** Each page owns its configuration. Only the currently displayed page can update the window's bar. */
+/** Each virtual activity owns its configuration. Only the visible activity can update the window's bar. */
 internal class ActionbarState(@param:IdRes internal val menuButtonId: Int) {
   internal data class Avatar(val id: Int, val nickname: String, val openProfile: () -> Unit)
   var avatar: Avatar? = null

@@ -78,28 +78,28 @@ def catalog(source, pack):
                 result += "\ufe0f"
         return result
 
-    pages = [strings(text) for text in array("data").split("new String[]{")[1:]]
-    require(8 == len(pages), "Unexpected number of emoji pages")
+    categories = [strings(text) for text in array("data").split("new String[]{")[1:]]
+    require(8 == len(categories), "Unexpected number of emoji categories")
     magic, version, stride, w, h, records, count, size, reserved = struct.unpack_from("<4sHH6I", pack)
     require((magic, version, stride, w, h, size, reserved) == (b"EPK3", 3, 20, 64, 64, len(pack), 0), "Bad EPK3 header")
     ids = [struct.unpack_from("<H", pack, 32 + i * stride)[0] for i in range(records)]
-    require(ids[:count] == [page * 4096 + i for page, row in enumerate(pages) for i in range(len(row))], "Image IDs differ")
+    require(ids[:count] == [category * 4096 + i for category, row in enumerate(categories) for i in range(len(row))], "Image IDs differ")
     masks = set(ids[count:])
     for i in range(records):
         mask, offset, length = struct.unpack_from("<HIH", pack, 34 + i * stride)
         require(mask == 0xFFFF or mask in masks, "Unknown EPK3 mask")
         require(32 + stride * records <= offset < offset + length <= size, "Invalid EPK3 offset")
-    keys = {normalize(symbol) for row in pages for symbol in row}
+    keys = {normalize(symbol) for row in categories for symbol in row}
     require(len(keys) == count, "Duplicate image keys")
     require(all(normalize(s) in keys for s in strings(array("aliasOld"))), "Missing legacy alias")
 
     mirrored = {normalize(s[:-2]) for s in strings(array("dataColored")) if s.endswith("\u200d➡")}
     lines = []
     seen = set()
-    for page, row in enumerate(pages):
+    for category, row in enumerate(categories):
         groups = {}
         for index, symbol in enumerate(row):
-            groups.setdefault(group(symbol), []).append((symbol, (page << 12) + index))
+            groups.setdefault(group(symbol), []).append((symbol, (category << 12) + index))
         for base, variants in groups.items():
             variants.sort(key=lambda v: normalize(v[0]) != base)
             if "🤝" == base:
@@ -109,7 +109,7 @@ def catalog(source, pack):
                         symbol = "🤝" + a if left == right else "🫱" + a + "\u200d🫲" + b
                         variants.append((symbol, -(left * 6 + right) - 1))
             for flipped in ([False, True] if base in mirrored else [False]):
-                line = [str(page)]
+                line = [str(category)]
                 for text, key in variants:
                     if flipped:
                         text += "\u200d➡"

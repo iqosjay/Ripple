@@ -1,11 +1,8 @@
 package com.roy.android.ripple.modules.settings
 
 import com.roy.android.ripple.R
+import com.roy.android.ripple.RippleRoutes
 
-internal class SettingsActivity : SettingsPage<SettingsPresenter>(ROUTE, SettingsPresenter(), R.string.settings_title) {
-  companion object {
-    const val ROUTE = "settings"
-  }
-
+internal class SettingsActivity : BaseSettingsActivity<SettingsPresenter>(RippleRoutes.SETTINGS, SettingsPresenter(), R.string.settings_title) {
   override fun rows() = presenter.entries({ presentActivity(LanguageActivity()) }, { presentActivity(HelpActivity()) })
 }

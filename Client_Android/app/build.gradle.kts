@@ -8,8 +8,13 @@ android {
   namespace = "com.roy.android.ripple"
   compileSdk = 37
 
-  // The emoji pack is indexed by byte offset and read directly from the APK.
-  androidResources.noCompress += "pack"
+  androidResources {
+    // The emoji pack is indexed by byte offset and read directly from the APK.
+    noCompress += "pack"
+    // Exclude translations provided only by dependencies from the system language picker.
+    generateLocaleConfig = true
+    localeFilters += listOf("en", "zh-rCN", "zh-rTW", "ja", "ko")
+  }
 
   defaultConfig {
     applicationId = "com.roy.android.ripple"
@@ -58,4 +63,5 @@ dependencies {
   implementation("androidx.drawerlayout:drawerlayout:1.2.0")
   implementation("com.google.android.material:material:1.14.0")
   implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+  testImplementation("junit:junit:4.13.2")
 }

@@ -8,7 +8,6 @@ import android.view.View
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.graphics.ColorUtils
 import com.roy.android.ripple.R
-import kotlin.math.roundToInt
 
 internal interface PaletteHost {
   fun changePalette(source: View, save: () -> Unit)
@@ -66,8 +65,6 @@ internal fun Context.palette(): RipplePalette {
     RipplePalette(getInt("primary", Color.WHITE), getInt("accent", 0xFFDD2C00.toInt()), dark)
   }
 }
-
-internal fun Context.themeDp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
 
 // Keep Reader's selected primary intact when tinting dark surfaces.
 internal class RipplePalette(val primary: Int, val action: Int, val dark: Boolean) {

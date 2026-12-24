@@ -3,7 +3,7 @@
   <string name="login_title">演示登录</string>
   <string name="login_intro">选择演示账号。在电脑上运行 launch_server.cmd，验证码会显示在服务端窗口，不会发送邮件。</string>
   <string name="login_endpoint">服务器 · %1$s</string>
-  <string name="login_setup">请先配置服务器并测试连接。</string>
+  <string name="login_setup">请在 2 秒内连点底部版本号 6 次，输入调试密码后设置服务器并测试连接。</string>
   <string name="login_return">返回登录</string>
   <string name="login_request">获取验证码</string>
   <string name="login_confirm">登录</string>
@@ -15,6 +15,6 @@
   <string name="login_unsupported">请使用 launch_server.cmd 启动新版演示服务端。</string>
   <string name="login_expired">演示会话已失效，请重新登录。</string>
   <string name="demo_unavailable">演示服务暂时不可用。</string>
-  <string name="demo_invalid_message">请输入单行文字，不含控制字符，UTF-8 编码不超过 4096 字节。</string>
+  <string name="demo_invalid_message">请输入不超过 4096 个 UTF-8 字节的消息，除换行外不能包含控制字符。</string>
   <string name="demo_storage">无法读写安全会话，请解锁设备后重试。</string>
 </resources>

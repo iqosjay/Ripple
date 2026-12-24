@@ -12,69 +12,69 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
   constructor(context: Context, attrs: AttributeSet?) : this(context, attrs, 0)
   constructor(context: Context) : this(context, null)
 
-  private data class Entry(val page: VirtualActivity, val view: View)
+  private data class Entry(val activity: VirtualActivity, val view: View)
 
-  private val pages = mutableListOf<Entry>()
+  private val activities = mutableListOf<Entry>()
   private var started = false
-  val routes: List<String> get() = pages.map { it.page.route }
-  val current: VirtualActivity? get() = pages.lastOrNull()?.page
-  var onPageChanged: ((VirtualActivity, Boolean) -> Unit)? = null
+  val routes: List<String> get() = activities.map { it.activity.route }
+  val currentActivity: VirtualActivity? get() = activities.lastOrNull()?.activity
+  var onActivityChanged: ((VirtualActivity, Boolean) -> Unit)? = null
 
   fun bind(root: VirtualActivity, restored: List<VirtualActivity>) {
-    check(pages.isEmpty())
+    check(activities.isEmpty())
     push(root)
     restored.forEach(::push)
-    onPageChanged?.invoke(pages.last().page, true)
+    onActivityChanged?.invoke(activities.last().activity, true)
   }
 
   fun start() {
     if (!started) {
       started = true
-      pages.last().page.start()
+      activities.last().activity.start()
     }
   }
 
   fun stop() {
     if (started) {
       started = false
-      pages.last().page.stop()
+      activities.last().activity.stop()
     }
   }
 
   fun close() {
     stop()
-    pages.run {
-      asReversed().forEach { it.page.destroy() }
+    activities.run {
+      asReversed().forEach { it.activity.destroy() }
       clear()
     }
     removeAllViews()
   }
 
-  fun onBackPressed(): Boolean = pop(pages.last().page)
+  fun onBackPressed(): Boolean = pop(activities.last().activity)
 
-  // Ignore callbacks from a covered page, including late results after navigation.
-  internal fun present(source: VirtualActivity, page: VirtualActivity) {
-    if (started && source === pages.lastOrNull()?.page) {
-      push(page)
+  // Ignore callbacks from a covered activity, including late results after navigation.
+  internal fun present(source: VirtualActivity, activity: VirtualActivity) {
+    if (started && source === activities.lastOrNull()?.activity) {
+      push(activity)
     }
   }
 
-  private fun push(page: VirtualActivity) {
-    pages.lastOrNull()?.let {
+  private fun push(activity: VirtualActivity) {
+    activities.lastOrNull()?.let {
       if (started) {
-        it.page.stop()
+        it.activity.stop()
       }
       it.view.let { previous ->
         previous.clearFocus()
         previous.visibility = View.GONE
       }
     }
-    val view = page.attach(this)
-    pages.add(Entry(page, view))
+    val view = activity.attach(this)
+    activities.add(Entry(activity, view))
     addView(view, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     if (started) {
-      page.start()
-      onPageChanged?.invoke(page, true)
+      activity.start()
+      onActivityChanged?.invoke(activity, true)
       view.apply {
         this.translationX = this@ActivityLayout.width * 0.1f
         this.alpha = 0f
@@ -84,18 +84,18 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
   }
 
   internal fun pop(source: VirtualActivity): Boolean {
-    if (!started || 1 >= pages.size || source !== pages.last().page) {
+    if (!started || 1 >= activities.size || source !== activities.last().activity) {
       return false
     }
-    pages.removeAt(pages.lastIndex).let {
-      it.page.stop()
+    activities.removeAt(activities.lastIndex).let {
+      it.activity.stop()
       removeView(it.view)
-      it.page.destroy()
+      it.activity.destroy()
     }
-    pages.last().let {
+    activities.last().let {
       it.view.visibility = View.VISIBLE
-      it.page.start()
-      onPageChanged?.invoke(it.page, false)
+      it.activity.start()
+      onActivityChanged?.invoke(it.activity, false)
     }
     return true
   }

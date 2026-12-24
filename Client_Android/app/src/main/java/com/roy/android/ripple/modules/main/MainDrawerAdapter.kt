@@ -20,10 +20,8 @@ import com.roy.android.ripple.common.BaseListAdapter
 import com.roy.android.ripple.modules.profile.ProfilePresenter
 import com.roy.android.ripple.modules.theme.DayNightDrawable
 import com.roy.android.ripple.modules.theme.RipplePalette
+import com.roy.android.ripple.utils.dp
 import com.roy.android.ripple.widgets.AvatarView
-import kotlin.math.roundToInt
-
-internal fun Context.drawerDp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
 
 internal enum class DrawerEntry(val label: Int = 0, val icon: Int = 0, val divider: Boolean = false) {
   HEADER,
@@ -85,10 +83,10 @@ internal class MainDrawerAdapter(
     }
     val profile = LinearLayout(context).apply {
       this.orientation = LinearLayout.VERTICAL
-      this.setPaddingRelative(context.drawerDp(16), context.drawerDp(20), context.drawerDp(64), context.drawerDp(16))
-      this.addView(avatar, context.drawerDp(64), context.drawerDp(64))
+      this.setPaddingRelative(context.dp(16), context.dp(20), context.dp(64), context.dp(16))
+      this.addView(avatar, context.dp(64), context.dp(64))
       this.addView(nickname, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
-        this.topMargin = context.drawerDp(12)
+        this.topMargin = context.dp(12)
       })
       this.addView(accountLabel, MATCH_PARENT, WRAP_CONTENT)
     }
@@ -101,13 +99,13 @@ internal class MainDrawerAdapter(
       this.setBackgroundResource(ripple(context, android.R.attr.selectableItemBackgroundBorderless))
     }
     val root = FrameLayout(context).apply {
-      this.minimumHeight = context.drawerDp(176)
+      this.minimumHeight = context.dp(176)
       this.setBackgroundColor(ColorUtils.blendARGB(colors.surface, 0xFFECD5A6.toInt(), if (colors.dark) { 0.06f } else { 0.2f }))
       this.addView(scene, MATCH_PARENT, MATCH_PARENT)
       this.addView(profile, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
-      this.addView(toggle, FrameLayout.LayoutParams(context.drawerDp(48), context.drawerDp(48), Gravity.BOTTOM or Gravity.END).apply {
-        this.marginEnd = context.drawerDp(8)
-        this.bottomMargin = context.drawerDp(8)
+      this.addView(toggle, FrameLayout.LayoutParams(context.dp(48), context.dp(48), Gravity.BOTTOM or Gravity.END).apply {
+        this.marginEnd = context.dp(8)
+        this.bottomMargin = context.dp(8)
       })
     }
     return Holder(root, toggle)
@@ -122,9 +120,9 @@ internal class MainDrawerAdapter(
       this.textSize = 16f
       this.setTextColor(colors.text)
       this.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, null, null, null)
-      this.compoundDrawablePadding = context.drawerDp(32)
-      this.setPaddingRelative(context.drawerDp(16), context.drawerDp(8), context.drawerDp(16), context.drawerDp(8))
-      this.minimumHeight = context.drawerDp(56)
+      this.compoundDrawablePadding = context.dp(32)
+      this.setPaddingRelative(context.dp(16), context.dp(8), context.dp(16), context.dp(8))
+      this.minimumHeight = context.dp(56)
       this.gravity = Gravity.CENTER_VERTICAL
       this.isFocusable = true
       this.setBackgroundResource(ripple(context, android.R.attr.selectableItemBackground))
@@ -135,9 +133,9 @@ internal class MainDrawerAdapter(
         val rule = View(context).apply {
           this.setBackgroundColor(ColorUtils.setAlphaComponent(colors.text, 30))
         }
-        this.addView(rule, LinearLayout.LayoutParams(MATCH_PARENT, context.drawerDp(1)).apply {
-          this.topMargin = context.drawerDp(8)
-          this.bottomMargin = context.drawerDp(8)
+        this.addView(rule, LinearLayout.LayoutParams(MATCH_PARENT, context.dp(1)).apply {
+          this.topMargin = context.dp(8)
+          this.bottomMargin = context.dp(8)
         })
       }
       this.addView(button, MATCH_PARENT, WRAP_CONTENT)

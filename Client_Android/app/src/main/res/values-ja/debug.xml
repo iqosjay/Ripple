@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="debug_title">デバッグ</string>
+  <string name="debug_password">デバッグ用パスワード（数字 6 桁）</string>
+  <string name="debug_verify">確認</string>
+  <string name="debug_incorrect">パスワードが違います。もう一度入力してください。</string>
+  <string name="debug_unavailable">パスワードを確認できません。しばらくしてからもう一度お試しください。</string>
+  <string name="debug_read_only">ログイン中は現在の接続をテストできます。アドレス、ポート、CA 証明書を変更するにはログアウトしてください。</string>
+</resources>

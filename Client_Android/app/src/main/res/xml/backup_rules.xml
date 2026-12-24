@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+  <!-- Only portable appearance settings can be restored on another device. -->
+  <include domain="sharedpref" path="appearance.xml" />
+</full-backup-content>

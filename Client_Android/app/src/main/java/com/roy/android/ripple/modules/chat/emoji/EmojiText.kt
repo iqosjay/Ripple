@@ -3,18 +3,21 @@ package com.roy.android.ripple.modules.chat.emoji
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
+import android.text.NoCopySpan
 import android.text.Spannable
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.ReplacementSpan
+import android.text.style.UpdateAppearance
 import android.widget.TextView
 import androidx.appcompat.widget.AppCompatEditText
-import androidx.core.graphics.withScale
 import androidx.core.widget.doAfterTextChanged
 import java.lang.ref.WeakReference
 import kotlin.math.roundToInt
 
 internal object EmojiText {
+  private object Repaint : UpdateAppearance, NoCopySpan
+
   fun attach(input: AppCompatEditText) {
     // Two replacement spans over the same characters can give the IME different cursor positions.
     input.let { field ->
@@ -29,9 +32,27 @@ internal object EmojiText {
   }
 
   fun show(view: TextView, text: CharSequence) {
+    release(view)
     val styled = SpannableString(text)
     decorate(view, styled)
     view.text = styled
+  }
+
+  fun release(view: TextView) {
+    if (view.text is Spanned) {
+      EmojiImages.release(view)
+    }
+  }
+
+  fun refresh(view: TextView) {
+    val text = view.text
+    if (text is Spannable && text.nextSpanTransition(-1, text.length, Glyph::class.java) < text.length) {
+      // Editor caches hardware display lists for editable and selectable text. Invalidating the
+      // view alone can leave the first draw cached until the next keystroke or selection change.
+      text.setSpan(Repaint, 0, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    } else {
+      view.invalidate()
+    }
   }
 
   private fun decorate(owner: TextView, text: Spannable) {
@@ -78,21 +99,15 @@ internal object EmojiText {
     }
 
     override fun draw(canvas: Canvas, text: CharSequence, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) {
-      val bitmap = host.get()?.let { EmojiImages.bitmap(key, it) }
-      if (null == bitmap) {
+      val owner = host.get() ?: return
+      if (EmojiImages.failed(key)) {
         canvas.drawText(text, start, end, x, y.toFloat(), paint)
         return
       }
       val size = getSize(paint, text, start, end, null).toFloat()
       val edge = y + paint.ascent()
       bounds.set(x, edge, x + size, edge + size)
-      if (EmojiCatalog.MIRRORED <= key) {
-        canvas.withScale(-1f, 1f, bounds.centerX(), bounds.centerY()) {
-          drawBitmap(bitmap, null, bounds, paint)
-        }
-      } else {
-        canvas.drawBitmap(bitmap, null, bounds, paint)
-      }
+      EmojiImages.draw(owner, key, canvas, bounds)
     }
   }
 }

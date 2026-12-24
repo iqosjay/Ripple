@@ -20,10 +20,6 @@ public final class SessionController implements AutoCloseable {
   public static final int CREDENTIAL_REJECTED = 1;
   public static final int TEMPORARY_FAILURE = 2;
 
-  static {
-    System.loadLibrary("ripple");
-  }
-
   private long handle;
 
   public SessionController(final int initial) {

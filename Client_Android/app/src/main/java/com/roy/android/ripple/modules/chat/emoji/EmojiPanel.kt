@@ -3,18 +3,17 @@ package com.roy.android.ripple.modules.chat.emoji
 import android.content.Context
 import android.util.AttributeSet
 import android.util.TypedValue
-import android.view.Gravity
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.TextView
+import androidx.appcompat.widget.AppCompatImageButton
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.roy.android.ripple.R
-import com.roy.android.ripple.modules.chat.chatDp
 import com.roy.android.ripple.modules.theme.palette
+import com.roy.android.ripple.utils.dp
 
 internal class EmojiPanel(context: Context, attrs: AttributeSet?, style: Int, res: Int) : LinearLayout(context, attrs, style, res) {
   constructor(context: Context, attrs: AttributeSet?, style: Int) : this(context, attrs, style, 0)
@@ -23,12 +22,13 @@ internal class EmojiPanel(context: Context, attrs: AttributeSet?, style: Int, re
 
   private var input: EditText? = null
   private val colors = context.palette()
-  private val groups = EmojiCatalog.get(context).groups
+  private val catalog = EmojiCatalog.get(context)
+  private val groups = catalog.groups
   private val names = intArrayOf(
     R.string.emoji_faces, R.string.emoji_nature, R.string.emoji_food, R.string.emoji_sports,
     R.string.emoji_places, R.string.emoji_objects, R.string.emoji_symbols, R.string.emoji_flags
   )
-  private val starts = names.indices.map { page -> groups.indexOfFirst { it.page == page } }
+  private val starts = names.indices.map { category -> groups.indexOfFirst { it.category == category } }
   private val gridLayout = GridLayoutManager(context, 8)
   private val sections = EmojiAdapter(::jump, categories = names)
   private val alternatives = EmojiAdapter(::choose)
@@ -46,20 +46,18 @@ internal class EmojiPanel(context: Context, attrs: AttributeSet?, style: Int, re
         val first = gridLayout.findFirstVisibleItemPosition()
         if (0 <= first) {
           // The first row can include the last few items of the preceding section.
-          val page = groups[minOf(groups.lastIndex, first + gridLayout.spanCount - 1)].page
-          if (page != sections.selectedPage) {
-            selectPage(page)
+          val category = groups[minOf(groups.lastIndex, first + gridLayout.spanCount - 1)].category
+          if (category != sections.selectedCategory) {
+            selectCategory(category)
           }
         }
       }
     })
   }
-  private val backspace = TextView(context).apply {
-    this.gravity = Gravity.CENTER
+  private val backspace = AppCompatImageButton(context).apply {
     this.contentDescription = context.getString(R.string.emoji_delete)
-    this.setText(R.string.emoji_delete_glyph)
-    this.setTextColor(colors.text)
-    this.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 22f)
+    this.setImageResource(R.drawable.ic_chat_backspace)
+    this.setColorFilter(colors.muted)
     this.isFocusable = true
     val ripple = TypedValue()
     context.theme.resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)
@@ -86,10 +84,10 @@ internal class EmojiPanel(context: Context, attrs: AttributeSet?, style: Int, re
     sections.submitList(starts.map { groups[it] })
     val controls = LinearLayout(context).apply {
       this.addView(categories, LayoutParams(0, MATCH_PARENT, 1f))
-      this.addView(backspace, context.chatDp(50), MATCH_PARENT)
+      this.addView(backspace, context.dp(50), MATCH_PARENT)
     }
-    addView(controls, MATCH_PARENT, context.chatDp(46))
-    addView(variants, MATCH_PARENT, context.chatDp(46))
+    addView(controls, MATCH_PARENT, context.dp(46))
+    addView(variants, MATCH_PARENT, context.dp(46))
     addView(grid, LayoutParams(MATCH_PARENT, 0, 1f))
   }
 
@@ -97,8 +95,18 @@ internal class EmojiPanel(context: Context, attrs: AttributeSet?, style: Int, re
     this.input = input
   }
 
+  override fun onAttachedToWindow() {
+    super.onAttachedToWindow()
+    // Warm a single viewport while the chat is opening, before the first panel animation.
+    fun warm(group: EmojiGroup) {
+      catalog.image(group.choices.first())?.let { EmojiImages.preload(context, it) }
+    }
+    starts.forEach { warm(groups[it]) }
+    groups.take(48).forEach(::warm)
+  }
+
   override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-    val columns = (MeasureSpec.getSize(widthMeasureSpec) / context.chatDp(44)).coerceAtLeast(1)
+    val columns = (MeasureSpec.getSize(widthMeasureSpec) / context.dp(44)).coerceAtLeast(1)
     if (columns != gridLayout.spanCount) {
       gridLayout.spanCount = columns
     }
@@ -121,22 +129,30 @@ internal class EmojiPanel(context: Context, attrs: AttributeSet?, style: Int, re
   }
 
   private fun expand(group: EmojiGroup) {
-    alternatives.submitList(group.choices.map { EmojiGroup(group.page, listOf(it)) }) {
+    alternatives.submitList(group.choices.map { EmojiGroup(group.category, listOf(it)) }) {
       variants.scrollToPosition(0)
     }
     variants.isVisible = true
   }
 
-  private fun selectPage(page: Int) {
-    sections.selectedPage = page
-    categories.scrollToPosition(page)
+  private fun selectCategory(category: Int) {
+    sections.selectedCategory = category
+    categories.scrollToPosition(category)
   }
 
   private fun jump(group: EmojiGroup) {
     variants.isVisible = false
     grid.stopScroll()
-    selectPage(group.page)
-    gridLayout.scrollToPositionWithOffset(starts[group.page], 0)
+    selectCategory(group.category)
+    gridLayout.scrollToPositionWithOffset(starts[group.category], 0)
+  }
+
+  override fun onVisibilityAggregated(isVisible: Boolean) {
+    super.onVisibilityAggregated(isVisible)
+    if (!isVisible) {
+      backspace.removeCallbacks(repeatDelete)
+      variants.isVisible = false
+    }
   }
 
   override fun onDetachedFromWindow() {

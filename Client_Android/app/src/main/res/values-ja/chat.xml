@@ -14,4 +14,6 @@
   <string name="chat_send">メッセージを送信</string>
   <string name="chat_latest">最新のメッセージへ</string>
   <string name="chat_sender">%1$s：%2$s</string>
+  <string name="chat_more">その他</string>
+  <string name="chat_group_unavailable">グループメッセージは現在利用できません。右上のメニューからグループ情報を確認できます。</string>
 </resources>

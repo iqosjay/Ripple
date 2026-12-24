@@ -17,10 +17,6 @@ public final class DemoClient implements AutoCloseable {
   public static final int UNAVAILABLE = 10;
   public static final int MAX_MEDIA_BYTES = 16 * 1024 * 1024;
 
-  static {
-    System.loadLibrary("ripple");
-  }
-
   public static final class Message {
     private static final byte[] EMPTY = new byte[0];
 
@@ -184,7 +180,7 @@ public final class DemoClient implements AutoCloseable {
     return check(nativePoll(handle, after));
   }
 
-  // A wake returns an empty page. Idle timeouts and gaps use GetUpdates from the last committed sequence.
+  // A wake returns an empty batch. Idle timeouts and gaps use GetUpdates from the last committed sequence.
   public synchronized int awaitUpdates(final long after, final int timeoutMs) {
     return check(nativeAwaitUpdates(handle, after, timeoutMs));
   }

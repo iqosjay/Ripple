@@ -6,6 +6,7 @@ use std::{
 
 use ripple_wire::{
     demo::{User, CHAT_ID, MAX_TEXT_BYTES, USERS},
+    message_text,
     pb::{self, frame::Packet, request::Payload as Request, response::Payload as Response, Method},
     read_frame, write_frame, VERSION,
 };
@@ -28,6 +29,32 @@ fn new_id() -> Vec<u8> {
 
 fn unexpected() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "unexpected demo response")
+}
+
+fn render_text(sender: &str, text: &str) -> io::Result<String> {
+    if !message_text::valid(text, MAX_TEXT_BYTES) {
+        return Err(unexpected());
+    }
+    let mut output = format!("{sender}: ");
+    for ch in text.chars() {
+        match ch {
+            // Keep the actual sender visible even if a line imitates a command or another user.
+            '\n' => {
+                output.push('\n');
+                output.push_str(sender);
+                output.push_str(" | ");
+            }
+            // Escape Unicode separators and direction overrides only in the terminal rendering.
+            '\u{061c}'
+            | '\u{200e}'..='\u{200f}'
+            | '\u{2028}'..='\u{202e}'
+            | '\u{2066}'..='\u{206f}' => {
+                output.extend(ch.escape_unicode());
+            }
+            _ => output.push(ch),
+        }
+    }
+    Ok(output)
 }
 
 struct Client<W> {
@@ -256,11 +283,7 @@ impl<W: AsyncWrite + Unpin> Client<W> {
             .ok_or_else(unexpected)?
         {
             pb::message_body::Content::Text(content) => {
-                if content.text.len() > MAX_TEXT_BYTES || content.text.chars().any(char::is_control)
-                {
-                    return Err(unexpected());
-                }
-                println!("{}: {}", user.name, content.text);
+                println!("{}", render_text(user.name, &content.text)?);
             }
             content => {
                 let (file, label) = media::describe(content)?;
@@ -358,10 +381,10 @@ async fn chat<W: AsyncWrite + Unpin>(mut client: Client<W>, index: usize) -> io:
                 }
                 if let Some(args) = text.strip_prefix("/save ") {
                     client.save(args.trim()).await?;
-                } else if text.len() > MAX_TEXT_BYTES || text.chars().any(char::is_control) {
-                    eprintln!("Use a single text line of at most {MAX_TEXT_BYTES} UTF-8 bytes.");
-                } else if !text.trim().is_empty() {
+                } else if message_text::valid(&text, MAX_TEXT_BYTES) {
                     client.send(text).await?;
+                } else if !text.trim().is_empty() {
+                    eprintln!("Use a single text line of at most {MAX_TEXT_BYTES} UTF-8 bytes.");
                 }
             }
         }

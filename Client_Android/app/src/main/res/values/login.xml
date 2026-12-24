@@ -3,7 +3,7 @@
   <string name="login_title">Demo sign-in</string>
   <string name="login_intro">Choose an account. Run launch_server.cmd on your computer to see the sign-in code. No email is sent.</string>
   <string name="login_endpoint">Server · %1$s</string>
-  <string name="login_setup">Configure and test your server first.</string>
+  <string name="login_setup">Tap the version number at the bottom 6 times within 2 seconds. Enter the debug password to set up and test the server.</string>
   <string name="login_return">Back to sign-in</string>
   <string name="login_request">Get sign-in code</string>
   <string name="login_confirm">Sign in</string>
@@ -15,6 +15,6 @@
   <string name="login_unsupported">Start the updated demo server with launch_server.cmd.</string>
   <string name="login_expired">The demo session ended. Sign in again.</string>
   <string name="demo_unavailable">The demo server is temporarily unavailable.</string>
-  <string name="demo_invalid_message">Send one line of text up to 4,096 UTF-8 bytes. Control characters are not supported.</string>
+  <string name="demo_invalid_message">Enter a message up to 4,096 UTF-8 bytes. Only line breaks are allowed as control characters.</string>
   <string name="demo_storage">Cannot access the secure session. Unlock this device and try again.</string>
 </resources>

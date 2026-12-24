@@ -8,6 +8,7 @@
 #include <string_view>
 
 #include "demo_client.h"
+#include "message_text.h"
 
 namespace {
 
@@ -136,7 +137,7 @@ FXN_DEMO_CLIENT(jint, nativeRefresh, jlong handle, jbyteArray token_refresh, jby
 
 FXN_DEMO_CLIENT(jint, nativeSend, jlong handle, jbyteArray id_message, jbyteArray text) {
   return run(handle, [&](demo_client& instance) {
-    return instance.send(read_bytes(env, id_message, 16), read_bytes(env, text, demo_client::kLimitTextBytes));
+    return instance.send(read_bytes(env, id_message, 16), read_bytes(env, text, ripple::message_text::kLimitBytes));
   });
 }
 
@@ -209,17 +210,17 @@ FXN_DEMO_CLIENT(jobjectArray, nativeMessages, jlong handle) {
   if (nullptr == constructor) {
     return nullptr;
   }
-  const auto& page = client(handle)->page();
-  const auto array = env->NewObjectArray(page.events_size(), type, nullptr);
+  const auto& batch = client(handle)->batch();
+  const auto array = env->NewObjectArray(batch.events_size(), type, nullptr);
   if (nullptr == array) {
     return nullptr;
   }
-  for (int index = 0; index < page.events_size(); ++index) {
+  for (int index = 0; index < batch.events_size(); ++index) {
     // Release each message's temporary byte arrays before constructing the next entry.
     if (0 > env->PushLocalFrame(8)) {
       return nullptr;
     }
-    const auto item = make_message(env, type, constructor, page.events(index));
+    const auto item = make_message(env, type, constructor, batch.events(index));
     const bool created = nullptr != item && !env->ExceptionCheck();
     if (created) {
       env->SetObjectArrayElement(array, index, item);
@@ -233,7 +234,7 @@ FXN_DEMO_CLIENT(jobjectArray, nativeMessages, jlong handle) {
 }
 
 FXN_DEMO_CLIENT(jboolean, nativeHasMore, jlong handle) {
-  return client(handle)->page().has_more();
+  return client(handle)->batch().has_more();
 }
 
 FXN_DEMO_CLIENT(void, nativeClose, jlong handle) {

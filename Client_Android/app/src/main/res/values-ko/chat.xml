@@ -14,4 +14,6 @@
   <string name="chat_send">메시지 보내기</string>
   <string name="chat_latest">최신 메시지로 이동</string>
   <string name="chat_sender">%1$s: %2$s</string>
+  <string name="chat_more">더보기</string>
+  <string name="chat_group_unavailable">현재 그룹 메시지를 사용할 수 없습니다. 오른쪽 위의 더보기를 눌러 그룹 정보를 확인하세요.</string>
 </resources>

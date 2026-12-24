@@ -174,8 +174,8 @@ internal class RecordOverlay(context: Context, attrs: AttributeSet?, style: Int,
     val x = center + (0.6f * w - center) * slide
     val y = -58f * lift
     val radius = (43f - 12f * slide) * (1f - 0.52f * (1f - enter) * (1f - enter))
-    // Work in dp relative to the composer's midline. The parent handles IME and system insets.
-    val baseline = height - 32f * density
+    // Match the 48 dp touch target and the composer's bottom padding.
+    val baseline = height - 26f * density
     canvas.withSave {
       translate(0f, baseline)
       scale(this@RecordOverlay.density, this@RecordOverlay.density)
@@ -188,7 +188,7 @@ internal class RecordOverlay(context: Context, attrs: AttributeSet?, style: Int,
         drawButton(this, x, y, radius, pulse)
       }
     }
-    // No animator or posted listener retains a detached chat page.
+    // No animator or posted listener retains a detached chat activity.
     if (motion) {
       postInvalidateOnAnimation()
     } else {

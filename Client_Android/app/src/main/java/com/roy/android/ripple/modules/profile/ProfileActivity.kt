@@ -14,25 +14,14 @@ import android.widget.TextView
 import android.widget.Toast
 import com.google.android.material.button.MaterialButton
 import com.roy.android.ripple.R
+import com.roy.android.ripple.RippleRoutes
 import com.roy.android.ripple.base.BaseActivity
 import com.roy.android.ripple.modules.theme.palette
+import com.roy.android.ripple.utils.dpi
 import com.roy.android.ripple.widgets.AvatarView
-import com.roy.android.ripple.widgets.dpi
 
 internal class ProfileActivity(userId: Int) :
-  BaseActivity<ProfilePresenter>("$PREFIX$userId", ProfilePresenter(userId), R.string.profile_title) {
-  companion object {
-    private const val PREFIX = "profile/"
-
-    fun restore(route: String): ProfileActivity? {
-      val id = route.removePrefix(PREFIX).toIntOrNull() ?: return null
-      if (0 >= id || "$PREFIX$id" != route) {
-        return null
-      }
-      return ProfileActivity(id)
-    }
-  }
-
+  BaseActivity<ProfilePresenter>(RippleRoutes.profile(userId), ProfilePresenter(userId), R.string.profile_title) {
   override fun createBody(): View {
     val colors = context.palette()
     val nickname = presenter.nickname?.let { context.getString(it) }

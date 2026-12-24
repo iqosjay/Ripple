@@ -14,4 +14,6 @@
   <string name="chat_send">发送消息</string>
   <string name="chat_latest">查看最新消息</string>
   <string name="chat_sender">%1$s：%2$s</string>
+  <string name="chat_more">更多</string>
+  <string name="chat_group_unavailable">群消息暂不可用，可点右上角的更多查看群资料。</string>
 </resources>

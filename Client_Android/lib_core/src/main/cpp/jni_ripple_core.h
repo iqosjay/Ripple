@@ -8,3 +8,4 @@
   (JNIEnv* env, jclass, __VA_ARGS__)
 
 FXN_RIPPLE_CORE(jint, probe, jstring ip, jint port, jbyteArray pem_ca, jbyteArray id_device);
+FXN_RIPPLE_CORE(jboolean, verifyDebugPassword, jbyteArray input);

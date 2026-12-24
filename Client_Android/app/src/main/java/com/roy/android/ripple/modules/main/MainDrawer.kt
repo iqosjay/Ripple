@@ -5,8 +5,10 @@ import android.content.DialogInterface
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
-import android.widget.FrameLayout
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.LinearLayout
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.GravityCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.doOnDetach
@@ -16,8 +18,10 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.roy.android.ripple.R
+import com.roy.android.ripple.modules.debug.DebugVersion
 import com.roy.android.ripple.modules.theme.palette
 import com.roy.android.ripple.modules.theme.toggleMode
+import com.roy.android.ripple.utils.dp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -29,7 +33,8 @@ internal class MainDrawer(
   private val about: () -> Unit,
   private val licenses: () -> Unit,
   private val logout: () -> Unit,
-  private val theme: () -> Unit
+  private val theme: () -> Unit,
+  private val requestDebug: () -> Unit
 ) {
   private val context = content.context
   private val colors = context.palette()
@@ -37,18 +42,27 @@ internal class MainDrawer(
   private var confirmation: Job? = null
   private var account = 0
   private val menu = menuView(context)
-  private val panel = FrameLayout(context).apply {
+  private val version = DebugVersion(context, ::showDebug)
+  private val panel = LinearLayout(context).apply {
+    this.orientation = LinearLayout.VERTICAL
     this.setBackgroundColor(colors.surface)
-    this.addView(menu, MATCH_PARENT, MATCH_PARENT)
+    this.addView(menu, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+    this.addView(version.label, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
+      this.gravity = Gravity.END
+      this.marginEnd = context.dp(24)
+    })
   }
 
   val root = DrawerLayout(context).apply {
     this.id = R.id.drawer_root
-    this.drawerElevation = host.drawerDp(16).toFloat()
-    this.setDrawerTitle(Gravity.START, host.getString(R.string.app_name))
+    this.drawerElevation = host.dp(16).toFloat()
+    this.setDrawerTitle(GravityCompat.START, host.getString(R.string.app_name))
     this.addView(content, DrawerLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
     this.addView(panel, DrawerLayout.LayoutParams(panelWidth(host.resources.displayMetrics.widthPixels), MATCH_PARENT, Gravity.START))
     this.setDrawerLockMode(DrawerLayout.LOCK_MODE_LOCKED_CLOSED, panel)
+    this.addDrawerListener(object : DrawerLayout.SimpleDrawerListener() {
+      override fun onDrawerClosed(drawerView: View) = version.reset()
+    })
     this.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
       val targetWidth = panelWidth(right - left)
       panel.let {
@@ -62,19 +76,19 @@ internal class MainDrawer(
       panel.setPadding(edges.left, edges.top, edges.right, edges.bottom)
       insets
     }
-    // DrawerLayout restores its own locks across recreation. The active page decides access.
+    // DrawerLayout restores its own locks across recreation. The active activity decides access.
     this.doOnLayout { updateLock() }
     this.doOnDetach {
       dismissDialogs()
     }
   }
 
-  private fun panelWidth(available: Int) = (available - host.drawerDp(64)).coerceIn(1, host.drawerDp(320))
+  private fun panelWidth(available: Int) = (available - host.dp(64)).coerceIn(1, host.dp(320))
 
   private fun menuView(context: Context) = RecyclerView(context).apply {
     this.layoutManager = LinearLayoutManager(context)
     this.itemAnimator = null
-    this.setPadding(0, 0, 0, context.drawerDp(8))
+    this.setPadding(0, 0, 0, context.dp(8))
     this.setBackgroundColor(colors.surface)
   }
 
@@ -146,6 +160,13 @@ internal class MainDrawer(
     if (userId == account && root.isAttachedToWindow && root.isDrawerOpen(panel)) {
       root.closeDrawer(panel, false)
       profile()
+    }
+  }
+
+  private fun showDebug() {
+    if (0 != account && root.isAttachedToWindow && root.isDrawerOpen(panel)) {
+      root.closeDrawer(panel, false)
+      requestDebug()
     }
   }
 

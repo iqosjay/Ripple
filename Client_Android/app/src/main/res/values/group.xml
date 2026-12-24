@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="group_details">Group details</string>
+  <string name="group_id">Group ID %1$s</string>
+  <string name="group_policy_open">Group ID %1$s · Anyone can join</string>
+  <string name="group_policy_approval">Group ID %1$s · Approval required</string>
+  <string name="group_mute">Mute notifications</string>
+  <string name="group_mute_hint">Only your notifications change. Unread messages still count.</string>
+  <string name="group_muted">Muted</string>
+  <string name="group_unmuted">Notifications on</string>
+  <string name="group_members">Members (%1$d)</string>
+  <string name="group_owner">Owner</string>
+  <string name="group_member">Member</string>
+  <string name="group_member_unknown">Role unavailable</string>
+  <string name="group_self">%1$s · You</string>
+  <string name="group_requests">Join requests (%1$d)</string>
+  <string name="group_review">Review join request</string>
+  <string name="group_review_confirm">Allow %1$s (ID %2$s) to join this group?</string>
+  <string name="group_accept">Approve</string>
+  <string name="group_decline">Decline</string>
+  <string name="group_leave">Leave group</string>
+  <string name="group_leave_confirm">Leave “%1$s”? You will stop receiving new messages from this group.</string>
+  <string name="group_dissolve">Disband group</string>
+  <string name="group_dissolve_confirm">Disband “%1$s” for everyone? Members will no longer be able to send messages here. This cannot be undone.</string>
+  <string name="group_loading">Loading group details…</string>
+  <string name="group_unavailable">Group details are unavailable.</string>
+  <string name="group_load_failed">Could not load group details.</string>
+  <string name="group_retry">Tap to retry</string>
+  <string name="group_no_access">Group membership could not be verified.</string>
+  <string name="group_dissolved">This group has been disbanded.</string>
+  <string name="group_action_failed">Could not confirm this change. Check the group details and try again.</string>
+</resources>

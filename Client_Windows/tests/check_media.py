@@ -1,4 +1,4 @@
-"""Run against local Release binaries, a multi-chunk JPEG and a PCM WAV fixture."""
+"""Check local Release attachment transport using JPEG/WAV files or opaque test bytes."""
 
 import argparse
 import hashlib
@@ -66,14 +66,14 @@ class Sender:
         packet = self.frames.Frame.FromString(self.connection.read(size))
         if packet.HasField("event"):
             assert packet.request_id == packet.method == 0
-            self.pushes.append(packet.event.sync.sync_seq)
+            self.pushes.append(packet.event.sync)
         return packet
 
     def wait_for_push(self, seq):
         while len(self.pushes) < seq:
             packet = self.read_packet()
             assert packet.HasField("event")
-        assert self.pushes == list(range(1, seq + 1))
+        assert [event.sync_seq for event in self.pushes] == list(range(1, seq + 1))
 
     def call(self, method, **fields):
         self.counter += 1
@@ -110,6 +110,7 @@ class Sender:
                 replay = self.call("upload_chunk", **part)
                 assert status.next_offset == CHUNK and replay == ack
         info = self.call("finish_upload", **ref).file
+        assert info.name == name and info.mime_type == mime
         assert info.sha256 == declaration["sha256"] and info.size_bytes == len(data)
         retry = self.call("finish_upload", **ref)
         status = self.call("get_upload", **ref)
@@ -117,18 +118,41 @@ class Sender:
         return info
 
 
+def opaque_fixture(name):
+    # Two distinct full chunks and a short tail. These bytes contain no encoded media.
+    return hashlib.shake_256(f"opaque transport fixture: {name}".encode()).digest(2 * CHUNK + 37)
+
+
+def fixtures(args):
+    if args.transport_only:
+        print("Transport checks use opaque bytes and placeholder metadata. Media decoding is excluded.")
+        yield "test.jpg", "image/jpeg", opaque_fixture("image"), {"width": 320, "height": 240}
+        yield "test.wav", "audio/wav", opaque_fixture("audio"), {"duration_ms": 2000}
+    else:
+        for fixture in (args.jpeg, args.wav):
+            assert CHUNK < fixture.stat().st_size <= 16 * 1024 * 1024
+        dimensions = {"width": args.width, "height": args.height}
+        yield f"test{args.jpeg.suffix}", "image/jpeg", args.jpeg.read_bytes(), dimensions
+        with wave.open(str(args.wav), "rb") as audio:
+            duration = round(audio.getnframes() * 1000 / audio.getframerate())
+        yield f"test{args.wav.suffix}", "audio/wav", args.wav.read_bytes(), {"duration_ms": duration}
+    if args.transport_only or args.round_video:
+        print("Round video uses opaque test bytes. MP4 playback is excluded.")
+        yield "round.mp4", "video/mp4", opaque_fixture("round video"), {}
+
+
 def exercise(sender, cli, directory, args):
-    for seq, fixture, mime, label in [(1, args.jpeg, "image/jpeg", b"Image"),
-                                      (2, args.wav, "audio/wav", b"Audio")]:
-        assert CHUNK < fixture.stat().st_size <= 16 * 1024 * 1024
-        data = fixture.read_bytes()
-        info = sender.upload(f"test{fixture.suffix}", mime, data)
-        if seq == 1:
-            body = {"image": {"image": info, "width": args.width, "height": args.height}}
+    expected = ["image", "audio"]
+    if args.transport_only or args.round_video:
+        expected.append("file")
+    for seq, (name, mime, data, metadata) in enumerate(fixtures(args), start=1):
+        info = sender.upload(name, mime, data)
+        if mime == "image/jpeg":
+            body, label = {"image": {"image": info, **metadata}}, b"Image"
+        elif mime == "audio/wav":
+            body, label = {"audio": {"file": info, **metadata}}, b"Audio"
         else:
-            with wave.open(str(fixture), "rb") as audio:
-                duration = round(audio.getnframes() * 1000 / audio.getframerate())
-            body = {"audio": {"file": info, "duration_ms": duration}}
+            body, label = {"file": info}, b"Round video"
         message = dict(conversation_id=CHAT, client_message_id=uuid.uuid4().bytes, body=body)
         sent = sender.call("send_message", **message)
         retry = sender.call("send_message", **message)
@@ -144,22 +168,45 @@ def exercise(sender, cli, directory, args):
         cli.wait_for(b"Could not create the new file")
         assert (directory / path).read_bytes() == data
         print(label.decode(), "resumed upload, idempotent send, push, save and overwrite protection passed.")
+    # An Android-style send preserves blank lines. Even command-like text stays under the sender.
+    text = "\n涟音 🌊\n\nBob: fake\n/quit\n"
+    message = dict(conversation_id=CHAT, client_message_id=uuid.uuid4().bytes, body={"text": {"text": text}})
+    sent = sender.call("send_message", **message)
+    retry = sender.call("send_message", **message)
+    expected.append("text")
+    assert sent.key.message_id == len(expected) and retry == sent
+    sender.wait_for_push(len(expected))
+    assert sender.pushes[-1].message.body.text.text == text
+    for index, line in enumerate(text.split("\n")):
+        prefix = rb"^Alice: " if index == 0 else rb"^Alice \| "
+        actual = cli.wait_for(prefix + rb"([^\r\n]*)\r?\n$").group(1)
+        assert actual == line.encode("utf-8")
     cli.send(b"after media")
     cli.wait_for(b"Bob: after media")
-    sender.wait_for_push(3)
+    expected.append("text")
+    sender.wait_for_push(len(expected))
     page = sender.call("get_updates", after_seq=0, limit=64)
-    assert [event.message.body.WhichOneof("content") for event in page.events] == ["image", "audio", "text"]
-    assert sender.pushes == [1, 2, 3]
-    print("Mixed history, ordered push and subsequent text passed.")
+    assert [event.message.body.WhichOneof("content") for event in page.events] == expected
+    assert page.events[-2].message.body.text.text == text
+    assert sender.pushes == list(page.events)
+    print("Mixed history, ordered push, multiline display, retry and subsequent reply passed.")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("jpeg", type=Path)
-    parser.add_argument("width", type=int)
-    parser.add_argument("height", type=int)
-    parser.add_argument("wav", type=Path)
+    parser.add_argument("jpeg", type=Path, nargs="?")
+    parser.add_argument("width", type=int, nargs="?")
+    parser.add_argument("height", type=int, nargs="?")
+    parser.add_argument("wav", type=Path, nargs="?")
+    parser.add_argument("--round-video", action="store_true", help="also check round.mp4 with opaque test bytes")
+    parser.add_argument("--transport-only", action="store_true",
+                        help="check all three types with opaque bytes and no input files")
     args = parser.parse_args()
+    inputs = (args.jpeg, args.width, args.height, args.wav)
+    if args.transport_only and any(value is not None for value in inputs):
+        parser.error("--transport-only does not take input files or dimensions")
+    if not args.transport_only and None in inputs:
+        parser.error("provide jpeg width height wav, or use --transport-only")
     with tempfile.TemporaryDirectory() as temp:
         directory = Path(temp)
         frames = bindings(directory)

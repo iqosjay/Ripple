@@ -24,7 +24,9 @@
 
 ### 模块组织
 
-根目录 [Cargo 工作区](../Cargo.toml) 由 ripple-wire、ripple-server 和 ripple-cli 组成。服务端入口负责配置与装配，`transport` 管理连接，`rpc` 处理协商及心跳。后续按职责接入 `auth`、`contacts`、`groups`、`messaging`、`sync`、`storage`、`calls`。协议生成模块独立于领域逻辑，初期保持单进程。
+根目录 [Cargo 工作区](../Cargo.toml) 由 ripple-wire、ripple-server 和 ripple-cli 组成。服务端为单进程，具体文件见[服务端代码入口](../Server/README.md)。`application` 组装业务服务，`network` 管理 Tokio 网络任务，`gateway` 完成协商和分派，`session` 管理同平台登录与在线路由，`service` 按业务组织操作，`push` 向在线设备通知进度。当前 `repository` 和 `storage` 使用进程内存。固定账号和控制台验证码只在演示入口配置。联系人、群组、回执、通话及正式持久化仍待开发。
+
+连接断开只结束该连接的收发任务和订阅。Android 通过设备和凭证恢复后，新订阅从注册时的消息位置开始，历史通过 `GetUpdates` 补齐。重新登录或退出会撤销旧路由。发布进度和新建订阅都与会话替换互斥，推送前再次核对会话和消息权限。
 
 Android 原生线程采用非阻塞 socket 与 epoll 边缘触发。每次唤醒将 TLS 状态推进至需要下一次可读或可写，处理已解密的缓存，保留未写完的偏移。大文件块要给控制帧和聊天请求让出发送机会。SQLite 连接按 Reader 约定由所属线程管理。参阅 [Android 接入](Android.md)。
 

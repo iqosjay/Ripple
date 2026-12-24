@@ -24,6 +24,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.color.MaterialColors
 import com.roy.android.ripple.R
+import com.roy.android.ripple.RippleRoutes
 import com.roy.android.ripple.base.BaseActivity
 import com.roy.android.ripple.modules.about.AboutActivity
 import com.roy.android.ripple.modules.about.LicensesActivity
@@ -34,9 +35,11 @@ import com.roy.android.ripple.modules.chat.DialogListActivity
 import com.roy.android.ripple.modules.chat.LoginActivity
 import com.roy.android.ripple.modules.chat.MediaChoice
 import com.roy.android.ripple.modules.chat.SessionVault
-import com.roy.android.ripple.modules.connection.ConnectionActivity
-import com.roy.android.ripple.modules.connection.ConnectionPresenter
+import com.roy.android.ripple.modules.chat.privateChat
 import com.roy.android.ripple.modules.connection.ServerStore
+import com.roy.android.ripple.modules.debug.DebugAccess
+import com.roy.android.ripple.modules.debug.DebugActivity
+import com.roy.android.ripple.modules.debug.DebugPresenter
 import com.roy.android.ripple.modules.profile.ProfileActivity
 import com.roy.android.ripple.modules.settings.HelpActivity
 import com.roy.android.ripple.modules.settings.LanguageActivity
@@ -45,44 +48,50 @@ import com.roy.android.ripple.modules.theme.PaletteHost
 import com.roy.android.ripple.modules.theme.ThemeActivity
 import com.roy.android.ripple.modules.theme.ThemeEditorActivity
 import com.roy.android.ripple.modules.theme.palette
-import com.roy.android.ripple.widgets.dpi
+import com.roy.android.ripple.utils.dpi
+import lib.roy.android.ktv.base.VirtualActivity
 import lib.roy.android.ktv.widget.ActivityLayout
 
 class LauncherActivity : AppCompatActivity(), PaletteHost {
-  private companion object {
-    const val ROUTES = "routes"
-  }
-
   private lateinit var stage: FrameLayout
   private lateinit var reveal: ThemeReveal
-  private lateinit var pages: ActivityLayout
+  private lateinit var activityLayout: ActivityLayout
   private lateinit var bars: ActionbarHost
   private lateinit var drawer: MainDrawer
-  private class Presenters(val connection: ConnectionPresenter, val chat: ChatPresenter)
+  private class Presenters(val servers: ServerStore, val chat: ChatPresenter) {
+    var debug: DebugPresenter? = null
+
+    fun clearDebug() {
+      debug?.close()
+      debug = null
+    }
+  }
 
   private lateinit var presenters: Presenters
-  private val connection get() = presenters.connection
   private val chat get() = presenters.chat
   private val certificate = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-    if (null != uri) {
-      connection.importCA(uri)
+    if (null != uri && activityLayout.currentActivity is DebugActivity && !chat.signedIn) {
+      presenters.debug?.importCA(uri)
     }
   }
   private val network = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+    if (activityLayout.currentActivity !is DebugActivity) {
+      return@registerForActivityResult
+    }
     if (granted) {
       probe()
     } else {
-      connection.permissionDenied()
+      presenters.debug?.permissionDenied()
     }
   }
   private val image = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
     prepareImage(uri)
   }
-  private var recordingPage: ChatActivity? = null
+  private var recordingActivity: ChatActivity? = null
   private val capturePermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
-    val page = recordingPage ?: return@registerForActivityResult
-    recordingPage = null
-    if (page !== pages.current) {
+    val activity = recordingActivity ?: return@registerForActivityResult
+    recordingActivity = null
+    if (activity !== activityLayout.currentActivity) {
       return@registerForActivityResult
     }
     // The original press ended when Android opened the permission prompt.
@@ -94,33 +103,34 @@ class LauncherActivity : AppCompatActivity(), PaletteHost {
     }
     Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
   }
+  private val debugAccess = DebugAccess(this)
 
   @Suppress("DEPRECATION")
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
     presenters = lastCustomNonConfigurationInstance as? Presenters ?: ServerStore(applicationContext).let {
-      Presenters(ConnectionPresenter(it), ChatPresenter(it, SessionVault(applicationContext)))
+      Presenters(it, ChatPresenter(it, SessionVault(applicationContext)))
     }
     bars = ActionbarHost(this)
     stage = FrameLayout(this)
     reveal = ThemeReveal(stage)
     setContentView(stage)
-    mount(savedInstanceState?.getStringArrayList(ROUTES).orEmpty(), false)
+    mount(savedInstanceState?.getStringArrayList(RippleRoutes.STATE_KEY).orEmpty(), false)
     onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
       override fun handleOnBackPressed() {
         reveal.cancel()
-        val state = (pages.current as? BaseActivity<*>)?.actionbar
-        if (drawer.closeIfOpen()) {
+        val state = (activityLayout.currentActivity as? BaseActivity<*>)?.actionbar
+        if (drawer.closeIfOpen() || (presenters.debug?.saving ?: false)) {
           return
         }
-        val activeChat = pages.current as? ChatActivity
+        val activeChat = activityLayout.currentActivity as? ChatActivity
         if (null != activeChat && activeChat.consumeBack()) {
           return
         }
         if (null != state && state.searchOpen) {
           state.handleBack()
-        } else if (!pages.onBackPressed()) {
+        } else if (!activityLayout.onBackPressed()) {
           isEnabled = false
           try {
             onBackPressedDispatcher.onBackPressed()
@@ -144,34 +154,42 @@ class LauncherActivity : AppCompatActivity(), PaletteHost {
       it.isAppearanceLightStatusBars = darkIcons
       it.isAppearanceLightNavigationBars = darkIcons
     }
-    pages = ActivityLayout(themed)
+    activityLayout = ActivityLayout(themed)
     val content = LinearLayout(themed).apply {
       this.clipChildren = false
       this.orientation = LinearLayout.VERTICAL
       this.setBackgroundColor(colors.brand)
       this.addView(bars.bar, MATCH_PARENT, 56.dpi)
-      this.addView(pages, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+      this.addView(activityLayout, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
     }
-    pages.setBackgroundColor(colors.background)
+    activityLayout.setBackgroundColor(colors.background)
     ViewCompat.setOnApplyWindowInsetsListener(content) { view, insets ->
-      val edges = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
+      val bars = WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+      // The chat composer shares one bottom space between the keyboard and the emoji picker.
+      val edges = insets.getInsets(if (activityLayout.currentActivity is ChatActivity) { bars } else { bars or WindowInsetsCompat.Type.ime() })
       view.setPadding(edges.left, edges.top, edges.right, edges.bottom)
       insets
     }
     drawer = MainDrawer(
       this,
       content,
-      profile = { (pages.current as? DialogListActivity)?.openProfile() },
-      settings = { (pages.current as? DialogListActivity)?.openSettings() },
-      about = { (pages.current as? DialogListActivity)?.openAbout() },
-      licenses = { (pages.current as? DialogListActivity)?.openLicenses() },
+      profile = { (activityLayout.currentActivity as? DialogListActivity)?.openProfile() },
+      settings = { (activityLayout.currentActivity as? DialogListActivity)?.openSettings() },
+      about = { (activityLayout.currentActivity as? DialogListActivity)?.openAbout() },
+      licenses = { (activityLayout.currentActivity as? DialogListActivity)?.openLicenses() },
       logout = chat::logout,
-      theme = { (pages.current as? DialogListActivity)?.openTheme() }
+      theme = { (activityLayout.currentActivity as? DialogListActivity)?.openTheme() },
+      requestDebug = ::requestDebug
     )
-    pages.onPageChanged = { page, forward ->
-      val state = (page as BaseActivity<*>).actionbar
+    activityLayout.onActivityChanged = { activity, forward ->
+      ViewCompat.requestApplyInsets(content)
+      debugAccess.cancel()
+      if (activity !is DebugActivity) {
+        presenters.clearDebug()
+      }
+      val state = (activity as BaseActivity<*>).actionbar
       state.onSearchMode = {
-        if (page === pages.current) {
+        if (activity === activityLayout.currentActivity) {
           updateDrawer()
         }
       }
@@ -179,7 +197,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost {
       updateDrawer()
     }
     stage.addView(drawer.root, MATCH_PARENT, MATCH_PARENT)
-    bindPages(routes)
+    bindActivities(routes)
     if (openDrawer) {
       drawer.openImmediately()
     }
@@ -192,79 +210,116 @@ class LauncherActivity : AppCompatActivity(), PaletteHost {
     }
     reveal.start(source) {
       val open = drawer.isVisible()
-      val scroll = pages.findViewById<RecyclerView>(R.id.theme_palette)?.layoutManager?.onSaveInstanceState()
+      val scroll = activityLayout.findViewById<RecyclerView>(R.id.theme_palette)?.layoutManager?.onSaveInstanceState()
       save()
-      val routes = pages.routes
+      val routes = activityLayout.routes
       // Preserve the chat connection and the single window bar across resource changes.
       bars.reset()
-      pages.let {
-        it.onPageChanged = null
+      activityLayout.let {
+        it.onActivityChanged = null
         it.close()
       }
       (bars.bar.parent as? ViewGroup)?.removeView(bars.bar)
       stage.removeView(drawer.root)
       mount(routes, open)
       if (null != scroll) {
-        pages.findViewById<RecyclerView>(R.id.theme_palette)?.layoutManager?.onRestoreInstanceState(scroll)
+        activityLayout.findViewById<RecyclerView>(R.id.theme_palette)?.layoutManager?.onRestoreInstanceState(scroll)
       }
-      pages.start()
+      activityLayout.start()
       bars.start()
     }
   }
 
   private fun updateDrawer() {
-    val dialogs = pages.current as? DialogListActivity
+    val dialogs = activityLayout.currentActivity as? DialogListActivity
     drawer.bind(if (null != dialogs && !dialogs.actionbar.searchOpen) { chat.userId } else { 0 })
   }
 
-  private fun serverPage() = ConnectionActivity(connection, ::selectCA, ::probe)
+  private fun requestDebug() {
+    val source = activityLayout.currentActivity ?: return
+    debugAccess.request(activityLayout.context) {
+      if (source !== activityLayout.currentActivity) {
+        return@request
+      }
+      when {
+        source is LoginActivity && !chat.signedIn     -> source.openDebug(newDebugActivity())
+        source is DialogListActivity && chat.signedIn -> source.openDebug(newDebugActivity())
+        else                                          -> return@request
+      }
+    }
+  }
 
-  private fun bindPages(routes: List<String>) {
+  private fun newDebugActivity(): DebugActivity {
+    val presenter = DebugPresenter(presenters.servers, readOnly = chat.signedIn)
+    presenters.debug = presenter
+    return debugActivity(presenter)
+  }
+
+  private fun debugActivity(presenter: DebugPresenter) = DebugActivity(presenter, ::selectCA, ::probe)
+
+  private fun bindActivities(routes: List<String>) {
     val root = if (chat.signedIn) {
       DialogListActivity(chat, drawer::open, ::chooseMedia)
     } else {
-      LoginActivity(chat, ::serverPage)
+      LoginActivity(chat, ::requestDebug)
     }
-    val restored = if (root.route != routes.firstOrNull()) {
-      emptyList()
-    } else {
-      routes.drop(1).mapNotNull {
-        when (it) {
-          ChatActivity.ROUTE        -> if (chat.signedIn) { ChatActivity(chat, ::chooseMedia) } else { null }
-          ConnectionActivity.ROUTE  -> if (chat.signedIn) { null } else { serverPage() }
-          SettingsActivity.ROUTE    -> SettingsActivity()
-          LanguageActivity.ROUTE    -> LanguageActivity()
-          HelpActivity.ROUTE        -> HelpActivity()
-          AboutActivity.ROUTE       -> if (chat.signedIn) { AboutActivity() } else { null }
-          LicensesActivity.ROUTE    -> if (chat.signedIn) { LicensesActivity() } else { null }
-          ThemeActivity.ROUTE       -> ThemeActivity()
-          ThemeEditorActivity.ROUTE -> ThemeEditorActivity()
-          else                      -> if (chat.signedIn) { ProfileActivity.restore(it) } else { null }
-        }
+    val restored = mutableListOf<VirtualActivity>()
+    if (root.route == routes.firstOrNull()) {
+      for (route in routes.drop(1)) {
+        // An unavailable parent invalidates its descendants, even if a later route is valid on its own.
+        val activity = restoreActivity(route, restored.lastOrNull() ?: root) ?: break
+        restored.add(activity)
       }
     }
-    pages.bind(root, restored)
+    activityLayout.bind(root, restored)
+  }
+
+  private fun restoreActivity(route: String, previous: VirtualActivity): VirtualActivity? {
+    return when (route) {
+      RippleRoutes.CHAT         -> if (chat.signedIn) { ChatActivity(chat, chat.privateChat(activityLayout.context), ::chooseMedia) } else { null }
+      // Only a retained, verified presenter can reopen the debug activity.
+      RippleRoutes.DEBUG        -> presenters.debug?.takeIf { it.readOnly == chat.signedIn }?.let(::debugActivity)
+      RippleRoutes.SETTINGS     -> SettingsActivity()
+      RippleRoutes.LANGUAGE     -> LanguageActivity()
+      RippleRoutes.HELP         -> HelpActivity()
+      RippleRoutes.ABOUT        -> if (chat.signedIn) { AboutActivity() } else { null }
+      RippleRoutes.LICENSES     -> if (chat.signedIn) { LicensesActivity() } else { null }
+      RippleRoutes.THEME        -> ThemeActivity()
+      RippleRoutes.THEME_EDITOR -> ThemeEditorActivity()
+      else                      -> restoreTarget(route, previous)
+    }
+  }
+
+  private fun restoreTarget(route: String, previous: VirtualActivity): VirtualActivity? {
+    if (!chat.signedIn) {
+      return null
+    }
+    RippleRoutes.profileId(route)?.let { return ProfileActivity(it) }
+    RippleRoutes.groupDetailsId(route)?.let { return (previous as? ChatActivity)?.groupDetails(it) }
+    val id = RippleRoutes.groupChatId(route) ?: return null
+    val group = chat.selectedGroup?.takeIf { it.id == id } ?: return null
+    return ChatActivity(chat, group, ::chooseMedia)
   }
 
   private fun showRoot() {
     reveal.cancel()
-    WindowCompat.getInsetsController(window, pages).hide(WindowInsetsCompat.Type.ime())
+    WindowCompat.getInsetsController(window, activityLayout).hide(WindowInsetsCompat.Type.ime())
     bars.reset()
-    pages.close()
-    bindPages(emptyList())
-    pages.start()
+    activityLayout.close()
+    bindActivities(emptyList())
+    activityLayout.start()
     bars.start()
   }
 
   private fun chooseMedia(choice: MediaChoice) {
-    if (pages.current !is ChatActivity || !chat.signedIn) {
+    if (activityLayout.currentActivity !is ChatActivity || !chat.signedIn) {
       return
     }
     try {
       when (choice) {
         MediaChoice.IMAGE                    -> image.launch(arrayOf("image/*"))
         MediaChoice.VOICE, MediaChoice.VIDEO -> {
-          recordingPage = pages.current as? ChatActivity
+          recordingActivity = activityLayout.currentActivity as? ChatActivity
           val permissions = if (MediaChoice.VIDEO == choice) {
             arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
           } else {
@@ -282,13 +337,16 @@ class LauncherActivity : AppCompatActivity(), PaletteHost {
   }
 
   private fun prepareImage(uri: Uri?) {
-    if (null != uri && pages.current is ChatActivity && chat.signedIn) {
+    if (null != uri && activityLayout.currentActivity is ChatActivity && chat.signedIn) {
       val resolver = applicationContext.contentResolver
       chat.prepareAttachment { ChatAttachment.readImage(resolver, uri) }
     }
   }
 
   private fun selectCA() {
+    if (activityLayout.currentActivity !is DebugActivity || chat.signedIn) {
+      return
+    }
     try {
       // Document providers often report PEM files as text or generic binary data.
       certificate.launch(arrayOf("*/*"))
@@ -301,33 +359,38 @@ class LauncherActivity : AppCompatActivity(), PaletteHost {
   }
 
   private fun probe() {
+    val debug = presenters.debug ?: return
+    if (activityLayout.currentActivity !is DebugActivity || debug.readOnly != chat.signedIn) {
+      return
+    }
     val granted = 37 > Build.VERSION.SDK_INT ||
       PackageManager.PERMISSION_GRANTED == checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK)
-    connection.test({ network.launch(Manifest.permission.ACCESS_LOCAL_NETWORK) }, granted)
+    debug.test({ network.launch(Manifest.permission.ACCESS_LOCAL_NETWORK) }, granted)
   }
 
   override fun onStart() {
     super.onStart()
     chat.start(::showRoot)
-    if (chat.signedIn != (DialogListActivity.ROUTE == pages.routes.firstOrNull())) {
+    if (chat.signedIn != (RippleRoutes.DIALOGS == activityLayout.routes.firstOrNull())) {
       showRoot()
     } else {
-      pages.start()
+      activityLayout.start()
       bars.start()
     }
   }
 
   override fun onStop() {
-    recordingPage = null
+    debugAccess.cancel()
+    recordingActivity = null
     reveal.cancel()
     bars.stop()
     chat.stop()
-    pages.stop()
+    activityLayout.stop()
     super.onStop()
   }
 
   override fun onSaveInstanceState(outState: Bundle) {
-    outState.putStringArrayList(ROUTES, ArrayList(pages.routes))
+    outState.putStringArrayList(RippleRoutes.STATE_KEY, ArrayList(activityLayout.routes))
     super.onSaveInstanceState(outState)
   }
 
@@ -336,13 +399,14 @@ class LauncherActivity : AppCompatActivity(), PaletteHost {
   override fun onRetainCustomNonConfigurationInstance(): Any = presenters
 
   override fun onDestroy() {
+    debugAccess.cancel()
     bars.reset()
-    pages.let {
-      it.onPageChanged = null
+    activityLayout.let {
+      it.onActivityChanged = null
       it.close()
     }
     if (!isChangingConfigurations) {
-      connection.close()
+      presenters.clearDebug()
       chat.close()
     }
     super.onDestroy()

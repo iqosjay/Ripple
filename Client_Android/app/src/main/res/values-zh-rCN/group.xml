@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="group_details">群聊详情</string>
+  <string name="group_id">群 ID %1$s</string>
+  <string name="group_policy_open">群 ID %1$s · 自由加入</string>
+  <string name="group_policy_approval">群 ID %1$s · 需审核加入</string>
+  <string name="group_mute">消息免打扰</string>
+  <string name="group_mute_hint">仅关闭你的通知，仍会统计未读消息。</string>
+  <string name="group_muted">已静音</string>
+  <string name="group_unmuted">通知已开启</string>
+  <string name="group_members">群成员（%1$d）</string>
+  <string name="group_owner">群主</string>
+  <string name="group_member">成员</string>
+  <string name="group_member_unknown">身份未知</string>
+  <string name="group_self">%1$s · 我</string>
+  <string name="group_requests">入群申请（%1$d）</string>
+  <string name="group_review">审核入群申请</string>
+  <string name="group_review_confirm">允许 %1$s（ID %2$s）加入群聊吗？</string>
+  <string name="group_accept">同意</string>
+  <string name="group_decline">拒绝</string>
+  <string name="group_leave">退出群聊</string>
+  <string name="group_leave_confirm">确定退出「%1$s」吗？退出后将不再接收该群的新消息。</string>
+  <string name="group_dissolve">解散群聊</string>
+  <string name="group_dissolve_confirm">确定解散「%1$s」吗？解散后所有成员都无法再在群中发消息。此操作无法撤销。</string>
+  <string name="group_loading">正在加载群资料…</string>
+  <string name="group_unavailable">暂时无法获取群资料。</string>
+  <string name="group_load_failed">群资料加载失败。</string>
+  <string name="group_retry">点击重试</string>
+  <string name="group_no_access">无法确认你在此群的成员身份。</string>
+  <string name="group_dissolved">该群已解散。</string>
+  <string name="group_action_failed">暂时无法确认操作结果，请核对群资料后重试。</string>
+</resources>

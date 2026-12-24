@@ -20,6 +20,7 @@ import com.roy.android.ripple.R
 import com.roy.android.ripple.common.BaseListAdapter
 import com.roy.android.ripple.modules.chat.emoji.EmojiText
 import com.roy.android.ripple.modules.theme.palette
+import com.roy.android.ripple.utils.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -67,40 +68,40 @@ internal class ChatMessageAdapter(
       this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Caption)
       this.setTextColor(muted)
       this.gravity = Gravity.CENTER
-      this.setPadding(0, context.chatDp(12), 0, context.chatDp(12))
+      this.setPadding(0, context.dp(12), 0, context.dp(12))
     }
     val photo = ImageView(context).apply {
       this.isVisible = false
       this.scaleType = ImageView.ScaleType.CENTER_CROP
       this.background = GradientDrawable().apply {
         this.setColor(MaterialColors.layer(colors.surface, colors.action, 0.10f))
-        this.cornerRadius = context.chatDp(8).toFloat()
+        this.cornerRadius = context.dp(8).toFloat()
       }
       this.clipToOutline = true
     }
     val message = TextView(context).apply {
       this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Body1)
       this.setTextColor(ink)
-      this.maxWidth = context.chatDp(440)
+      this.maxWidth = context.dp(440)
     }
     val stamp = TextView(context).apply {
       this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Caption)
       this.setTextColor(muted)
-      this.setPadding(0, context.chatDp(2), 0, 0)
+      this.setPadding(0, context.dp(2), 0, 0)
     }
     val bubble = LinearLayout(context).apply {
       this.orientation = LinearLayout.VERTICAL
       this.elevation = context.resources.displayMetrics.density
       this.background = GradientDrawable().apply {
         this.setColor(if (mine) { MaterialColors.layer(colors.surface, colors.action, 0.14f) } else { colors.surface })
-        val radius = context.chatDp(16).toFloat()
-        val tail = context.chatDp(4).toFloat()
+        val radius = context.dp(16).toFloat()
+        val tail = context.dp(4).toFloat()
         val right = mine == (View.LAYOUT_DIRECTION_LTR == parent.layoutDirection)
         val leftRadius = if (right) { radius } else { tail }
         val rightRadius = if (right) { tail } else { radius }
         this.cornerRadii = floatArrayOf(radius, radius, radius, radius, rightRadius, rightRadius, leftRadius, leftRadius)
       }
-      this.setPadding(context.chatDp(12), context.chatDp(8), context.chatDp(12), context.chatDp(6))
+      this.setPadding(context.dp(12), context.dp(8), context.dp(12), context.dp(6))
       this.addView(photo, WRAP_CONTENT, WRAP_CONTENT)
       this.addView(message, WRAP_CONTENT, WRAP_CONTENT)
       this.addView(stamp, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
@@ -110,12 +111,12 @@ internal class ChatMessageAdapter(
     val root = LinearLayout(context).apply {
       this.layoutParams = RecyclerView.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
       this.orientation = LinearLayout.VERTICAL
-      this.setPadding(0, context.chatDp(3), 0, context.chatDp(3))
+      this.setPadding(0, context.dp(3), 0, context.dp(3))
       this.addView(date, MATCH_PARENT, WRAP_CONTENT)
       this.addView(bubble, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
         this.gravity = if (mine) { Gravity.END } else { Gravity.START }
-        this.marginStart = context.chatDp(if (mine) { 60 } else { 12 })
-        this.marginEnd = context.chatDp(if (mine) { 12 } else { 60 })
+        this.marginStart = context.dp(if (mine) { 60 } else { 12 })
+        this.marginEnd = context.dp(if (mine) { 12 } else { 60 })
       })
     }
     return Holder(root, date, photo, message, stamp)
@@ -127,6 +128,9 @@ internal class ChatMessageAdapter(
     val instant = Date(row.time)
     val day = dateFormat.format(instant)
     clear(holder)
+    if (row.isImage || row.isAudio || row.isVideo) {
+      EmojiText.release(holder.message)
+    }
     holder.run {
       this.row = row
       date.let {
@@ -138,7 +142,7 @@ internal class ChatMessageAdapter(
         isVisible = true
         contentDescription = description
         setTextIsSelectable(!row.isImage && !row.isAudio && !row.isVideo)
-        minimumHeight = if (row.isAudio) { context.chatDp(44) } else { 0 }
+        minimumHeight = if (row.isAudio) { context.dp(44) } else { 0 }
         gravity = Gravity.CENTER_VERTICAL
         when {
           row.isImage || row.isVideo -> {
@@ -146,12 +150,12 @@ internal class ChatMessageAdapter(
             photo.run {
               isVisible = true
               contentDescription = description
-              val size = context.chatDp(232)
-              (background as GradientDrawable).cornerRadius = if (row.isVideo) { size / 2f } else { context.chatDp(8).toFloat() }
+              val size = context.dp(232)
+              (background as GradientDrawable).cornerRadius = if (row.isVideo) { size / 2f } else { context.dp(8).toFloat() }
               val scale = size.toFloat() / maxOf(1, row.width, row.height)
               layoutParams = LinearLayout.LayoutParams(
-                if (row.isVideo) { size } else { maxOf(context.chatDp(80), (row.width * scale).toInt()) },
-                if (row.isVideo) { size } else { maxOf(context.chatDp(64), (row.height * scale).toInt()) }
+                if (row.isVideo) { size } else { maxOf(context.dp(80), (row.width * scale).toInt()) },
+                if (row.isVideo) { size } else { maxOf(context.dp(64), (row.height * scale).toInt()) }
               )
               setOnClickListener { preview(row) }
             }
@@ -233,7 +237,10 @@ internal class ChatMessageAdapter(
 
   override fun onViewDetachedFromWindow(holder: Holder) = stopLoading(holder)
 
-  override fun onViewRecycled(holder: Holder) = clear(holder)
+  override fun onViewRecycled(holder: Holder) {
+    EmojiText.release(holder.message)
+    clear(holder)
+  }
 
   fun close() {
     scope.cancel()

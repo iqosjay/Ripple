@@ -1,18 +1,13 @@
 #include "rpc_session.h"
 
 #include <cstddef>
-#include <cstring>
 
 #include <algorithm>
 #include <chrono>
-#include <string>
-
-#include <arpa/inet.h>
 
 namespace ripple {
 namespace {
 
-constexpr std::uint32_t kVersionProtocol = 1;
 constexpr auto kTimeoutRpc = std::chrono::seconds(15);
 
 rpc_result classify(const v1::Error& error) {
@@ -46,17 +41,18 @@ rpc_result classify(const v1::Error& error) {
 
 rpc_result rpc_session::receive(v1::Frame& frame, connection::deadline until, bool* interrupted) {
   for (;;) {
-    const bool header = body_.empty();
-    const bool started = !header || 0 != offset_;
-    const auto size = header ? static_cast<int>(sizeof(header_)) : static_cast<int>(body_.size());
-    auto* buffer = header ? reinterpret_cast<char*>(&header_) : body_.data();
+    const bool started = codec_.partial();
     // The idle deadline covers the first byte only. An RPC deadline covers the full exchange.
     auto deadline = until;
     if (started) {
       deadline = nullptr == interrupted ? std::min(until, deadline_frame_) : deadline_frame_;
     }
+    const auto [buffer, size] = codec_.input();
+    if (nullptr == buffer) {
+      return rpc_result::kProtocol;
+    }
     int received = 0;
-    const auto result = connection_.read_some(buffer + offset_, size - offset_, deadline, nullptr != interrupted, received);
+    const auto result = connection_.read_some(buffer, size, deadline, nullptr != interrupted, received);
     if (rpc_result::kOk != result) {
       return result;
     }
@@ -67,32 +63,21 @@ rpc_result rpc_session::receive(v1::Frame& frame, connection::deadline until, bo
     if (!started) {
       deadline_frame_ = connection::clock::now() + kTimeoutRpc;
     }
-    offset_ += received;
-    if (size != offset_) {
-      continue;
-    }
-    offset_ = 0;
-    if (header) {
-      const auto length = ntohl(header_);
-      if (0 == length || limit_ < length) {
+    switch (codec_.decode(received, frame)) {
+      case codec::result::kIncomplete:
+        continue;
+      case codec::result::kComplete:
+        return rpc_result::kOk;
+      case codec::result::kInvalid:
         return rpc_result::kProtocol;
-      }
-      body_.resize(length);
-      continue;
     }
-    if (!frame.ParseFromString(body_) || kVersionProtocol != frame.version()) {
-      return rpc_result::kProtocol;
-    }
-    body_.clear();
-    return rpc_result::kOk;
   }
 }
 
 bool rpc_session::enqueue(v1::Frame& frame) {
   constexpr std::size_t kLimitEvents = 64;
   constexpr std::size_t kLimitQueueBytes = 1024 * 1024;
-  if (!authenticated_ || v1::PACKET_TYPE_EVENT != frame.type() || 0 != frame.request_id() || v1::METHOD_UNSPECIFIED != frame.method() ||
-      !frame.event().sync().has_message() || 0 >= frame.event().sync().sync_seq()) {
+  if (!authenticated_ || v1::PACKET_TYPE_EVENT != frame.type() || !frame.event().sync().has_message() || 0 >= frame.event().sync().sync_seq()) {
     return false;
   }
   // Bound queued data even if the peer sends a burst of oversized messages during an RPC.
@@ -107,14 +92,8 @@ bool rpc_session::enqueue(v1::Frame& frame) {
 
 rpc_result rpc_session::exchange(const v1::Frame& request, v1::Frame& response) {
   const auto until = connection::clock::now() + kTimeoutRpc;
-  const auto size = request.ByteSizeLong();
-  if (0 == size || limit_ < size) {
-    return rpc_result::kProtocol;
-  }
-  const auto header = htonl(static_cast<std::uint32_t>(size));
-  std::string buffer(sizeof(header) + size, '\0');
-  std::memcpy(buffer.data(), &header, sizeof(header));
-  if (!request.SerializeToArray(buffer.data() + sizeof(header), static_cast<int>(size))) {
+  const auto buffer = codec_.encode(request);
+  if (buffer.empty()) {
     return rpc_result::kProtocol;
   }
   const auto sent = connection_.write_all(buffer.data(), static_cast<int>(buffer.size()), until);
@@ -169,7 +148,7 @@ rpc_result rpc_session::await_event(std::int64_t after, int timeout_ms, v1::Sync
     v1::Frame frame;
     bool interrupted = false;
     const auto result = receive(frame, until, &interrupted);
-    if (rpc_result::kTimeout == result && body_.empty() && 0 == offset_) {
+    if (rpc_result::kTimeout == result && !codec_.partial()) {
       synchronize = true;
       return rpc_result::kOk;
     }
@@ -203,7 +182,7 @@ rpc_result rpc_session::open(std::string_view ip, std::uint16_t port, std::strin
 
   v1::Request request;
   auto* hello = request.mutable_hello();
-  hello->add_supported_versions(kVersionProtocol);
+  hello->add_supported_versions(codec::kVersionProtocol);
   hello->set_client_version("0.1.1");
   auto* device = hello->mutable_device();
   device->set_device_id(id_device.data(), id_device.size());
@@ -215,14 +194,13 @@ rpc_result rpc_session::open(std::string_view ip, std::uint16_t port, std::strin
     return negotiated;
   }
   const auto& settings = response.hello();
-  if (kVersionProtocol != settings.selected_version() || 0 >= settings.server_time() || 0 == settings.heartbeat_interval_ms() ||
-      0 == settings.max_frame_bytes() || kLimitFrameBytes < settings.max_frame_bytes()) {
+  if (codec::kVersionProtocol != settings.selected_version() || 0 >= settings.server_time() || 0 == settings.heartbeat_interval_ms() ||
+      !codec_.set_limit(settings.max_frame_bytes())) {
     return rpc_result::kProtocol;
   }
-  limit_ = settings.max_frame_bytes();
 
   v1::Frame ping;
-  ping.set_version(kVersionProtocol);
+  ping.set_version(codec::kVersionProtocol);
   ping.set_request_id(++id_request_);
   ping.set_type(v1::PACKET_TYPE_PING);
   ping.mutable_ping();
@@ -232,7 +210,7 @@ rpc_result rpc_session::open(std::string_view ip, std::uint16_t port, std::strin
   if (rpc_result::kOk != heartbeat) {
     return heartbeat;
   }
-  if (v1::PACKET_TYPE_PONG != pong.type() || !pong.has_pong() || 0 >= pong.pong().server_time()) {
+  if (v1::PACKET_TYPE_PONG != pong.type() || 0 >= pong.pong().server_time()) {
     return rpc_result::kProtocol;
   }
   ready_ = true;
@@ -245,7 +223,7 @@ rpc_result rpc_session::call(v1::Request& request, v1::Response& response) {
   }
   ready_ = false;
   v1::Frame outgoing;
-  outgoing.set_version(kVersionProtocol);
+  outgoing.set_version(codec::kVersionProtocol);
   outgoing.set_request_id(++id_request_);
   outgoing.set_type(v1::PACKET_TYPE_REQUEST);
   // The v1 contract assigns the same number to the method and both success payload tags.
@@ -256,7 +234,7 @@ rpc_result rpc_session::call(v1::Request& request, v1::Response& response) {
   if (rpc_result::kOk != status) {
     return status;
   }
-  if (v1::PACKET_TYPE_RESPONSE != incoming.type() || !incoming.has_response()) {
+  if (v1::PACKET_TYPE_RESPONSE != incoming.type()) {
     return rpc_result::kProtocol;
   }
   if (incoming.response().has_error()) {
@@ -265,9 +243,6 @@ rpc_result rpc_session::call(v1::Request& request, v1::Response& response) {
     response.Swap(incoming.mutable_response());
     ready_ = rpc_result::kProtocol != result;
     return result;
-  }
-  if (static_cast<int>(incoming.response().payload_case()) != static_cast<int>(outgoing.method())) {
-    return rpc_result::kProtocol;
   }
   response.Swap(incoming.mutable_response());
   if (response.has_login() || response.has_resume_session() || response.has_refresh_session()) {

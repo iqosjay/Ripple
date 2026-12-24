@@ -8,7 +8,7 @@ internal object HelpCenter {
   val title = R.string.settings_help
   val summary = R.string.settings_help_summary
 
-  // Resolve text when binding so an in-app language change also updates open help pages.
+  // Resolve text when binding so an in-app language change also updates open help activities.
   val topics = listOf(
     Topic(R.string.help_offline_question, R.string.help_offline_answer),
     Topic(R.string.help_restore_question, R.string.help_restore_answer),

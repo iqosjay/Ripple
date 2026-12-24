@@ -17,6 +17,7 @@ import com.roy.android.ripple.R
 import com.roy.android.ripple.common.BaseListAdapter
 import com.roy.android.ripple.modules.chat.emoji.EmojiText
 import com.roy.android.ripple.modules.theme.palette
+import com.roy.android.ripple.utils.dp
 import com.roy.android.ripple.widgets.AvatarView
 import java.util.Date
 
@@ -44,7 +45,7 @@ internal class DialogListAdapter(private val openChat: () -> Unit) :
     }
     val time = TextView(context).apply {
       this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Caption)
-      this.setPaddingRelative(context.chatDp(8), 0, 0, 0)
+      this.setPaddingRelative(context.dp(8), 0, 0, 0)
     }
     val header = LinearLayout(context).apply {
       this.gravity = Gravity.CENTER_VERTICAL
@@ -53,29 +54,31 @@ internal class DialogListAdapter(private val openChat: () -> Unit) :
     }
     val summary = TextView(context).apply {
       this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Body2)
-      this.setPadding(0, context.chatDp(3), 0, 0)
+      this.setPadding(0, context.dp(3), 0, 0)
       this.maxLines = 1
       this.ellipsize = TextUtils.TruncateAt.END
     }
     val details = LinearLayout(context).apply {
       this.orientation = LinearLayout.VERTICAL
-      this.setPaddingRelative(context.chatDp(16), 0, 0, 0)
+      this.setPaddingRelative(context.dp(16), 0, 0, 0)
       this.addView(header, MATCH_PARENT, WRAP_CONTENT)
       this.addView(summary, MATCH_PARENT, WRAP_CONTENT)
     }
     val root = LinearLayout(context).apply {
       this.layoutParams = RecyclerView.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
       this.gravity = Gravity.CENTER_VERTICAL
-      this.setPadding(context.chatDp(16), context.chatDp(12), context.chatDp(16), context.chatDp(12))
+      this.setPadding(context.dp(16), context.dp(12), context.dp(16), context.dp(12))
       val ripple = TypedValue()
       context.theme.resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)
       this.setBackgroundResource(ripple.resourceId)
-      this.addView(avatar, context.chatDp(48), context.chatDp(48))
+      this.addView(avatar, context.dp(48), context.dp(48))
       this.addView(details, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
       this.setOnClickListener { openChat() }
     }
     return Holder(root, avatar, name, time, summary)
   }
+
+  override fun onViewRecycled(holder: Holder) = EmojiText.release(holder.summary)
 
   override fun onBindViewHolder(holder: Holder, position: Int) {
     val row = getItem(position)

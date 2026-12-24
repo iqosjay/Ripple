@@ -3,7 +3,7 @@
   <string name="login_title">デモログイン</string>
   <string name="login_intro">アカウントを選択し、パソコンで launch_server.cmd を実行してください。確認コードはサーバー画面に表示され、メールは送信されません。</string>
   <string name="login_endpoint">サーバー · %1$s</string>
-  <string name="login_setup">最初にサーバーを設定して接続をテストしてください。</string>
+  <string name="login_setup">画面下部のバージョン番号を 2 秒以内に 6 回タップしてください。デバッグ用パスワードを入力してサーバーを設定し、接続をテストします。</string>
   <string name="login_return">ログインに戻る</string>
   <string name="login_request">確認コードを取得</string>
   <string name="login_confirm">ログイン</string>
@@ -15,6 +15,6 @@
   <string name="login_unsupported">launch_server.cmd で最新のデモサーバーを起動してください。</string>
   <string name="login_expired">デモセッションが終了しました。再度ログインしてください。</string>
   <string name="demo_unavailable">現在デモサーバーを利用できません。</string>
-  <string name="demo_invalid_message">制御文字を含まない 1 行のテキストを UTF-8 で 4096 バイト以内で入力してください。</string>
+  <string name="demo_invalid_message">メッセージは UTF-8 で 4096 バイト以内にしてください。改行以外の制御文字は使用できません。</string>
   <string name="demo_storage">セッション情報にアクセスできません。端末のロックを解除して再試行してください。</string>
 </resources>

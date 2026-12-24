@@ -10,7 +10,7 @@ import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.drawable.Drawable
 import androidx.core.graphics.withSave
-import com.roy.android.ripple.widgets.dpi
+import com.roy.android.ripple.utils.dpi
 import kotlin.math.cos
 
 internal class DayNightDrawable(showSun: Boolean) : Drawable() {

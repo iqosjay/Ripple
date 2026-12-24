@@ -18,6 +18,7 @@ import androidx.core.graphics.ColorUtils
 import androidx.core.view.isVisible
 import com.roy.android.ripple.R
 import com.roy.android.ripple.modules.theme.palette
+import com.roy.android.ripple.utils.dp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
@@ -49,7 +50,7 @@ internal class RoundVideoPlayer(private val context: Context) : TextureView.Surf
     this.contentDescription = context.getString(R.string.video_close)
     this.setOnClickListener { hide() }
     this.setBackgroundColor(ColorUtils.setAlphaComponent(context.palette().background, 230))
-    val margin = context.chatDp(8)
+    val margin = context.dp(8)
     this.addView(circle, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.CENTER).apply {
       this.setMargins(margin, margin, margin, margin)
     })
