@@ -2,7 +2,7 @@ package com.roy.android.ripple.modules.chat
 
 import com.roy.android.ripple.R
 import com.roy.android.ripple.core.DemoClient
-import com.roy.android.ripple.modules.connection.DemoServer
+import com.roy.android.ripple.modules.connection.HostedServer
 
 internal enum class DemoAccount(val id: Int, val label: Int) {
   ALICE(1001, R.string.demo_alice),
@@ -51,16 +51,17 @@ internal data class LoginState(
   // Check ASCII before case folding so Unicode lookalikes cannot turn into another mailbox.
   val address: String get() = email.trim().takeIf { it.all { c -> c in '!'..'~' } }?.lowercase().orEmpty()
   val challenge: Boolean get() = null != pending
-  val hostedDemo: Boolean get() = DemoServer.ADDRESS == server
+  val hostedDemo: Boolean get() = HostedServer.DEMO_ADDRESS == server
 
   fun bindServer(address: String?): LoginState {
     if (server == address) {
       return this
     }
     val account = when {
-      DemoServer.ADDRESS == address -> selected ?: DemoAccount.ALICE
-      null == server                -> selected
-      else                          -> null
+      HostedServer.DEMO_ADDRESS == address  -> selected ?: DemoAccount.ALICE
+      HostedServer.EMAIL_ADDRESS == address -> null
+      null == server                        -> selected
+      else                                  -> null
     }
     return LoginState(selected = account, server = address, status = if (null == server) { status } else { 0 })
   }

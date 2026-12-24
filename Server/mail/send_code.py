@@ -3,14 +3,40 @@
 import json
 import os
 import re
+import sqlite3
 import sys
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import closing, redirect_stderr, redirect_stdout
 from pathlib import Path
 
 
 MAX_ADDRESS_LENGTH = 254
 MAX_FRAME_BYTES = MAX_ADDRESS_LENGTH + 1 + 6 + 1
 MAX_CONFIG_BYTES = 4096
+SEND_LIMIT = 100
+DEFAULT_BUDGET = Path("/var/lib/ripple/ses-budget.sqlite3")
+
+
+def initialize_budget(path):
+    # Initialization is an explicit installation step. Never reset a live counter.
+    if not path.is_absolute():
+        raise ValueError
+    os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("CREATE TABLE budget (id INTEGER PRIMARY KEY CHECK(id = 1), "
+                   "used INTEGER NOT NULL CHECK(typeof(used) = 'integer' AND used >= 0))")
+        db.execute("INSERT INTO budget VALUES (1, 0)")
+
+
+def check_budget(path, *, reserve):
+    # A missing or unreadable ledger must not grant another batch of sends.
+    with closing(sqlite3.connect(path.as_uri() + "?mode=rw", uri=True, timeout=2)) as db, db:
+        if not reserve:
+            row = db.execute("SELECT used FROM budget WHERE id = 1").fetchone()
+            return row is not None and type(row[0]) is int and row[0] >= 0
+        # Commit before contacting SES. A timeout may mean the provider already accepted the mail.
+        db.execute("PRAGMA synchronous = FULL")
+        return db.execute("UPDATE budget SET used = used + 1 WHERE id = 1 AND used >= 0 AND used < ?",
+                          (SEND_LIMIT,)).rowcount == 1
 
 
 def valid_email(address):
@@ -43,7 +69,9 @@ def read_config():
         raise ValueError
     config = json.loads(data.decode("utf-8"), object_pairs_hook=unique_fields)
     required = {"secret_id", "secret_key", "region", "from_email", "template_id"}
-    if not isinstance(config, dict) or config.keys() != required:
+    if not isinstance(config, dict) or config.keys() - {"budget_file"} != required:
+        raise ValueError
+    if "budget_file" in config and not Path(config["budget_file"]).is_absolute():
         raise ValueError
     for name in ("secret_id", "secret_key"):
         if not isinstance(config[name], str) or not re.fullmatch(r"[!-~]{1,256}", config[name]):
@@ -58,9 +86,13 @@ def read_config():
 
 def main():
     args = sys.argv[1:]
+    if args == ["--init-budget"]:
+        initialize_budget(DEFAULT_BUDGET)
+        return 0
     if args not in ([], ["--check"]):
         return 1
     config = read_config()
+    budget = Path(config.get("budget_file", DEFAULT_BUDGET))
 
     from tencentcloud.common.credential import Credential
     from tencentcloud.common.profile.client_profile import ClientProfile
@@ -77,7 +109,7 @@ def main():
     request.Template = models.Template()
     request.Template.TemplateID = config["template_id"]
     if args == ["--check"]:
-        return 0 if callable(client.SendEmail) else 1
+        return 0 if callable(client.SendEmail) and check_budget(budget, reserve=False) else 1
 
     # Read one byte beyond the maximum frame to reject trailing input.
     address, code, tail = sys.stdin.buffer.read(MAX_FRAME_BYTES + 1).decode("ascii").split("\n")
@@ -85,6 +117,8 @@ def main():
         return 1
     request.Destination = [address]
     request.Template.TemplateData = json.dumps({"code": code})
+    if not check_budget(budget, reserve=True):
+        return 1
     message_id = client.SendEmail(request).MessageId
     return 0 if isinstance(message_id, str) and message_id.strip() else 1
 

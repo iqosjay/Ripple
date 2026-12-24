@@ -1,6 +1,10 @@
 package lib.roy.android.ktv.widget
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.content.Context
+import android.os.Build
 import android.util.AttributeSet
 import android.view.View
 import android.view.animation.PathInterpolator
@@ -15,10 +19,14 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
   private data class Entry(val activity: VirtualActivity, val view: View)
 
   private val activities = mutableListOf<Entry>()
+  private val easing = PathInterpolator(0f, 0f, 0.2f, 1f)
+  private var pageMotion: ValueAnimator? = null
   private var started = false
   val routes: List<String> get() = activities.map { it.activity.route }
   val currentActivity: VirtualActivity? get() = activities.lastOrNull()?.activity
-  var onActivityChanged: ((VirtualActivity, Boolean) -> Unit)? = null
+
+  // Return true when a custom transition takes the place of the default page motion.
+  var onActivityChanged: ((VirtualActivity, Boolean) -> Boolean)? = null
 
   fun bind(root: VirtualActivity, restored: List<VirtualActivity>) {
     check(activities.isEmpty())
@@ -37,8 +45,14 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
   fun stop() {
     if (started) {
       started = false
+      pageMotion?.end()
       activities.last().activity.stop()
     }
+  }
+
+  override fun onDetachedFromWindow() {
+    pageMotion?.end()
+    super.onDetachedFromWindow()
   }
 
   fun close() {
@@ -60,6 +74,7 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
   }
 
   private fun push(activity: VirtualActivity) {
+    pageMotion?.end()
     activities.lastOrNull()?.let {
       if (started) {
         it.activity.stop()
@@ -74,11 +89,9 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
     addView(view, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     if (started) {
       activity.start()
-      onActivityChanged?.invoke(activity, true)
-      view.apply {
-        this.translationX = this@ActivityLayout.width * 0.1f
-        this.alpha = 0f
-        this.animate().alpha(1f).translationX(0f).setDuration(220L).setInterpolator(PathInterpolator(0f, 0f, 0.2f, 1f)).start()
+      val handled = onActivityChanged?.invoke(activity, true) ?: false
+      if (!handled && canAnimatePage(activity)) {
+        animatePage(view)
       }
     }
   }
@@ -87,16 +100,60 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
     if (!started || 1 >= activities.size || source !== activities.last().activity) {
       return false
     }
-    activities.removeAt(activities.lastIndex).let {
-      it.activity.stop()
-      removeView(it.view)
-      it.activity.destroy()
+    // Reverse an interrupted entrance from its current opacity and position.
+    pageMotion?.cancel()
+    val outgoing = activities.removeAt(activities.lastIndex)
+    val view = outgoing.view
+    outgoing.activity.stop()
+    // Keep drawing the departing page without leaving it in the input or navigation hierarchy.
+    startViewTransition(view)
+    removeView(view)
+    val previous = activities.last()
+    previous.view.visibility = View.VISIBLE
+    previous.activity.start()
+    val handled = onActivityChanged?.invoke(previous.activity, false) ?: false
+    fun complete() {
+      endViewTransition(view)
+      outgoing.activity.destroy()
     }
-    activities.last().let {
-      it.view.visibility = View.VISIBLE
-      it.activity.start()
-      onActivityChanged?.invoke(it.activity, false)
+    if (!handled && canAnimatePage(previous.activity) && view.isLaidOut && 0f < view.alpha) {
+      animatePage(view, previous.view, ::complete)
+    } else {
+      complete()
     }
     return true
+  }
+
+  private fun canAnimatePage(activity: VirtualActivity) = started && activity === currentActivity && isAttachedToWindow && isLaidOut && 0 < width &&
+    (Build.VERSION_CODES.O > Build.VERSION.SDK_INT || ValueAnimator.areAnimatorsEnabled())
+
+  private fun animatePage(view: View, revealed: View? = null, complete: () -> Unit = {}) {
+    val forward = null == revealed
+    val offset = width * if (View.LAYOUT_DIRECTION_RTL == layoutDirection) { -0.1f } else { 0.1f }
+    val motion = if (forward) { ValueAnimator.ofFloat(0f, 1f) } else { ValueAnimator.ofFloat(view.alpha, 0f) }
+    pageMotion = motion
+    motion.run {
+      duration = if (forward) { 220L } else { (220L * view.alpha).toLong() }
+      interpolator = easing
+      addUpdateListener {
+        val alpha = it.animatedValue as Float
+        view.let { page ->
+          page.alpha = alpha
+          page.translationX = offset * (1f - alpha)
+        }
+        // Some pages have transparent roots and rely on the stack's background.
+        revealed?.alpha = 1f - alpha
+      }
+      addListener(object : AnimatorListenerAdapter() {
+        override fun onAnimationEnd(animation: Animator) {
+          if (pageMotion === animation) {
+            pageMotion = null
+            revealed?.alpha = 1f
+            complete()
+          }
+        }
+      })
+      start()
+    }
   }
 }

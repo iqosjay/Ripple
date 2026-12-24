@@ -1,7 +1,7 @@
 package com.roy.android.ripple.modules.chat
 
 import com.roy.android.ripple.core.DemoClient
-import com.roy.android.ripple.modules.connection.DemoServer
+import com.roy.android.ripple.modules.connection.HostedServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -12,21 +12,32 @@ import org.junit.Test
 class LoginStateTest {
   @Test
   fun onlyTheDeploymentStartsInDemoModeAndReattachmentPreservesTheChoice() {
-    val demo = LoginState().bindServer(DemoServer.ADDRESS)
+    val demo = LoginState().bindServer(HostedServer.DEMO_ADDRESS)
     assertEquals(DemoAccount.ALICE, demo.selected)
     assertTrue(demo.hostedDemo)
     val bob = demo.select(DemoAccount.BOB)
-    assertSame(bob, bob.bindServer(DemoServer.ADDRESS))
+    assertSame(bob, bob.bindServer(HostedServer.DEMO_ADDRESS))
     val email = bob.select(null).edit("user@example.test")
     assertNull(email.selected)
-    assertSame(email, email.bindServer(DemoServer.ADDRESS))
+    assertSame(email, email.bindServer(HostedServer.DEMO_ADDRESS))
     assertNull(LoginState().bindServer("192.0.2.1:7443").selected)
-    assertNull(LoginState().bindServer("${DemoServer.IP}:8443").selected)
+    assertNull(LoginState().bindServer("${HostedServer.IP}:8443").selected)
+  }
+
+  @Test
+  fun switchingBetweenHostedEndpointsDiscardsChallengesAndSelectsTheRightForm() {
+    val previous = LoginState(selected = DemoAccount.BOB)
+    val email = previous.bindServer(HostedServer.EMAIL_ADDRESS)
+    assertNull(email.selected)
+    val challenge = email.copy(pending = LoginChallenge(newOperationId()), resendAtMs = 60_000)
+    val demo = challenge.select(DemoAccount.ALICE).bindServer(HostedServer.DEMO_ADDRESS)
+    assertEquals(LoginState(selected = DemoAccount.ALICE, server = HostedServer.DEMO_ADDRESS), demo)
+    assertEquals(email, demo.select(null).bindServer(HostedServer.EMAIL_ADDRESS))
   }
 
   @Test
   fun switchingServersDropsThePreviousChallengeAndCooldown() {
-    val active = LoginState().bindServer(DemoServer.ADDRESS).copy(pending = LoginChallenge(newOperationId()), resendAtMs = 75_000)
+    val active = LoginState().bindServer(HostedServer.DEMO_ADDRESS).copy(pending = LoginChallenge(newOperationId()), resendAtMs = 75_000)
     assertEquals(LoginState(server = "192.0.2.1:7443"), active.bindServer("192.0.2.1:7443"))
   }
 

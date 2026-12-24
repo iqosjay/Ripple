@@ -4,15 +4,19 @@ import io
 import json
 import os
 import runpy
+import sqlite3
 import sys
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 
 SCRIPT = Path(__file__).resolve().with_name("send_code.py")
+HELPER = runpy.run_path(str(SCRIPT))
 FRAME = b"user+tag@a-b.test\n001203\n"
 CONFIG = dict(secret_id="test-id", secret_key="test-key", region="ap-guangzhou",
               from_email="sender@example.test", template_id=42)
@@ -20,10 +24,13 @@ CONFIG = dict(secret_id="test-id", secret_key="test-key", region="ap-guangzhou",
 
 class SendCodeTest(unittest.TestCase):
     def setUp(self):
-        directory = tempfile.TemporaryDirectory(dir=SCRIPT.parent)
+        directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.path = Path(directory.name) / "config.json"
-        self.path.write_text(json.dumps(CONFIG), encoding="utf-8")
+        self.budget = self.path.with_name("mail budget.sqlite3")
+        HELPER["initialize_budget"](self.budget)
+        self.config = dict(CONFIG, budget_file=str(self.budget))
+        self.path.write_text(json.dumps(self.config), encoding="utf-8")
         self.send = Mock(return_value=SimpleNamespace(MessageId="accepted"))
         self.client = Mock(return_value=SimpleNamespace(SendEmail=self.send))
         self.modules = {
@@ -46,7 +53,7 @@ class SendCodeTest(unittest.TestCase):
         return result.exception.code
 
     def test_offline_readiness(self):
-        self.path.write_text(json.dumps(dict(CONFIG, region="ap-hongkong")), encoding="utf-8")
+        self.path.write_text(json.dumps(dict(self.config, region="ap-hongkong")), encoding="utf-8")
         self.assertEqual(0, self.invoke("--check", frame=b""))
         self.assertEqual("ap-hongkong", self.client.call_args.args[1])
         self.modules["tencentcloud.ses.v20201002"] = None
@@ -68,10 +75,10 @@ class SendCodeTest(unittest.TestCase):
         ), request)
 
     def test_invalid_config(self):
-        for overrides in (dict(secret_key=""), dict(secret_id=" \n"), dict(region=""),
+        for overrides in (dict(budget_file="relative.db"), dict(secret_key=""), dict(secret_id=" \n"), dict(region=""),
                           dict(template_id=True), dict(template_id=0), dict(template_id="42"),
                           dict(from_email="a@example.test\r\nBcc: b@example.test"), dict(subject="custom")):
-            self.path.write_text(json.dumps(dict(CONFIG, **overrides)), encoding="utf-8")
+            self.path.write_text(json.dumps(dict(self.config, **overrides)), encoding="utf-8")
             self.assertEqual(1, self.invoke("--check"))
         for content in ("{}", "null", "{", " " * 4096 + json.dumps(CONFIG),
                         json.dumps(CONFIG)[:-1] + ', "template_id": 42}'):
@@ -113,6 +120,43 @@ class SendCodeTest(unittest.TestCase):
         self.send.side_effect = timeout
         self.assertEqual(1, self.invoke())
         self.send.assert_called_once()
+
+    def used(self):
+        with closing(sqlite3.connect(self.budget)) as db:
+            return db.execute("SELECT used FROM budget").fetchone()[0]
+
+    def test_cap_survives_restarts_and_counts_uncertain_delivery(self):
+        self.assertEqual(0, self.invoke("--check"))
+        self.assertEqual(1, self.invoke(frame=b"invalid"))
+        self.assertEqual(0, self.used())
+        for _ in range(99):
+            self.assertEqual(0, self.invoke())
+        self.send.side_effect = TimeoutError()
+        self.assertEqual(1, self.invoke())
+        self.send.side_effect = None
+        with self.assertRaises(FileExistsError):
+            HELPER["initialize_budget"](self.budget)
+        self.assertEqual(0, self.invoke("--check"))
+        self.assertEqual(1, self.invoke(frame=b"other@example.test\n008121\n"))
+        self.assertEqual(100, self.used())
+        self.assertEqual(100, self.send.call_count)
+
+    def test_concurrent_reservations_do_not_exceed_cap(self):
+        def reserve(_):
+            return HELPER["check_budget"](self.budget, reserve=True)
+
+        with ThreadPoolExecutor(max_workers=12) as workers:
+            self.assertEqual(100, sum(workers.map(reserve, range(140))))
+        self.assertEqual(100, self.used())
+
+    def test_missing_or_broken_budget_cannot_reset_limit(self):
+        self.budget.unlink()
+        self.assertEqual(1, self.invoke())
+        self.assertFalse(self.budget.exists())
+        self.budget.write_bytes(b"broken")
+        self.assertEqual(1, self.invoke("--check"))
+        self.assertEqual(1, self.invoke())
+        self.send.assert_not_called()
 
 
 if __name__ == "__main__":

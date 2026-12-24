@@ -1,9 +1,10 @@
 use super::*;
 use crate::{
     common::{clock::unix_millis, valid_id},
+    demo::SIGN_IN_CODE,
     session::SessionKey,
 };
-use auth_service::{random_code, CODE_TTL};
+use auth_service::CODE_TTL;
 use ripple_wire::{
     demo::{CHAT_ID, USERS},
     pb::{request::Payload as Request, response::Payload as Response, ErrorCode},
@@ -30,18 +31,17 @@ fn guest(server: Services) -> Client {
 fn pending(server: Services, account: usize) -> (Client, pb::LoginRequest) {
     let mut client = guest(server);
     let id = Uuid::new_v4();
-    let code = random_code().unwrap();
     client.challenge = Some(Challenge {
         user_id: USERS[account].id,
         id,
-        code: code.clone(),
+        code: SIGN_IN_CODE.into(),
         deadline: Instant::now() + CODE_TTL,
         attempts: 3,
     });
     (
         client,
         pb::LoginRequest {
-            code,
+            code: SIGN_IN_CODE.into(),
             operation_id: Uuid::new_v4().as_bytes().to_vec(),
             challenge_id: id.as_bytes().to_vec(),
         },
@@ -418,6 +418,63 @@ fn replacement_logout_and_expiry_reject_android_credentials_and_replays() {
         android(&server, device).request(refresh(&expiring)),
         Err(ErrorCode::Unauthenticated)
     ));
+}
+
+fn code_request(email: &str) -> Request {
+    Request::SendEmailCode(pb::SendEmailCodeRequest {
+        email: email.into(),
+        operation_id: Uuid::new_v4().as_bytes().to_vec(),
+    })
+}
+
+#[test]
+fn a_missing_operator_cannot_issue_a_challenge() {
+    let mut server = crate::demo::server();
+    Arc::get_mut(&mut server.0).unwrap().auth.deliver = |_, _| Err(io::ErrorKind::NotFound.into());
+    let mut client = guest(server);
+    assert_eq!(
+        client.request(code_request("other@example.test")),
+        Err(ErrorCode::InvalidArgument)
+    );
+    assert_eq!(
+        client.request(code_request(USERS[0].email)),
+        Err(ErrorCode::Unavailable)
+    );
+    assert!(client.challenge.is_none());
+}
+
+#[test]
+fn both_demo_accounts_require_their_own_challenge_for_the_fixed_code() {
+    let server = crate::demo::server();
+    let mut previous = None;
+    for user in USERS {
+        let mut client = guest(server.clone());
+        let Response::SendEmailCode(reply) = client.request(code_request(user.email)).unwrap()
+        else {
+            panic!("Expected a verification challenge");
+        };
+        assert_eq!(
+            client.request(code_request(user.email)),
+            Err(ErrorCode::RateLimited)
+        );
+        let id = Uuid::from_slice(&reply.challenge_id).unwrap();
+        assert_ne!(previous.replace(id), Some(id));
+        let login = Request::Login(pb::LoginRequest {
+            code: "123456".into(),
+            challenge_id: reply.challenge_id,
+            operation_id: Uuid::new_v4().as_bytes().to_vec(),
+        });
+        assert_eq!(
+            guest(server.clone()).request(login.clone()),
+            Err(ErrorCode::InvalidCode)
+        );
+        let Response::Login(reply) = client.request(login).unwrap() else {
+            panic!("Expected login");
+        };
+        let account = reply.session.unwrap().account.unwrap();
+        assert_eq!(account.profile.unwrap().user_id, user.id);
+        assert!(client.challenge.is_none());
+    }
 }
 
 #[test]

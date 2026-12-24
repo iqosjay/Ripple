@@ -2,7 +2,7 @@
 
 涟音是一款可自建服务的即时通信应用。Android 和 Windows 命令行客户端都支持实时私聊、逐条已读、未读计数、删除、撤回和个人资料编辑。手机可按住录制语音和圆形视频，电脑可从本地发送图片、音频和 MP4，并将收到的附件另存为文件。
 
-当前使用 Alice 和 Bob 两个演示账号。本机服务默认使用内存，重启后清空。启用 [MySQL 8.4 持久化](Docs/Database.md) 后，重新登录可取回仍有权访问的历史和附件。[邮箱注册、登录与会话恢复](Docs/Email.md) 使用独立服务端入口，正式账号的联系人和聊天尚未接入。
+首次安装 Android 默认使用 Alice 和 Bob 的演示服务。在登录页点「使用邮箱登录」可切换至独立的邮箱服务，使用内置服务时无需手动导入证书。本机服务默认使用内存，重启后清空。启用 [MySQL 8.4 持久化](Docs/Database.md) 后，重新登录可取回仍有权访问的历史和附件。[邮箱注册、登录与会话恢复](Docs/Email.md) 使用独立服务端入口，正式账号的联系人和聊天尚未接入。
 
 **接手开发请先读 [开发交接](Docs/Handoff.md) 和 [工程约定](AGENTS.md)。**
 
@@ -27,11 +27,11 @@ powershell.exe -NoProfile -File .\Client_Android\tools\restore_native_deps.ps1
 
 ## Android 与 Windows 双账号演示
 
-全新安装的 Android 已预设[共享主机演示环境](Docs/HostedDemo.md)，由管理员在 SSH 终端接收一次性验证码。下列步骤用于改连本机 Windows 服务。
+全新安装的 Android 已预设[共享主机演示环境](Docs/HostedDemo.md)，由管理员在 SSH 终端等候所选账号的登录请求。本版[演示服务](Server/src/demo.rs)的 Alice 和 Bob 共用固定测试码，仍须先申请验证码。旧版服务按终端实际显示的数字登录。下列步骤用于改连本机 Windows 服务。
 
 1. 手机和电脑接入同一局域网。在电脑运行 [launch_server.cmd](launch_server.cmd)，保留服务端窗口。
 2. 手机首次打开涟音，在登录页版本号上 1.2 秒内连点 5 次，输入[六位调试密码](Docs/Android.md#调试入口与会话边界)进入调试页，按窗口提示填写地址和端口，导入公开的 `ca.pem`，核对指纹并测试连接，成功后点击「保存」。
-3. 手机登录页切换至演示账号并选择 Alice，电脑运行 [launch_client_local.cmd](launch_client_local.cmd) 选择 Bob。在服务端窗口查看各自的临时验证码，分别登录。手机点对方会话，电脑在「最近会话」按回车进入聊天。
+3. 手机登录页切换至演示账号并选择 Alice，电脑运行 [launch_client_local.cmd](launch_client_local.cmd) 选择 Bob。分别申请验证码，按服务端窗口提示登录。手机点对方会话，电脑在「最近会话」按回车进入聊天。
 4. 手机点笑脸打开表情面板，点回形针选图。输入为空时，轻点右侧按钮切换语音和圆形视频，按住录制，松手发送，左滑取消，上滑锁定。首次授权后需重新按住。电脑收到附件后使用 `/save 消息号 新文件路径` 保存，例如 `/save 2 photo.jpg`。请使用本次更新的服务端和客户端。
 5. 手机点侧栏头像可编辑自己的昵称和头像，点聊天顶部栏头像或右上角三点可查看对方资料。私聊进入和返回资料页时，只有头像使用共享元素动画。
 6. 收到消息时先停留在会话列表，检查未读数。打开聊天看到消息后，发送端应显示双勾。长按气泡选择「删除」并确认，默认清除本账号的服务器副本，自己的其他设备同步移除。本人发送的消息还可勾选「同时为对方删除」。
@@ -40,7 +40,7 @@ powershell.exe -NoProfile -File .\Client_Android\tools\restore_native_deps.ps1
 
 ## 仅用 Windows 演示
 
-先运行 `launch_server.cmd`，再从同一目录打开两次 `launch_client_local.cmd`，分别选 Alice 和 Bob。按服务端窗口提示输入各自的临时验证码。两边分别按回车打开聊天。按 **F10** 并确认可退出客户端。本地开服需要 Git for Windows 或 OpenSSL 3。
+先运行 `launch_server.cmd`，再从同一目录打开两次 `launch_client_local.cmd`，分别选 Alice 和 Bob。按服务端窗口提示输入演示验证码。两边分别按回车打开聊天。按 **F10** 并确认可退出客户端。本地开服需要 Git for Windows 或 OpenSSL 3。
 
 ## 产品目标
 
@@ -76,4 +76,4 @@ Ripple 自研代码按 [GNU General Public License v3.0](LICENSE)（SPDX `GPL-3.
 
 Android 工程包含 [Gradle Wrapper 9.5.0](https://github.com/gradle/gradle/tree/v9.5.0)，遵循 Apache-2.0。保留上游脚本中的声明和 Wrapper JAR 内的许可文本。
 
-Android Release 使用 [Reader 的公开签名文件](https://github.com/iqosjay/Reader/blob/0bd63052d9a71c695546ddfce57eac286648c827/signing/roy_pub.jks)。任何人都能用这个身份签名，请从可信来源获取安装包。详见 [签名说明](Docs/Android.md)。
+Android Debug 和 Release 共用 [Reader 的公开签名文件](https://github.com/iqosjay/Reader/blob/0bd63052d9a71c695546ddfce57eac286648c827/signing/roy_pub.jks)。任何人都能用这个身份签名，请从可信来源获取安装包。详见 [签名说明](Docs/Android.md)。

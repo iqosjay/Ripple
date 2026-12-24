@@ -11,7 +11,7 @@ Set-Location -LiteralPath Client_Android
 .\gradlew.bat --console=plain --max-workers=4 :app:assembleRelease
 ```
 
-默认产物位于 `Client_Android/app/build/outputs/apk/release/app-release.apk`。Release 使用 [Reader 的公开测试签名](https://github.com/iqosjay/Reader/blob/0bd63052d9a71c695546ddfce57eac286648c827/signing/roy_pub.jks)，文件位于 `Client_Android/signing/roy_pub.jks`，配置见 [app/build.gradle.kts](../Client_Android/app/build.gradle.kts)。该身份可以由任何人复用，不能单独证明安装包来源。切勿用它签发私有版本或服务端证书。
+默认 Release 产物位于 `Client_Android/app/build/outputs/apk/release/app-release.apk`。Debug 和 Release 在 [app/build.gradle.kts](../Client_Android/app/build.gradle.kts) 中共用 `publicSigning`，指向 [Reader 的公开测试签名](https://github.com/iqosjay/Reader/blob/0bd63052d9a71c695546ddfce57eac286648c827/signing/roy_pub.jks) 文件 `Client_Android/signing/roy_pub.jks`。两个构建类型的应用 ID 相同。更改签名配置后需重新生成 APK，旧的默认 Debug 签名包不会自动更新。该身份可以由任何人复用，不能单独证明安装包来源。切勿用它签发私有版本或服务端证书。
 
 Release 启用 R8 混淆、代码优化和资源压缩。应用 [proguard-rules.pro](../Client_Android/app/proguard-rules.pro) 保留堆栈位置，[lib_core 的消费规则](../Client_Android/lib_core/consumer-rules.pro) 保留 JNI 导出名和由 C++ 查找的构造函数。虚拟 Activity 通过代码创建，允许混淆。每次构建后将 `app/build/outputs/mapping/release/mapping.txt` 与对应 APK 摘要配对保管，后续堆栈还原必须使用同一构建的映射。不要将映射打入分发包。
 
@@ -35,9 +35,13 @@ python -I -B tools/check_release.py --dexdump "$buildTools/dexdump.exe" --nm $nm
 
 ## 当前入口与帮助中心
 
-Android 应用的 namespace 和 applicationId 均为 `com.roy.android.ripple`。当前 [LauncherActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/LauncherActivity.kt) 承载 VirtualActivity 页面栈。全新安装时自动配置默认演示服务器并生成设备 UUID，无需进入调试页、导入证书或点按「保存」。登录页默认选择 Alice，也可选择 Bob 或切换至邮箱登录。使用默认演示服务器时，请先让管理员在服务器上等候所选账号的验证码，再点「获取验证码」，在 75 秒内输入。已有本地会话时直接进入会话列表。见 [跨端联调](Connection.md)。
+Android 应用的 namespace 和 applicationId 均为 `com.roy.android.ripple`。当前 [LauncherActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/LauncherActivity.kt) 承载 VirtualActivity 页面栈。全新安装时自动生成设备 UUID，登录页默认选择演示账号 Alice，也可选择 Bob。点「使用邮箱登录」切到独立邮箱服务，点「使用演示账号」切回演示服务。两个[内置入口](#调试入口与会话边界)均无需手动导入证书。已有会话时沿用原连接配置，直接进入会话列表。
+
+使用默认演示服务器时，请先让管理员在服务器上等候所选账号的验证码，再点「获取验证码」，在 75 秒内输入。见 [跨端联调](Connection.md)。
 
 [ActivityLayout](../Client_Android/lib_ktv/src/main/java/lib/roy/android/ktv/widget/ActivityLayout.kt) 的 `activities` 按顺序持有 VirtualActivity 和对应 View，`currentActivity` 指向栈顶。通用尺寸换算由 [utils/Dimensions.kt](../Client_Android/app/src/main/java/com/roy/android/ripple/utils/Dimensions.kt) 提供。`routes` 从栈底到栈顶提取标识，供宿主保存状态、系统重建和主题切换使用。所有标识、参数生成和解析集中在 [RippleRoutes](../Client_Android/app/src/main/java/com/roy/android/ripple/RippleRoutes.kt)。`LauncherActivity` 依次恢复，遇到无法重建的 Activity 时停止，防止子界面脱离所依赖的上一级。例如 `dialogs → chat → profile/1002` 表示由会话列表进入私聊，再查看用户资料。恢复时检查登录状态和目标数据。单独的调试或群资料标识不能恢复调试权限或群成员身份。
+
+普通页面切换默认使用 220 毫秒的渐变与水平平移。新页面从右侧约一成页宽的位置淡入并移到原位，返回时当前页向右移出同样距离并淡出，上一页在原位淡入。从右到左的布局反转方向。系统返回和顶部栏返回共用退栈逻辑。首次显示、恢复页面栈和切换主题时不播放默认转场。明确指定的共享元素、自下而上等特殊动画优先，宿主可在 `onActivityChanged` 中返回 `true` 接管转场。
 
 应用图标已选定 05 号方案，采用紫色渐变底、白色对话气泡和三条浅紫色声波。[普通图标](../Client_Android/app/src/main/res/mipmap-anydpi/ic_ripple.xml) 与 [自适应图标](../Client_Android/app/src/main/res/mipmap-anydpi-v26/ic_ripple.xml) 共用矢量资源，系统单色主题通过气泡的三处镂空呈现声波。图标配色独立于应用内主题。
 
@@ -48,17 +52,27 @@ Android 应用的 namespace 和 applicationId 均为 `com.roy.android.ripple`。
 
 ## 调试入口与会话边界
 
-[内置公开 CA](../Client_Android/app/src/main/res/raw/demo_ca.crt) 仅适用于[默认服务器](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/connection/ServerAddresses.kt)的指定 IP 和端口。修改其中任一项后，如未导入 CA，应用会拒绝测试、保存和连接。手动导入的 CA 优先生效，校验失败不会改用内置 CA 重试。移除导入的证书后，只有默认地址能恢复使用内置 CA。应用更新保留已有设置和设备 UUID。
+每份内置公开 CA 仅在 IP 和端口均与[预设地址](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/connection/ServerAddresses.kt)匹配时生效。
+
+| 登录方式 | 服务器 | 内置公开 CA |
+| --- | --- | --- |
+| 演示账号 | `139.155.144.91:7443` | [demo_ca.crt](../Client_Android/app/src/main/res/raw/demo_ca.crt) |
+| 邮箱登录 | `139.155.144.91:7444` | [email_ca.crt](../Client_Android/app/src/main/res/raw/email_ca.crt) |
+
+使用自定义地址或手动导入 CA 后，切换登录方式会保留原地址和证书。自定义地址须先导入 CA 才能测试、保存或连接。手动导入的 CA 优先，TLS 校验失败时不会换用其他 CA 或服务器重试。应用更新保留已有设置和设备 UUID。
 
 Debug 和 Release 都提供相同入口。未登录时点按登录页的版本号，登录后点按侧栏底部版本号。同一入口最近 5 次点按的时间跨度不超过 1,200 毫秒时弹出密码框，触发后清空计数。弹窗获得焦点后主动调起数字键盘。输入六位固定调试密码后，工作线程通过 JNI 调用 [C++ 校验](../Client_Android/lib_core/src/main/cpp/debug_password.cpp)。输入错误会清空密码并再次调起键盘。弹窗提供「取消」和「验证」。点击「取消」会结束本次请求、清空输入并关闭弹窗。即使原生校验稍后才返回，也不会再进入调试页。返回键可收起键盘，返回键和点击弹窗外都不会关闭弹窗。应用进入后台时会清空输入并中止校验，回到同一入口或重建窗口时重新显示空密码框。切换到其他界面会结束请求。
 
 本机调试密码保存在 Git 忽略的 `.local/debug-password.txt` 中。按项目要求，[DebugActivity.kt](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/debug/DebugActivity.kt) 类上方的注释也记录当前调试密码，源码读者可见。常规构建只需[校验数据头文件](../Client_Android/lib_core/src/main/cpp/debug_password_data.h)，不会读取密码文件或重新生成密码。如需更换，先在该本机文件写入六位半角数字，保留开头的零，再于仓库根目录运行 `python -B tools/set_debug_password.py`，同步修改或移除旧注释后重新构建 APK。脚本每次生成 16 字节随机盐，更新 600,000 次 PBKDF2-HMAC-SHA256 的派生值。旧安装包仍使用原密码。
 
-调试页沿用 VirtualActivity 和全局 Actionbar。已登录时可临时编辑 IPv4 和端口。点击「测试连接」会复用已配置的公开 CA 和临时生成的设备 UUID，建立独立探测连接，不带入原设备标识或登录凭据。「测试连接」不写入配置。「保存」校验地址、端口和 CA 配置，不依赖探测结果。未登录时立即启用保存的地址。已登录时新地址单独保存，原生弹窗提供「稍后」和「退出」。选择「稍后」或关闭弹窗后继续使用原连接，重启仍保持原连接。确认「退出」或以后通过侧栏退出登录时，清除旧会话，再启用新地址。重新保存当前生效的地址可撤销待切换的地址。更换 CA 需退出登录。连点边界可用 `:app:testDebugUnitTest` 运行[本地测试](../Client_Android/app/src/test/java/com/roy/android/ripple/modules/debug/DebugTapCounterTest.kt)。真机验证范围见[交接记录](Handoff.md#检查记录)。
+调试页沿用 VirtualActivity 和全局 Actionbar。已登录时可临时编辑 IPv4 和端口。点击「测试连接」时，应用按上述规则选择目标地址的 CA，生成临时设备 UUID，建立独立探测连接，不带入原设备标识或登录凭据。「测试连接」不写入配置。「保存」校验地址、端口和 CA 配置，不依赖探测结果。未登录时立即启用保存的地址。已登录时新地址单独保存，原生弹窗提供「稍后」和「退出」。选择「稍后」或关闭弹窗后继续使用原连接，重启仍保持原连接。确认「退出」或以后通过侧栏退出登录时，清除旧会话，再启用新地址。重新保存当前生效的地址可撤销待切换的地址。更换 CA 需退出登录。连点边界可用 `:app:testDebugUnitTest` 运行[本地测试](../Client_Android/app/src/test/java/com/roy/android/ripple/modules/debug/DebugTapCounterTest.kt)。真机验证范围见[交接记录](Handoff.md#检查记录)。
 
 ## 共用资料页
 
-点击侧栏头像查看自己的资料，点击聊天顶部栏头像或三点按钮查看对方资料。两处都把用户 ID 传给 [ProfileActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/profile/ProfileActivity.kt)。[ProfileTransition](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/ProfileTransition.kt) 以用户 ID 匹配聊天顶部栏和资料页的头像，保留 280 毫秒双向共享元素动画，昵称留在各自界面。侧栏和群成员入口不触发过渡。页面沿用 VirtualActivity 栈和全局 Actionbar，重建时从 `profile/<用户 ID>` 恢复。
+点击侧栏头像查看和编辑本人资料，点击私聊顶部栏头像查看对方资料。两处都把用户 ID 传给 [ProfileActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/profile/ProfileActivity.kt)。页面沿用 VirtualActivity 栈和全局 Actionbar，重建时从 `profile/<用户 ID>` 恢复。
+
+- 从侧栏进入时，[DrawerProfileTransition](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/DrawerProfileTransition.kt) 接管入场，跳过默认页面转场。64 dp 头像随 DrawerLayout 收起移动到资料页的 96 dp 头像位置。返回时资料页按默认动效平移淡出，露出会话列表，侧栏保持关闭。再次手动打开侧栏时显示最新头像和昵称，保留同一账号的列表滚动位置。
+- 从私聊进入时，[ProfileTransition](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/ProfileTransition.kt) 以用户 ID 匹配聊天顶部栏和资料页的头像，保留 280 毫秒双向共享元素动画，昵称留在各自界面。资料头像已滚出视口时跳过共享动画。群成员入口不触发该过渡。
 
 - 本人资料页可复制用户 ID。连接支持资料编辑的新演示服务后，可修改昵称、更换或移除头像。昵称去除首尾空白后为 1–32 个 Unicode 码点，拒绝控制字符和双向文本控制符。查看他人资料时没有编辑入口。
 - 更换头像使用系统图片选择器。读取上限为 16 MiB，校正方向并移除原始 EXIF 信息，取中心正方形生成 512 × 512 的 JPEG，最大 1 MiB。确认圆形预览后上传。移除头像需要再次确认。
@@ -67,7 +81,7 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 ## 会话资料入口
 
-聊天页右上角的三点按钮与头像共用导航。私聊按对方 ID 打开 ProfileActivity。群聊通过 [ChatTarget.Group](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/ChatTarget.kt) 传递群 ID、名称及当前账号的 [GroupRepository](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/group/GroupRepository.kt)，打开 [GroupDetailActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/group/GroupDetailActivity.kt)。成员可查看资料、设置个人免打扰、退出，群主可审核入群申请或解散群。操作提交前重新检查权限，退出和解散须弹窗确认。群资料页不接收私聊消息或草稿。双账号演示暂不提供群会话或群 RPC 数据源。
+聊天页点击顶部栏头像进入详情。私聊按对方 ID 打开 ProfileActivity。群聊通过 [ChatTarget.Group](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/ChatTarget.kt) 传递群 ID、名称及当前账号的 [GroupRepository](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/group/GroupRepository.kt)，打开 [GroupDetailActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/group/GroupDetailActivity.kt)。成员可查看资料、设置个人免打扰、退出，群主可审核入群申请或解散群。操作提交前重新检查权限，退出和解散须弹窗确认。群资料页不接收私聊消息或草稿。双账号演示暂不提供群会话或群 RPC 数据源。
 
 ## 聊天输入与附件
 
@@ -113,11 +127,15 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 默认采用 Reader 白色主题，主色 #FFFFFF，前景 #000000，页面背景 #FAF9F6，操作色 #DD2C00。初始明暗模式跟随系统。窗口只创建一个 [Actionbar](../Client_Android/app/src/main/java/com/roy/android/ripple/widgets/Actionbar.kt)，高度 56 dp，沿用 Reader 的 4 dp 阴影。虚拟页面只提供 ActionbarState，标题、操作和图标由当前页面决定，系统栏图标根据主色明暗调整。
 
-会话列表的顶部栏和主题预览统一显示单行「Ripple」，不显示登录账号副标题。应用图标下的名称仍按语言本地化。会话列表左上角的三横菜单打开侧栏，右上角搜索按昵称或用户 ID 过滤会话。点击会话时，[ActionbarHost](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/ActionbarHost.kt) 按窗口坐标将 48 dp 的列表头像移到聊天标题旁的 40 dp 位置，返回时原路复位。双向均为 280 ms，使用 FastOutSlowIn 插值。用户头像按圆形展示，没有照片时显示昵称首字符。
+会话列表未连接且没有错误提示时，顶部栏单行标题显示本地化的「正在连接…」，列表上方不留提示行。其余状态和主题预览显示「Ripple」，不显示登录账号副标题。应用图标下的名称仍按语言本地化。会话列表左上角的三横菜单打开侧栏，右上角搜索按昵称或用户 ID 过滤会话。点击会话时，[ActionbarHost](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/ActionbarHost.kt) 按窗口坐标将 48 dp 的列表头像移到聊天标题旁的 40 dp 位置，返回时原路复位。双向均为 280 ms，使用 FastOutSlowIn 插值。用户头像按圆形展示，没有照片时显示昵称首字符。
 
-会话列表和私聊页共用 [ChatNotice](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/ChatNotice.kt)。布局完成后，断网提示在 220 ms 内从顶部展开并淡入，恢复连接时收起淡出。外层高度随动画逐帧变化，列表同步让出或收回空间。内部文字和重试按钮按完整高度测量。网络状态快速反转时从当前高度和透明度继续，页面停止时结束动画。
+会话列表和私聊页共用 [ChatNotice](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/ChatNotice.kt)。私聊仍在提示行显示连接进度。主界面进入无错误的连接中状态时立即收起旧的错误行，不改变已有的网络重试策略。布局完成后，断网提示在 220 ms 内从顶部展开并淡入，恢复连接时收起淡出。外层高度随动画逐帧变化，列表同步让出或收回空间。内部文字和重试按钮按完整高度测量。网络状态快速反转时从当前高度和透明度继续，页面停止时结束动画。
 
 侧栏「关于」打开 [AboutActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/about/AboutActivity.kt)，顶部显示应用名与版本，列表提供完整邮箱、项目地址及开源许可入口。侧栏或关于页均可打开 [LicensesActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/about/LicensesActivity.kt)。两页经 [BaseSettingsActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/settings/BaseSettingsActivity.kt) 继承 `BaseActivity`，复用虚拟页面栈、全局 Actionbar 和设置列表，支持按原路径返回和重建。
+
+点击任一组件后进入 [LicenseDetailActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/about/LicenseDetailActivity.kt)。[许可清单](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/about/LicenseNotice.kt) 按稳定组件标识关联 10 项离线正文，标题为许可名，副标题为组件名。正文可滚动、选择、复制。详情只从许可列表恢复，不把保存的路由当成文件路径。邮箱和 GitHub 联系入口沿用原行为。
+
+正文取自工程根目录的 LICENSE、随包的 Telegram 表情 NOTICE 和 LICENSE、Abseil 的 Apache 2.0 全文、Protobuf 及 utf8_range 的 LICENSE、SQLite 源文件的版权声明。升级组件时同步核对 [正文资源](../Client_Android/app/src/main/assets/licenses/)。
 
 侧栏的「应用主题」打开独立 [ThemeActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/theme/ThemeActivity.kt)。支持 12 个预设、聊天预览和自定义主色与强调色，长按右上角日夜图标可选跟随系统、白天或夜晚。侧栏和主题页共用 [ThemeReveal](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/ThemeReveal.kt)，深色层从按钮向外铺开进入夜晚，收拢到按钮返回白天。圆形动画 420 ms，波纹与圆边错开 56 ms。旧画面仅暂存在内存，目标页面先在同一窗口完成布局，动画结束后清除覆盖层，保留侧栏状态、主题列表位置、全局顶部栏和聊天连接。
 
@@ -132,7 +150,7 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 ## 邮箱登录与缓存
 
-默认演示服务器预选 Alice，其他服务器首次打开登录页时默认输入邮箱。切换登录方式或服务器会清除先前的验证请求。正式账号由服务端分配 ID，空账号不展示演示对话。详见 [邮箱验证](Email.md)。
+切换登录方式或服务器会清除先前的验证请求。正式账号由服务端分配 ID，空账号不展示演示对话。公网邮件投递已验证，尚未在手机上验证邮箱注册和登录。详见 [邮箱验证](Email.md)。
 
 [ChatHistory](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/ChatHistory.kt) 通过独立工作线程访问 [SQLite 桥接](../Client_Android/lib_core/src/main/cpp/sqlite/)。消息与连续同步游标在同一事务中写入，保存在应用的非备份目录。加密记录绑定账号、连接身份和记录 ID。本地保存附件引用，不缓存媒体原始文件。冷启动先恢复已验证的记录，再补拉增量。退出登录后旧缓存不能跨账号重用。
 
@@ -156,7 +174,7 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 ## 2026-12-24 本机构建与验证
 
-ARM64 的 `:app:assembleDebug` 与 `:app:testDebugUnitTest` 通过，生成 `Client_Android/app/build/outputs/apk/debug/app-debug.apk`。本轮包括单行「Ripple」标题、断网提示动画、私聊删除和回执以及个人资料编辑。62 项本机测试全部通过，无跳过，包含 10 项 SQLite JNI 用例、5 项[消息操作与可见区域用例](../Client_Android/app/src/test/java/com/roy/android/ripple/modules/chat/MessageActionsTest.kt)和 2 项[资料编辑校验](../Client_Android/app/src/test/java/com/roy/android/ripple/modules/profile/ProfileSyncTest.kt)。五种语言的聊天和资料资源键一致。
+ARM64 的 `:app:assembleDebug` 与 `:app:testDebugUnitTest` 通过，生成 `Client_Android/app/build/outputs/apk/debug/app-debug.apk`。该次构建包括单行「Ripple」标题、断网提示动画、私聊删除和回执以及个人资料编辑。62 项本机测试全部通过，无跳过，包含 10 项 SQLite JNI 用例、5 项[消息操作与可见区域用例](../Client_Android/app/src/test/java/com/roy/android/ripple/modules/chat/MessageActionsTest.kt)和 2 项[资料编辑校验](../Client_Android/app/src/test/java/com/roy/android/ripple/modules/profile/ProfileSyncTest.kt)。五种语言的聊天和资料资源键一致。
 
 本轮未安装到手机，未验证系统图片选择、软键盘、弹窗、手势、动画及实际滚动中的回执时机。部署旧服务的环境仍需升级后才能使用新接口。
 

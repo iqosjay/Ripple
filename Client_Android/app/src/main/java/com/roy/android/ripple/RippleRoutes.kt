@@ -12,6 +12,7 @@ internal object RippleRoutes {
   const val HELP = "help"                       // Help topics and answers.
   const val ABOUT = "about"                     // App version, project links and contact information.
   const val LICENSES = "licenses"               // Third-party notices and licenses.
+  const val LICENSE_DETAIL = "licenses/"        // Suffix identifies a bundled component.
   const val THEME = "theme"                     // Theme selection and appearance options.
   const val THEME_EDITOR = "theme_editor"       // Create or edit a color scheme.
 

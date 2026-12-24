@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="license_read_failed">ライセンスの本文を読み込めませんでした。</string>
+</resources>

@@ -12,6 +12,7 @@ use crate::{
 };
 
 pub(super) const CODE_TTL: Duration = Duration::from_secs(75);
+pub(crate) type GenerateCode = fn() -> Result<String, ErrorCode>;
 pub(crate) type DeliverCode = fn(&pb::Account, &str) -> io::Result<()>;
 
 pub(super) struct Challenge {
@@ -34,6 +35,7 @@ pub(super) fn random_code() -> Result<String, ErrorCode> {
 pub(super) struct AuthService {
     pub(super) users: UserRepository,
     pub(super) limiter: RateLimiter,
+    pub(super) generate: GenerateCode,
     pub(super) deliver: DeliverCode,
 }
 
@@ -49,7 +51,7 @@ impl AuthService {
         let user_id = self.users.find(&input.email)?;
         let (id, code) = self
             .limiter
-            .reserve(user_id, || Ok((Uuid::new_v4(), random_code()?)))?;
+            .reserve(user_id, || Ok((Uuid::new_v4(), (self.generate)()?)))?;
         (self.deliver)(self.users.get(user_id)?, &code).map_err(|_| ErrorCode::Unavailable)?;
         *pending = Some(Challenge {
             user_id,

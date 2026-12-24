@@ -72,8 +72,10 @@ def main():
             client = Console("launch_client_local.cmd", name, env=env)
             sessions.append(client)
             code = server.wait_for(name.encode() + rb" verification code: (\d{6})").group(1)
+            if code != b"123456":
+                raise RuntimeError(f"Unexpected demo code for {name}")
             if name == "Alice":
-                client.send(b"000000" if code != b"000000" else b"111111")
+                client.send(b"000000")
                 client.wait_for(b"Invalid or expired code")
             client.send(code)
             client.wait_for(b"Logged in as " + name.encode())

@@ -23,7 +23,8 @@ import com.google.android.material.color.MaterialColors
 import com.roy.android.ripple.R
 import com.roy.android.ripple.modules.chat.emoji.EmojiText
 import com.roy.android.ripple.modules.theme.palette
-import com.roy.android.ripple.utils.dp
+import com.roy.android.ripple.utils.dpf
+import com.roy.android.ripple.utils.dpi
 
 internal enum class MediaChoice { IMAGE, VOICE, VIDEO }
 
@@ -37,8 +38,8 @@ internal class ChatComposer(
 ) {
   private val colors = context.palette()
   private val ink = colors.text
-  private val size = context.dp(48)
-  private val mode = RecordModeDrawable(context.dp(24), colors.muted)
+  private val size = 48.dpi
+  private val mode = RecordModeDrawable(24.dpi, colors.muted)
   val overlay = RecordOverlay(context)
   val camera = RecordingCamera(context)
   private var state = ChatState(presenter.userId)
@@ -49,7 +50,7 @@ internal class ChatComposer(
     this.contentDescription = context.getString(label)
     val tint = ColorStateList.valueOf(MaterialColors.compositeARGBWithAlpha(ink, 42))
     this.background = RippleDrawable(tint, null, null).apply {
-      this.radius = context.dp(22)
+      this.radius = 22.dpi
     }
     this.setPadding(0, 0, 0, 0)
   }
@@ -96,21 +97,21 @@ internal class ChatComposer(
     this.gravity = Gravity.CENTER_VERTICAL
     this.minimumHeight = size
     this.setTextColor(colors.actionText)
-    this.setPaddingRelative(context.dp(8), 0, 0, 0)
+    this.setPaddingRelative(8.dpi, 0, 0, 0)
   }
   private val input = AppCompatEditText(context).apply {
     this.background = GradientDrawable().apply {
       this.setColor(MaterialColors.layer(this@ChatComposer.colors.surface, ink, 0.06f))
-      this.cornerRadius = context.dp(20).toFloat()
+      this.cornerRadius = 20.dpf
     }
     this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Body1)
     this.setHint(R.string.chat_hint)
     this.setTextColor(ink)
     this.setHintTextColor(MaterialColors.compositeARGBWithAlpha(ink, 150))
-    this.setPadding(context.dp(14), context.dp(7), context.dp(14), context.dp(7))
+    this.setPadding(14.dpi, 7.dpi, 14.dpi, 7.dpi)
     this.gravity = Gravity.CENTER_VERTICAL or Gravity.START
     this.minimumHeight = 0
-    this.minHeight = context.dp(40)
+    this.minHeight = 40.dpi
     this.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE
     this.setHorizontallyScrolling(false)
     this.maxLines = 5
@@ -132,11 +133,11 @@ internal class ChatComposer(
   private val bar = LinearLayout(context).apply {
     this.isBaselineAligned = false
     this.gravity = Gravity.BOTTOM
-    this.setPadding(context.dp(4), context.dp(2), context.dp(8), context.dp(2))
+    this.setPadding(4.dpi, 2.dpi, 8.dpi, 2.dpi)
     this.addView(emoji, size, size)
     this.addView(input, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply {
-      this.topMargin = context.dp(4)
-      this.bottomMargin = context.dp(4)
+      this.topMargin = 4.dpi
+      this.bottomMargin = 4.dpi
     })
     this.addView(attach, size, size)
     this.addView(photo, size, size)
@@ -148,7 +149,7 @@ internal class ChatComposer(
 
   val root = LinearLayout(context).apply {
     this.orientation = LinearLayout.VERTICAL
-    this.elevation = context.dp(4).toFloat()
+    this.elevation = 4.dpf
     this.setBackgroundColor(colors.surface)
     this.addView(bar, MATCH_PARENT, WRAP_CONTENT)
     this.addView(keyboard.space, MATCH_PARENT, 0)

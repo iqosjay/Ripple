@@ -14,8 +14,7 @@
   <string name="chat_send">傳送訊息</string>
   <string name="chat_latest">查看最新訊息</string>
   <string name="chat_sender">%1$s：%2$s</string>
-  <string name="chat_more">更多</string>
-  <string name="chat_group_unavailable">群組訊息暫時無法使用，可點右上角的更多查看群組資料。</string>
+  <string name="chat_group_unavailable">群組訊息暫時無法使用，點選群組頭像即可查看群組資料。</string>
   <string name="chat_storage_error">無法讀寫聊天記錄，請檢查裝置儲存空間後重試。</string>
   <string name="chat_sent">%1$s，已傳送</string>
   <string name="chat_read">%1$s，已讀</string>

@@ -28,6 +28,8 @@ import com.roy.android.ripple.R
 import com.roy.android.ripple.RippleRoutes
 import com.roy.android.ripple.base.BaseActivity
 import com.roy.android.ripple.modules.about.AboutActivity
+import com.roy.android.ripple.modules.about.LicenseDetailActivity
+import com.roy.android.ripple.modules.about.LicenseNotice
 import com.roy.android.ripple.modules.about.LicensesActivity
 import com.roy.android.ripple.modules.chat.ChatActivity
 import com.roy.android.ripple.modules.chat.ChatAttachment
@@ -221,8 +223,9 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker {
           updateDrawer()
         }
       }
-      bars.show(state, forward)
-      updateDrawer()
+      val sharedBar = bars.show(state, forward)
+      val sharedDrawer = updateDrawer()
+      sharedBar || sharedDrawer
     }
     stage.addView(drawer.root, MATCH_PARENT, MATCH_PARENT)
     bindActivities(routes)
@@ -258,9 +261,15 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker {
     }
   }
 
-  private fun updateDrawer() {
-    val dialogs = activityLayout.currentActivity as? DialogListActivity
-    drawer.bind(if (null != dialogs && !dialogs.actionbar.searchOpen) { chat.userId } else { 0 }, chat.profile(chat.userId))
+  private fun updateDrawer(): Boolean {
+    val current = activityLayout.currentActivity
+    val enabled = current is DialogListActivity && !current.actionbar.searchOpen
+    val account = chat.userId
+    val ownProfile = (current as? ProfileActivity)?.actionbar?.profileAvatar?.takeIf {
+      // Only this stack comes from the drawer. A group member can also open their own profile.
+      it.id == account && activityLayout.routes.let { routes -> 2 == routes.size && RippleRoutes.DIALOGS == routes.first() }
+    }
+    return drawer.bind(if (enabled) { account } else { 0 }, chat.profile(account), ownProfile)
   }
 
   private fun requestDebug() {
@@ -325,6 +334,9 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker {
   private fun restoreTarget(route: String, previous: VirtualActivity): VirtualActivity? {
     if (!chat.signedIn) {
       return null
+    }
+    if (previous is LicensesActivity) {
+      return LicenseNotice.fromRoute(route)?.let(::LicenseDetailActivity)
     }
     RippleRoutes.profileId(route)?.let { return ProfileActivity(it, chat) }
     RippleRoutes.groupDetailsId(route)?.let { return (previous as? ChatActivity)?.groupDetails(it) }
@@ -428,6 +440,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker {
   override fun onStop() {
     recordingActivity = null
     reveal.cancel()
+    drawer.finishTransition()
     bars.stop()
     chat.stop()
     activityLayout.stop()

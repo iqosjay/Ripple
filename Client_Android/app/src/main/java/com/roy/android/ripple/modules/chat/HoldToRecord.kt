@@ -12,7 +12,7 @@ import android.widget.Toast
 import androidx.core.view.ViewCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import com.roy.android.ripple.R
-import com.roy.android.ripple.utils.dp
+import com.roy.android.ripple.utils.dpf
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
@@ -97,8 +97,8 @@ internal class HoldToRecord(
       // Consuming the touch bypasses View.onTouchEvent and its usual pressed-state feedback.
       button.drawableHotspotChanged(event.x, event.y)
       button.isPressed = true
-      val distance = (overlay.width * 0.56f).coerceIn(context.dp(126).toFloat(), context.dp(210).toFloat())
-      gesture.down(event.rawX, event.rawY, distance, context.dp(64).toFloat())
+      val distance = (overlay.width * 0.56f).coerceIn(126.dpf, 210.dpf)
+      gesture.down(event.rawX, event.rawY, distance, 64.dpf)
       button.parent.requestDisallowInterceptTouchEvent(true)
       button.postDelayed(begin, 180L)
       return true

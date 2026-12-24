@@ -1,4 +1,4 @@
-//! Demo codes are delivered to a terminal or an explicitly configured local operator.
+//! Only the two isolated demo identities share a public test code.
 
 #[cfg(target_os = "linux")]
 mod operator;
@@ -12,6 +12,8 @@ use std::{
     io::{self, IsTerminal, Write},
     path::PathBuf,
 };
+
+pub(crate) const SIGN_IN_CODE: &str = "123456";
 
 #[cfg(windows)]
 fn stderr_is_pipe() -> bool {
@@ -75,7 +77,12 @@ fn build(deliver: fn(&pb::Account, &str) -> io::Result<()>) -> io::Result<Servic
             ..Default::default()
         }),
     });
-    Services::private_chat(accounts, MAX_TEXT_BYTES, deliver)
+    Services::private_chat(
+        accounts,
+        MAX_TEXT_BYTES,
+        || Ok(SIGN_IN_CODE.into()),
+        deliver,
+    )
 }
 
 #[cfg(test)]

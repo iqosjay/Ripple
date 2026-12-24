@@ -20,7 +20,8 @@ import androidx.recyclerview.widget.RecyclerView
 import com.roy.android.ripple.R
 import com.roy.android.ripple.common.BaseListAdapter
 import com.roy.android.ripple.modules.theme.palette
-import com.roy.android.ripple.utils.dp
+import com.roy.android.ripple.utils.dpf
+import com.roy.android.ripple.utils.dpi
 
 internal class EmojiAdapter(
   private val choose: (EmojiGroup) -> Unit,
@@ -42,13 +43,13 @@ internal class EmojiAdapter(
   override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
     val context = parent.context
     val colors = context.palette()
-    val size = context.dp(46)
+    val size = 46.dpi
     val itemWidth = when {
-      null != categories -> (parent.width / categories.size).coerceIn(context.dp(36), size)
+      null != categories -> (parent.width / categories.size).coerceIn(36.dpi, size)
       null != variants   -> MATCH_PARENT
       else               -> size
     }
-    val iconSize = context.dp(if (null == categories) { 32 } else { 24 })
+    val iconSize = if (null == categories) { 32.dpi } else { 24.dpi }
     val icon = EmojiIcon(context).apply {
       this.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
@@ -58,10 +59,10 @@ internal class EmojiAdapter(
       this.setTextColor(colors.muted)
       this.importantForAccessibility = TextView.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
-    val insetX = context.dp(if (null == categories) { 4 } else { 2 })
-    val insetY = context.dp(if (null == categories) { 4 } else { 7 })
+    val insetX = if (null == categories) { 4.dpi } else { 2.dpi }
+    val insetY = if (null == categories) { 4.dpi } else { 7.dpi }
     fun highlight(color: Int) = InsetDrawable(GradientDrawable().apply {
-      this.cornerRadius = context.dp(10).toFloat()
+      this.cornerRadius = 10.dpf
       this.setColor(color)
     }, insetX, insetY, insetX, insetY)
     val root = FrameLayout(context).apply {

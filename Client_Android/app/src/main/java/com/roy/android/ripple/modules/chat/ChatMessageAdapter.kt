@@ -20,7 +20,8 @@ import com.roy.android.ripple.R
 import com.roy.android.ripple.common.BaseListAdapter
 import com.roy.android.ripple.modules.chat.emoji.EmojiText
 import com.roy.android.ripple.modules.theme.palette
-import com.roy.android.ripple.utils.dp
+import com.roy.android.ripple.utils.dpf
+import com.roy.android.ripple.utils.dpi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -73,41 +74,41 @@ internal class ChatMessageAdapter(
       this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Caption)
       this.setTextColor(muted)
       this.gravity = Gravity.CENTER
-      this.setPadding(0, context.dp(12), 0, context.dp(12))
+      this.setPadding(0, 12.dpi, 0, 12.dpi)
     }
     val photo = ImageView(context).apply {
       this.isVisible = false
       this.scaleType = ImageView.ScaleType.CENTER_CROP
       this.background = GradientDrawable().apply {
         this.setColor(MaterialColors.layer(colors.surface, colors.action, 0.10f))
-        this.cornerRadius = context.dp(8).toFloat()
+        this.cornerRadius = 8.dpf
       }
       this.clipToOutline = true
     }
     val message = TextView(context).apply {
       this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Body1)
       this.setTextColor(ink)
-      this.maxWidth = context.dp(440)
+      this.maxWidth = 440.dpi
     }
     val stamp = TextView(context).apply {
       this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Caption)
       this.setTextColor(muted)
-      this.setPadding(0, context.dp(2), 0, 0)
-      this.compoundDrawablePadding = context.dp(4)
+      this.setPadding(0, 2.dpi, 0, 0)
+      this.compoundDrawablePadding = 4.dpi
     }
     val bubble = LinearLayout(context).apply {
       this.orientation = LinearLayout.VERTICAL
       this.elevation = context.resources.displayMetrics.density
       this.background = GradientDrawable().apply {
         this.setColor(if (mine) { MaterialColors.layer(colors.surface, colors.action, 0.14f) } else { colors.surface })
-        val radius = context.dp(16).toFloat()
-        val tail = context.dp(4).toFloat()
+        val radius = 16.dpf
+        val tail = 4.dpf
         val right = mine == (View.LAYOUT_DIRECTION_LTR == parent.layoutDirection)
         val leftRadius = if (right) { radius } else { tail }
         val rightRadius = if (right) { tail } else { radius }
         this.cornerRadii = floatArrayOf(radius, radius, radius, radius, rightRadius, rightRadius, leftRadius, leftRadius)
       }
-      this.setPadding(context.dp(12), context.dp(8), context.dp(12), context.dp(6))
+      this.setPadding(12.dpi, 8.dpi, 12.dpi, 6.dpi)
       this.addView(photo, WRAP_CONTENT, WRAP_CONTENT)
       this.addView(message, WRAP_CONTENT, WRAP_CONTENT)
       this.addView(stamp, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
@@ -117,12 +118,12 @@ internal class ChatMessageAdapter(
     val root = LinearLayout(context).apply {
       this.layoutParams = RecyclerView.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
       this.orientation = LinearLayout.VERTICAL
-      this.setPadding(0, context.dp(3), 0, context.dp(3))
+      this.setPadding(0, 3.dpi, 0, 3.dpi)
       this.addView(date, MATCH_PARENT, WRAP_CONTENT)
       this.addView(bubble, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
         this.gravity = if (mine) { Gravity.END } else { Gravity.START }
-        this.marginStart = context.dp(if (mine) { 60 } else { 12 })
-        this.marginEnd = context.dp(if (mine) { 12 } else { 60 })
+        this.marginStart = if (mine) { 60.dpi } else { 12.dpi }
+        this.marginEnd = if (mine) { 12.dpi } else { 60.dpi }
       })
     }
     val holder = Holder(root, bubble, date, photo, message, stamp)
@@ -177,7 +178,7 @@ internal class ChatMessageAdapter(
       message.run {
         isVisible = true
         contentDescription = description
-        minimumHeight = if (row.isAudio) { context.dp(44) } else { 0 }
+        minimumHeight = if (row.isAudio) { 44.dpi } else { 0 }
         gravity = Gravity.CENTER_VERTICAL
         when {
           row.isImage || row.isVideo -> {
@@ -185,12 +186,12 @@ internal class ChatMessageAdapter(
             photo.run {
               isVisible = true
               contentDescription = description
-              val size = context.dp(232)
-              (background as GradientDrawable).cornerRadius = if (row.isVideo) { size / 2f } else { context.dp(8).toFloat() }
+              val size = 232.dpi
+              (background as GradientDrawable).cornerRadius = if (row.isVideo) { size / 2f } else { 8.dpf }
               val scale = size.toFloat() / maxOf(1, row.width, row.height)
               layoutParams = LinearLayout.LayoutParams(
-                if (row.isVideo) { size } else { maxOf(context.dp(80), (row.width * scale).toInt()) },
-                if (row.isVideo) { size } else { maxOf(context.dp(64), (row.height * scale).toInt()) }
+                if (row.isVideo) { size } else { maxOf(80.dpi, (row.width * scale).toInt()) },
+                if (row.isVideo) { size } else { maxOf(64.dpi, (row.height * scale).toInt()) }
               )
               setOnClickListener { preview(row) }
             }

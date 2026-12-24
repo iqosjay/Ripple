@@ -2,6 +2,20 @@
 
 本阶段提前开发邮箱登录。正式账号和 Alice、Bob 演示账号使用两个互斥的服务端入口。邮箱模式只提供登录、个人资料、会话恢复、刷新和退出。新账号暂无好友，会话列表为空。不要把正式用户映射到任一演示账号。
 
+## 开通前需要准备什么
+
+1. 在[腾讯云邮件推送控制台](https://console.cloud.tencent.com/ses)开通服务，选择广州或中国香港。确认有可管理 DNS 的域名。推荐单独使用 `mail.example.com` 这样的发信子域，避免影响网站和原有邮件。按[邮件配置](https://cloud.tencent.com/document/product/1288/47454)核对 MX、SPF、DKIM 和 DMARC，记录值以该账号控制台为准。
+2. 在同一地域完成发信地址配置和纯文本模板审核。可供联调的信息是地域、验证通过的发件地址和数字模板 ID。另选一个自己能收信的测试邮箱，明确允许投递后再测试。无需在聊天里提供服务器密码、云密钥或验证码。
+3. 按[邮件推送接口权限](https://cloud.tencent.com/document/product/598/70009)为发信服务单独授权。管理员在服务器的交互终端录入密钥，见下文。云端保留原演示入口，另起邮箱服务使用独立端口、数据库和应用密钥。
+
+实际验收从申请验证码开始，检查收件箱和垃圾邮件，使用收到的验证码在客户端完成首次注册和再次登录。API 返回消息 ID 只能说明服务已受理。正式用户好友关系和聊天需要单独接入。
+
+### DNSPod 验证排查
+
+广州地域使用 2048 位 DKIM 时，若发信域名为 `mail.example.com`，在 `example.com` 下配置的 TXT 主机记录是 `qcloudgz2048._domainkey.mail`。其他地域、密钥长度和子域按[腾讯云验证说明](https://cloud.tencent.com/document/faq/1288/60652)和控制台显示填写。
+
+本次导入的 ZONE 文件把长 TXT 写成了两个相邻的引号段，本地解析能还原完整值，导入后公网只返回第一段。请在 DNSPod 的同一条记录中粘贴控制台复制的完整单行值，不加外层引号。若已存在该记录，修改记录值即可。查询公网 TXT 时先按顺序拼接同一条记录内的字符串，再与控制台逐字比较。不要把不同 TXT 记录拼在一起。四项记录均匹配后，回到相同地域的邮件推送控制台提交验证。
+
 ## 发信服务
 
 使用腾讯云 SES 的 [SendEmail](https://cloud.tencent.com/document/api/1288/51034) 接口，发信请求从服务端经 HTTPS 发出。无需在主机上开放 SMTP 端口。腾讯云对个人用户的 SMTP 开通时间有限制，见 [SMTP 说明](https://cloud.tencent.com/document/product/1288/65749)。
@@ -12,11 +26,85 @@
 4. 为服务账号准备私有 Python 环境，按 [requirements.txt](../Server/mail/requirements.txt) 安装 SDK。通过服务进程的 `RIPPLE_SES_CONFIG` 指向受保护的 JSON 文件。字段为 `secret_id`、`secret_key`、`region`、`from_email`、`template_id`。地区为 `ap-guangzhou` 或 `ap-hongkong`，模板 ID 为正整数。
 5. [Linux 配置工具](../Server/mail/configure_ses.py) 适用于已准备好独立服务用户及路径的环境。通过交互式终端输入配置，敏感字段隐藏输入。工具先以服务账号执行离线检查，再原子替换配置。离线检查不验证云端授权或实际送达。
 
-在已准备好的 Linux 环境中运行以下命令。依次填写地域、已验证的完整发件地址、已审核的模板 ID、SecretId、SecretKey。成功后配置写入 `/etc/ripple/ses.json`。此命令不启动服务，也不发信。
+### 配置发信子用户
+
+1. 在 [CAM 策略](https://console.cloud.tencent.com/cam/policy) 选择「新建自定义策略」→「按策略语法创建」→「空白模板」。可将策略命名为 `RippleSendEmail`，粘贴下方 JSON 并保存。腾讯云将 [SendEmail](https://cloud.tencent.com/document/product/598/70009) 列为操作级接口，资源使用 `*`，仅允许单封发信操作。
+2. 在 [CAM 用户列表](https://console.cloud.tencent.com/cam) 选择「新建用户」→「自定义创建」→「可访问资源并接收消息」。选择「仅用于接收消息」的用户无法调用发信接口。详见[新建子用户](https://cloud.tencent.com/document/product/598/13674)。
+3. 用户名可填 `ripple-mail`。仅启用编程访问，关闭控制台登录，只关联刚创建的策略。若还没有密钥，在该子用户的「API 密钥」页新建一对。密钥只在自己的安全终端录入，不要截屏或发到聊天里。
+
+```json
+{
+  "version": "2.0",
+  "statement": [
+    {
+      "effect": "allow",
+      "action": ["ses:SendEmail"],
+      "resource": ["*"]
+    }
+  ]
+}
+```
+
+### 在服务器上录入配置
+
+先安装 [send_code.py](../Server/mail/send_code.py) 及 SDK。**只有全新部署时**才创建累计发送计数，已有计数文件时初始化会失败。升级和重启不得重建或覆盖计数文件。
+
+```sh
+sudo install -d -m 0700 -o ripple -g ripple /var/lib/ripple
+sudo -u ripple /opt/ripple/venv/bin/python -I -B /opt/ripple/mail/send_code.py --init-budget
+```
+
+在已准备好的 Linux 环境中运行以下命令。依次填写地域、已验证的完整发件地址、已审核的模板 ID、SecretId、SecretKey。后两项输入时不回显。看到 `Local configuration checked and saved` 表示配置已通过离线检查并写入 `/etc/ripple/ses.json`。此命令不启动服务，也不发信。
 
 ```sh
 sudo /opt/ripple/venv/bin/python -I -B /opt/ripple/mail/configure_ses.py
 ```
+
+### 独立服务与上线检查
+
+2026-12-24 已确认广州地域的发信域名、地址和「涟音 Ripple 登录验证码」模板，模板已通过审核。保留四条 DNS 记录。已通过交互工具保存 SES 配置，文件属主和权限为 `root:ripple 0640`。部署配置和凭据勿写入本仓库。
+
+已通过 TLS 1.3、证书链和 IP 校验、Hello 及 Ping。北京时间 22:08 和 22:09 通过服务器回环地址各发一封。启用累计上限后，22:37 经公网 `139.155.144.91:7444` 调用一次 `SendEmailCode`。三封均由收件人确认进入 Gmail 主收件箱。公网申请后计数从 0 增至 1。未提交验证码、注册账号或创建登录会话。
+
+[ripple-email.service](../Server/deploy/ripple-email.service) 使用独立的 `ripple` 用户、MySQL 库、认证密钥、TLS 证书和程序副本，不占用双账号演示服务的 7443 端口。默认仅在服务器的 `127.0.0.1:7444` 受理 TLS 连接。部署要求如下。
+
+1. 安装对应版本的服务端到 `/opt/ripple/ripple-server`，属主为 root，服务组为 ripple，权限为 0750。准备下文的数据库和环境变量，将环境配置保存在 root 独占的 `/etc/ripple/auth.env`。
+2. 将服务证书和密钥置于 `/etc/ripple/server.pem`、`/etc/ripple/server.key`，只允许 root 和服务组读取。使用独立 CA 签发，客户端仅需对应的公开 CA。测试时校验证书的 IP SAN。签发私钥仅由管理员保管。
+3. 将单元安装为 `/etc/systemd/system/ripple-email.service`，执行 `sudo systemctl daemon-reload`。先用上面的交互工具配置 SES。缺少配置文件时 systemd 将跳过启动。配置完成后执行 `sudo systemctl start ripple-email`，再执行 `systemctl is-active ripple-email`。独立单元无需重启原演示服务或共享数据库。
+4. 先验证 TLS、Hello 和 Ping。经许可后从邮箱登录页或 CLI 申请一次验证码，由收件人通过发起申请的连接完成验证。核对到达情况后再决定是否开机启动和开放测试网络。回环监听无法供手机直接连接。
+
+### 公网监听与停用
+
+本次部署按要求允许全部 IPv4 来源访问 TCP 7444。云防火墙放行该端口，主机通过 [systemd 覆盖配置](../Server/deploy/ripple-email.service.d/90-public-ipv4.conf) 监听 `0.0.0.0:7444`。配置重启后保留，服务未启用开机自启。基础单元仍默认仅监听回环地址。演示服务 7443 单独运行。
+
+确认 TLS 证书 IP、累计计数和访问范围后，才在需要对外提供服务的主机上安装该覆盖文件。下列命令从仓库根目录执行。
+
+```sh
+sudo install -D -m 0644 Server/deploy/ripple-email.service.d/90-public-ipv4.conf /etc/systemd/system/ripple-email.service.d/90-public-ipv4.conf
+sudo systemctl daemon-reload
+sudo systemctl restart ripple-email
+systemctl is-active ripple-email ripple-demo
+ss -ltn 'sport = :7444'
+```
+
+- **暂停邮箱服务**时，执行 `sudo systemctl stop ripple-email`，并关闭腾讯云防火墙的 TCP 7444 入站规则。不会撤销已被云端受理的邮件。若怀疑发信密钥泄露，还要在 [CAM](https://cloud.tencent.com/document/product/598/37140) 禁用对应密钥。
+- **恢复仅本机访问**时，撤销 7444 入站规则，仅移除上方安装的 `90-public-ipv4.conf`，重新加载 systemd 并重启邮箱服务，核实仅监听 `127.0.0.1:7444`。保留计数文件、证书和数据库。
+
+### 累计发送上限
+
+[发信脚本](../Server/mail/send_code.py) 通过 `/var/lib/ripple/ses-budget.sqlite3` 记录本机全部收件人共用的 **100 次**发送尝试。SDK 调用前先在事务内扣减一次可用额度，超时和发送失败也占一次，重启、跨天都不重置。限额耗尽或计数文件异常时不再请求 SES。离线检查不占额度，也不会因额度用完而阻止已有会话恢复。计数只保存已用次数，不含邮箱或验证码。
+
+```sh
+sudo -u ripple /usr/bin/python3 -I -B -c 'import sqlite3; print(sqlite3.connect("file:/var/lib/ripple/ses-budget.sqlite3?mode=ro", uri=True).execute("SELECT used FROM budget WHERE id = 1").fetchone()[0])'
+```
+
+此限制仅覆盖经过该脚本和同一计数文件的请求。它无法阻止他人耗尽额度或持密钥直接调用 SES。腾讯云的[域名日发信上限](https://cloud.tencent.com/document/product/1288/77252)与[计费规则](https://cloud.tencent.com/document/product/1288/47930)独立计算。新增实例、迁移或从备份恢复时应先核对累计用量，避免重复发放额度。
+
+### Android 真机联调
+
+1. 使用[内置服务](Android.md#调试入口与会话边界)时，如已登录演示账号，先从侧栏退出。在登录页选择「使用邮箱登录」，确认显示 `139.155.144.91:7444`。无需手动导入证书或安装系统 CA。自定义地址或手动导入的 CA 会保留，需在调试页自行配置。
+2. 输入自己的邮箱并申请新验证码，在 5 分钟内使用同一台手机输入最新邮件中的数字。其他客户端申请的验证码不可复用。首次验证成功自动注册。检查冷启动恢复、再次登录的账号一致性及主动退出。新账号暂无联系人，空列表符合预期。
+3. 要回到演示模式，先退出邮箱账号，再在登录页切回演示账号并核对端口为 7443。按[演示登录说明](HostedDemo.md)重新登录。
 
 ## 服务端
 
@@ -30,7 +118,7 @@ sudo /opt/ripple/venv/bin/python -I -B /opt/ripple/mail/configure_ses.py
 
 ## 客户端与本地验证
 
-Android 全新安装时预选[远程演示账号](HostedDemo.md)。要使用邮箱登录，先在调试页配置启用 `--email` 的服务地址和可信 CA，再于登录页选择邮箱、申请验证码并输入收到的 6 位数字。Windows 终端使用下列命令，交互输入邮箱和验证码。
+Android 全新安装时预选[远程演示账号](HostedDemo.md)。内置邮箱入口见[真机联调](#android-真机联调)。使用自建服务时在调试页配置启用 `--email` 的服务地址和可信 CA。Windows 终端使用下列命令，交互输入邮箱和验证码。
 
 ```powershell
 .\target\release\ripple-cli.exe login --server 127.0.0.1:7443 --ca .\ca.pem
@@ -43,4 +131,4 @@ python -I -B Server/mail/test_send_code.py
 python -B tools/check_email.py --replacement
 ```
 
-第二个脚本使用临时应用密钥和本机收件模拟程序，无需云端凭据。`--replacement` 会等过一次真实冷却期，检查原账号再次登录时替换旧平台会话。测试只终止自己创建的服务，保留合成数据库记录。再次运行需用新的空白测试库。正式投递、真机登录、跨账号聊天和生产负载需另行验证。
+第二个脚本使用临时应用密钥和本机收件模拟程序，无需云端凭据。`--replacement` 会等过一次真实冷却期，检查原账号再次登录时替换旧平台会话。测试只终止自己创建的服务，保留合成数据库记录。再次运行需用新的空白测试库。真机登录、跨账号聊天和生产负载需另行验证。

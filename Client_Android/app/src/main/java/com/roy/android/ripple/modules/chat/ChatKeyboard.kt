@@ -15,7 +15,7 @@ import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
 import com.roy.android.ripple.modules.chat.emoji.EmojiPanel
 import com.roy.android.ripple.modules.theme.themeHost
-import com.roy.android.ripple.utils.dp
+import com.roy.android.ripple.utils.dpi
 
 internal class ChatKeyboard(
   private val context: Context,
@@ -26,8 +26,8 @@ internal class ChatKeyboard(
   private val prefs = context.getSharedPreferences("chat_keyboard", Context.MODE_PRIVATE)
   private val config = context.resources.configuration
   private val key = "height_${config.orientation}_${config.screenWidthDp}_${config.densityDpi}"
-  private val fallback = context.dp((config.screenHeightDp * 0.36f).toInt().coerceIn(144, 320))
-  private val maximum = context.dp((config.screenHeightDp - 120).coerceAtLeast(144))
+  private val fallback = (config.screenHeightDp * 0.36f).toInt().coerceIn(144, 320).dpi
+  private val maximum = (config.screenHeightDp - 120).coerceAtLeast(144).dpi
   private val heights = ComposerHeight(prefs.getInt(key, fallback).coerceIn(1, maximum))
   private val panel = EmojiPanel(context).apply {
     this.isVisible = false
@@ -48,7 +48,7 @@ internal class ChatKeyboard(
   }
   private val remember = Runnable {
     val height = heights.keyboard
-    if (running && !showing && context.dp(96) <= height && prefs.getInt(key, 0) != height) {
+    if (running && !showing && 96.dpi <= height && prefs.getInt(key, 0) != height) {
       prefs.edit { putInt(key, height) }
     }
   }

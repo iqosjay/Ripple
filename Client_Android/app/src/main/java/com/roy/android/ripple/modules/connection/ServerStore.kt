@@ -16,12 +16,15 @@ import java.util.UUID
 
 internal data class ServerSettings(
   val ip: String = "",
-  val port: String = DemoServer.PORT.toString(),
+  val port: String = HostedServer.DEMO_PORT.toString(),
   val importedFingerprint: String? = null,
   val pending: Boolean = false,
-  val bundledFingerprint: String? = null
+  val bundledFingerprint: String? = null,
+  val emailFingerprint: String? = null
 ) {
-  val fingerprint: String? get() = DemoServer.trustedCA(ip.trim(), port.toIntOrNull(), importedFingerprint) { bundledFingerprint }
+  val fingerprint: String? get() = HostedServer.trustedCA(ip.trim(), port.toIntOrNull(), importedFingerprint) {
+    if (HostedServer.EMAIL_PORT == it) { emailFingerprint } else { bundledFingerprint }
+  }
 }
 
 internal class Endpoint(val ip: String, val port: Int, val ca: ByteArray, val device: ByteArray)
@@ -33,22 +36,26 @@ internal class ServerStore(private val context: Context) {
     const val MAX_CERTIFICATE_SIZE = 64 * 1024
     const val BEGIN = "-----BEGIN CERTIFICATE-----"
     const val END = "-----END CERTIFICATE-----"
-    const val PREF_CA = "ca_pem"
   }
 
   private val preferences by lazy { context.getSharedPreferences("connection", Context.MODE_PRIVATE) }
   private val addresses by lazy {
     ServerAddresses(preferences) { Base64.encodeToString(newDevice(), Base64.NO_WRAP) }
   }
-  private val bundledCA by lazy {
-    context.resources.openRawResource(R.raw.demo_ca).bufferedReader(Charsets.US_ASCII).use { it.readText().trim() }
+  private val demoCA by lazy { readBundledCA(R.raw.demo_ca) }
+  private val emailCA by lazy { readBundledCA(R.raw.email_ca) }
+
+  private fun readBundledCA(resource: Int) = context.resources.openRawResource(resource).bufferedReader(Charsets.US_ASCII).use { it.readText().trim() }
+
+  private fun trustedCA(ip: String, port: Int) = HostedServer.trustedCA(ip, port, preferences.getString(PREF_CA, null)) {
+    if (HostedServer.EMAIL_PORT == it) { emailCA } else { demoCA }
   }
 
-  private fun trustedCA(ip: String, port: Int) = DemoServer.trustedCA(ip, port, preferences.getString(PREF_CA, null)) { bundledCA }
+  fun selectHostedServer(demo: Boolean) = addresses.selectHostedServer(demo)
 
   fun load(): ServerSettings {
     val imported = preferences.getString(PREF_CA, null)?.let(::fingerprint)
-    return addresses.load(imported).copy(bundledFingerprint = fingerprint(bundledCA))
+    return addresses.load(imported).copy(bundledFingerprint = fingerprint(demoCA), emailFingerprint = fingerprint(emailCA))
   }
 
   private fun fingerprint(pem: String): String {

@@ -46,6 +46,10 @@ android {
   }
 
   buildTypes {
+    debug {
+      signingConfig = publicSigning
+    }
+
     release {
       signingConfig = publicSigning
       isMinifyEnabled = true

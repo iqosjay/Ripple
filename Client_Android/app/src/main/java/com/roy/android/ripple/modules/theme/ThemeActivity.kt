@@ -8,7 +8,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.roy.android.ripple.R
 import com.roy.android.ripple.RippleRoutes
 import com.roy.android.ripple.base.BaseActivity
-import com.roy.android.ripple.utils.dp
+import com.roy.android.ripple.utils.dpi
 
 internal class ThemeActivity : BaseActivity<ThemePresenter>() {
   override val route = RippleRoutes.THEME
@@ -52,7 +52,7 @@ internal class ThemeActivity : BaseActivity<ThemePresenter>() {
       this.itemAnimator = null
       this.clipToPadding = false
       this.isVerticalScrollBarEnabled = true
-      val inset = context.dp(16)
+      val inset = 16.dpi
       this.setPadding(inset, inset, inset, inset)
       this.setBackgroundColor(context.palette().background)
       this.adapter = themes

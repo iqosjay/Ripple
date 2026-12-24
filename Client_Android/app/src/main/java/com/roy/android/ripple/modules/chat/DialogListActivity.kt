@@ -20,7 +20,7 @@ import com.roy.android.ripple.modules.profile.UserProfile
 import com.roy.android.ripple.modules.settings.SettingsActivity
 import com.roy.android.ripple.modules.theme.ThemeActivity
 import com.roy.android.ripple.modules.theme.palette
-import com.roy.android.ripple.utils.dp
+import com.roy.android.ripple.utils.dpi
 import com.roy.android.ripple.widgets.MenuDrawable
 
 internal class DialogListActivity(
@@ -78,7 +78,7 @@ internal class DialogListActivity(
     empty = TextView(context).apply {
       this.isVisible = false
       this.gravity = Gravity.CENTER
-      this.setPadding(0, context.dp(32), 0, 0)
+      this.setPadding(0, 32.dpi, 0, 0)
       this.setText(R.string.bar_search_empty)
       this.setTextColor(context.palette().muted)
     }
@@ -114,7 +114,15 @@ internal class DialogListActivity(
   override fun render(state: ChatState) {
     latest = state
     updateProfile(state.profiles.entries[state.userId])
-    notice.render(state)
+    val title = context.getString(if (state.connecting) { R.string.chat_connecting } else { titleRes })
+    if (title != actionbar.title) {
+      actionbar.title = title
+    }
+    if (state.connecting) {
+      notice.hideImmediately()
+    } else {
+      notice.render(state)
+    }
     filter(state)
   }
 

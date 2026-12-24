@@ -53,7 +53,7 @@ def main():
         raise SystemExit("Check the private demo service and its runtime directory.") from None
     if not re.fullmatch(rb"[0-9]{6}", code):
         raise SystemExit("Invalid delivery.")
-    print("One-time code (75 seconds):", code.decode("ascii"))
+    print("Demo code (request valid for 75 seconds):", code.decode("ascii"))
 
 
 if __name__ == "__main__":

@@ -29,7 +29,7 @@ import com.roy.android.ripple.modules.debug.DebugVersion
 import com.roy.android.ripple.modules.settings.SettingsActivity
 import com.roy.android.ripple.modules.theme.palette
 import com.roy.android.ripple.modules.theme.themeHost
-import com.roy.android.ripple.utils.dp
+import com.roy.android.ripple.utils.dpi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -80,14 +80,14 @@ internal class LoginActivity(override val presenter: ChatPresenter, private val 
 
   override fun createBody(): View {
     val colors = context.palette()
-    val padding = context.dp(24)
+    val padding = 24.dpi
     val content = LinearLayout(context).apply {
       this.orientation = LinearLayout.VERTICAL
       this.setPadding(padding, padding, padding, padding)
     }
     fun row(view: View, gap: Int) {
       content.addView(view, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
-        this.topMargin = context.dp(gap)
+        this.topMargin = gap.dpi
       })
     }
 
@@ -128,7 +128,7 @@ internal class LoginActivity(override val presenter: ChatPresenter, private val 
     accounts = RadioGroup(context).apply { this.orientation = RadioGroup.HORIZONTAL }
     fun choice(account: DemoAccount) = MaterialRadioButton(context).apply {
       this.id = View.generateViewId()
-      this.minHeight = context.dp(48)
+      this.minHeight = 48.dpi
       this.setText(account.label)
       accounts.addView(this, RadioGroup.LayoutParams(0, WRAP_CONTENT, 1f))
     }

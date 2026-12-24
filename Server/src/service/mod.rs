@@ -22,7 +22,7 @@ use crate::{
     },
     session::{DurableSessions, Identity, SessionManager},
 };
-use auth_service::{AuthService, Challenge, DeliverCode};
+use auth_service::{AuthService, Challenge, DeliverCode, GenerateCode};
 use conversation_service::PrivateChat;
 use file_service::FileService;
 use ripple_wire::pb;
@@ -69,6 +69,7 @@ impl Services {
     pub(crate) fn private_chat(
         accounts: [pb::Account; 2],
         max_text_bytes: usize,
+        generate: GenerateCode,
         deliver: DeliverCode,
     ) -> io::Result<Self> {
         let (users, ids) = UserRepository::new(accounts)?;
@@ -77,6 +78,7 @@ impl Services {
             auth: AuthService {
                 users,
                 limiter: Default::default(),
+                generate,
                 deliver,
             },
             chat,

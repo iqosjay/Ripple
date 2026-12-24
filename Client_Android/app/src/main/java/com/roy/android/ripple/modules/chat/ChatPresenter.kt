@@ -153,9 +153,16 @@ internal class ChatPresenter(
   }
 
   fun select(account: DemoAccount?) {
+    if (signedIn) {
+      return
+    }
     val next = login.select(account)
     if (next !== login) {
-      updateLogin(next)
+      if ((null == account) != (null == login.selected)) {
+        servers.selectHostedServer(demo = null != account)
+      }
+      val address = servers.endpoint()?.let { "${it.ip}:${it.port}" }
+      updateLogin(next.bindServer(address))
     }
   }
 

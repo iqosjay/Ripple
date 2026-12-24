@@ -17,13 +17,13 @@ internal class ActionbarHost(context: Context) {
   private var animation: ValueAnimator? = null
   private var started = false
 
-  fun show(state: ActionbarState, forward: Boolean) {
+  fun show(state: ActionbarState, forward: Boolean): Boolean {
     finishAnimation()
     val previous = current
     current = state
     if (!started || null == previous || !bar.isLaidOut || !state.animated) {
       showCurrent(state)
-      return
+      return false
     }
     val profile = ProfileTransition.create(bar, previous, state, forward)
     bar.prepare(state, forward)
@@ -41,10 +41,11 @@ internal class ActionbarHost(context: Context) {
       row.isInvisible = true
       avatar.visibility = View.VISIBLE
     }
+    val shared = null != row || null != profile
     val motion = ValueAnimator.ofFloat(0f, 1f)
     animation = motion
     motion.run {
-      duration = if (null == row && null == profile) { 220L } else { 280L }
+      duration = if (shared) { 280L } else { 220L }
       interpolator = FastOutSlowInInterpolator()
       addUpdateListener {
         val progress = it.animatedFraction
@@ -81,6 +82,7 @@ internal class ActionbarHost(context: Context) {
       }
       start()
     }
+    return shared
   }
 
   private fun showCurrent(state: ActionbarState) {

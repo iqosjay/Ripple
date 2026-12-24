@@ -22,7 +22,7 @@ import com.roy.android.ripple.modules.profile.ProfilePresenter
 import com.roy.android.ripple.modules.profile.UserProfile
 import com.roy.android.ripple.modules.theme.DayNightDrawable
 import com.roy.android.ripple.modules.theme.RipplePalette
-import com.roy.android.ripple.utils.dp
+import com.roy.android.ripple.utils.dpi
 import com.roy.android.ripple.widgets.AvatarView
 
 internal enum class DrawerEntry(val label: Int = 0, val icon: Int = 0, val divider: Boolean = false) {
@@ -41,7 +41,12 @@ internal class MainDrawerAdapter(
   private val select: (DrawerEntry, View) -> Unit,
   private var current: UserProfile?
 ) : BaseListAdapter<DrawerEntry, MainDrawerAdapter.Holder>({ it }) {
-  class Holder(root: View, val button: View, val bindProfile: ((UserProfile?) -> Unit)? = null) : RecyclerView.ViewHolder(root)
+  class Holder(
+    root: View,
+    val button: View,
+    val avatar: AvatarView? = null,
+    val bindProfile: ((UserProfile?) -> Unit)? = null
+  ) : RecyclerView.ViewHolder(root)
 
   fun updateProfile(profile: UserProfile?) {
     if (current !== profile) {
@@ -93,10 +98,10 @@ internal class MainDrawerAdapter(
     }
     val profile = LinearLayout(context).apply {
       this.orientation = LinearLayout.VERTICAL
-      this.setPaddingRelative(context.dp(16), context.dp(20), context.dp(64), context.dp(16))
-      this.addView(avatar, context.dp(64), context.dp(64))
+      this.setPaddingRelative(16.dpi, 20.dpi, 64.dpi, 16.dpi)
+      this.addView(avatar, 64.dpi, 64.dpi)
       this.addView(nickname, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
-        this.topMargin = context.dp(12)
+        this.topMargin = 12.dpi
       })
       this.addView(accountLabel, MATCH_PARENT, WRAP_CONTENT)
     }
@@ -109,16 +114,16 @@ internal class MainDrawerAdapter(
       this.setBackgroundResource(ripple(context, android.R.attr.selectableItemBackgroundBorderless))
     }
     val root = FrameLayout(context).apply {
-      this.minimumHeight = context.dp(176)
+      this.minimumHeight = 176.dpi
       this.setBackgroundColor(ColorUtils.blendARGB(colors.surface, 0xFFECD5A6.toInt(), if (colors.dark) { 0.06f } else { 0.2f }))
       this.addView(scene, MATCH_PARENT, MATCH_PARENT)
       this.addView(profile, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
-      this.addView(toggle, FrameLayout.LayoutParams(context.dp(48), context.dp(48), Gravity.BOTTOM or Gravity.END).apply {
-        this.marginEnd = context.dp(8)
-        this.bottomMargin = context.dp(8)
+      this.addView(toggle, FrameLayout.LayoutParams(48.dpi, 48.dpi, Gravity.BOTTOM or Gravity.END).apply {
+        this.marginEnd = 8.dpi
+        this.bottomMargin = 8.dpi
       })
     }
-    return Holder(root, toggle) { user ->
+    return Holder(root, toggle, avatar) { user ->
       val display = user?.name ?: name ?: context.getString(R.string.profile_name_unavailable)
       nickname.text = display
       avatar.bind(account, display, user?.photo) { openProfile(account) }
@@ -134,9 +139,9 @@ internal class MainDrawerAdapter(
       this.textSize = 16f
       this.setTextColor(colors.text)
       this.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, null, null, null)
-      this.compoundDrawablePadding = context.dp(32)
-      this.setPaddingRelative(context.dp(16), context.dp(8), context.dp(16), context.dp(8))
-      this.minimumHeight = context.dp(56)
+      this.compoundDrawablePadding = 32.dpi
+      this.setPaddingRelative(16.dpi, 8.dpi, 16.dpi, 8.dpi)
+      this.minimumHeight = 56.dpi
       this.gravity = Gravity.CENTER_VERTICAL
       this.isFocusable = true
       this.setBackgroundResource(ripple(context, android.R.attr.selectableItemBackground))
@@ -147,9 +152,9 @@ internal class MainDrawerAdapter(
         val rule = View(context).apply {
           this.setBackgroundColor(ColorUtils.setAlphaComponent(colors.text, 30))
         }
-        this.addView(rule, LinearLayout.LayoutParams(MATCH_PARENT, context.dp(1)).apply {
-          this.topMargin = context.dp(8)
-          this.bottomMargin = context.dp(8)
+        this.addView(rule, LinearLayout.LayoutParams(MATCH_PARENT, 1.dpi).apply {
+          this.topMargin = 8.dpi
+          this.bottomMargin = 8.dpi
         })
       }
       this.addView(button, MATCH_PARENT, WRAP_CONTENT)

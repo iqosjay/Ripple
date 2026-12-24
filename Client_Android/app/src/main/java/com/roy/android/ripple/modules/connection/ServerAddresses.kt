@@ -3,17 +3,23 @@ package com.roy.android.ripple.modules.connection
 import android.content.SharedPreferences
 import androidx.core.content.edit
 
-internal object DemoServer {
+internal const val PREF_CA = "ca_pem"
+
+internal object HostedServer {
   const val IP = "139.155.144.91"
-  const val PORT = 7443
-  const val ADDRESS = "$IP:$PORT"
+  const val DEMO_PORT = 7443
+  const val EMAIL_PORT = 7444
+  const val DEMO_ADDRESS = "$IP:$DEMO_PORT"
+  const val EMAIL_ADDRESS = "$IP:$EMAIL_PORT"
+
+  fun isHosted(ip: String, port: Int?) = IP == ip && (DEMO_PORT == port || EMAIL_PORT == port)
 
   // An imported CA replaces the default trust root. Never retry a failed TLS check with a second root.
-  fun trustedCA(ip: String, port: Int?, imported: String?, bundled: () -> String?): String? {
+  fun trustedCA(ip: String, port: Int?, imported: String?, bundled: (Int) -> String?): String? {
     if (null != imported) {
       return imported
     }
-    return if (IP == ip && PORT == port) { bundled() } else { null }
+    return if (null != port && isHosted(ip, port)) { bundled(port) } else { null }
   }
 }
 
@@ -32,8 +38,8 @@ internal class ServerAddresses(private val preferences: SharedPreferences, priva
     // Seed only a fresh installation. Partial manual settings must never silently switch servers.
     if (preferences.all.isEmpty()) {
       preferences.edit {
-        putString(PREF_IP, DemoServer.IP)
-        putString(PREF_PORT, DemoServer.PORT.toString())
+        putString(PREF_IP, HostedServer.IP)
+        putString(PREF_PORT, HostedServer.DEMO_PORT.toString())
         putString(PREF_DEVICE, newDevice())
       }
     }
@@ -62,6 +68,18 @@ internal class ServerAddresses(private val preferences: SharedPreferences, priva
     val port = preferences.getString(PREF_PORT, null)?.toIntOrNull() ?: return null
     val device = preferences.getString(PREF_DEVICE, null) ?: return null
     return Active(ip, port, device)
+  }
+
+  // A manual server or trust root is an explicit deployment choice, even on the same host.
+  fun selectHostedServer(demo: Boolean) {
+    val current = active() ?: return
+    if (!HostedServer.isHosted(current.ip, current.port) || preferences.contains(PREF_CA) || null != pendingAddress()) {
+      return
+    }
+    val port = if (demo) { HostedServer.DEMO_PORT } else { HostedServer.EMAIL_PORT }
+    if (port != current.port) {
+      saveAddress(current.ip, port, signedIn = false)
+    }
   }
 
   fun saveAddress(ip: String, port: Int, signedIn: Boolean): Boolean {

@@ -7,7 +7,7 @@ import android.graphics.Paint
 import android.graphics.drawable.GradientDrawable
 import android.util.AttributeSet
 import android.widget.FrameLayout
-import com.roy.android.ripple.utils.dp
+import com.roy.android.ripple.utils.dpf
 
 internal class VideoCircle(context: Context, attrs: AttributeSet?, style: Int, res: Int) : FrameLayout(context, attrs, style, res) {
   constructor(context: Context, attrs: AttributeSet?, style: Int) : this(context, attrs, style, 0)
@@ -16,7 +16,7 @@ internal class VideoCircle(context: Context, attrs: AttributeSet?, style: Int, r
 
   private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
     this.style = Paint.Style.STROKE
-    this.strokeWidth = context.dp(3).toFloat()
+    this.strokeWidth = 3.dpf
     this.strokeCap = Paint.Cap.ROUND
   }
   var progress = 0f

@@ -16,8 +16,7 @@
   <string name="chat_send">Send message</string>
   <string name="chat_latest">Jump to latest message</string>
   <string name="chat_sender">%1$s: %2$s</string>
-  <string name="chat_more">More chat details</string>
-  <string name="chat_group_unavailable">Group messaging is unavailable. Tap More to view group details.</string>
+  <string name="chat_group_unavailable">Group messaging is unavailable. Tap the group avatar to view group details.</string>
   <string name="chat_storage_error">Cannot access chat history. Check available storage and retry.</string>
   <string name="chat_sent">%1$s, sent</string>
   <string name="chat_read">%1$s, read</string>

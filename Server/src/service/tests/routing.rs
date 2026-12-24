@@ -89,19 +89,15 @@ fn account_access_and_routing_use_configured_user_ids() {
             ..Default::default()
         }),
     });
-    let services = Services::private_chat(accounts, 4096, |_, _| Ok(())).unwrap();
+    let services =
+        Services::private_chat(accounts, 4096, auth_service::random_code, |_, _| Ok(())).unwrap();
     let mut client = guest(services.clone());
-    let code_request = || {
-        Request::SendEmailCode(pb::SendEmailCodeRequest {
-            email: "USER42@example.test".into(),
-            operation_id: Uuid::new_v4().as_bytes().to_vec(),
-        })
-    };
-    let Response::SendEmailCode(challenge) = client.request(code_request()).unwrap() else {
+    let email = "USER42@example.test";
+    let Response::SendEmailCode(challenge) = client.request(code_request(email)).unwrap() else {
         panic!("Expected a verification challenge");
     };
     assert_eq!(
-        guest(services).request(code_request()),
+        guest(services).request(code_request(email)),
         Err(ErrorCode::RateLimited)
     );
     let code = client.challenge.as_ref().unwrap().code.clone();

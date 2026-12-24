@@ -20,7 +20,8 @@ import com.roy.android.ripple.modules.chat.emoji.EmojiText
 import com.roy.android.ripple.modules.profile.UserProfile
 import com.roy.android.ripple.modules.theme.RipplePalette
 import com.roy.android.ripple.modules.theme.palette
-import com.roy.android.ripple.utils.dp
+import com.roy.android.ripple.utils.dpf
+import com.roy.android.ripple.utils.dpi
 import com.roy.android.ripple.widgets.AvatarView
 import java.util.Date
 
@@ -49,7 +50,7 @@ internal class DialogListAdapter(private val openChat: () -> Unit) :
     }
     val time = TextView(context).apply {
       this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Caption)
-      this.setPaddingRelative(context.dp(8), 0, 0, 0)
+      this.setPaddingRelative(8.dpi, 0, 0, 0)
     }
     val header = LinearLayout(context).apply {
       this.gravity = Gravity.CENTER_VERTICAL
@@ -58,7 +59,7 @@ internal class DialogListAdapter(private val openChat: () -> Unit) :
     }
     val summary = TextView(context).apply {
       this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Body2)
-      this.setPadding(0, context.dp(3), 0, 0)
+      this.setPadding(0, 3.dpi, 0, 0)
       this.maxLines = 1
       this.ellipsize = TextUtils.TruncateAt.END
     }
@@ -68,35 +69,35 @@ internal class DialogListAdapter(private val openChat: () -> Unit) :
       this.setTypeface(Typeface.DEFAULT, Typeface.BOLD)
       this.setTextColor(RipplePalette.onSwatch(fill))
       this.gravity = Gravity.CENTER
-      this.minWidth = context.dp(22)
-      this.minHeight = context.dp(22)
-      this.setPadding(context.dp(6), 0, context.dp(6), 0)
+      this.minWidth = 22.dpi
+      this.minHeight = 22.dpi
+      this.setPadding(6.dpi, 0, 6.dpi, 0)
       this.background = GradientDrawable().apply {
         this.setColor(fill)
-        this.cornerRadius = context.dp(24).toFloat()
+        this.cornerRadius = 24.dpf
       }
     }
     val preview = LinearLayout(context).apply {
       this.gravity = Gravity.CENTER_VERTICAL
       this.addView(summary, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
       this.addView(badge, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
-        this.marginStart = context.dp(8)
+        this.marginStart = 8.dpi
       })
     }
     val details = LinearLayout(context).apply {
       this.orientation = LinearLayout.VERTICAL
-      this.setPaddingRelative(context.dp(16), 0, 0, 0)
+      this.setPaddingRelative(16.dpi, 0, 0, 0)
       this.addView(header, MATCH_PARENT, WRAP_CONTENT)
       this.addView(preview, MATCH_PARENT, WRAP_CONTENT)
     }
     val root = LinearLayout(context).apply {
       this.layoutParams = RecyclerView.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
       this.gravity = Gravity.CENTER_VERTICAL
-      this.setPadding(context.dp(16), context.dp(12), context.dp(16), context.dp(12))
+      this.setPadding(16.dpi, 12.dpi, 16.dpi, 12.dpi)
       val ripple = TypedValue()
       context.theme.resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)
       this.setBackgroundResource(ripple.resourceId)
-      this.addView(avatar, context.dp(48), context.dp(48))
+      this.addView(avatar, 48.dpi, 48.dpi)
       this.addView(details, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
       this.setOnClickListener { openChat() }
     }

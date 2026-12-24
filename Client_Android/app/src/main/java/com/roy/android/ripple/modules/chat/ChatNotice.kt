@@ -15,10 +15,12 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.color.MaterialColors
 import com.roy.android.ripple.R
 import com.roy.android.ripple.modules.theme.palette
-import com.roy.android.ripple.utils.dp
+import com.roy.android.ripple.utils.dpi
 import kotlin.math.roundToInt
 
 internal fun demoName(userId: Int) = DemoAccount.forId(userId)?.label ?: R.string.profile_name_unavailable
+
+internal val ChatState.connecting get() = !online && 0 == status
 
 internal fun ChatMessage.summary(context: Context) = when {
   isImage -> context.getString(R.string.media_image)
@@ -36,7 +38,7 @@ internal class ChatNotice(context: Context, retryConnection: () -> Unit) {
   private val status = TextView(context).apply {
     this.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Body2)
-    this.setPaddingRelative(0, context.dp(10), context.dp(8), context.dp(10))
+    this.setPaddingRelative(0, 10.dpi, 8.dpi, 10.dpi)
   }
   private val retry = MaterialButton(context, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
     this.setText(R.string.chat_retry)
@@ -45,7 +47,7 @@ internal class ChatNotice(context: Context, retryConnection: () -> Unit) {
   }
   private val content = LinearLayout(context).apply {
     this.gravity = Gravity.CENTER_VERTICAL
-    this.setPaddingRelative(context.dp(16), 0, context.dp(8), 0)
+    this.setPaddingRelative(16.dpi, 0, 8.dpi, 0)
     val colors = context.palette()
     this.setBackgroundColor(MaterialColors.layer(colors.surface, colors.action, 0.08f))
     this.addView(status, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
@@ -80,12 +82,16 @@ internal class ChatNotice(context: Context, retryConnection: () -> Unit) {
     }
   }
 
+  fun hideImmediately() {
+    // An interrupted offline animation must not leave space below the title.
+    animation.cancel()
+    message = 0
+    progress = 1f
+    root.isVisible = false
+  }
+
   fun render(state: ChatState) {
-    val next = when {
-      0 != state.status -> state.status
-      !state.online     -> R.string.chat_connecting
-      else              -> 0
-    }
+    val next = if (state.connecting) { R.string.chat_connecting } else { state.status }
     val canRetry = !state.online && 0 != state.status
     if (message == next && (0 == next || retry.isVisible == canRetry)) {
       return

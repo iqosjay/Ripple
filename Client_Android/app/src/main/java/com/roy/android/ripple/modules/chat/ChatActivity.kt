@@ -23,7 +23,8 @@ import com.roy.android.ripple.base.BaseActivity
 import com.roy.android.ripple.modules.group.GroupDetailActivity
 import com.roy.android.ripple.modules.profile.ProfileActivity
 import com.roy.android.ripple.modules.theme.palette
-import com.roy.android.ripple.utils.dp
+import com.roy.android.ripple.utils.dpf
+import com.roy.android.ripple.utils.dpi
 import com.roy.android.ripple.widgets.ActionbarState
 import com.roy.android.ripple.widgets.MenuDrawable
 import kotlinx.coroutines.Dispatchers
@@ -73,7 +74,6 @@ internal class ChatActivity(override val presenter: ChatPresenter, private val t
       it.title = target.name
       val photo = if (target is ChatTarget.Private) { presenter.profile(target.id)?.photo } else { null }
       it.avatar = ActionbarState.Avatar(target.id, nickname, ::openDetails, photo)
-      it.action(R.id.bar_action, R.drawable.ic_theme_more, context.getString(R.string.chat_more), ::openDetails)
     }
   }
 
@@ -193,14 +193,14 @@ internal class ChatActivity(override val presenter: ChatPresenter, private val t
     val ink = colors.text
     latest = circleButton(R.drawable.ic_chat_latest, R.string.chat_latest, colors.surface, ink).apply {
       this.isVisible = false
-      this.elevation = context.dp(4).toFloat()
+      this.elevation = 4.dpf
       this.setOnClickListener { scrollToLatest() }
     }
     empty = TextView(context).apply {
       this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Body1)
       this.setTextColor(MaterialColors.compositeARGBWithAlpha(ink, 175))
       this.gravity = Gravity.CENTER
-      this.setPadding(context.dp(24), 0, context.dp(24), 0)
+      this.setPadding(24.dpi, 0, 24.dpi, 0)
     }
     list = RecyclerView(context).apply {
       this.layoutManager = LinearLayoutManager(context).apply {
@@ -209,7 +209,7 @@ internal class ChatActivity(override val presenter: ChatPresenter, private val t
       this.adapter = messages
       this.itemAnimator = null
       this.clipToPadding = false
-      this.setPadding(0, context.dp(8), 0, context.dp(8))
+      this.setPadding(0, 8.dpi, 0, 8.dpi)
       this.addOnScrollListener(object : RecyclerView.OnScrollListener() {
         override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
           latest.isVisible = recyclerView.canScrollVertically(1)
@@ -220,9 +220,9 @@ internal class ChatActivity(override val presenter: ChatPresenter, private val t
       this.setBackgroundColor(MaterialColors.layer(colors.background, ink, 0.04f))
       this.addView(list, MATCH_PARENT, MATCH_PARENT)
       this.addView(empty, MATCH_PARENT, MATCH_PARENT)
-      this.addView(latest, FrameLayout.LayoutParams(context.dp(48), context.dp(48), Gravity.BOTTOM or Gravity.END).apply {
-        this.marginEnd = context.dp(12)
-        this.bottomMargin = context.dp(12)
+      this.addView(latest, FrameLayout.LayoutParams(48.dpi, 48.dpi, Gravity.BOTTOM or Gravity.END).apply {
+        this.marginEnd = 12.dpi
+        this.bottomMargin = 12.dpi
       })
     }
   }

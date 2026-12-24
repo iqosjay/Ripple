@@ -4,6 +4,8 @@
 
 ## 连接和登录
 
+新版 [演示服务](../Server/src/demo.rs) 的 Alice 和 Bob 共用固定测试码。部署新版前仍以 SSH 终端显示的验证码为准。部署后每次登录仍要先开启接收终端并申请验证，终端只接收下一次请求。固定码是公开的测试数据，请将入站规则限制到受信任的测试网络。
+
 1. 仅对测试网络放行入站 TCP 7443，不对外开放 MySQL。确认实例所在网络的访问规则允许测试设备。云端规则和系统防火墙分别生效。参考[轻量服务器防火墙](https://cloud.tencent.com/document/product/1207/44577/)及[云服务器安全组](https://cloud.tencent.com/document/product/213/112610)。
 2. 全新安装的 Android 使用[默认地址](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/connection/ServerAddresses.kt)和[配套公开 CA](../Client_Android/app/src/main/res/raw/demo_ca.crt)。无需手动导入证书。旧配置及手动导入的 CA 保留，切换服务器见 [Android 设置](Android.md#调试入口与会话边界)。只在 Ripple 内信任该 CA。
 3. 管理员使用交互式 SSH 终端，确认测试者和所选账号。手机默认选择 Alice。管理员先执行下面的命令，看到 Ready 后再让手机申请验证码。

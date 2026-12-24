@@ -13,7 +13,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.roy.android.ripple.R
 import com.roy.android.ripple.modules.theme.palette
-import com.roy.android.ripple.utils.dp
+import com.roy.android.ripple.utils.dpi
 
 internal class EmojiPanel(context: Context, attrs: AttributeSet?, style: Int, res: Int) : LinearLayout(context, attrs, style, res) {
   constructor(context: Context, attrs: AttributeSet?, style: Int) : this(context, attrs, style, 0)
@@ -84,10 +84,10 @@ internal class EmojiPanel(context: Context, attrs: AttributeSet?, style: Int, re
     sections.submitList(starts.map { groups[it] })
     val controls = LinearLayout(context).apply {
       this.addView(categories, LayoutParams(0, MATCH_PARENT, 1f))
-      this.addView(backspace, context.dp(50), MATCH_PARENT)
+      this.addView(backspace, 50.dpi, MATCH_PARENT)
     }
-    addView(controls, MATCH_PARENT, context.dp(46))
-    addView(variants, MATCH_PARENT, context.dp(46))
+    addView(controls, MATCH_PARENT, 46.dpi)
+    addView(variants, MATCH_PARENT, 46.dpi)
     addView(grid, LayoutParams(MATCH_PARENT, 0, 1f))
   }
 
@@ -106,7 +106,7 @@ internal class EmojiPanel(context: Context, attrs: AttributeSet?, style: Int, re
   }
 
   override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-    val columns = (MeasureSpec.getSize(widthMeasureSpec) / context.dp(44)).coerceAtLeast(1)
+    val columns = (MeasureSpec.getSize(widthMeasureSpec) / 44.dpi).coerceAtLeast(1)
     if (columns != gridLayout.spanCount) {
       gridLayout.spanCount = columns
     }

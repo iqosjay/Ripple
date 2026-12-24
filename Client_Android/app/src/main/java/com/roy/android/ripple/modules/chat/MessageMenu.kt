@@ -11,7 +11,7 @@ import androidx.appcompat.widget.AppCompatCheckBox
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.roy.android.ripple.R
 import com.roy.android.ripple.modules.theme.themeHost
-import com.roy.android.ripple.utils.dp
+import com.roy.android.ripple.utils.dpi
 import kotlinx.coroutines.CompletableDeferred
 
 internal class MessageMenu(private val context: Context) {
@@ -51,9 +51,9 @@ internal class MessageMenu(private val context: Context) {
     val both = if (mine) {
       AppCompatCheckBox(dialog.context).apply {
         this.text = context.getString(R.string.chat_delete_both, peer)
-        this.setPaddingRelative(context.dp(8), 0, 0, 0)
+        this.setPaddingRelative(8.dpi, 0, 0, 0)
       }.also { box ->
-        val margin = context.dp(20)
+        val margin = 20.dpi
         dialog.setView(FrameLayout(dialog.context).apply {
           this.setPaddingRelative(margin, 0, margin, 0)
           this.addView(box)

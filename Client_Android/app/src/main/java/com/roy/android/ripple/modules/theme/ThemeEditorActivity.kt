@@ -20,7 +20,7 @@ import com.google.android.material.textfield.TextInputLayout
 import com.roy.android.ripple.R
 import com.roy.android.ripple.RippleRoutes
 import com.roy.android.ripple.base.BaseActivity
-import com.roy.android.ripple.utils.dp
+import com.roy.android.ripple.utils.dpi
 
 internal class ThemeEditorActivity(private val choiceId: String? = null) : BaseActivity<ThemePresenter>() {
   override val route = RippleRoutes.THEME_EDITOR
@@ -47,7 +47,7 @@ internal class ThemeEditorActivity(private val choiceId: String? = null) : BaseA
     val tabs = LinearLayout(context).apply {
       this.addView(primary, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
       this.addView(accent, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply {
-        this.marginStart = context.dp(8)
+        this.marginStart = 8.dpi
       })
     }
     automatic = AppCompatCheckBox(context).apply {
@@ -82,13 +82,13 @@ internal class ThemeEditorActivity(private val choiceId: String? = null) : BaseA
       this.setTextColor(colors.onAction)
       this.setOnClickListener { submit() }
     }
-    val space = context.dp(16)
+    val space = 16.dpi
     val form = LinearLayout(context).apply {
       this.orientation = LinearLayout.VERTICAL
       this.setPadding(space, space, space, 0)
-      this.addView(preview, MATCH_PARENT, context.dp(180))
+      this.addView(preview, MATCH_PARENT, 180.dpi)
       this.addView(tabs, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
-        this.topMargin = context.dp(12)
+        this.topMargin = 12.dpi
       })
       this.addView(automatic, MATCH_PARENT, WRAP_CONTENT)
       this.addView(picker.root, MATCH_PARENT, WRAP_CONTENT)
@@ -104,7 +104,7 @@ internal class ThemeEditorActivity(private val choiceId: String? = null) : BaseA
       this.setBackgroundColor(colors.background)
       this.addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
       this.addView(save, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
-        this.setMargins(space, 0, space, context.dp(8))
+        this.setMargins(space, 0, space, 8.dpi)
       })
     }
   }
@@ -113,7 +113,7 @@ internal class ThemeEditorActivity(private val choiceId: String? = null) : BaseA
     this.setText(label)
     this.isAllCaps = false
     this.iconTint = null
-    this.iconSize = context.dp(20)
+    this.iconSize = 20.dpi
     this.setOnClickListener { edit(accentTab) }
   }
 
@@ -154,7 +154,7 @@ internal class ThemeEditorActivity(private val choiceId: String? = null) : BaseA
         it.icon = GradientDrawable().apply {
           this.shape = GradientDrawable.OVAL
           this.setColor(color)
-          this.setStroke(context.dp(1), ColorUtils.setAlphaComponent(this@ThemeEditorActivity.colors.text, 80))
+          this.setStroke(1.dpi, ColorUtils.setAlphaComponent(this@ThemeEditorActivity.colors.text, 80))
         }
         it.setTextColor(if (active) { colors.actionText } else { colors.text })
         it.strokeColor = ColorStateList.valueOf(if (active) { colors.actionIcon } else { ColorUtils.setAlphaComponent(colors.text, 64) })

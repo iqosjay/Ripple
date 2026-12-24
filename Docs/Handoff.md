@@ -1,25 +1,35 @@
 # 涟音 Ripple · 开发交接
 
-**更新于 2026-12-24 · 跨电脑开发与 R8 Release。** [云端演示服务](HostedDemo.md)已升级，PJX110 已安装新版 Release 并登录 Alice。开发分支为 `dev`，应用和服务端发布基线为 `e3c24ef`，安装包和 R8 映射仅保存在本机。
+**更新于 2026-12-24 晚 · Android Release 已覆盖安装，公网邮箱已验证投递。** 分支 `dev`，本轮基于 `caa40fc`。换机先拉取分支并按下文恢复原生依赖。
+
+- **手机。** PJX110 从 Debug 直接升级至 R8 Release 0.1.0（ARM64）。Debug 和 Release 共用 [publicSigning](../Client_Android/app/build.gradle.kts)。签名一致，未卸载、清数据或切换账号。已验证冷启动进入会话列表。安装包、R8 映射与校验值仅在个人电脑的 `dist/`，文件名前缀为 `Ripple-20261224-2242-Android-arm64-release`。
+- **交互。** 用户确认侧栏头像共享入场和返回手感。已实测从本人资料返回会话列表，侧栏保持关闭。普通页面默认用 220 ms 渐显渐隐与水平平移，明确指定的共享元素、揭露等动画优先。已修正 [MainDrawer](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/MainDrawer.kt) 初始化和分离时清理顺序。聊天页去掉右上角三点，点头像进入资料。连接中直接替换标题。10 项开源许可改为应用内阅读。尺寸统一用 `dpi` 和 `dpf`。详见 [Android](Android.md)。
+- **[邮箱登录](Email.md#android-真机联调)。** 全新安装预选 Alice。登录页选择邮箱时，内置服务从 7443 切到 7444，分别校验独立 CA。手动配置保留。已登录用户须先自行退出。确认公网 TLS 1.3、Hello、Ping 和实际发信，用户确认收齐三封邮件。真机邮箱注册、再次登录及恢复仍待验证。正式账号暂时没有联系人及聊天。
+- **[公网服务](Email.md#公网监听与停用)。** 腾讯云已放行全部 IPv4 来源的 TCP 7444，`ripple-email` 已运行，未启用开机自启。独立的 `ripple-demo` 仍在 7443 运行。发信脚本已部署[累计上限](Email.md#累计发送上限)，所有收件人共用 100 次，失败也计数。启用后的公网测试占 1 次，前两封在启用前发送。已用量以服务器计数文件为准，升级时保留。不要记录凭据、验证码或请求正文。
+- **演示环境与源码有差异。** [Alice 和 Bob](../Server/src/demo.rs) 共用固定测试码的改动及回归用例已写入源码。仍需新挑战、原连接、75 秒有效期、3 次尝试、5 秒冷却与[云端接收终端](HostedDemo.md)。本轮只对 Rust 做了静态检查，未编译、运行测试或部署新版 Rust，云端演示仍用随机码。固定码公开，部署前先收紧 7443 来源。真实邮箱继续用随机码。
+- 个人电脑 12 月 23 日的 Windows CLI 缺少 `supports_message_events`，探测当前演示服务会返回错误码 2。使用配套新版 CLI 再执行 `launch_client_remote.cmd probe`。旧 CLI 已用 APK 配套邮箱 CA 通过 7444 探测。勿放宽演示服务的能力校验。
+
+**此前公司电脑发布。** [云端演示服务](HostedDemo.md)已升级，PJX110 已安装新版 Release 并登录 Alice。开发分支为 `dev`，应用和服务端发布基线为 `e3c24ef`，安装包和 R8 映射仅保存在当时的构建机。
 
 - **换机第一步**　拉取 `dev` 后，从仓库根目录执行 `powershell.exe -NoProfile -File .\Client_Android\tools\restore_native_deps.ps1`，再用 Android Studio 打开 `Client_Android`。[依赖包和恢复说明](../Client_Android/lib_core/README.md#原生依赖快速恢复)已随仓库提供，适用于 Windows x64 主机和 Android ARM64 目标。
+- 工程使用 AGP `9.3.3` 和 Gradle `9.5.0`。若 IDE 提示最高支持 AGP `9.2.1`，按[官方兼容表](https://developer.android.com/build/releases/about-agp)升级 Android Studio。个人电脑已在原目录安装 Rabbit 3 Patch 1（2026.2.3.7），已核对快捷方式和运行版本，`Client_Android` 已通过 Gradle 同步。
 
 - [消息与同步](Synchronization.md) 已在双账号演示中实现。长按消息可删除本人服务器副本，发送者还可选双方撤回。按可见消息逐条上报已读，聊天页显示单勾和双勾，会话列表显示未读数。旧客户端不能消费新事件，需同步换新。
-- [Android](Android.md) 和 [Windows CLI](Connection.md) 均可编辑本人昵称、上传或移除头像。CLI 新增会话、联系人、资料、消息操作和媒体收发。真实账号关系和群聊尚未接入。Android 主界面已改为单行 Ripple、断网通知做展开和收起动画，调试密码框已恢复取消按钮。
-- [腾讯云](HostedDemo.md) 独立服务已应用 MySQL 0004、0005，原有 8 条消息保留，原网站、魔塔、共享 MySQL 运行正常。独立邮箱模式仍待邮件服务开通和投递验证。演示数据在服务端未加密落盘，只供受邀测试。
-- 按用户确认清除手机旧 Debug 数据，全新安装工程公开测试签名的 R8 Release。已实测冷启动、云端登录及主列表。未在真机点进会话、发送消息、更改资料或验证删除。未操作电子秤。
+- [Android](Android.md) 和 [Windows CLI](Connection.md) 均可编辑本人昵称、上传或移除头像。CLI 新增会话、联系人、资料、消息操作和媒体收发。真实账号关系和群聊尚未接入。Android 主界面保持单行标题，断网提示可展开和收起，调试密码框已恢复取消按钮。
+- [腾讯云](HostedDemo.md) 演示服务已应用 MySQL 0004、0005，原有 8 条消息保留，原网站、魔塔、共享 MySQL 运行正常。演示数据在服务端未加密落盘，只供受邀测试。
+- 此前公司电脑按用户确认清除手机旧 Debug 数据，全新安装工程公开测试签名的 R8 Release。已实测冷启动、云端登录及主列表。未在真机点进会话、发送消息、更改资料或验证删除。未操作电子秤。
 - Android 离线删除任务保存在加密缓存，未提交的已读和资料更新仅在内存中。无可见副本的消息清除正文，已发布的附件仍需另做无引用文件回收。服务端未做千人在线压测。
 
 <details>
 <summary>已有功能与工程约定</summary>
 
-- `VirtualActivity`、`BaseActivity<P>` 和 `BaseSettingsActivity<P>` 均为空构造。13 个具体页面通过 `route`、`presenter`、`titleRes` 提供页面配置，业务参数仍由具体页面接收。
-- [聊天页](Android.md#聊天输入与附件) 的三点和头像共用资料入口，已支持回车换行、录制图标动画、无边框波纹、按键盘高度切换表情面板。群聊按用户确认的范围只提供群资料界面、类型路由和数据接口。演示环境仍只有私聊。
+- `VirtualActivity`、`BaseActivity<P>` 和 `BaseSettingsActivity<P>` 均为空构造。具体页面通过 `route`、`presenter`、`titleRes` 提供页面配置，业务参数仍由具体页面接收。
+- [聊天页](Android.md#聊天输入与附件) 通过头像进入资料页，已支持回车换行、录制图标动画、无边框波纹、按键盘高度切换表情面板。群聊按用户确认的范围只提供群资料界面、类型路由和数据接口。演示环境仍只有私聊。
 - [App](../Client_Android/app/src/main/java/com/roy/android/ripple/App.kt) 统一加载原生库。AndroidX 处理返回，Gradle 生成五种语言配置，备份仅纳入外观偏好。尺寸换算移到 [utils/Dimensions.kt](../Client_Android/app/src/main/java/com/roy/android/ripple/utils/Dimensions.kt)。
-- `ActivityLayout` 使用 `activities`、`Entry.activity`、`currentActivity` 和 `onActivityChanged`，设置类基类改为 `BaseSettingsActivity`。[RippleRoutes](../Client_Android/app/src/main/java/com/roy/android/ripple/RippleRoutes.kt) 统一标识和 ID 解析，15 个常量已补齐对齐的英文注释。`routes` 保留为重建虚拟 Activity 栈的标识序列。已按用户要求将当前调试密码写入 `DebugActivity.kt` 的源码注释，分享源码时可见，运行时仍由 C++ 验证。
+- `ActivityLayout` 使用 `activities`、`Entry.activity`、`currentActivity` 和 `onActivityChanged`，设置类基类改为 `BaseSettingsActivity`。[RippleRoutes](../Client_Android/app/src/main/java/com/roy/android/ripple/RippleRoutes.kt) 统一标识和 ID 解析，常量使用对齐的英文注释。`routes` 保留为重建虚拟 Activity 栈的标识序列。已按用户要求将当前调试密码写入 `DebugActivity.kt` 的源码注释，分享源码时可见，运行时仍由 C++ 验证。
 - [服务端模块入口](../Server/README.md) 已按接入、网关、会话、推送、业务、仓库和文件存储分开。Rust 共用 [codec](../Protocol/rust/src/codec.rs) 和 [frame](../Protocol/rust/src/frame.rs)，Android [codec.h](../Client_Android/lib_core/src/main/cpp/transport/codec.h) 与 [codec.cpp](../Client_Android/lib_core/src/main/cpp/transport/codec.cpp) 已抽出。协议版本仍为 v1，能力标记见 [Protocol.md](Protocol.md)。
 - [DebugActivity](Android.md#调试入口与会话边界) 已接管服务器设置。Debug 和 Release 均在登录页或侧栏底部的版本号上 1.2 秒内连点 5 次，输入独立的六位调试密码，由 C++ 加盐派生后校验。弹窗自动调起数字键盘，可点「取消」终止校验并关闭。返回键和点击外部均不关闭弹窗。切到后台清空输入，回到原入口重新验证。已登录时允许临时编辑 IP 和端口，使用当前 CA 和临时设备 UUID 测试连接，「测试连接」不写配置。「保存」在未登录时立即生效，已登录时保存的新地址会弹出「稍后」「退出」。稍后继续使用当前连接，退出登录后才启用新地址。更换 CA 仍需先退出登录。
-- 侧栏头像和聊天栏头像分别打开本人和对方的 [ProfileActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/profile/ProfileActivity.kt)。私聊的头像和三点菜单进入资料页时，最终按用户要求只保留头像双向共享动画，昵称不参与。虚拟页面路径保留用户 ID。演示版使用本地已知资料，正式用户资料接口待接入。
+- 侧栏头像和聊天栏头像分别打开本人和对方的 [ProfileActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/profile/ProfileActivity.kt)。侧栏只在进入时共享头像，私聊保留双向动画，昵称不参与。虚拟页面路径保留用户 ID。
 - [聊天页](Android.md) 的回形针只选图。输入为空时轻点右侧按钮切换语音和圆形视频，按住录制、在线松手发送、左滑取消、上滑锁定，锁定后可停止并预览。语音最长 5 分钟，视频最长 60 秒。圆形是显示效果，MP4 可能包含圆外画面。
 - 侧栏「关于」打开独立 [AboutActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/about/AboutActivity.kt)。聊天页点笑脸可输入 [Telegram 内置静态表情](Emoji.md)。表情包已保留上游许可与出处，公开分发前需核对图像使用权。
 - 演示服务复用 v1 附件接口，支持 64 KiB 分块、续传、逐块鉴权和 SHA-256 校验。单文件上限 16 MiB，两个账号合计最多 128 MiB。圆形视频沿用 `MessageBody.file` 和 `round.mp4`。两端均可发送，CLI 通过 `/save 消息号 新文件路径` 保存。旧版不支持视频，请同步更新服务端和两端客户端。详见 [联调步骤](Connection.md)。
@@ -35,12 +45,12 @@
 
 </details>
 
-| 本机构建文件 | 用法 |
+| 上次发布构建机上的文件 | 用法 |
 | --- | --- |
 | `dist/Ripple-20261224-Android-arm64-release.apk` | 已安装到 PJX110，对应 `Client_Android/app/build/outputs/apk/release/app-release.apk`，本机保留 R8 映射 |
-| `Client_Android/app/build/outputs/apk/debug/app-debug.apk` | ARM64 Debug，签名与 Release 不同，不能直接覆盖 |
+| `Client_Android/app/build/outputs/apk/debug/app-debug.apk` | 此前构建机上的旧 Debug 签名不同。本轮起两种构建共用公开测试签名 |
 | `dist/Ripple-20261224-Windows-x64.zip` | 已验证解压版本。云端双击 `launch_client_remote.cmd`，本机使用 `launch_server.cmd` 和 `launch_client_local.cmd` |
-| `dist/Ripple-20261224-SHA256SUMS.txt` | 本轮 APK 与 Windows ZIP 的摘要 |
+| `dist/Ripple-20261224-SHA256SUMS.txt` | 此前公司电脑生成的 APK 与 Windows ZIP 的摘要 |
 | `dist/Ripple-20261224-Android-deps-Windows-x64.zip` | 仓库中 `Client_Android/third_party/native-deps-windows-x64-arm64.zip` 的本机副本，含 SQLite。旧版 0.1.0 压缩包缺少 SQLite |
 | `dist/SHA256SUMS.txt` | 旧版压缩包的 SHA-256 摘要 |
 
@@ -55,6 +65,8 @@
 ## 项目与边界
 
 涟音是一个可自建服务的即时通信应用。首批客户端是原生 Android 和 Windows 命令行。服务端使用 Rust。Windows 桌面 GUI、iOS、macOS、Linux 和 Web 仅为预留目录，除非用户明确点名，否则不创建对应工程。
+
+**2026-12-24 架构决策**　已在 [项目约定](../AGENTS.md) 中确认未来客户端共用 Rust IM 核心，各平台保留原生 UI。尚未启动共享核心开发或迁移，当前继续维护 Android C++17 `lib_core` 和现有 Rust Windows CLI，等待用户明确启动。
 
 **最重要的需求变更**　服务器保存消息、附件、回执和同步事件。已经取消一小时投递期限、纯转发服务器、仅由原设备恢复历史三项旧设想。即使双方从未同时在线、旧手机损坏，新设备登录后仍应获取账号有权查看的全部未删除历史。
 
@@ -85,12 +97,19 @@
 
 ## 建议的下一个可验收步骤
 
-1. 下次真机联合验收优先对照 Windows Bob 验证已读、未读、删除、撤回、头像和昵称，确认后再操作测试数据。检查主界面单行标题、搜索返回、断网和快速重连时的列表位移，覆盖多行提示和切页场景。复测调试弹窗。核对空输入、输入一半、校验中点击「取消」以及取消后切入后台再恢复，均不应进入调试页或自动重弹。
-2. 按[邮件接入步骤](Email.md)完成腾讯云发信域名验证、发件地址和模板审核。凭据由管理员通过服务器交互工具录入。获得明确授权后再部署服务和验证真实投递。
-3. 在指定 USB 手机上验证邮箱登录、Keystore、冷启动恢复、断网重试与切换账号。复测调试页地址生效时机以及录制、取消、预览和续传。禁止操作公司电子秤。
+1. 下次真机联合验收优先对照 Windows Bob 验证已读、未读、删除、撤回、头像和昵称，确认后再操作测试数据。检查主界面连接标题、搜索返回、断网和快速重连时的列表位移，覆盖多行提示和切页场景。复测调试弹窗。核对空输入、输入一半、校验中点击「取消」以及取消后切入后台再恢复，均不应进入调试页或自动重弹。
+2. 参照 [Android 真机联调](Email.md#android-真机联调) 由用户从手机自行申请新邮件并完成验证。核对端口、首次注册、再次登录账号一致性、Keystore、冷启动恢复、断网重试、同平台替换及主动退出。本轮已授权的投递均已完成。
+3. 复测调试页地址切换、资料编辑后手动展开侧栏、快速返回、旋转恢复、离线许可阅读、录制、取消、预览和续传。仅操作指定手机，禁止操作公司电子秤。
 4. 接入好友关系与真实账号私聊，验证多设备离线补拉、逐条跳读、本账号删除及存储加密。群组、附件容量扩展及通话仍待开发。
 
 ## 检查记录
+
+### 12 月 24 日晚 Android 与邮件投递
+
+- `:app:assembleRelease` 成功，核实 APK v2 签名、16 KiB 对齐、两份公开 CA 与 ARM64 ABI。通过 `adb install -r` 覆盖安装并核实手机 APK 的 SHA-256 与本机一致（`72d91df10f701ca33daab2f63fa9ddc8a312e1e3fe62dd399e78b754fea2766c`）。首次安装时间不变，无 DEBUGGABLE 或 TEST_ONLY 标志。冷启动和侧栏资料往返实测通过。用户确认返回动效。
+- AGP 默认未注册 Release 单测任务。本轮用临时 Gradle 初始化脚本为 Release 变体设置 `builder.hostTests["UnitTest"].enable = true`，执行 `:app:testReleaseUnitTest`。68 项中 58 项通过、无失败，含登录切换、证书选择、自定义地址、[许可路由](../Client_Android/app/src/test/java/com/roy/android/ripple/modules/about/LicenseNoticeTest.kt) 和 [连接状态](../Client_Android/app/src/test/java/com/roy/android/ripple/modules/chat/ChatNoticeTest.kt)。10 项 ChatHistory 测试缺少宿主 SQLite JNI 库而跳过，补齐 [RIPPLE_TEST_SQLITE_LIBRARY](../Client_Android/lib_core/README.md) 后重跑。
+- 静态检查五套语言、10 个许可条目及对应离线正文。暂存文件均为 UTF-8 无 BOM，文档本地链接已核对。`git diff --cached --check` 仅提示 `assets/licenses/apache.txt` 末尾空行，已逐字节核对该文件与 Abseil 20250814.1 的 LICENSE 一致，保留上游原文。两份内置证书分别限定在对应 IP 和端口。手机可连接 7444 的 TCP 端口，未从手机申请新邮件或验证邮箱登录。
+- Windows 和 Ubuntu 各通过 [9 项发信离线测试](../Server/mail/test_send_code.py)。模拟 140 次并发申请，仅 100 次获得发送额度。线上脚本通过离线检查，公网实际投递后已用次数从 0 变为 1。systemd 仅重启邮箱服务，演示进程未变。服务重启、故障处理及用量核对见 [Email.md](Email.md)。
 
 ### 12 月 24 日 Windows 换机
 
@@ -200,4 +219,4 @@ Rust Release 测试 23 项通过，格式、Clippy、根目录和解压包 CLI �
 
 Git 远端为 `git@github.com:iqosjay/Ripple.git`，开发分支为 `dev`。自研代码采用 [GPL-3.0-only](../LICENSE)。公司电脑拉取分支后按 [Windows 构建与联调](Connection.md) 和 [Android 原生依赖准备](../Client_Android/lib_core/README.md) 复现。本轮 Windows 上已完成 OpenSSL、Protobuf 和 Abseil 的 Android 交叉编译，无需 Linux。FFmpeg 和 WebRTC 尚未接入，构建条件待验证。
 
-`.local/`、`dist/`、`target/` 和 Gradle 构建产物均不随 Git 同步。iOS、Linux、macOS、Web 四个预留目录仅放 `.gitkeep`。新电脑首次运行服务端会生成独立 CA，客户端需重新导入。Android Release 按项目所有者要求使用 Reader 已公开的 `roy_pub.jks` 及其公开 Gradle 配置，任何人均可使用该身份签名。不得将其用于服务端 TLS 或证明发布者身份。私人环境、验证码、会话凭证及本地 TLS 私钥均不入库。
+`.local/`、`dist/`、`target/` 和 Gradle 构建产物均不随 Git 同步。iOS、Linux、macOS、Web 四个预留目录仅放 `.gitkeep`。新电脑首次运行服务端会生成独立 CA，客户端需重新导入。Android Debug 和 Release 按项目所有者要求使用 Reader 已公开的 `roy_pub.jks` 及其公开 Gradle 配置，任何人均可使用该身份签名。不得将其用于服务端 TLS 或证明发布者身份。私人环境、验证码、会话凭证及本地 TLS 私钥均不入库。

@@ -21,7 +21,7 @@ import androidx.core.view.ViewCompat
 import androidx.recyclerview.widget.RecyclerView
 import com.roy.android.ripple.R
 import com.roy.android.ripple.common.BaseListAdapter
-import com.roy.android.ripple.utils.dp
+import com.roy.android.ripple.utils.dpi
 
 internal enum class ThemeRow { PREVIEW, CURATED, PRESET, PERSONAL, CREATE, SAVED }
 internal data class ThemeEntry(val kind: ThemeRow, val choice: ThemeChoice? = null)
@@ -75,7 +75,7 @@ internal class ThemePaletteAdapter(
         this.textSize = 14f
         this.typeface = Typeface.DEFAULT_BOLD
         this.setTextColor(colors.text)
-        this.minHeight = context.dp(44)
+        this.minHeight = 44.dpi
         this.gravity = Gravity.CENTER_VERTICAL
         this.setText(if (ThemeRow.CURATED == kind) { R.string.theme_curated } else { R.string.theme_personal })
         ViewCompat.setAccessibilityHeading(this, true)
@@ -85,9 +85,9 @@ internal class ThemePaletteAdapter(
         this.gravity = Gravity.CENTER_VERTICAL
         this.textSize = 16f
         this.setTextColor(colors.text)
-        this.minHeight = context.dp(56)
-        this.compoundDrawablePadding = context.dp(20)
-        this.setPaddingRelative(context.dp(12), 0, context.dp(12), 0)
+        this.minHeight = 56.dpi
+        this.compoundDrawablePadding = 20.dpi
+        this.setPaddingRelative(12.dpi, 0, 12.dpi, 0)
         val plus = context.getDrawable(R.drawable.ic_theme_add)?.mutate()
         plus?.setTint(colors.actionIcon)
         this.setCompoundDrawablesRelativeWithIntrinsicBounds(plus, null, null, null)
@@ -95,7 +95,7 @@ internal class ThemePaletteAdapter(
         this.setOnClickListener { create() }
       })
     }
-    val height = if (ThemeRow.PREVIEW == kind) { context.dp(180) } else { WRAP_CONTENT }
+    val height = if (ThemeRow.PREVIEW == kind) { 180.dpi } else { WRAP_CONTENT }
     holder.itemView.layoutParams = RecyclerView.LayoutParams(MATCH_PARENT, height)
     return holder
   }
@@ -108,8 +108,8 @@ internal class ThemePaletteAdapter(
     }
     val dot = View(context)
     val pair = FrameLayout(context).apply {
-      this.addView(color, FrameLayout.LayoutParams(context.dp(44), context.dp(44), Gravity.CENTER))
-      this.addView(dot, FrameLayout.LayoutParams(context.dp(18), context.dp(18), Gravity.END or Gravity.BOTTOM))
+      this.addView(color, FrameLayout.LayoutParams(44.dpi, 44.dpi, Gravity.CENTER))
+      this.addView(dot, FrameLayout.LayoutParams(18.dpi, 18.dpi, Gravity.END or Gravity.BOTTOM))
     }
     val label = TextView(context).apply {
       this.textSize = if (saved) { 16f } else { 12f }
@@ -129,13 +129,13 @@ internal class ThemePaletteAdapter(
     val root = LinearLayout(context).apply {
       this.orientation = if (saved) { LinearLayout.HORIZONTAL } else { LinearLayout.VERTICAL }
       this.gravity = Gravity.CENTER
-      this.minimumHeight = context.dp(if (saved) { 64 } else { 84 })
+      this.minimumHeight = if (saved) { 64.dpi } else { 84.dpi }
       this.ripple()
-      this.addView(pair, context.dp(52), context.dp(52))
+      this.addView(pair, 52.dpi, 52.dpi)
       if (null != more) {
-        label.setPaddingRelative(context.dp(16), 0, context.dp(8), 0)
+        label.setPaddingRelative(16.dpi, 0, 8.dpi, 0)
         this.addView(label, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        this.addView(more, context.dp(48), context.dp(48))
+        this.addView(more, 48.dpi, 48.dpi)
       } else {
         label.gravity = Gravity.CENTER
         this.addView(label, MATCH_PARENT, WRAP_CONTENT)
@@ -144,10 +144,10 @@ internal class ThemePaletteAdapter(
     return Cell(root, color, dot, label, more)
   }
 
-  private fun disc(context: Context, fill: Int) = GradientDrawable().apply {
+  private fun disc(fill: Int) = GradientDrawable().apply {
     this.shape = GradientDrawable.OVAL
     this.setColor(fill)
-    this.setStroke(context.dp(1), ColorUtils.setAlphaComponent(RipplePalette.onSwatch(fill), 76))
+    this.setStroke(1.dpi, ColorUtils.setAlphaComponent(RipplePalette.onSwatch(fill), 76))
   }
 
   override fun onBindViewHolder(holder: Holder, position: Int) {
@@ -158,11 +158,11 @@ internal class ThemePaletteAdapter(
     val context = holder.itemView.context
     holder.run {
       color.let {
-        it.background = disc(context, choice.primary)
+        it.background = disc(choice.primary)
         it.setImageResource(if (choice == selected) { R.drawable.ic_theme_check } else { 0 })
         it.setColorFilter(RipplePalette.onSwatch(choice.primary))
       }
-      dot.background = disc(context, choice.accent)
+      dot.background = disc(choice.accent)
       label.text = choice.name
       itemView.let {
         it.isSelected = choice == selected

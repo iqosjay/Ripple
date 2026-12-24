@@ -14,8 +14,7 @@
   <string name="chat_send">メッセージを送信</string>
   <string name="chat_latest">最新のメッセージへ</string>
   <string name="chat_sender">%1$s：%2$s</string>
-  <string name="chat_more">その他</string>
-  <string name="chat_group_unavailable">グループメッセージは現在利用できません。右上のメニューからグループ情報を確認できます。</string>
+  <string name="chat_group_unavailable">グループメッセージは現在利用できません。グループのアイコンをタップするとグループ情報を確認できます。</string>
   <string name="chat_storage_error">チャット履歴を読み書きできません。端末の空き容量を確認して、もう一度お試しください。</string>
   <string name="chat_sent">%1$s、送信済み</string>
   <string name="chat_read">%1$s、既読</string>
