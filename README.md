@@ -6,6 +6,12 @@
 
 **接手开发请先读 [开发交接](Docs/Handoff.md) 和 [工程约定](AGENTS.md)。**
 
+Windows x64 首次打开 Android 工程前，在仓库根目录运行以下命令恢复 [ARM64 原生依赖](Client_Android/lib_core/README.md#原生依赖快速恢复)。已安装的旧依赖缺少 SQLite 时也可执行。
+
+```powershell
+powershell.exe -NoProfile -File .\Client_Android\tools\restore_native_deps.ps1
+```
+
 ## Windows CLI 启动入口
 
 使用 Windows x64 演示包 `dist/Ripple-20261224-Windows-x64.zip` 时，先完整解压，再运行对应脚本。使用源码时先按[联调说明](Docs/Connection.md#在-windows-上运行-alice-与-bob)构建。旧包内的客户端未声明消息事件能力，需要升级后再连接新版演示服务。

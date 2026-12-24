@@ -102,6 +102,18 @@ openssl-3.5.10/<ABI>/lib/libcrypto.a
 
 宿主 protoc 以 `Protocol/` 为导入根目录，按构建类型和 ABI 在 `build/protobuf/` 下暂存输出。[整理脚本](cmake/collect_pb.cmake) 加锁写入共享目录，只改写 C++ 头文件引用，保留 `ripple/v1/*.proto` 描述符名称。内容未变时保留文件时间戳。
 
+## 原生依赖快速恢复
+
+Windows x64 开发机面向 Android `arm64-v8a` 时，拉取代码后在仓库根目录执行一次。
+
+```powershell
+powershell.exe -NoProfile -File .\Client_Android\tools\restore_native_deps.ps1
+```
+
+[恢复脚本](../tools/restore_native_deps.ps1) 校验[仓库内的依赖包](../third_party/native-deps-windows-x64-arm64.zip)，用 Windows 自带的 `tar.exe` 解压至 `.local/native-deps/`，只补缺失文件。脚本不会编译、联网或改变 SDK 设置。若本机已通过 `rippleNativeDeps` 或 `RIPPLE_NATIVE_DEPS` 覆盖默认路径，请核对其指向。已有同名文件版本不符时，先保留旧目录的副本，再在空目录中恢复。
+
+依赖包包含 protoc 37.1 Windows x64、Protobuf 37.1、Abseil 20250814.1、SQLite 3.55.0，以及按下文流程构建的 OpenSSL 3.5.10 ARM64 静态库和头文件。第三方许可随包保留。压缩包 SHA-256 为 `17bfcb793d4e6e18091841ab7a9dcdb1ea8e5809930ca1c396fa651a5b8ad0d7`。包内没有 Android SDK、NDK、CMake 或 Gradle 缓存。恢复后按 [Android 构建说明](../../Docs/Android.md#release-构建和签名) 打开工程。需要自行准备或核对来源时参考下文。
+
 ### 官方发布包 SHA-256
 
 | 发布包 | SHA-256 |

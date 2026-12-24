@@ -1,6 +1,8 @@
 # 涟音 Ripple · 开发交接
 
-**更新于 2026-12-24 · 私聊回执、删除与撤回、个人资料、交互式 CLI 和 R8 Release。** [云端演示服务](HostedDemo.md)已升级，PJX110 已安装新版 Release 并登录 Alice。开发分支为 `dev`，本次发布的源码、测试和部署说明一并归档，安装包和 R8 映射仅保存在本机。
+**更新于 2026-12-24 · 跨电脑开发与 R8 Release。** [云端演示服务](HostedDemo.md)已升级，PJX110 已安装新版 Release 并登录 Alice。开发分支为 `dev`，应用和服务端发布基线为 `e3c24ef`，安装包和 R8 映射仅保存在本机。
+
+- **换机第一步**　拉取 `dev` 后，从仓库根目录执行 `powershell.exe -NoProfile -File .\Client_Android\tools\restore_native_deps.ps1`，再用 Android Studio 打开 `Client_Android`。[依赖包和恢复说明](../Client_Android/lib_core/README.md#原生依赖快速恢复)已随仓库提供，适用于 Windows x64 主机和 Android ARM64 目标。
 
 - [消息与同步](Synchronization.md) 已在双账号演示中实现。长按消息可删除本人服务器副本，发送者还可选双方撤回。按可见消息逐条上报已读，聊天页显示单勾和双勾，会话列表显示未读数。旧客户端不能消费新事件，需同步换新。
 - [Android](Android.md) 和 [Windows CLI](Connection.md) 均可编辑本人昵称、上传或移除头像。CLI 新增会话、联系人、资料、消息操作和媒体收发。真实账号关系和群聊尚未接入。Android 主界面已改为单行 Ripple、断网通知做展开和收起动画，调试密码框已恢复取消按钮。
@@ -39,7 +41,7 @@
 | `Client_Android/app/build/outputs/apk/debug/app-debug.apk` | ARM64 Debug，签名与 Release 不同，不能直接覆盖 |
 | `dist/Ripple-20261224-Windows-x64.zip` | 已验证解压版本。云端双击 `launch_client_remote.cmd`，本机使用 `launch_server.cmd` 和 `launch_client_local.cmd` |
 | `dist/Ripple-20261224-SHA256SUMS.txt` | 本轮 APK 与 Windows ZIP 的摘要 |
-| `dist/Ripple-0.1.0-Android-deps-Windows-x64.zip` | 旧版依赖包不含 SQLite。解压到 `.local/` 后按 [原生依赖说明](../Client_Android/lib_core/README.md) 补齐并验证摘要 |
+| `dist/Ripple-20261224-Android-deps-Windows-x64.zip` | 仓库中 `Client_Android/third_party/native-deps-windows-x64-arm64.zip` 的本机副本，含 SQLite。旧版 0.1.0 压缩包缺少 SQLite |
 | `dist/SHA256SUMS.txt` | 旧版压缩包的 SHA-256 摘要 |
 
 ## 新会话从这里开始
@@ -89,6 +91,10 @@
 4. 接入好友关系与真实账号私聊，验证多设备离线补拉、逐条跳读、本账号删除及存储加密。群组、附件容量扩展及通话仍待开发。
 
 ## 检查记录
+
+### 12 月 24 日 Windows 换机
+
+- 在独立目录使用 Windows PowerShell 验证全新解压和二次补齐，共 5415 个文件。移除测试目录中的 SQLite 头文件并修改示例文件后重跑，头文件恢复，示例文件未被覆盖。宿主工具输出 `libprotoc 37.1`。本次只验证依赖恢复，未执行编译或真机操作。
 
 ### 12 月 24 日 消息事件、资料与 R8 发布
 
