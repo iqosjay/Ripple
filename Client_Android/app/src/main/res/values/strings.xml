@@ -14,7 +14,7 @@
   <string name="server_ip">Server IPv4 address</string>
   <string name="server_port">Port</string>
   <string name="server_ca_title">Trusted CA certificate</string>
-  <string name="server_ca_hint">Choose one PEM certificate from your server administrator. Check its fingerprint before testing. Never select a private key.</string>
+  <string name="server_ca_hint">Copy the public ca.pem file shown in the server window to your phone. Select it here and check its fingerprint. No system installation is needed. Never transfer a private key.</string>
   <string name="server_ca_fingerprint">Verify this SHA-256 fingerprint with the administrator.\n%1$s</string>
   <string name="server_ca_choose">Choose CA certificate</string>
   <string name="server_ca_remove">Remove certificate</string>

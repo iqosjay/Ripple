@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="theme_snow">첫눈</string>
+  <string name="theme_cinnabar">주홍</string>
+  <string name="theme_sakura">벚꽃</string>
+  <string name="theme_violet">보라</string>
+  <string name="theme_indigo">남색</string>
+  <string name="theme_sky">맑은 하늘</string>
+  <string name="theme_celadon">청자</string>
+  <string name="theme_bamboo">대나무</string>
+  <string name="theme_amber">호박색</string>
+  <string name="theme_sunset">노을</string>
+  <string name="theme_coffee">커피</string>
+  <string name="theme_ink">먹색</string>
+  <string name="theme_curated">추천 테마</string>
+  <string name="theme_personal">내 테마</string>
+  <string name="theme_new">맞춤 테마</string>
+  <string name="theme_edit">테마 편집</string>
+  <string name="theme_primary">기본 색상</string>
+  <string name="theme_accent">강조 색상</string>
+  <string name="theme_auto">강조 색상 자동 선택</string>
+  <string name="theme_name">테마 이름</string>
+  <string name="theme_save">저장 및 적용</string>
+  <string name="theme_number">내 테마 %1$d</string>
+  <string name="theme_remove">‘%1$s’ 테마를 삭제할까요?</string>
+  <string name="theme_manage">‘%1$s’ 관리</string>
+  <string name="theme_hue">색조</string>
+  <string name="theme_saturation">채도</string>
+  <string name="theme_value">밝기</string>
+  <string name="theme_hex">16진수 색상</string>
+  <string name="theme_mode_switch_light">라이트 모드로 전환합니다. 길게 눌러 화면 모드를 선택하세요.</string>
+  <string name="theme_mode_switch_dark">다크 모드로 전환합니다. 길게 눌러 화면 모드를 선택하세요.</string>
+  <string name="theme_preview">채팅 목록 미리보기</string>
+  <string name="theme_mode_title">화면 모드</string>
+  <string name="theme_delete">삭제</string>
+  <string name="theme_sample_one">내일 만나요</string>
+  <string name="theme_sample_two">고마워요!</string>
+</resources>

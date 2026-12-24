@@ -6,7 +6,8 @@
   <application
     android:allowBackup="false"
     android:enableOnBackInvokedCallback="true"
-    android:icon="@drawable/ic_ripple"
+    android:icon="@mipmap/ic_ripple"
+    android:roundIcon="@mipmap/ic_ripple"
     android:label="@string/app_name"
     android:localeConfig="@xml/locales_config"
     android:supportsRtl="true"

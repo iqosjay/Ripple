@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="drawer_user_id">ID %1$s</string>
+  <string name="drawer_theme">應用程式主題</string>
+  <string name="drawer_theme_day">淺色</string>
+  <string name="drawer_theme_night">深色</string>
+  <string name="drawer_to_day">切換至淺色主題</string>
+  <string name="drawer_to_night">切換至深色主題</string>
+  <string name="drawer_about">關於</string>
+  <string name="drawer_version">%1$s · 版本 %2$s</string>
+  <string name="drawer_licenses">開放原始碼授權</string>
+  <string name="drawer_no_handler">找不到可開啟此連結的應用程式。</string>
+</resources>

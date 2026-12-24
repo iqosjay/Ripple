@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="drawer_user_id">ID %1$s</string>
+  <string name="drawer_theme">앱 테마</string>
+  <string name="drawer_theme_day">라이트</string>
+  <string name="drawer_theme_night">다크</string>
+  <string name="drawer_to_day">라이트 테마로 전환</string>
+  <string name="drawer_to_night">다크 테마로 전환</string>
+  <string name="drawer_about">앱 정보</string>
+  <string name="drawer_version">%1$s · 버전 %2$s</string>
+  <string name="drawer_licenses">오픈소스 라이선스</string>
+  <string name="drawer_no_handler">이 링크를 열 수 있는 앱이 없습니다.</string>
+</resources>

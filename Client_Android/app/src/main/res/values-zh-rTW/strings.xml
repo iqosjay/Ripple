@@ -14,7 +14,7 @@
   <string name="server_ip">伺服器 IPv4 位址</string>
   <string name="server_port">連接埠</string>
   <string name="server_ca_title">信任的 CA 憑證</string>
-  <string name="server_ca_hint">請選取伺服器管理員提供的單張 PEM 憑證，測試前請核對憑證指紋。請勿選取私密金鑰。</string>
+  <string name="server_ca_hint">將伺服器視窗中提示的公開憑證 ca.pem 傳到手機，在這裡選取並核對指紋。無須安裝到系統，請勿傳輸私密金鑰。</string>
   <string name="server_ca_fingerprint">請與管理員核對 SHA-256 指紋。\n%1$s</string>
   <string name="server_ca_choose">選取 CA 憑證</string>
   <string name="server_ca_remove">移除憑證</string>

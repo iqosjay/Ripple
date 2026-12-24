@@ -1,12 +1,11 @@
 package com.roy.android.ripple.base
 
 import android.view.View
-import android.view.ViewGroup.LayoutParams.MATCH_PARENT
-import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-import android.widget.LinearLayout
 import androidx.annotation.StringRes
-import com.google.android.material.appbar.MaterialToolbar
 import com.roy.android.ripple.R
+import com.roy.android.ripple.modules.theme.palette
+import com.roy.android.ripple.widgets.ActionbarState
+import com.roy.android.ripple.widgets.MenuDrawable
 import lib.roy.android.ktv.base.VirtualActivity
 
 internal abstract class BaseActivity<P>(
@@ -14,26 +13,21 @@ internal abstract class BaseActivity<P>(
   protected val presenter: P,
   @param:StringRes private val title: Int
 ) : VirtualActivity(route) {
+  val actionbar = ActionbarState(R.id.bar_menu)
+
   protected abstract fun createBody(): View
 
-  protected open fun configureToolbar(toolbar: MaterialToolbar) {
-    toolbar.let {
-      it.setNavigationIcon(R.drawable.ic_back)
-      it.setNavigationContentDescription(R.string.back)
-      it.setNavigationOnClickListener { finish() }
-    }
+  protected open fun configureActionbar() {
+    actionbar.navigation(MenuDrawable.Icon.BACK, context.getString(R.string.back)) { finish() }
   }
 
   final override fun onCreate(): View {
-    val toolbar = MaterialToolbar(context).apply {
-      this.setTitle(this@BaseActivity.title)
+    actionbar.let {
+      it.title = context.getString(title)
+      val colors = context.palette()
+      it.colors(colors.brand, colors.onBrand, colors.action, colors.onAction)
     }
-    configureToolbar(toolbar)
-    val content = createBody()
-    return LinearLayout(context).apply {
-      this.orientation = LinearLayout.VERTICAL
-      this.addView(toolbar, MATCH_PARENT, WRAP_CONTENT)
-      this.addView(content, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
-    }
+    configureActionbar()
+    return createBody()
   }
 }

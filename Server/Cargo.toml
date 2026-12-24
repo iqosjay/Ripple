@@ -9,6 +9,7 @@ publish = false
 clap = { version = "4", features = ["derive"] }
 getrandom = "0.4"
 ripple-wire = { path = "../Protocol/rust" }
+subtle = "2.6"
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs"] }
 uuid = { version = "1", features = ["v4"] }

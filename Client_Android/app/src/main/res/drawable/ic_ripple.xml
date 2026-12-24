@@ -1,10 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-  android:width="48dp" android:height="48dp"
-  android:viewportWidth="48" android:viewportHeight="48">
-  <path android:fillColor="#006A76" android:pathData="M24,0a24,24 0,1 1,0 48a24,24 0,1 1,0 -48" />
-  <path android:fillColor="#FFFFFF" android:pathData="M24,8Q13,22 24,22Q35,22 24,8" />
-  <path android:fillColor="@android:color/transparent" android:strokeColor="#FFFFFF"
-    android:strokeWidth="2" android:strokeLineCap="round"
-    android:pathData="M17,23C3,32 45,32 31,23M10,27C0,38 48,38 38,27" />
+  android:width="48dp"
+  android:height="48dp"
+  android:viewportWidth="416"
+  android:viewportHeight="416">
+  <!-- The three cutouts double as the waveform in the system-tinted launcher icon. -->
+  <path
+    android:fillColor="#FFFFFF"
+    android:fillType="evenOdd"
+    android:pathData="M207,63.5
+      C289,63.5 355.5,125 355.5,201.5
+      C355.5,277 291,338.5 211,338.5
+      C188,338.5 166,334 146.5,325.5
+      Q145,325 143.5,325.5
+      L87,352
+      C78,356 72.5,350 76.5,340.5
+      L95,294 Q96,292 94.5,290.5
+      C71,265 58,235 58,201.5
+      C58,125 124.5,63.5 207,63.5 Z
+      M124.5,189 a21.5,21.5 0,0 1,43 0 v33.5 a21.5,21.5 0,0 1,-43 0 Z
+      M188.75,149 a21,21 0,0 1,42 0 v105.5 a21,21 0,0 1,-42 0 Z
+      M250.25,182.5 a21.5,21.5 0,0 1,43 0 v42 a21.5,21.5 0,0 1,-43 0 Z" />
 </vector>

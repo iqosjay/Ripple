@@ -1,10 +1,8 @@
 package com.roy.android.ripple.modules.connection
 
-import android.app.Activity
 import android.text.InputFilter
 import android.text.InputType
 import android.text.method.DigitsKeyListener
-import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -15,20 +13,24 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
-import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import com.roy.android.ripple.R
 import com.roy.android.ripple.base.BaseActivity
-import com.roy.android.ripple.modules.settings.SettingsActivity
+import com.roy.android.ripple.modules.theme.palette
+import com.roy.android.ripple.modules.theme.themeHost
 
 internal class ConnectionActivity(
   presenter: ConnectionPresenter,
   private val pickCA: () -> Unit,
   private val probe: () -> Unit
-) : BaseActivity<ConnectionPresenter>("connection", presenter, R.string.app_name), ConnectionPresenter.View {
+) : BaseActivity<ConnectionPresenter>(ROUTE, presenter, R.string.server_title), ConnectionPresenter.View {
+  companion object {
+    const val ROUTE = "connection"
+  }
+
   private lateinit var ip: TextInputEditText
   private lateinit var port: TextInputEditText
   private lateinit var select: MaterialButton
@@ -37,21 +39,11 @@ internal class ConnectionActivity(
   private lateinit var test: MaterialButton
   private lateinit var progress: LinearProgressIndicator
   private lateinit var message: TextView
+  private lateinit var done: MaterialButton
   private var rendering = false
 
-  override fun configureToolbar(toolbar: MaterialToolbar) {
-    toolbar.menu.add(R.string.settings_title).let { item ->
-      item.setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
-      item.setOnMenuItemClickListener {
-        hideKeyboard()
-        presentActivity(SettingsActivity())
-        true
-      }
-    }
-  }
-
   private fun hideKeyboard() {
-    val window = (context as? Activity)?.window ?: return
+    val window = context.themeHost().window
     WindowCompat.getInsetsController(window, ip).hide(WindowInsetsCompat.Type.ime())
   }
 
@@ -59,7 +51,7 @@ internal class ConnectionActivity(
     val spacing = (context.resources.displayMetrics.density * 8).toInt()
     val content = LinearLayout(context).apply {
       this.orientation = LinearLayout.VERTICAL
-      this.setPadding(3 * spacing, spacing, 3 * spacing, 3 * spacing)
+      this.setPadding(2 * spacing, spacing, 2 * spacing, 3 * spacing)
     }
     fun row(view: View, margin: Int = 1) {
       content.addView(view, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
@@ -84,10 +76,7 @@ internal class ConnectionActivity(
       return edit
     }
     row(TextView(context).apply {
-      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Headline5)
-      this.setText(R.string.server_title)
-    })
-    row(TextView(context).apply {
+      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Body2)
       this.setText(R.string.server_intro)
     })
     ip = field(R.string.server_ip, 15, true)
@@ -115,7 +104,7 @@ internal class ConnectionActivity(
       }
     }
     row(select)
-    remove = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+    remove = MaterialButton(context, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
       this.setText(R.string.server_ca_remove)
       this.setOnClickListener { presenter.removeCA() }
     }
@@ -129,6 +118,7 @@ internal class ConnectionActivity(
     }
     row(test, 2)
     progress = LinearProgressIndicator(context).apply {
+      this.setIndicatorColor(context.palette().actionIcon)
       this.isIndeterminate = true
     }
     row(progress)
@@ -136,6 +126,11 @@ internal class ConnectionActivity(
       this.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
     row(message)
+    done = MaterialButton(context, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
+      this.setText(R.string.login_return)
+      this.setOnClickListener { finish() }
+    }
+    row(done)
     return ScrollView(context).apply {
       this.addView(content, MATCH_PARENT, WRAP_CONTENT)
     }
@@ -146,11 +141,13 @@ internal class ConnectionActivity(
 
   override fun render(settings: ServerSettings, busy: Boolean, status: Int) {
     rendering = true
-    if (settings.ip != ip.text.toString()) {
-      ip.setText(settings.ip)
-    }
-    if (settings.port != port.text.toString()) {
-      port.setText(settings.port)
+    settings.let {
+      if (it.ip != ip.text.toString()) {
+        ip.setText(it.ip)
+      }
+      if (it.port != port.text.toString()) {
+        port.setText(it.port)
+      }
     }
     rendering = false
     listOf(ip, port, select, remove, test).forEach { it.isEnabled = !busy }
@@ -158,6 +155,7 @@ internal class ConnectionActivity(
     ca.text = settings.fingerprint?.let { context.getString(R.string.server_ca_fingerprint, it) }
       ?: context.getString(R.string.server_ca_hint)
     progress.isVisible = busy
+    done.isVisible = R.string.server_success == status
     message.let {
       it.isVisible = 0 != status
       if (0 != status) {

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="demo_alice" translatable="false">Alice</string>
+  <string name="demo_bob" translatable="false">Bob</string>
+  <string name="chat_dialogs">Chats</string>
+  <string name="chat_account">Signed in as %1$s</string>
+  <string name="chat_logout">Sign out</string>
+  <string name="chat_logout_confirmation">Sign out of your account on this device?</string>
+  <string name="chat_retry">Retry</string>
+  <string name="chat_connecting">Connecting…</string>
+  <string name="chat_no_messages">Tap to start chatting</string>
+  <string name="chat_outgoing">You: %1$s</string>
+  <string name="chat_draft">Draft: %1$s</string>
+  <string name="chat_empty">Say hello to %1$s</string>
+  <string name="chat_hint">Message</string>
+  <string name="chat_send">Send message</string>
+  <string name="chat_latest">Jump to latest message</string>
+  <string name="chat_sender">%1$s: %2$s</string>
+</resources>

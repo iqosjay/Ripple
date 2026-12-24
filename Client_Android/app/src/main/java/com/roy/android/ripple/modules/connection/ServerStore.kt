@@ -15,6 +15,8 @@ import java.util.UUID
 
 internal data class ServerSettings(val ip: String = "", val port: String = "7443", val fingerprint: String? = null)
 
+internal class Endpoint(val ip: String, val port: Int, val ca: ByteArray, val device: ByteArray)
+
 internal class ServerStore(private val context: Context) {
   private companion object {
     const val MAX_CERTIFICATE_SIZE = 64 * 1024
@@ -74,17 +76,29 @@ internal class ServerStore(private val context: Context) {
     check(preferences.edit().remove(PREF_CA).commit())
   }
 
+  fun endpoint(): Endpoint? = preferences.run {
+    val pem = getString(PREF_CA, null) ?: return@run null
+    val ip = getString(PREF_IP, null) ?: return@run null
+    val port = getString(PREF_PORT, null)?.toIntOrNull() ?: return@run null
+    val device = getString(PREF_DEVICE, null) ?: return@run null
+    Endpoint(ip, port, pem.toByteArray(Charsets.US_ASCII), Base64.decode(device, Base64.NO_WRAP))
+  }
+
   fun probe(ip: String, port: Int): Int {
     val pem = checkNotNull(preferences.getString(PREF_CA, null))
     val device = preferences.getString(PREF_DEVICE, null)?.let { Base64.decode(it, Base64.NO_WRAP) } ?: UUID.randomUUID().let {
       ByteBuffer.allocate(16).putLong(it.mostSignificantBits).putLong(it.leastSignificantBits).array()
     }
     check(16 == device.size)
+    val result = RippleCore.probe(ip, port, pem.toByteArray(Charsets.US_ASCII), device)
+    if (RippleCore.OK != result) {
+      return result
+    }
     check(preferences.edit()
       .putString(PREF_DEVICE, Base64.encodeToString(device, Base64.NO_WRAP))
       .putString(PREF_IP, ip)
       .putString(PREF_PORT, port.toString())
       .commit())
-    return RippleCore.probe(ip, port, pem.toByteArray(Charsets.US_ASCII), device)
+    return result
   }
 }

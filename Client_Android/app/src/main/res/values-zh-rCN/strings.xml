@@ -14,7 +14,7 @@
   <string name="server_ip">服务器 IPv4 地址</string>
   <string name="server_port">端口</string>
   <string name="server_ca_title">受信任的 CA 证书</string>
-  <string name="server_ca_hint">请选择服务器管理员提供的单张 PEM 证书，测试前请核对证书指纹。不要选择私钥。</string>
+  <string name="server_ca_hint">将服务端窗口中提示的公开证书 ca.pem 传到手机，在这里选择并核对指纹。无需安装到系统，请勿传输私钥。</string>
   <string name="server_ca_fingerprint">请与管理员核对 SHA-256 指纹。\n%1$s</string>
   <string name="server_ca_choose">选择 CA 证书</string>
   <string name="server_ca_remove">移除证书</string>

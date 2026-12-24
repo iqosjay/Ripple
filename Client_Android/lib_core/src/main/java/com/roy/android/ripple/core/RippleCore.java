@@ -15,5 +15,5 @@ public final class RippleCore {
   private RippleCore() {}
 
   // Blocking. Only call from a worker thread. The probe never authenticates an account.
-  public static native int probe(final String ip, final int port, final byte[] caPem, final byte[] deviceId);
+  public static native int probe(final String ip, final int port, final byte[] pemCA, final byte[] idDevice);
 }

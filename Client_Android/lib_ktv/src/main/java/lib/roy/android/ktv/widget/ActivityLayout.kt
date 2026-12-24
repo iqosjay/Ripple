@@ -17,11 +17,14 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
   private val pages = mutableListOf<Entry>()
   private var started = false
   val routes: List<String> get() = pages.map { it.page.route }
+  val current: VirtualActivity? get() = pages.lastOrNull()?.page
+  var onPageChanged: ((VirtualActivity, Boolean) -> Unit)? = null
 
   fun bind(root: VirtualActivity, restored: List<VirtualActivity>) {
     check(pages.isEmpty())
     push(root)
     restored.forEach(::push)
+    onPageChanged?.invoke(pages.last().page, true)
   }
 
   fun start() {
@@ -40,8 +43,10 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
 
   fun close() {
     stop()
-    pages.asReversed().forEach { it.page.destroy() }
-    pages.clear()
+    pages.run {
+      asReversed().forEach { it.page.destroy() }
+      clear()
+    }
     removeAllViews()
   }
 
@@ -59,14 +64,17 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
       if (started) {
         it.page.stop()
       }
-      it.view.clearFocus()
-      it.view.visibility = View.GONE
+      it.view.let { previous ->
+        previous.clearFocus()
+        previous.visibility = View.GONE
+      }
     }
     val view = page.attach(this)
     pages.add(Entry(page, view))
     addView(view, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     if (started) {
       page.start()
+      onPageChanged?.invoke(page, true)
       view.apply {
         this.translationX = this@ActivityLayout.width * 0.1f
         this.alpha = 0f
@@ -87,6 +95,7 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
     pages.last().let {
       it.view.visibility = View.VISIBLE
       it.page.start()
+      onPageChanged?.invoke(it.page, false)
     }
     return true
   }

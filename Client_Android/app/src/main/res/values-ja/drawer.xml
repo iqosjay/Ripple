@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="drawer_user_id">ID %1$s</string>
+  <string name="drawer_theme">アプリのテーマ</string>
+  <string name="drawer_theme_day">ライト</string>
+  <string name="drawer_theme_night">ダーク</string>
+  <string name="drawer_to_day">ライトテーマに切り替える</string>
+  <string name="drawer_to_night">ダークテーマに切り替える</string>
+  <string name="drawer_about">このアプリについて</string>
+  <string name="drawer_version">%1$s · バージョン %2$s</string>
+  <string name="drawer_licenses">オープンソース ライセンス</string>
+  <string name="drawer_no_handler">このリンクを開けるアプリがありません。</string>
+</resources>

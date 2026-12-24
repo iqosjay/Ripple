@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="login_title">示範登入</string>
+  <string name="login_intro">選擇示範帳號。在電腦上執行 launch_server.cmd，驗證碼會顯示在伺服器視窗，不會寄送電子郵件。</string>
+  <string name="login_endpoint">伺服器 · %1$s</string>
+  <string name="login_setup">請先設定伺服器並測試連線。</string>
+  <string name="login_return">返回登入</string>
+  <string name="login_request">取得驗證碼</string>
+  <string name="login_confirm">登入</string>
+  <string name="login_code">6 位數驗證碼</string>
+  <string name="login_resend">重新取得驗證碼</string>
+  <string name="login_instructions">請在 75 秒內輸入伺服器視窗顯示的驗證碼。最多可嘗試 3 次。</string>
+  <string name="login_invalid_code">驗證碼錯誤或已過期，請重試或重新取得。</string>
+  <string name="login_throttled">請等待 5 秒後再取得驗證碼。</string>
+  <string name="login_unsupported">請使用 launch_server.cmd 啟動新版示範伺服器。</string>
+  <string name="login_expired">示範工作階段已失效，請重新登入。</string>
+  <string name="demo_unavailable">示範服務暫時無法使用。</string>
+  <string name="demo_invalid_message">請輸入單行文字，不含控制字元，UTF-8 編碼不超過 4096 位元組。</string>
+  <string name="demo_storage">無法讀寫安全工作階段，請解鎖裝置後重試。</string>
+</resources>

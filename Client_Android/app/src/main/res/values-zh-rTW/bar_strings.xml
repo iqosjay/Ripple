@@ -1,0 +1,8 @@
+<resources>
+  <string name="bar_open_drawer">開啟側欄</string>
+  <string name="bar_search">搜尋對話</string>
+  <string name="bar_search_hint">暱稱或 ID</string>
+  <string name="bar_search_clear">清除搜尋內容</string>
+  <string name="bar_search_close">關閉搜尋</string>
+  <string name="bar_search_empty">找不到符合的對話</string>
+</resources>

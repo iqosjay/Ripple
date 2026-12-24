@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="theme_snow">初雪</string>
+  <string name="theme_cinnabar">朱色</string>
+  <string name="theme_sakura">桜</string>
+  <string name="theme_violet">すみれ</string>
+  <string name="theme_indigo">藍色</string>
+  <string name="theme_sky">青空</string>
+  <string name="theme_celadon">青磁</string>
+  <string name="theme_bamboo">青竹</string>
+  <string name="theme_amber">琥珀</string>
+  <string name="theme_sunset">夕日</string>
+  <string name="theme_coffee">コーヒー</string>
+  <string name="theme_ink">墨色</string>
+  <string name="theme_curated">おすすめのテーマ</string>
+  <string name="theme_personal">マイテーマ</string>
+  <string name="theme_new">カスタムテーマ</string>
+  <string name="theme_edit">テーマを編集</string>
+  <string name="theme_primary">メインカラー</string>
+  <string name="theme_accent">アクセントカラー</string>
+  <string name="theme_auto">アクセントカラーを自動で選択</string>
+  <string name="theme_name">テーマ名</string>
+  <string name="theme_save">保存して適用</string>
+  <string name="theme_number">マイテーマ %1$d</string>
+  <string name="theme_remove">「%1$s」を削除しますか？</string>
+  <string name="theme_manage">「%1$s」を管理</string>
+  <string name="theme_hue">色相</string>
+  <string name="theme_saturation">彩度</string>
+  <string name="theme_value">明度</string>
+  <string name="theme_hex">カラーコード（HEX）</string>
+  <string name="theme_mode_switch_light">ライトモードに切り替えます。長押しで表示モードを選択します。</string>
+  <string name="theme_mode_switch_dark">ダークモードに切り替えます。長押しで表示モードを選択します。</string>
+  <string name="theme_preview">チャット一覧のプレビュー</string>
+  <string name="theme_mode_title">外観モード</string>
+  <string name="theme_delete">削除</string>
+  <string name="theme_sample_one">また明日</string>
+  <string name="theme_sample_two">ありがとう！</string>
+</resources>

@@ -2,7 +2,10 @@ use super::*;
 
 fn pending(server: Server, account: usize) -> (Client, pb::LoginRequest) {
     let mut client = Client::new(server);
-    client.platform = pb::Platform::WindowsCli as i32;
+    client.device = pb::Device {
+        platform: pb::Platform::WindowsCli as i32,
+        device_id: Uuid::new_v4().as_bytes().to_vec(),
+    };
     let id = Uuid::new_v4();
     let code = random_code().unwrap();
     client.challenge = Some(Challenge {
@@ -34,6 +37,304 @@ fn logged_in(server: Server, account: usize) -> Client {
         USERS[account].id
     );
     client
+}
+
+fn push_client(server: &Server, account: usize) -> Client {
+    let (mut client, login) = pending(server.clone(), account);
+    client.push_enabled = true;
+    client.request(Request::Login(login)).unwrap();
+    client
+}
+
+fn text_request() -> Request {
+    Request::SendMessage(pb::SendMessageRequest {
+        conversation_id: CHAT_ID,
+        client_message_id: Uuid::new_v4().as_bytes().to_vec(),
+        body: Some(pb::MessageBody {
+            content: Some(pb::message_body::Content::Text(pb::TextContent {
+                text: "Example".into(),
+                mentions: Vec::new(),
+            })),
+        }),
+    })
+}
+
+async fn expect_no_event(client: &mut Client) {
+    assert!(
+        tokio::time::timeout(Duration::from_millis(10), client.next_event())
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn pushes_catch_up_in_order_for_sender_and_peer_and_exclude_history() {
+    let server = Server::default();
+    let mut alice = push_client(&server, 0);
+    alice.request(text_request()).unwrap();
+    let mut bob = push_client(&server, 1);
+    let mut guest = Client::new(server.clone());
+    guest.push_enabled = true;
+    let mut legacy = android(&server, Uuid::new_v4());
+    let (_, session) = android_login(&server, Uuid::from_slice(&legacy.device.device_id).unwrap());
+    legacy.request(resume(&session)).unwrap();
+    for _ in 0..100 {
+        let request = text_request();
+        alice.request(request.clone()).unwrap();
+        alice.request(request).unwrap();
+    }
+    let Response::GetUpdates(page) = bob
+        .request(Request::GetUpdates(pb::GetUpdatesRequest {
+            limit: 128,
+            after_seq: 0,
+        }))
+        .unwrap()
+    else {
+        panic!("Expected history");
+    };
+    assert_eq!(page.events.len(), 101);
+    tokio::time::timeout(Duration::from_secs(2), async {
+        for event in page.events {
+            assert_eq!(alice.next_event().await.unwrap(), event);
+            if event.sync_seq > 1 {
+                assert_eq!(bob.next_event().await.unwrap(), event);
+            }
+        }
+    })
+    .await
+    .unwrap();
+    for client in [&mut alice, &mut bob, &mut guest, &mut legacy] {
+        expect_no_event(client).await;
+    }
+}
+
+#[tokio::test]
+async fn queued_notifications_do_not_authorize_replaced_expired_or_logged_out_sessions() {
+    let server = Server::default();
+    let mut old = push_client(&server, 0);
+    let mut peer = push_client(&server, 1);
+    let device = Uuid::new_v4();
+    let (_, session) = android_login(&server, device);
+    let mut mobile = android(&server, device);
+    mobile.push_enabled = true;
+    mobile.request(resume(&session)).unwrap();
+    peer.request(text_request()).unwrap();
+    let _replacement = push_client(&server, 0);
+    peer.request(Request::Logout(Default::default())).unwrap();
+    let key = (0, pb::Platform::Android as i32);
+    server
+        .0
+        .lock()
+        .unwrap()
+        .sessions
+        .get_mut(&key)
+        .unwrap()
+        .current
+        .access_expires_at = unix_millis();
+    for client in [&mut old, &mut peer, &mut mobile] {
+        expect_no_event(client).await;
+    }
+    mobile.request(refresh(&session)).unwrap();
+    let event = tokio::time::timeout(Duration::from_secs(1), mobile.next_event())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(event.sync_seq, 1);
+}
+
+fn android(server: &Server, device: Uuid) -> Client {
+    let mut client = Client::new(server.clone());
+    client.device = pb::Device {
+        platform: pb::Platform::Android as i32,
+        device_id: device.as_bytes().to_vec(),
+    };
+    client
+}
+
+fn android_login(server: &Server, device: Uuid) -> (Client, pb::Session) {
+    let (mut client, login) = pending(server.clone(), 0);
+    client.device = android(server, device).device;
+    let Response::Login(reply) = client.request(Request::Login(login)).unwrap() else {
+        panic!("Expected login");
+    };
+    (client, reply.session.unwrap())
+}
+
+fn resume(session: &pb::Session) -> Request {
+    Request::ResumeSession(pb::ResumeSessionRequest {
+        access_token: session.access_token.clone(),
+    })
+}
+
+fn refresh(session: &pb::Session) -> Request {
+    Request::RefreshSession(pb::RefreshSessionRequest {
+        operation_id: Uuid::new_v4().as_bytes().to_vec(),
+        refresh_token: session.refresh_token.clone(),
+    })
+}
+
+#[test]
+fn android_reconnects_only_on_the_same_device_and_preserves_cli() {
+    let server = Server::default();
+    let device = Uuid::new_v4();
+    let mut cli = logged_in(server.clone(), 0);
+    let (original, session) = android_login(&server, device);
+    assert!(valid_id(&session.session_id));
+    assert_eq!(session.access_token.len(), 32);
+    assert_eq!(session.refresh_token.len(), 32);
+    assert!(session.access_token != session.refresh_token);
+    assert!(session.access_expires_at > unix_millis());
+    assert!(session.refresh_expires_at > session.access_expires_at);
+    let mut other_device = android(&server, Uuid::new_v4());
+    let mut windows = Client::new(server.clone());
+    windows.device = original.device.clone();
+    windows.device.platform = pb::Platform::WindowsCli as i32;
+    for request in [resume(&session), refresh(&session)] {
+        assert!(matches!(
+            other_device.request(request.clone()),
+            Err(ErrorCode::Unauthenticated)
+        ));
+        assert!(matches!(
+            windows.request(request),
+            Err(ErrorCode::UnsupportedMethod)
+        ));
+    }
+    assert!(other_device.identity.is_none());
+    let mut next = android(&server, device);
+    let Response::ResumeSession(reply) = next.request(resume(&session)).unwrap() else {
+        panic!("Expected resume");
+    };
+    assert_eq!(reply.session_id, session.session_id);
+    assert_eq!(reply.account, session.account);
+    drop(original);
+    next.request(Request::GetUpdates(Default::default()))
+        .unwrap();
+    cli.request(Request::GetUpdates(Default::default()))
+        .unwrap();
+}
+
+#[test]
+fn expired_access_can_refresh_and_retry_a_lost_response() {
+    let server = Server::default();
+    let device = Uuid::new_v4();
+    let (mut original, session) = android_login(&server, device);
+    let key = (0, pb::Platform::Android as i32);
+    server
+        .0
+        .lock()
+        .unwrap()
+        .sessions
+        .get_mut(&key)
+        .unwrap()
+        .current
+        .access_expires_at = unix_millis();
+    assert!(matches!(
+        original.request(Request::GetUpdates(Default::default())),
+        Err(ErrorCode::Unauthenticated)
+    ));
+    let mut next = android(&server, device);
+    assert!(matches!(
+        next.request(resume(&session)),
+        Err(ErrorCode::Unauthenticated)
+    ));
+    let request = refresh(&session);
+    let Response::RefreshSession(reply) = next.request(request.clone()).unwrap() else {
+        panic!("Expected refresh");
+    };
+    let rotated = reply.session.unwrap();
+    assert_eq!(rotated.session_id, session.session_id);
+    assert!(rotated.access_token != session.access_token);
+    assert!(rotated.refresh_token != session.refresh_token);
+    for mut retry in [next, android(&server, device)] {
+        let Response::RefreshSession(reply) = retry.request(request.clone()).unwrap() else {
+            panic!("Expected refresh replay");
+        };
+        assert!(reply.session.as_ref() == Some(&rotated));
+        retry
+            .request(Request::GetUpdates(Default::default()))
+            .unwrap();
+    }
+    let mut reconnect = android(&server, device);
+    assert!(matches!(
+        reconnect.request(refresh(&session)),
+        Err(ErrorCode::Unauthenticated)
+    ));
+    assert!(matches!(
+        reconnect.request(resume(&session)),
+        Err(ErrorCode::Unauthenticated)
+    ));
+    let Request::RefreshSession(mut conflict) = request.clone() else {
+        unreachable!()
+    };
+    conflict.refresh_token = rotated.refresh_token.clone();
+    assert!(matches!(
+        reconnect.request(Request::RefreshSession(conflict.clone())),
+        Err(ErrorCode::IdempotencyMismatch)
+    ));
+    conflict.operation_id.clear();
+    assert!(matches!(
+        reconnect.request(Request::RefreshSession(conflict)),
+        Err(ErrorCode::InvalidArgument)
+    ));
+    reconnect.request(resume(&rotated)).unwrap();
+    reconnect.request(refresh(&rotated)).unwrap();
+    assert!(matches!(
+        reconnect.request(request),
+        Err(ErrorCode::Unauthenticated)
+    ));
+}
+
+#[test]
+fn replacement_logout_and_expiry_reject_android_credentials_and_replays() {
+    let server = Server::default();
+    let device = Uuid::new_v4();
+    let (mut first, initial) = android_login(&server, device);
+    let replay = refresh(&initial);
+    let Response::RefreshSession(reply) = first.request(replay.clone()).unwrap() else {
+        panic!("Expected refresh");
+    };
+    let old = reply.session.unwrap();
+    let (mut replacement, active) = android_login(&server, device);
+    assert!(matches!(
+        first.request(Request::Logout(Default::default())),
+        Err(ErrorCode::SessionReplaced)
+    ));
+    let mut next = android(&server, device);
+    for request in [resume(&old), refresh(&old), replay] {
+        assert!(matches!(
+            next.request(request),
+            Err(ErrorCode::Unauthenticated)
+        ));
+    }
+    next.request(resume(&active)).unwrap();
+    replacement
+        .request(Request::Logout(Default::default()))
+        .unwrap();
+    assert!(matches!(
+        next.request(Request::GetUpdates(Default::default())),
+        Err(ErrorCode::SessionReplaced)
+    ));
+    for request in [resume(&active), refresh(&active)] {
+        assert!(matches!(
+            android(&server, device).request(request),
+            Err(ErrorCode::Unauthenticated)
+        ));
+    }
+    let (_, expiring) = android_login(&server, device);
+    let key = (0, pb::Platform::Android as i32);
+    server
+        .0
+        .lock()
+        .unwrap()
+        .sessions
+        .get_mut(&key)
+        .unwrap()
+        .current
+        .refresh_expires_at = unix_millis();
+    assert!(matches!(
+        android(&server, device).request(refresh(&expiring)),
+        Err(ErrorCode::Unauthenticated)
+    ));
 }
 
 #[test]

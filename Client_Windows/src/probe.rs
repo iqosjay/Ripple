@@ -44,7 +44,8 @@ pub async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(stream: &mut S) -> io::
             device_id: Uuid::new_v4().as_bytes().to_vec(),
             platform: pb::Platform::WindowsCli as i32,
         }),
-        client_version: env!("CARGO_PKG_VERSION").to_owned(),
+        // Opt into interleaved demo SyncEvents only on clients equipped to consume them.
+        client_version: "0.1.1".into(),
     };
     let request = pb::Frame {
         version: VERSION,

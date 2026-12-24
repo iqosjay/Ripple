@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <color name="primary">#006A76</color>
-  <color name="on_primary">#FFFFFF</color>
+  <color name="primary">#FFFFFF</color>
+  <color name="on_primary">#000000</color>
+  <color name="secondary">#DD2C00</color>
+  <color name="on_secondary">#FFFFFF</color>
+  <color name="paper">#FAF9F6</color>
+  <color name="surface">#FFFFFF</color>
+  <color name="ink">#212121</color>
+  <color name="muted">#616161</color>
 </resources>

@@ -14,6 +14,7 @@
 - 本工程所有自研代码注释统一使用英文，包括源代码、协议、SQL、脚本、配置、测试、文档注释与行尾注释。保留界面本地化文本、测试数据和项目说明文档原有语言。
 - Android 界面沿用 Reader 的 VirtualActivity、MVP、纯 Kotlin 布局和 Material Design 2，优先于全局 Android MVVM 与 DataBinding 默认约定。所有界面文案放在本地化资源中。
 - Android 应用包名固定为 `com.roy.android.ripple`。创建 app 模块时保持 namespace、applicationId 与主包名一致。
+- Android 的 Java 桥接文件按 `jni_xxx.h` 和 `jni_xxx.cpp` 成对命名。自研协议的 `*.pb.cc` 和 `*.pb.h` 统一生成到 `Client_Android/lib_core/src/main/cpp/pb/`。
 - 已登录用户冷启动直接进主界面，后台静默恢复。除首次登录外，只有用户主动退出、或服务端明确拒绝鉴权且静默重试也被明确拒绝才返回登录页。临时网络或服务故障不得清除会话。
 - 不得重新引入已取消的一小时过期规则或依赖旧设备的历史迁移方案。服务器持久化授权历史，逐条已读与同步进度分开。
 

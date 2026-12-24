@@ -3,31 +3,61 @@ package com.roy.android.ripple.modules.main
 import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import android.view.View
+import android.view.ViewGroup
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.view.ContextThemeWrapper
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.color.MaterialColors
 import com.roy.android.ripple.R
+import com.roy.android.ripple.base.BaseActivity
+import com.roy.android.ripple.modules.about.LicensesActivity
+import com.roy.android.ripple.modules.chat.ChatActivity
+import com.roy.android.ripple.modules.chat.ChatPresenter
+import com.roy.android.ripple.modules.chat.DialogListActivity
+import com.roy.android.ripple.modules.chat.LoginActivity
+import com.roy.android.ripple.modules.chat.SessionVault
 import com.roy.android.ripple.modules.connection.ConnectionActivity
 import com.roy.android.ripple.modules.connection.ConnectionPresenter
 import com.roy.android.ripple.modules.connection.ServerStore
 import com.roy.android.ripple.modules.settings.HelpActivity
 import com.roy.android.ripple.modules.settings.LanguageActivity
 import com.roy.android.ripple.modules.settings.SettingsActivity
+import com.roy.android.ripple.modules.theme.PaletteHost
+import com.roy.android.ripple.modules.theme.ThemeActivity
+import com.roy.android.ripple.modules.theme.ThemeEditorActivity
+import com.roy.android.ripple.modules.theme.palette
+import com.roy.android.ripple.widgets.dpi
 import lib.roy.android.ktv.widget.ActivityLayout
 
-class LauncherActivity : AppCompatActivity() {
+class LauncherActivity : AppCompatActivity(), PaletteHost {
   private companion object {
     const val ROUTES = "routes"
   }
 
+  private lateinit var stage: FrameLayout
+  private lateinit var reveal: ThemeReveal
   private lateinit var pages: ActivityLayout
-  private lateinit var connection: ConnectionPresenter
+  private lateinit var bars: ActionbarHost
+  private lateinit var drawer: MainDrawer
+  private class Presenters(val connection: ConnectionPresenter, val chat: ChatPresenter)
+
+  private lateinit var presenters: Presenters
+  private val connection get() = presenters.connection
+  private val chat get() = presenters.chat
   private val certificate = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
     if (null != uri) {
       connection.importCA(uri)
@@ -45,27 +75,24 @@ class LauncherActivity : AppCompatActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
-    connection = lastCustomNonConfigurationInstance as? ConnectionPresenter
-      ?: ConnectionPresenter(ServerStore(applicationContext))
-    pages = ActivityLayout(this)
-    ViewCompat.setOnApplyWindowInsetsListener(pages) { view, insets ->
-      val edges = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
-      view.setPadding(edges.left, edges.top, edges.right, edges.bottom)
-      insets
+    presenters = lastCustomNonConfigurationInstance as? Presenters ?: ServerStore(applicationContext).let {
+      Presenters(ConnectionPresenter(it), ChatPresenter(it, SessionVault(applicationContext)))
     }
-    setContentView(pages)
-    val restored = savedInstanceState?.getStringArrayList(ROUTES).orEmpty().mapNotNull {
-      when (it) {
-        SettingsActivity.ROUTE -> SettingsActivity()
-        LanguageActivity.ROUTE -> LanguageActivity()
-        HelpActivity.ROUTE     -> HelpActivity()
-        else                   -> null
-      }
-    }
-    pages.bind(ConnectionActivity(connection, ::selectCA, ::probe), restored)
+    bars = ActionbarHost(this)
+    stage = FrameLayout(this)
+    reveal = ThemeReveal(stage)
+    setContentView(stage)
+    mount(savedInstanceState?.getStringArrayList(ROUTES).orEmpty(), false)
     onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
       override fun handleOnBackPressed() {
-        if (!pages.onBackPressed()) {
+        reveal.cancel()
+        val state = (pages.current as? BaseActivity<*>)?.actionbar
+        if (drawer.closeIfOpen()) {
+          return
+        }
+        if (null != state && state.searchOpen) {
+          state.handleBack()
+        } else if (!pages.onBackPressed()) {
           isEnabled = false
           try {
             onBackPressedDispatcher.onBackPressed()
@@ -75,6 +102,127 @@ class LauncherActivity : AppCompatActivity() {
         }
       }
     })
+  }
+
+  private fun mount(routes: List<String>, openDrawer: Boolean) {
+    val colors = palette()
+    val themed = ContextThemeWrapper(this, R.style.Theme_Ripple).apply {
+      this.applyOverrideConfiguration(Configuration().apply {
+        this.uiMode = if (colors.dark) { Configuration.UI_MODE_NIGHT_YES } else { Configuration.UI_MODE_NIGHT_NO }
+      })
+    }
+    val darkIcons = MaterialColors.isColorLight(colors.brand)
+    WindowCompat.getInsetsController(window, window.decorView).let {
+      it.isAppearanceLightStatusBars = darkIcons
+      it.isAppearanceLightNavigationBars = darkIcons
+    }
+    pages = ActivityLayout(themed)
+    val content = LinearLayout(themed).apply {
+      this.clipChildren = false
+      this.orientation = LinearLayout.VERTICAL
+      this.setBackgroundColor(colors.brand)
+      this.addView(bars.bar, MATCH_PARENT, 56.dpi)
+      this.addView(pages, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+    }
+    pages.setBackgroundColor(colors.background)
+    ViewCompat.setOnApplyWindowInsetsListener(content) { view, insets ->
+      val edges = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
+      view.setPadding(edges.left, edges.top, edges.right, edges.bottom)
+      insets
+    }
+    drawer = MainDrawer(
+      this,
+      content,
+      settings = { (pages.current as? DialogListActivity)?.openSettings() },
+      licenses = { (pages.current as? DialogListActivity)?.openLicenses() },
+      logout = chat::logout,
+      theme = { (pages.current as? DialogListActivity)?.openTheme() }
+    )
+    pages.onPageChanged = { page, forward ->
+      val state = (page as BaseActivity<*>).actionbar
+      state.onSearchMode = {
+        if (page === pages.current) {
+          updateDrawer()
+        }
+      }
+      bars.show(state, forward)
+      updateDrawer()
+    }
+    stage.addView(drawer.root, MATCH_PARENT, MATCH_PARENT)
+    bindPages(routes)
+    if (openDrawer) {
+      drawer.openImmediately()
+    }
+    ViewCompat.requestApplyInsets(stage)
+  }
+
+  override fun changePalette(source: View, save: () -> Unit) {
+    if (!source.isAttachedToWindow || isFinishing || isDestroyed) {
+      return
+    }
+    reveal.start(source) {
+      val open = drawer.isVisible()
+      val scroll = pages.findViewById<RecyclerView>(R.id.theme_palette)?.layoutManager?.onSaveInstanceState()
+      save()
+      val routes = pages.routes
+      // Preserve the chat connection and the single window bar across resource changes.
+      bars.reset()
+      pages.let {
+        it.onPageChanged = null
+        it.close()
+      }
+      (bars.bar.parent as? ViewGroup)?.removeView(bars.bar)
+      stage.removeView(drawer.root)
+      mount(routes, open)
+      if (null != scroll) {
+        pages.findViewById<RecyclerView>(R.id.theme_palette)?.layoutManager?.onRestoreInstanceState(scroll)
+      }
+      pages.start()
+      bars.start()
+    }
+  }
+
+  private fun updateDrawer() {
+    val dialogs = pages.current as? DialogListActivity
+    drawer.bind(if (null != dialogs && !dialogs.actionbar.searchOpen) { chat.userId } else { 0 })
+  }
+
+  private fun serverPage() = ConnectionActivity(connection, ::selectCA, ::probe)
+
+  private fun bindPages(routes: List<String>) {
+    val root = if (chat.signedIn) {
+      DialogListActivity(chat, drawer::open)
+    } else {
+      LoginActivity(chat, ::serverPage)
+    }
+    val restored = if (root.route != routes.firstOrNull()) {
+      emptyList()
+    } else {
+      routes.drop(1).mapNotNull {
+        when (it) {
+          ChatActivity.ROUTE        -> if (chat.signedIn) { ChatActivity(chat) } else { null }
+          ConnectionActivity.ROUTE  -> if (chat.signedIn) { null } else { serverPage() }
+          SettingsActivity.ROUTE    -> SettingsActivity()
+          LanguageActivity.ROUTE    -> LanguageActivity()
+          HelpActivity.ROUTE        -> HelpActivity()
+          LicensesActivity.ROUTE    -> if (chat.signedIn) { LicensesActivity() } else { null }
+          ThemeActivity.ROUTE       -> ThemeActivity()
+          ThemeEditorActivity.ROUTE -> ThemeEditorActivity()
+          else                      -> null
+        }
+      }
+    }
+    pages.bind(root, restored)
+  }
+
+  private fun showRoot() {
+    reveal.cancel()
+    WindowCompat.getInsetsController(window, pages).hide(WindowInsetsCompat.Type.ime())
+    bars.reset()
+    pages.close()
+    bindPages(emptyList())
+    pages.start()
+    bars.start()
   }
 
   private fun selectCA() {
@@ -97,27 +245,41 @@ class LauncherActivity : AppCompatActivity() {
 
   override fun onStart() {
     super.onStart()
-    pages.start()
+    chat.start(::showRoot)
+    if (chat.signedIn != (DialogListActivity.ROUTE == pages.routes.firstOrNull())) {
+      showRoot()
+    } else {
+      pages.start()
+      bars.start()
+    }
   }
 
   override fun onStop() {
+    reveal.cancel()
+    bars.stop()
+    chat.stop()
     pages.stop()
     super.onStop()
   }
 
   override fun onSaveInstanceState(outState: Bundle) {
-    outState.putStringArrayList(ROUTES, ArrayList(pages.routes.drop(1)))
+    outState.putStringArrayList(ROUTES, ArrayList(pages.routes))
     super.onSaveInstanceState(outState)
   }
 
   // Retain the in-flight request, never views or the previous Activity context.
   @Suppress("OVERRIDE_DEPRECATION")
-  override fun onRetainCustomNonConfigurationInstance(): Any = connection
+  override fun onRetainCustomNonConfigurationInstance(): Any = presenters
 
   override fun onDestroy() {
-    pages.close()
+    bars.reset()
+    pages.let {
+      it.onPageChanged = null
+      it.close()
+    }
     if (!isChangingConfigurations) {
       connection.close()
+      chat.close()
     }
     super.onDestroy()
   }

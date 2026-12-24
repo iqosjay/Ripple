@@ -6,16 +6,19 @@ use std::{
 use ripple_wire::{
     demo::{User, CHAT_ID, MAX_TEXT_BYTES, USERS},
     pb::{self, frame::Packet, request::Payload as Request, response::Payload as Response, Method},
-    write_frame, VERSION,
+    read_frame, write_frame, VERSION,
 };
 use tokio::{
     io::{AsyncRead, AsyncWrite},
     sync::mpsc,
-    time::{interval, timeout, MissedTickBehavior},
+    time::{interval_at, timeout, Instant, MissedTickBehavior},
 };
 use uuid::Uuid;
 
-use crate::probe::expect_reply;
+#[cfg(test)]
+mod tests;
+
+const RESYNC_INTERVAL: Duration = Duration::from_secs(20);
 
 fn new_id() -> Vec<u8> {
     Uuid::new_v4().as_bytes().to_vec()
@@ -25,13 +28,65 @@ fn unexpected() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "unexpected demo response")
 }
 
-struct Client<'a, S> {
-    stream: &'a mut S,
+struct Client<W> {
+    writer: W,
+    incoming: mpsc::Receiver<io::Result<pb::Frame>>,
     next_id: u64,
     cursor: i64,
+    latest: i64,
+    authenticated: bool,
 }
 
-impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
+// Keep exactly one frame reader across stdin, timer and RPC transitions. Only a permanent
+// shutdown may cancel a read that has already consumed part of a length prefix or body.
+async fn receive<R: AsyncRead + Unpin>(mut reader: R, tx: mpsc::Sender<io::Result<pb::Frame>>) {
+    loop {
+        let frame = tokio::select! {
+            _ = tx.closed() => return,
+            result = read_frame(&mut reader) => match result {
+                Ok(Some(frame)) => Ok(frame),
+                Ok(None) => return,
+                Err(error) => Err(error),
+            },
+        };
+        let failed = frame.is_err();
+        if tx.send(frame).await.is_err() || failed {
+            return;
+        }
+    }
+}
+
+impl<W: AsyncWrite + Unpin> Client<W> {
+    async fn next_frame(&mut self) -> io::Result<pb::Frame> {
+        let frame = self
+            .incoming
+            .recv()
+            .await
+            .ok_or(io::ErrorKind::UnexpectedEof)??;
+        if frame.version != VERSION {
+            return Err(unexpected());
+        }
+        Ok(frame)
+    }
+
+    fn push(&mut self, frame: pb::Frame) -> io::Result<()> {
+        let Some(Packet::Event(pb::Event {
+            payload: Some(pb::event::Payload::Sync(event)),
+        })) = frame.packet
+        else {
+            return Err(unexpected());
+        };
+        if !self.authenticated {
+            return Err(unexpected());
+        }
+        self.latest = self.latest.max(event.sync_seq);
+        if event.sync_seq > self.cursor + 1 {
+            // History may still be in flight. Pull the gap from the last contiguous event.
+            return Ok(());
+        }
+        self.display(event)
+    }
+
     async fn call(&mut self, method: Method, payload: Request) -> io::Result<Response> {
         let request_id = self.next_id;
         self.next_id += 1;
@@ -45,8 +100,18 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
             })),
         };
         let reply = timeout(Duration::from_secs(15), async {
-            write_frame(self.stream, &frame).await?;
-            expect_reply(self.stream, request_id, method).await
+            write_frame(&mut self.writer, &frame).await?;
+            loop {
+                let reply = self.next_frame().await?;
+                if matches!(reply.packet, Some(Packet::Event(_))) {
+                    self.push(reply)?;
+                    continue;
+                }
+                if reply.request_id != request_id || reply.method != method as i32 {
+                    return Err(unexpected());
+                }
+                break reply.packet.ok_or_else(unexpected);
+            }
         })
         .await??;
         let Packet::Response(response) = reply else {
@@ -113,6 +178,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
                     if profile.user_id != user.id || profile.nickname != user.name {
                         return Err(unexpected());
                     }
+                    self.authenticated = true;
                     println!("Logged in as {} ({})", profile.nickname, profile.user_id);
                     return Ok(());
                 }
@@ -149,42 +215,64 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
         }
     }
 
-    async fn poll(&mut self) -> io::Result<()> {
-        let request = pb::GetUpdatesRequest {
-            after_seq: self.cursor,
-            limit: 64,
+    fn display(&mut self, event: pb::SyncEvent) -> io::Result<()> {
+        if event.sync_seq <= 0 {
+            return Err(unexpected());
+        }
+        if event.sync_seq <= self.cursor {
+            return Ok(());
+        }
+        let Some(pb::sync_event::Update::Message(message)) = event.update else {
+            return Err(unexpected());
         };
-        let Response::GetUpdates(page) = self
-            .call(Method::GetUpdates, Request::GetUpdates(request))
-            .await?
+        if event.sync_seq != self.cursor + 1
+            || message.key.is_none_or(|key| {
+                key.conversation_id != CHAT_ID || key.message_id != event.sync_seq
+            })
+        {
+            return Err(unexpected());
+        }
+        let user = USERS
+            .iter()
+            .find(|u| u.id == message.sender_id)
+            .ok_or_else(unexpected)?;
+        let Some(pb::message_body::Content::Text(content)) =
+            message.body.and_then(|body| body.content)
         else {
             return Err(unexpected());
         };
-        for event in page.events {
-            let Some(pb::sync_event::Update::Message(message)) = event.update else {
-                return Err(unexpected());
+        if content.text.len() > MAX_TEXT_BYTES || content.text.chars().any(char::is_control) {
+            return Err(unexpected());
+        }
+        println!("{}: {}", user.name, content.text);
+        self.cursor = event.sync_seq;
+        Ok(())
+    }
+
+    async fn synchronize(&mut self) -> io::Result<()> {
+        loop {
+            let after_seq = self.cursor;
+            let request = pb::GetUpdatesRequest {
+                after_seq,
+                limit: 64,
             };
-            if event.sync_seq != self.cursor + 1
-                || message.key.is_none_or(|key| key.conversation_id != CHAT_ID)
-            {
-                return Err(unexpected());
-            }
-            let user = USERS
-                .iter()
-                .find(|u| u.id == message.sender_id)
-                .ok_or_else(unexpected)?;
-            let Some(pb::message_body::Content::Text(content)) =
-                message.body.and_then(|body| body.content)
+            let Response::GetUpdates(page) = self
+                .call(Method::GetUpdates, Request::GetUpdates(request))
+                .await?
             else {
                 return Err(unexpected());
             };
-            if content.text.chars().any(char::is_control) {
+            self.latest = self.latest.max(page.through_seq);
+            for event in page.events {
+                self.display(event)?;
+            }
+            if !page.has_more && self.cursor >= self.latest {
+                return Ok(());
+            }
+            if self.cursor == after_seq {
                 return Err(unexpected());
             }
-            println!("{}: {}", user.name, content.text);
-            self.cursor = event.sync_seq;
         }
-        Ok(())
     }
 }
 
@@ -196,12 +284,22 @@ pub(crate) async fn run<S: AsyncRead + AsyncWrite + Unpin>(
         .iter()
         .position(|u| u.name.eq_ignore_ascii_case(account))
         .ok_or_else(unexpected)?;
+    let (reader, writer) = tokio::io::split(stream);
+    let (tx, incoming) = mpsc::channel(4);
     // Hello and Ping already consumed IDs 1 and 2.
-    let mut client = Client {
-        stream,
+    let client = Client {
+        writer,
+        incoming,
         next_id: 3,
         cursor: 0,
+        latest: 0,
+        authenticated: false,
     };
+    let (_, result) = tokio::join!(receive(reader, tx), chat(client, index));
+    result
+}
+
+async fn chat<W: AsyncWrite + Unpin>(mut client: Client<W>, index: usize) -> io::Result<()> {
     client.sign_in(USERS[index]).await?;
     println!(
         "Chat with {}. Enter a message or /quit. Demo messages disappear on server restart.",
@@ -217,14 +315,16 @@ pub(crate) async fn run<S: AsyncRead + AsyncWrite + Unpin>(
             }
         }
     });
-    let mut timer = interval(Duration::from_secs(1));
+    client.synchronize().await?;
+    let mut timer = interval_at(Instant::now() + RESYNC_INTERVAL, RESYNC_INTERVAL);
     timer.set_missed_tick_behavior(MissedTickBehavior::Skip);
     let stop = tokio::signal::ctrl_c();
     tokio::pin!(stop);
     loop {
         tokio::select! {
             _ = &mut stop => break,
-            _ = timer.tick() => client.poll().await?,
+            frame = client.next_frame() => client.push(frame?)?,
+            _ = timer.tick() => client.synchronize().await?,
             input = rx.recv() => {
                 let Some(line) = input else { break };
                 let text = line?;
@@ -239,8 +339,10 @@ pub(crate) async fn run<S: AsyncRead + AsyncWrite + Unpin>(
                     continue;
                 }
                 client.send(text).await?;
-                client.poll().await?;
             }
+        }
+        if client.latest > client.cursor {
+            client.synchronize().await?;
         }
     }
     let _ = timeout(

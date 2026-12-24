@@ -68,13 +68,19 @@ internal class SettingsAdapter(rows: List<SettingsRow>) : BaseListAdapter<Settin
     val row = getItem(position)
     holder.run {
       title.setText(row.title)
-      summary.isVisible = null != row.summary
-      row.summary?.let { summary.setText(it) }
-      radio.isVisible = null != row.selected
-      radio.isChecked = row.selected ?: false
-      root.setOnClickListener { row.action?.invoke() }
-      root.isClickable = null != row.action
-      root.isFocusable = null != row.action
+      summary.let { label ->
+        label.isVisible = null != row.summary
+        row.summary?.let { label.setText(it) }
+      }
+      radio.let {
+        it.isVisible = null != row.selected
+        it.isChecked = row.selected ?: false
+      }
+      root.let {
+        it.setOnClickListener { row.action?.invoke() }
+        it.isClickable = null != row.action
+        it.isFocusable = null != row.action
+      }
     }
   }
 }

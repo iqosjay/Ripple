@@ -1,4 +1,4 @@
-//! A connection-bound, disposable demo. No production mail, account, or storage services are used.
+//! A disposable, in-memory demo. No production mail, account, or storage services are used.
 
 use std::{
     collections::HashMap,
@@ -11,10 +11,13 @@ use ripple_wire::{
     demo::{CHAT_ID, MAX_TEXT_BYTES, USERS},
     pb::{self, request::Payload as Request, response::Payload as Response, ErrorCode},
 };
+use tokio::sync::watch;
 use uuid::Uuid;
 
 use crate::rpc::unix_millis;
+use session::Session;
 
+mod session;
 #[cfg(test)]
 mod tests;
 
@@ -28,8 +31,15 @@ pub(crate) struct Server(Arc<Mutex<State>>);
 #[derive(Default)]
 struct State {
     last_sent: [Option<Instant>; 2],
-    sessions: HashMap<(usize, i32), Uuid>,
+    sessions: HashMap<(usize, i32), Session>,
     messages: Vec<pb::ChatMessage>,
+    // A single high-water mark per chat bounds notification memory even for slow readers.
+    latest: watch::Sender<usize>,
+}
+
+struct Subscription {
+    latest: watch::Receiver<usize>,
+    cursor: usize,
 }
 
 struct Challenge {
@@ -42,9 +52,11 @@ struct Challenge {
 
 pub(crate) struct Client {
     server: Server,
-    pub(crate) platform: i32,
+    pub(crate) device: pb::Device,
     challenge: Option<Challenge>,
-    identity: Option<(usize, Uuid)>,
+    identity: Option<(usize, Vec<u8>)>,
+    pub(crate) push_enabled: bool,
+    subscription: Option<Subscription>,
 }
 
 #[cfg(windows)]
@@ -90,29 +102,71 @@ impl Client {
     pub(crate) fn new(server: Server) -> Self {
         Self {
             server,
-            platform: 0,
+            device: pb::Device::default(),
             challenge: None,
             identity: None,
+            push_enabled: false,
+            subscription: None,
         }
+    }
+
+    pub(crate) async fn next_event(&mut self) -> io::Result<pb::SyncEvent> {
+        let (Some((index, session_id)), Some(sub)) = (&self.identity, &mut self.subscription)
+        else {
+            return std::future::pending().await;
+        };
+        let cursor = sub.cursor;
+        sub.latest
+            .wait_for(|&count| count > cursor)
+            .await
+            .map_err(|_| io::ErrorKind::BrokenPipe)?;
+        // Check the live session under the same lock that protects the message log. A queued
+        // notification conveys no authority to read after replacement, expiry or logout.
+        let event = {
+            let state = self
+                .server
+                .0
+                .lock()
+                .map_err(|_| io::Error::other("demo lock failed"))?;
+            state
+                .sessions
+                .get(&(*index, self.device.platform))
+                .filter(|session| {
+                    session.current.session_id == *session_id && !session.access_expired()
+                })
+                .map(|_| state.event(cursor))
+        };
+        let Some(event) = event else {
+            // The next request will either renew access or return an explicit auth error.
+            return std::future::pending().await;
+        };
+        sub.cursor += 1;
+        Ok(event)
     }
 
     pub(crate) fn request(&mut self, request: Request) -> Result<Response, ErrorCode> {
         let mut state = self.server.0.lock().map_err(|_| ErrorCode::Internal)?;
-        if let Some((index, session_id)) = self.identity {
-            let key = (index, self.platform);
-            if state.sessions.get(&key) != Some(&session_id) {
-                return Err(ErrorCode::SessionReplaced);
-            }
-            return match request {
+        if let Some((index, session_id)) = &self.identity {
+            let index = *index;
+            let key = (index, self.device.platform);
+            let session = state
+                .sessions
+                .get(&key)
+                .filter(|session| session.current.session_id == *session_id)
+                .ok_or(ErrorCode::SessionReplaced)?;
+            match request {
                 Request::Logout(_) => {
                     state.sessions.remove(&key);
                     self.identity = None;
-                    Ok(Response::Logout(pb::LogoutResponse {}))
+                    self.subscription = None;
+                    return Ok(Response::Logout(pb::LogoutResponse {}));
                 }
-                Request::SendMessage(input) => state.send(USERS[index].id, input),
-                Request::GetUpdates(input) => state.updates(input),
-                _ => Err(ErrorCode::UnsupportedMethod),
-            };
+                Request::ResumeSession(_) | Request::RefreshSession(_) => {}
+                _ if session.access_expired() => return Err(ErrorCode::Unauthenticated),
+                Request::SendMessage(input) => return state.send(USERS[index].id, input),
+                Request::GetUpdates(input) => return state.updates(input),
+                _ => return Err(ErrorCode::UnsupportedMethod),
+            }
         }
         match request {
             Request::SendEmailCode(input) => {
@@ -166,29 +220,39 @@ impl Client {
                     }
                     return Err(ErrorCode::InvalidCode);
                 }
-                let id = Uuid::new_v4();
-                let user = USERS[challenge.account];
+                let session = Session::new(self.device.clone(), challenge.account)?;
+                let current = session.current.clone();
+                self.identity = Some((challenge.account, current.session_id.clone()));
+                self.subscription = self.push_enabled.then(|| state.subscribe());
                 state
                     .sessions
-                    .insert((challenge.account, self.platform), id);
-                self.identity = Some((challenge.account, id));
-                // This demo authenticates only the current TLS connection. No reusable bearer token is issued.
+                    .insert((challenge.account, self.device.platform), session);
                 Ok(Response::Login(pb::LoginResponse {
                     registered: false,
-                    session: Some(pb::Session {
-                        session_id: id.as_bytes().to_vec(),
-                        account: Some(pb::Account {
-                            email: user.email.into(),
-                            profile: Some(pb::User {
-                                user_id: user.id,
-                                nickname: user.name.into(),
-                                revision: 1,
-                                ..Default::default()
-                            }),
-                        }),
-                        ..Default::default()
-                    }),
+                    session: Some(current),
                 }))
+            }
+            Request::ResumeSession(_) | Request::RefreshSession(_)
+                if self.device.platform() == pb::Platform::Android =>
+            {
+                let account = self.identity.as_ref().map(|(index, _)| *index);
+                let (index, session) = state.recover(&self.device, account, &request)?;
+                self.identity = Some((index, session.session_id.clone()));
+                self.challenge = None;
+                let response = if matches!(request, Request::ResumeSession(_)) {
+                    Response::ResumeSession(pb::ResumeSessionResponse {
+                        account: session.account.clone(),
+                        session_id: session.session_id.clone(),
+                    })
+                } else {
+                    Response::RefreshSession(pb::RefreshSessionResponse {
+                        session: Some(session.clone()),
+                    })
+                };
+                if self.push_enabled && self.subscription.is_none() {
+                    self.subscription = Some(state.subscribe());
+                }
+                Ok(response)
             }
             Request::SendMessage(_) | Request::GetUpdates(_) => Err(ErrorCode::Unauthenticated),
             _ => Err(ErrorCode::UnsupportedMethod),
@@ -197,6 +261,23 @@ impl Client {
 }
 
 impl State {
+    fn subscribe(&self) -> Subscription {
+        // The client pulls earlier history with GetUpdates. Capture the boundary atomically with login.
+        Subscription {
+            latest: self.latest.subscribe(),
+            cursor: self.messages.len(),
+        }
+    }
+
+    fn event(&self, index: usize) -> pb::SyncEvent {
+        pb::SyncEvent {
+            sync_seq: (index + 1) as i64,
+            update: Some(pb::sync_event::Update::Message(Box::new(
+                self.messages[index].clone(),
+            ))),
+        }
+    }
+
     fn send(
         &mut self,
         sender_id: i32,
@@ -246,6 +327,7 @@ impl State {
             body: input.body,
             ..Default::default()
         });
+        self.latest.send_replace(self.messages.len());
         Ok(Response::SendMessage(pb::SendMessageResponse {
             key,
             created_at,
@@ -263,14 +345,7 @@ impl State {
             input.limit.min(128) as usize
         };
         let end = self.messages.len().min(start + limit);
-        let events = self.messages[start..end]
-            .iter()
-            .enumerate()
-            .map(|(i, message)| pb::SyncEvent {
-                sync_seq: (start + i + 1) as i64,
-                update: Some(pb::sync_event::Update::Message(Box::new(message.clone()))),
-            })
-            .collect();
+        let events = (start..end).map(|index| self.event(index)).collect();
         Ok(Response::GetUpdates(pb::GetUpdatesResponse {
             events,
             through_seq: self.messages.len() as i64,

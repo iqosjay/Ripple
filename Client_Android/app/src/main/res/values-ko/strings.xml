@@ -14,7 +14,7 @@
   <string name="server_ip">서버 IPv4 주소</string>
   <string name="server_port">포트</string>
   <string name="server_ca_title">신뢰할 CA 인증서</string>
-  <string name="server_ca_hint">서버 관리자가 제공한 PEM 인증서 하나를 선택하고 테스트 전에 지문을 확인하세요. 개인 키는 선택하지 마세요.</string>
+  <string name="server_ca_hint">서버 창에 표시된 공개 인증서 ca.pem을 휴대전화로 복사한 후 여기에서 선택하고 지문을 확인하세요. 시스템에 설치할 필요는 없습니다. 개인 키는 전송하지 마세요.</string>
   <string name="server_ca_fingerprint">관리자와 SHA-256 지문을 확인하세요.\n%1$s</string>
   <string name="server_ca_choose">CA 인증서 선택</string>
   <string name="server_ca_remove">인증서 삭제</string>

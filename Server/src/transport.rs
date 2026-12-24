@@ -105,18 +105,26 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
 {
     let mut state = Connection::new(demo);
+    let (mut reader, mut writer) = tokio::io::split(stream);
     loop {
-        // A trickle of partial bytes must not extend the full-frame deadline.
-        let incoming = tokio::select! {
-            biased;
-            _ = stop.changed() => return Ok(()),
-            frame = timeout_at(deadline, read_frame(stream)) => frame.map_err(|_| io::ErrorKind::TimedOut)??,
+        // Pushes must neither cancel a partially consumed frame nor restart its deadline.
+        let incoming = timeout_at(deadline, read_frame(&mut reader));
+        tokio::pin!(incoming);
+        let frame = loop {
+            tokio::select! {
+                _ = stop.changed() => return Ok(()),
+                result = &mut incoming => break result.map_err(|_| io::ErrorKind::TimedOut)??,
+                event = state.next_event() => {
+                    timeout(WRITE_TIMEOUT, write_frame(&mut writer, &event?))
+                        .await.map_err(|_| io::ErrorKind::TimedOut)??;
+                }
+            }
         };
-        let Some(frame) = incoming else {
+        let Some(frame) = frame else {
             return Ok(());
         };
         let reply = state.dispatch(frame)?;
-        timeout(WRITE_TIMEOUT, write_frame(stream, &reply.frame))
+        timeout(WRITE_TIMEOUT, write_frame(&mut writer, &reply.frame))
             .await
             .map_err(|_| io::ErrorKind::TimedOut)??;
         if reply.close {

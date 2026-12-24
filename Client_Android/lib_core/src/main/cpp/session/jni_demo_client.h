@@ -1,0 +1,24 @@
+#pragma once
+
+#include <jni.h>
+
+#define FXN_DEMO_CLIENT(RETURN_TYPE, FXN_NAME, ...)             \
+  extern "C" JNIEXPORT RETURN_TYPE JNICALL                      \
+  Java_com_roy_android_ripple_core_DemoClient_##FXN_NAME        \
+  (JNIEnv* env, jclass, __VA_ARGS__)
+
+FXN_DEMO_CLIENT(jint, nativeOpen, jlongArray connection, jbyteArray ip, jint port, jbyteArray pem_ca, jbyteArray id_device);
+FXN_DEMO_CLIENT(jint, nativeRequestCode, jlong handle, jint id_user);
+FXN_DEMO_CLIENT(jint, nativeLogin, jlong handle, jbyteArray code);
+FXN_DEMO_CLIENT(jint, nativeResume, jlong handle, jbyteArray token_access);
+FXN_DEMO_CLIENT(jint, nativeRefresh, jlong handle, jbyteArray token_refresh, jbyteArray id_operation);
+FXN_DEMO_CLIENT(jint, nativeSend, jlong handle, jbyteArray id_message, jbyteArray text);
+FXN_DEMO_CLIENT(jint, nativePoll, jlong handle, jlong after);
+FXN_DEMO_CLIENT(jint, nativeAwaitUpdates, jlong handle, jlong after, jint timeout_ms);
+FXN_DEMO_CLIENT(void, nativeWake, jlong handle);
+FXN_DEMO_CLIENT(jint, nativeLogout, jlong handle);
+FXN_DEMO_CLIENT(jint, nativeUserId, jlong handle);
+FXN_DEMO_CLIENT(jbyteArray, nativeToken, jlong handle, jboolean refresh);
+FXN_DEMO_CLIENT(jobjectArray, nativeMessages, jlong handle);
+FXN_DEMO_CLIENT(jboolean, nativeHasMore, jlong handle);
+FXN_DEMO_CLIENT(void, nativeClose, jlong handle);

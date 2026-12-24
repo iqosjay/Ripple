@@ -37,6 +37,21 @@ impl Connection {
         }
     }
 
+    pub(crate) async fn next_event(&mut self) -> io::Result<pb::Frame> {
+        let Some(demo) = &mut self.demo else {
+            return std::future::pending().await;
+        };
+        let sync = demo.next_event().await?;
+        Ok(pb::Frame {
+            version: VERSION,
+            r#type: PacketType::Event as i32,
+            packet: Some(Packet::Event(pb::Event {
+                payload: Some(pb::event::Payload::Sync(sync)),
+            })),
+            ..Default::default()
+        })
+    }
+
     pub(crate) fn dispatch(&mut self, input: pb::Frame) -> io::Result<Reply> {
         let request_id = input.request_id;
         let fresh = request_id != 0 && self.seen.insert(request_id);
@@ -103,7 +118,9 @@ impl Connection {
             (false, Some(Request::Hello(hello))) => {
                 validate_hello(&hello)?;
                 if let (Some(demo), Some(device)) = (&mut self.demo, hello.device) {
-                    demo.platform = device.platform;
+                    demo.device = device;
+                    // Older demo clients expect only a matching reply on each read.
+                    demo.push_enabled = hello.client_version == "0.1.1";
                 }
                 self.negotiated = true;
                 Ok(Response::Hello(pb::HelloResponse {

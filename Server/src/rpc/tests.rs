@@ -143,3 +143,14 @@ fn hello_is_required_once_and_grants_no_business_access() {
     let repeated = request(5, pb::Method::Hello as i32, Some(Request::Hello(hello())));
     expect_error(state.dispatch(repeated).unwrap(), ErrorCode::Protocol, true);
 }
+
+#[test]
+fn demo_push_requires_an_explicitly_supported_client_version() {
+    for version in ["0.1.0", "0.1.1", "0.1.10", "unknown"] {
+        let mut connection = Connection::new(Some(demo::Server::default()));
+        let mut request = hello();
+        request.client_version = version.into();
+        assert!(!negotiate(&mut connection, request).close);
+        assert_eq!(connection.demo.unwrap().push_enabled, version == "0.1.1");
+    }
+}

@@ -1,0 +1,95 @@
+package com.roy.android.ripple.modules.chat
+
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.view.isVisible
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import com.roy.android.ripple.R
+import com.roy.android.ripple.base.BaseActivity
+import com.roy.android.ripple.modules.about.LicensesActivity
+import com.roy.android.ripple.modules.settings.SettingsActivity
+import com.roy.android.ripple.modules.theme.ThemeActivity
+import com.roy.android.ripple.modules.theme.palette
+import com.roy.android.ripple.widgets.MenuDrawable
+
+internal class DialogListActivity(presenter: ChatPresenter, private val openDrawer: () -> Unit) :
+  BaseActivity<ChatPresenter>(ROUTE, presenter, R.string.chat_dialogs), ChatPresenter.View {
+  companion object {
+    const val ROUTE = "dialogs"
+  }
+
+  private lateinit var empty: TextView
+  private var latest: ChatState? = null
+  private lateinit var notice: ChatNotice
+  private val dialogs = DialogListAdapter { presentActivity(ChatActivity(presenter)) }
+
+  fun openSettings() = presentActivity(SettingsActivity())
+  fun openLicenses() = presentActivity(LicensesActivity())
+  fun openTheme() = presentActivity(ThemeActivity())
+
+  override fun configureActionbar() {
+    actionbar.let { bar ->
+      bar.navigation(MenuDrawable.Icon.MENU, context.getString(R.string.bar_open_drawer), openDrawer)
+      bar.searchBackDescription = context.getString(R.string.back)
+      bar.enableSearch(
+        R.id.bar_action,
+        context.getString(R.string.bar_search),
+        context.getString(R.string.bar_search_hint),
+        context.getString(R.string.bar_search_clear),
+        context.getString(R.string.bar_search_close)
+      )
+      bar.onSearchChanged = { latest?.let(::filter) }
+    }
+  }
+
+  override fun createBody(): View {
+    notice = ChatNotice(context, presenter::retry)
+    empty = TextView(context).apply {
+      this.isVisible = false
+      this.gravity = Gravity.CENTER
+      this.setPadding(0, context.chatDp(32), 0, 0)
+      this.setText(R.string.bar_search_empty)
+      this.setTextColor(context.palette().muted)
+    }
+    val list = RecyclerView(context).apply {
+      this.layoutManager = LinearLayoutManager(context)
+      this.adapter = dialogs
+      this.itemAnimator = null
+    }
+    actionbar.rowAvatar = { (list.findViewHolderForAdapterPosition(0) as? DialogListAdapter.Holder)?.avatar }
+    return LinearLayout(context).apply {
+      this.orientation = LinearLayout.VERTICAL
+      this.addView(notice.root, MATCH_PARENT, WRAP_CONTENT)
+      this.addView(empty, MATCH_PARENT, WRAP_CONTENT)
+      this.addView(list, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+    }
+  }
+
+  override fun onStart() = presenter.attach(this)
+  override fun onStop() = presenter.detach(this)
+
+  override fun render(state: ChatState) {
+    latest = state
+    actionbar.subtitle = context.getString(R.string.chat_account, context.getString(demoName(state.userId)))
+    notice.render(state)
+    filter(state)
+  }
+
+  private fun filter(state: ChatState) {
+    val query = actionbar.searchText.trim()
+    val peer = demoPeer(state.userId)
+    val match = context.getString(demoName(peer)).contains(query, ignoreCase = true) || peer.toString().contains(query)
+    empty.isVisible = !match
+    val items = if (match) {
+      listOf(DialogSummary(state.userId, state.messages.lastOrNull(), presenter.draft))
+    } else {
+      emptyList()
+    }
+    dialogs.submitList(items)
+  }
+}

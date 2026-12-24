@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="chat_dialogs">チャット</string>
+  <string name="chat_account">%1$s としてログイン中</string>
+  <string name="chat_logout">ログアウト</string>
+  <string name="chat_logout_confirmation">この端末で現在のアカウントからログアウトしますか？</string>
+  <string name="chat_retry">再試行</string>
+  <string name="chat_connecting">接続中…</string>
+  <string name="chat_no_messages">タップしてチャットを開始</string>
+  <string name="chat_outgoing">自分：%1$s</string>
+  <string name="chat_draft">下書き：%1$s</string>
+  <string name="chat_empty">%1$s にあいさつしてみましょう</string>
+  <string name="chat_hint">メッセージ</string>
+  <string name="chat_send">メッセージを送信</string>
+  <string name="chat_latest">最新のメッセージへ</string>
+  <string name="chat_sender">%1$s：%2$s</string>
+</resources>

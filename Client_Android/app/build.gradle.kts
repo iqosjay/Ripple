@@ -41,6 +41,7 @@ dependencies {
   implementation("androidx.activity:activity-ktx:1.13.0")
   implementation("androidx.appcompat:appcompat:1.8.0")
   implementation("androidx.core:core-ktx:1.19.1")
+  implementation("androidx.drawerlayout:drawerlayout:1.2.0")
   implementation("com.google.android.material:material:1.14.0")
   implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 }

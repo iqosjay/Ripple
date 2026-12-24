@@ -568,6 +568,7 @@ dependencies = [
  "clap",
  "getrandom 0.4.4",
  "ripple-wire",
+ "subtle",
  "tokio",
  "tokio-rustls",
  "uuid",

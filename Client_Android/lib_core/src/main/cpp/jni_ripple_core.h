@@ -7,4 +7,4 @@
   Java_com_roy_android_ripple_core_RippleCore_##FXN_NAME          \
   (JNIEnv* env, jclass, __VA_ARGS__)
 
-FXN_RIPPLE_CORE(jint, probe, jstring ip, jint port, jbyteArray ca_pem, jbyteArray device_id);
+FXN_RIPPLE_CORE(jint, probe, jstring ip, jint port, jbyteArray pem_ca, jbyteArray id_device);

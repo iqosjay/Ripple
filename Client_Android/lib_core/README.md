@@ -13,9 +13,40 @@
 | 4 | TLS 配置、握手或证书校验失败 |
 | 5 | 帧长度、解码、版本、方法、请求号、响应内容或心跳不符合协议 |
 
+## JNI 桥接
+
+每个 Java 类对应一对同名的 `jni_xxx.h` 和 `jni_xxx.cpp`，头文件声明导出函数，实现在同目录下。
+
+| Java 类 | 头文件 | 实现 |
+| --- | --- | --- |
+| RippleCore | [jni_ripple_core.h](src/main/cpp/jni_ripple_core.h) | [jni_ripple_core.cpp](src/main/cpp/jni_ripple_core.cpp) |
+| DemoClient | [jni_demo_client.h](src/main/cpp/session/jni_demo_client.h) | [jni_demo_client.cpp](src/main/cpp/session/jni_demo_client.cpp) |
+| SessionController | [jni_session_controller.h](src/main/cpp/session/jni_session_controller.h) | [jni_session_controller.cpp](src/main/cpp/session/jni_session_controller.cpp) |
+
+## 原生传输分层
+
+连接检查和演示会话共用以下传输实现，每条连接由一个工作线程串行操作。
+
+| 层 | 职责 |
+| --- | --- |
+| [event_looper](src/main/cpp/transport/event_looper.cpp) | 在 epoll ET 上等待就绪事件，使用单调时钟计算剩余时间。独立的非阻塞 eventfd 保留等待前到达的唤醒信号。 |
+| [channel](src/main/cpp/transport/channel.cpp) | 持有非阻塞 TCP 套接字，启用 TCP_NODELAY，订阅读写和对端关闭事件，通过 SO_ERROR 确认异步连接结果。 |
+| [connection](src/main/cpp/transport/connection.cpp) | 用同一 IPv4 地址建立 TCP 连接并验证证书。负责 TLS 握手、短读短写和关闭，按 TLS 对象、套接字、事件循环的顺序释放资源。 |
+| [rpc_session](src/main/cpp/transport/rpc_session.cpp) | 处理长度前缀、帧解码、Hello、Ping 和请求响应匹配。将等待响应期间到达的消息推送暂存到有界队列。 |
+
+只有 `DemoClient.wake()` 可以从其他线程直接唤醒空闲等待。唤醒不会中断正在进行的 RPC。已读取的半个帧头或正文保留在同一连接的 `rpc_session` 中，下次接收从原偏移继续。关闭连接时先唤醒并等待工作线程退出，再释放原生对象。
+
+## 演示会话
+
+[DemoClient](src/main/java/com/roy/android/ripple/core/DemoClient.java) 的验证码申请和提交使用同一条 TLS 连接。Hello 使用客户端版本 `0.1.1`，登录或恢复成功后，演示服务向收发双方推送 `SyncEvent.message`。演示会话只有一对一文字事件，消息 ID 与同步序号相同，此约束仅用于 [demo_client](src/main/cpp/session/demo_client.cpp)。Java 和 C++ 之间用 UTF-8 字节数组传输文本。
+
+首次同步和重新连接后使用 `poll(after)` 分页拉取历史。追平后调用 `awaitUpdates(after, timeoutMs)` 等待推送，按已处理的连续同步序号去重。序号跳跃、队列溢出或空闲超时时使用 `GetUpdates` 补齐。应用将空闲等待设为 20 秒。主动唤醒返回空页，不推进同步进度。
+
+[SessionController](src/main/java/com/roy/android/ripple/core/SessionController.java) 的生命周期独立于网络连接。由 [ChatPresenter](../app/src/main/java/com/roy/android/ripple/modules/chat/ChatPresenter.kt) 控制恢复、刷新和重试。设备端与服务端的凭证处理见 [安全说明](../../Docs/Security.md)。
+
 ## 外部构建输入
 
-模块使用 SDK 37、最低 API 24、Java 11、NDK 28.2.13676358、CMake 3.22.1、C++17 与静态 libc++。默认 ABI 是 `arm64-v8a`，模拟器可指定 Gradle 属性 `rippleAbi=x86_64`。环境变量 `RIPPLE_NATIVE_DEPS` 指向本机依赖目录的绝对路径，也可在用户级 Gradle 属性文件中指定优先级更高的 `rippleNativeDeps`。该目录需要以下内容。
+模块使用 SDK 37、最低 API 24、Java 11、NDK 28.2.13676358、CMake 3.22.1、C++17 与静态 libc++。默认 ABI 是 `arm64-v8a`，模拟器可指定 Gradle 属性 `rippleAbi=x86_64`。Gradle 按优先级依次读取属性 `rippleNativeDeps`、环境变量 `RIPPLE_NATIVE_DEPS`、仓库根目录下的 `.local/native-deps/`。前两项需使用绝对路径。该目录需要以下内容。
 
 ```text
 bin/protoc.exe                         Windows 宿主，其他系统放 bin/protoc
@@ -26,7 +57,11 @@ openssl-3.5.10/<ABI>/lib/libssl.a
 openssl-3.5.10/<ABI>/lib/libcrypto.a
 ```
 
-宿主 protoc 与 Android 目标的 [Protobuf C++ 运行库必须来自相同版本](https://protobuf.dev/support/cross-version-runtime-guarantee/)。CMake 在构建目录为每个 ABI 单独生成 [共享协议](../../Protocol/ripple/v1/) 的 C++ 文件，并静态链接 Protobuf、utf8_range、Abseil、OpenSSL 和 libc++。唯一打包的自研原生库是 `libripple.so`。配置过程不自动下载第三方源码或工具。
+宿主 protoc 与 Android 目标的 [Protobuf C++ 运行库必须来自相同版本](https://protobuf.dev/support/cross-version-runtime-guarantee/)。各 ABI 静态链接 Protobuf、utf8_range、Abseil、OpenSSL 和 libc++。唯一打包的自研原生库是 `libripple.so`。配置过程不自动下载第三方源码或工具。
+
+[共享协议](../../Protocol/ripple/v1/) 的 `*.pb.cc` 和 `*.pb.h` 统一放在 `src/main/cpp/pb/`，由各构建配置和 ABI 共用。CMake 将它们归入 `pb` 分组，C++ 使用 `#include "pb/frame.pb.h"`。生成文件由原生构建自动创建，不随 Git 提交。
+
+宿主 protoc 以 `Protocol/` 为导入根目录，按构建类型和 ABI 在 `build/protobuf/` 下暂存输出。[整理脚本](cmake/collect_pb.cmake) 加锁写入共享目录，只改写 C++ 头文件引用，保留 `ripple/v1/*.proto` 描述符名称。内容未变时保留文件时间戳。
 
 ### 官方发布包 SHA-256
 
@@ -106,14 +141,13 @@ llvm-readelf -h libcrypto.a libssl.a | grep 'Machine:' | sort | uniq -c
 
 最后一行应只出现 AArch64。本机 `libcrypto.a` 有 1,036 个对象，`libssl.a` 有 94 个对象。若缺少 `Pod/Usage.pm`，检查 `PERL5LIB` 末尾的 MSYS2 纯 Perl 模块路径。若已生成 `configdata.pm` 但尚未生成 Makefile，修正路径后可执行 `perl configdata.pm`，再从 make 继续。
 
-### 3. 在启动 Gradle 的 PowerShell 中指定目录
+### 3. 从仓库根目录核对宿主工具
 
 ```powershell
-$env:RIPPLE_NATIVE_DEPS = (Resolve-Path -LiteralPath .local/native-deps).Path
-& "$env:RIPPLE_NATIVE_DEPS/bin/protoc.exe" --version
+& ./.local/native-deps/bin/protoc.exe --version
 ```
 
-预期输出 `libprotoc 37.1`。Android Studio 单独启动时，在用户级 `~/.gradle/gradle.properties` 设置 `rippleNativeDeps`，使用本机绝对路径和正斜杠。换机后不要复用旧项目的 `.cxx` 构建缓存。
+预期输出 `libprotoc 37.1`。默认目录无需额外设置，可直接用 Android Studio 打开 `Client_Android`。如需使用其他目录，可在用户级 `~/.gradle/gradle.properties` 设置 `rippleNativeDeps`，使用本机绝对路径和正斜杠。换机后不要复用旧项目的 `.cxx` 构建缓存。
 
 ## 联调验收
 

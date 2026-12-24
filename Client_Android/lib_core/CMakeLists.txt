@@ -36,36 +36,49 @@ set(protobuf_LOCAL_DEPENDENCIES_ONLY ON CACHE BOOL "" FORCE)
 set(protobuf_WITH_ZLIB OFF CACHE BOOL "" FORCE)
 add_subdirectory("${protobuf_dir}" protobuf EXCLUDE_FROM_ALL)
 
-# Host protoc runs only at build time. Every ABI has its own generated output tree.
+# All variants use the same C++ sources. Keep protoc's intermediate files separate.
 get_filename_component(protocol_dir "${CMAKE_CURRENT_SOURCE_DIR}/../../Protocol" ABSOLUTE)
-set(generated_dir "${CMAKE_CURRENT_BINARY_DIR}/generated")
+set(cpp_dir "${CMAKE_CURRENT_SOURCE_DIR}/src/main/cpp")
+set(pb_dir "${cpp_dir}/pb")
+set(staging_dir "${CMAKE_CURRENT_SOURCE_DIR}/build/protobuf/${CMAKE_BUILD_TYPE}/${ANDROID_ABI}")
+set(collect_pb "${CMAKE_CURRENT_SOURCE_DIR}/cmake/collect_pb.cmake")
 file(GLOB schemas CONFIGURE_DEPENDS "${protocol_dir}/ripple/v1/*.proto")
-set(generated)
+set(pb_files)
+set(pb_names)
 foreach(schema IN LISTS schemas)
-  get_filename_component(name "${schema}" NAME_WE)
-  list(APPEND generated "${generated_dir}/ripple/v1/${name}.pb.cc" "${generated_dir}/ripple/v1/${name}.pb.h")
+  get_filename_component(name "${schema}" NAME_WLE)
+  list(APPEND pb_names "${name}")
+  list(APPEND pb_files "${pb_dir}/${name}.pb.cc" "${pb_dir}/${name}.pb.h")
 endforeach()
 add_custom_command(
-  OUTPUT ${generated}
-  COMMAND "${CMAKE_COMMAND}" -E make_directory "${generated_dir}"
-  COMMAND "${protoc}" "--proto_path=${protocol_dir}" "--cpp_out=${generated_dir}" ${schemas}
-  DEPENDS "${protoc}" ${schemas}
+  OUTPUT ${pb_files}
+  COMMAND "${CMAKE_COMMAND}" -E make_directory "${staging_dir}"
+  COMMAND "${protoc}" "--proto_path=${protocol_dir}" "--cpp_out=${staging_dir}" ${schemas}
+  COMMAND "${CMAKE_COMMAND}" "-Dstaging_dir=${staging_dir}" "-Dpb_dir=${pb_dir}" "-Dpb_names=${pb_names}" -P "${collect_pb}"
+  DEPENDS "${protoc}" "${collect_pb}" ${schemas}
   VERBATIM
 )
+source_group("pb" FILES ${pb_files})
 
 add_library(ripple SHARED
-  src/main/cpp/ripple_core.cpp
+  src/main/cpp/jni_ripple_core.cpp
+  src/main/cpp/session/demo_client.cpp
+  src/main/cpp/session/jni_demo_client.cpp
+  src/main/cpp/session/jni_session_controller.cpp
   src/main/cpp/session/session_controller.cpp
+  src/main/cpp/transport/channel.cpp
+  src/main/cpp/transport/connection.cpp
+  src/main/cpp/transport/event_looper.cpp
   src/main/cpp/transport/probe.cpp
-  src/main/cpp/transport/tls_stream.cpp
-  ${generated}
+  src/main/cpp/transport/rpc_session.cpp
+  ${pb_files}
 )
 # OpenSSL can be provisioned independently while the Protobuf runtime is being built.
 add_custom_target(ripple_openssl_inputs DEPENDS
   "${ssl_dir}/include/openssl/ssl.h" "${ssl_dir}/lib/libssl.a" "${ssl_dir}/lib/libcrypto.a"
 )
 add_dependencies(ripple ripple_openssl_inputs)
-target_include_directories(ripple PRIVATE "${generated_dir}" "${ssl_dir}/include")
+target_include_directories(ripple PRIVATE "${cpp_dir}" "${ssl_dir}/include")
 target_link_libraries(ripple PRIVATE protobuf::libprotobuf "${ssl_dir}/lib/libssl.a" "${ssl_dir}/lib/libcrypto.a" dl)
 set_target_properties(ripple PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 target_link_options(ripple PRIVATE "-Wl,--exclude-libs,ALL")

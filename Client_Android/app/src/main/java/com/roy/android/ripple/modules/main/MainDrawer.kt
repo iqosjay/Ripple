@@ -1,0 +1,164 @@
+package com.roy.android.ripple.modules.main
+
+import android.content.Context
+import android.content.DialogInterface
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.widget.FrameLayout
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.doOnDetach
+import androidx.core.view.doOnLayout
+import androidx.drawerlayout.widget.DrawerLayout
+import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import com.roy.android.ripple.R
+import com.roy.android.ripple.modules.theme.palette
+import com.roy.android.ripple.modules.theme.toggleMode
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+
+internal class MainDrawer(
+  private val host: AppCompatActivity,
+  content: View,
+  private val settings: () -> Unit,
+  private val licenses: () -> Unit,
+  private val logout: () -> Unit,
+  private val theme: () -> Unit
+) {
+  private val context = content.context
+  private val colors = context.palette()
+  private val dialogs = DrawerDialogs(context)
+  private var confirmation: Job? = null
+  private var account = 0
+  private val menu = menuView(context)
+  private val panel = FrameLayout(context).apply {
+    this.setBackgroundColor(colors.surface)
+    this.addView(menu, MATCH_PARENT, MATCH_PARENT)
+  }
+
+  val root = DrawerLayout(context).apply {
+    this.id = R.id.drawer_root
+    this.drawerElevation = host.drawerDp(16).toFloat()
+    this.setDrawerTitle(Gravity.START, host.getString(R.string.app_name))
+    this.addView(content, DrawerLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+    this.addView(panel, DrawerLayout.LayoutParams(panelWidth(host.resources.displayMetrics.widthPixels), MATCH_PARENT, Gravity.START))
+    this.setDrawerLockMode(DrawerLayout.LOCK_MODE_LOCKED_CLOSED, panel)
+    this.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
+      val targetWidth = panelWidth(right - left)
+      panel.let {
+        if (it.layoutParams.width != targetWidth) {
+          it.layoutParams = it.layoutParams.apply { this.width = targetWidth }
+        }
+      }
+    }
+    ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
+      val edges = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+      panel.setPadding(edges.left, edges.top, edges.right, edges.bottom)
+      insets
+    }
+    // DrawerLayout restores its own locks across recreation. The active page decides access.
+    this.doOnLayout { updateLock() }
+    this.doOnDetach {
+      dismissDialogs()
+    }
+  }
+
+  private fun panelWidth(available: Int) = (available - host.drawerDp(64)).coerceIn(1, host.drawerDp(320))
+
+  private fun menuView(context: Context) = RecyclerView(context).apply {
+    this.layoutManager = LinearLayoutManager(context)
+    this.itemAnimator = null
+    this.setPadding(0, 0, 0, context.drawerDp(8))
+    this.setBackgroundColor(colors.surface)
+  }
+
+  fun bind(userId: Int) {
+    if (account == userId) {
+      return
+    }
+    dismissDialogs()
+    account = userId
+    menu.adapter = if (0 == userId) { null } else { MainDrawerAdapter(userId, colors, ::select) }
+    updateLock()
+  }
+
+  private fun updateLock() {
+    val locked = 0 == account
+    root.let {
+      if (locked) {
+        it.closeDrawer(panel, false)
+      }
+      it.setDrawerLockMode(if (locked) { DrawerLayout.LOCK_MODE_LOCKED_CLOSED } else { DrawerLayout.LOCK_MODE_UNLOCKED }, panel)
+    }
+  }
+
+  fun open() {
+    if (0 != account) {
+      root.openDrawer(panel)
+    }
+  }
+
+  fun isVisible() = root.isDrawerVisible(panel)
+
+  fun openImmediately() {
+    if (0 != account) {
+      root.openDrawer(panel, false)
+    }
+  }
+
+  fun closeIfOpen(): Boolean {
+    if (!root.isDrawerVisible(panel)) {
+      return false
+    }
+    root.closeDrawer(panel)
+    return true
+  }
+
+  private fun dismissDialogs() {
+    confirmation?.cancel()
+    confirmation = null
+    dialogs.dismiss()
+  }
+
+  private fun confirmLogout() {
+    if (null != confirmation || host.isFinishing || host.isDestroyed || !root.isAttachedToWindow) {
+      return
+    }
+    val userId = account
+    confirmation = host.lifecycleScope.launch {
+      val button = dialogs.confirmLogout()
+      confirmation = null
+      if (DialogInterface.BUTTON_POSITIVE == button && userId == account && root.isAttachedToWindow && !host.isFinishing && !host.isDestroyed) {
+        root.closeDrawer(panel, false)
+        logout()
+      }
+    }
+  }
+
+  private fun select(item: DrawerEntry, source: View) {
+    if (0 == account || !root.isDrawerOpen(panel)) {
+      return
+    }
+    when (item) {
+      DrawerEntry.HEADER   -> context.toggleMode(source)
+      DrawerEntry.THEME    -> {
+        root.closeDrawer(panel, false)
+        theme()
+      }
+      DrawerEntry.SETTINGS -> {
+        root.closeDrawer(panel, false)
+        settings()
+      }
+      DrawerEntry.ABOUT    -> dialogs.about()
+      DrawerEntry.LICENSES -> {
+        root.closeDrawer(panel, false)
+        licenses()
+      }
+      DrawerEntry.LOGOUT   -> confirmLogout()
+    }
+  }
+}

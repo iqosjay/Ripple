@@ -1,13 +1,21 @@
 # 涟音 Ripple · 开发交接
 
-**更新于 2026-12-23 · Windows 双账号演示与 Android 连接检查。** Windows 上已构建 Rust 服务端、CLI 和签名的 Android ARM64 Release APK。按 [启动说明](Connection.md) 可体验 Alice 与 Bob 的双向文字聊天。演示数据只保存在服务进程内，重启即清空。Android 目前只提供连接检查、语言设置和帮助，尚未上真机。
+**更新于 2026-12-24 · JNI 桥接命名和 Protobuf 源码目录。** 手机仍为上一版 Android Debug，尚未包含本轮原生代码调整、界面风格整理、侧栏变更及 05 号桌面图标。
 
-| 本次构建机上的文件 | 用法 |
+- [lib_core](../Client_Android/lib_core/README.md) 的三组桥接文件已按 `jni_ripple_core`、`jni_demo_client` 和 `jni_session_controller` 成对命名。Java 接口保持不变。所有构建配置和 ABI 共用 `Client_Android/lib_core/src/main/cpp/pb/` 下的 13 对 Protobuf 源文件和头文件，生成文件由 CMake 管理，Git 忽略。
+
+- 仅点击侧栏「退出登录」需要原生弹窗确认。取消、返回和点按弹窗外均保留会话，主页返回键行为未变。侧栏「开源许可」改为独立 [LicensesActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/about/LicensesActivity.kt)，复用全局 Actionbar 和设置列表，保留原有八个许可链接。
+- Windows 服务端、CLI 及解压包均已更新。[双账号演示](Connection.md) 使用进程内存，重启服务会清空聊天和会话。手机已保存源码目录的公开 CA。解压目录独立生成 CA，切换服务时需核对并重新导入。
+
+- 消息由已鉴权的长连接推送，缺失时补拉。演示服务端通过 Hello 中的客户端版本 `0.1.1` 识别支持推送的客户端，沿用 v1 协议。Android 原生传输拆为 [事件循环、通道、TLS 连接及 RPC](../Client_Android/lib_core/src/main/cpp/transport/)，原生依赖默认读取 `.local/native-deps/`。
+- Android 使用一个全局 Actionbar、三横菜单、DrawerLayout 和独立 [ThemeActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/theme/)。白色为默认主色。已确认保留会话头像进入和返回聊天页的双向共享动画。日夜切换留在同一个窗口，夜晚铺开、白天收拢，侧栏和主题页均采用 Reader 的 DayNightDrawable，详见 [Android 界面](Android.md)。
+- 已选定 `dist/Ripple-logo-options.png` 的 05 号方案。Android 启动图标采用紫色渐变、白色气泡和浅紫声波，提供普通、自适应和单色版本。应用内白色主题保持不变。
+
+| 本机构建文件 | 用法 |
 | --- | --- |
 | `dist/Ripple-0.1.0-Windows-x64.zip` | 解压到可写目录，先运行 `launch_server.cmd`，再运行两次 `launch_client.cmd`。本机已有解压版 `dist/Windows/` |
-| `dist/Ripple-0.1.0-arm64-v8a-release.apk` | Android 7.0 及以上 ARM64 设备的连接检查版本 |
 | `dist/Ripple-0.1.0-Android-deps-Windows-x64.zip` | 换机可选。解压到项目根目录的 `.local/`，得到 `.local/native-deps/`，随后按 [Android 构建步骤](Android.md) 配置环境 |
-| `dist/SHA256SUMS.txt` | 上述三个文件的 SHA-256 摘要 |
+| `dist/SHA256SUMS.txt` | 两个压缩包的 SHA-256 摘要 |
 
 ## 新会话从这里开始
 
@@ -35,9 +43,9 @@
 
 | 方向 | 已经写入 | 仍需实现 |
 | --- | --- | --- |
-| 协议 | [13 份契约](../Protocol/ripple/v1/)，[Frame 与 41 对 RPC](../Protocol/ripple/v1/frame.proto)，[静态检查](../Protocol/tests/check_protocol.py)，[Rust 共享帧和 TLS](../Protocol/rust/src/lib.rs)，Rust 与 C++ 绑定均已生成 | Android 和 Rust 跨端联调 |
+| 协议 | [13 份契约](../Protocol/ripple/v1/)，[Frame 与 41 对 RPC](../Protocol/ripple/v1/frame.proto)，[静态检查](../Protocol/tests/check_protocol.py)，[Rust 共享帧和 TLS](../Protocol/rust/src/lib.rs)，Android 与 Rust 已通过 Hello 和 Ping 联调 | 正式业务 RPC 联调 |
 | 服务端 | [Tokio 服务入口](../Server/src/main.rs)、[Hello 与 Ping](../Server/src/rpc.rs)、[双账号演示](../Server/src/demo.rs)、[PostgreSQL 初始迁移](../Server/migrations/0001_ripple.sql)、[消息用例](../Server/tests/message_lifecycle.sql) | 邮件登录、正式会话、持久化、推送和文件服务。数据库尚未执行迁移 |
-| Android | `app`、`lib_ktv`、`lib_common`、`lib_core` 四个模块，[连接页面](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/connection/ConnectionActivity.kt)、[C++ 探测](../Client_Android/lib_core/src/main/cpp/transport/probe.cpp)、[静默登录控制器](../Client_Android/lib_core/src/main/cpp/session/session_controller.cpp)、语言设置与帮助中心 | 真机联调、登录、凭证存储、会话主界面、消息与媒体 |
+| Android | `app`、`lib_ktv`、`lib_common`、`lib_core` 四个模块，[服务器设置](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/connection/ConnectionActivity.kt)、[C++ 探测](../Client_Android/lib_core/src/main/cpp/transport/probe.cpp)、[静默登录控制器](../Client_Android/lib_core/src/main/cpp/session/session_controller.cpp)、[演示私聊](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/)、语言设置与帮助中心 | 正式邮箱登录、本地消息持久化与媒体 |
 | Windows CLI | [Rust 命令行入口](../Client_Windows/src/main.rs)、[probe](../Client_Windows/src/probe.rs)、[demo](../Client_Windows/src/demo.rs) 支持登录、收发文本和退出 | 正式账号、静默恢复、持久化和同步 |
 
 ### 开发时查哪里
@@ -50,19 +58,37 @@
 
 ## 建议的下一个可验收步骤
 
-先看 [局域网联调步骤](Connection.md)。运行 `launch_server.cmd`，将它打印的公开 CA 证书单独传给同一局域网内的 Android 真机。首屏输入服务端 IP 和端口（默认 7443），核对指纹，分别用正确和错误的 CA 验证 TLS、Hello、Ping。该流程不发验证码。演示模式以外的业务 RPC 仍返回 UNSUPPORTED_METHOD，不能据此清理会话。
+下次用户要求编译时，验证 Android 完整构建和增量构建，确认 Android Studio 中的 `pb` 分组和手机桌面 05 号图标。真机复测侧栏退出确认及各取消路径、开源许可列表与返回、主题切换、JNI 收发与重连。
 
-开发可直接继续接入邮箱验证码与静默登录。首个账号场景是在局域网中登录一次，关闭应用、断网再启动仍直接显示会话列表，恢复网络后自动补齐数据。收到明确拒绝并静默续期失败才回登录页。
+按 [局域网联调步骤](Connection.md) 可复测连接，探测流程不发验证码。演示模式以外的业务 RPC 仍返回 UNSUPPORTED_METHOD，不能据此清理会话。
 
-确定账号闭环后，再做两账号私聊、离线三天恢复、逐条跳读和本账号删除，最后接入群组、附件、通话及 CLI。上述顺序是开发建议，不改变用户之后指定的优先级。
+复测时只使用明确指定的 USB 手机，禁止对公司电子秤安装或操作。演示会话仅在服务进程存活期间有效，重启服务后需要重新登录。
+
+后续接入正式邮箱登录、PostgreSQL 持久化、Android 本地缓存、离线三天恢复、逐条跳读和本账号删除，再接入群组、附件、通话及正式 CLI 账号。上述顺序是开发建议，不改变用户之后指定的优先级。
 
 ## 检查记录
+
+本轮未运行编译和设备测试。静态解析了 45 份 Kotlin 源码、6 份 Gradle Kotlin 脚本、3 份 Java 源码、23 份自研 C++ 头文件与实现及 59 份 XML。已比对 25 个 JNI 方法的参数和返回类型、五种语言的确认提示、八项许可名称与目标地址、虚拟页面注册和本地文档链接。Rust 格式和协议静态检查通过。
+
+将 ARM64 Debug 缓存中的 26 个生成文件迁入 `src/main/cpp/pb/`，逐文件核对 SHA-256，`.cxx` 内已无协议生成源码。以现有文件还原 protoc 输出目录，使用 `cmake -P` 验证[整理脚本](../Client_Android/lib_core/cmake/collect_pb.cmake)首次写入和重复运行。44 处头文件引用均指向 `pb/`，重复运行保留文件摘要与时间戳。未调用 protoc 或编译器。图标已检查 XML、矢量轮廓、选稿色块和自适应安全区域。
+
+PJX110 真机通过实际界面完成错误验证码拒绝、登录、进入聊天、与 Windows CLI 双向收发、头像进入与返回、侧栏打开。拆分 C++ 后 `:app:assembleDebug` 成功，覆盖安装保留数据。冷启动直接进入会话列表。APK 内的原生库经手机独立测试，覆盖推送、去重、重连、刷新重试和退出。10 秒等待在预设 125 ms 发出信号后于约 130 ms 返回。
+
+侧栏连续三次日夜切换保持展开，抽查末帧未见闪屏。已实测主题预设切换、自定义主题保存和删除，并恢复白色主题。移植动态日夜图标后，实测侧栏、主题页各一次铺开与收拢，并复测进出聊天页时均只有一个顶部栏。另在手机上用已安装 APK 的绘制类对两个起点和两个方向各采样 69 帧，深色面积按预期单调变化，两份图标进度一致。
+
+Rust Release 测试 23 项通过，格式、Clippy、根目录和解压包 CLI 双账号脚本通过。Windows 本机回环从发送端 CLI 标准输入到接收端输出，前后各 12 条，中位数从 716 ms 降至 0.59 ms，不代表手机网络延迟。200 条并发消息收发和重连无丢失或重复。另测旧 CLI 接入、半帧接收、设备绑定、令牌轮换和退出拒绝恢复。
+
+12 月 24 日本机使用 Rust 1.95.0 MSVC、protoc 35.1 构建 Windows x64 Release。根目录及解压包均通过 `tools/check_demo.py`。另在默认端口、不指定参数的独立控制台中验证两个脚本、账号选择、双向收发及退出。测试服务已关闭。Android 的 8 个依赖压缩包已核对摘要，OpenSSL 静态库的 1,130 个对象均为 AArch64，CMake 配置和 Protobuf 目标构建通过。
+
+真机已检查顶部栏、设置、语言、帮助及返回。用系统文件选择器导入公开 CA 并核对指纹。手机经 Wi-Fi 连接本机 Rust 服务成功，换用 IP 匹配但由另一 CA 签发的服务端证书时提示 TLS 验证失败，恢复原证书后重试成功。未使用 USB 端口转发。本轮未重建 Android Release，未逐一验证所有语言。
+
+### 12 月 23 日原构建机记录
 
 - 在工程根目录用 `py -3 -B Protocol/tests/check_protocol.py` 做静态检查，当前 126 个消息类型、13 个枚举和 41 对 RPC 通过。其他系统可用 `python3 -B`。该检查无需安装 Protobuf 工具链。
 - 已核对工程文本的 UTF-8 无 BOM 编码、英文注释、本地文档链接、Android 包名及五种语言各 53 个资源键。帮助模型引用与 8 组问答一致。
 - PostgreSQL 脚本仅做语法检查。独立解析器无法直接解析 `read_sync` 返回的自定义 schema 类型，检查该函数体时仅在内存中替换了返回类型的 schema。实际数据库行为仍须在独立测试库验证。
 - Windows x64 上 `cargo build --release --locked`、格式、Clippy（警告视为错误）和 Release 测试均通过，15 项测试覆盖共享帧、CLI、服务端和演示逻辑。[本机联调脚本](../tools/check_demo.py) 在源码目录和解压包中均通过，覆盖 TLS、验证码输错重试、双账号登录、中文及表情收发和退出。另测 `probe` 正常往返及错误 CA 被拒。
-- JBR 21 下 `:app:assembleRelease` 成功。APK 版本 0.1.0（1），minSdk 24，targetSdk 37。`apksigner` 验证 v2 签名通过，证书 SHA-256 与 Reader 一致。`zipalign` 的 16 KiB 检查通过。包内只有 `lib/arm64-v8a/libripple.so` 一个原生库，已检查 AArch64 架构、JNI 导出和系统动态依赖。未在设备上安装、运行或验证跨端互通。
+- JBR 21 下 `:app:assembleRelease` 成功。APK 版本 0.1.0（1），minSdk 24，targetSdk 37。`apksigner` 验证 v2 签名通过，证书 SHA-256 与 Reader 一致。`zipalign` 的 16 KiB 检查通过。包内只有 `lib/arm64-v8a/libripple.so` 一个原生库，已检查 AArch64 架构、JNI 导出和系统动态依赖。当日 Release 未在设备上验证。
 
 ## 跨机器协作
 

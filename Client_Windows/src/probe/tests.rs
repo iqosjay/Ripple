@@ -14,6 +14,7 @@ async fn run(wrong_id: bool) -> io::Result<Report> {
             panic!("expected Hello");
         };
         let device = hello.device.unwrap();
+        assert_eq!(hello.client_version, "0.1.1");
         assert_eq!(device.platform(), pb::Platform::WindowsCli);
         assert_eq!(
             Uuid::from_slice(&device.device_id)

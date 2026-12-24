@@ -14,7 +14,7 @@
   <string name="server_ip">サーバーの IPv4 アドレス</string>
   <string name="server_port">ポート</string>
   <string name="server_ca_title">信頼する CA 証明書</string>
-  <string name="server_ca_hint">管理者から入手した PEM 証明書を 1 枚選択し、テストの前に指紋を確認してください。秘密鍵は選択しないでください。</string>
+  <string name="server_ca_hint">サーバー画面に表示された公開証明書 ca.pem をスマートフォンにコピーし、ここで選択して指紋を確認してください。システムへのインストールは不要です。秘密鍵は転送しないでください。</string>
   <string name="server_ca_fingerprint">管理者に SHA-256 指紋を確認してください。\n%1$s</string>
   <string name="server_ca_choose">CA 証明書を選択</string>
   <string name="server_ca_remove">証明書を削除</string>

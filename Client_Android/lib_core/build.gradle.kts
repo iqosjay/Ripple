@@ -3,7 +3,9 @@ plugins {
 }
 
 val rippleAbi = providers.gradleProperty("rippleAbi").orElse("arm64-v8a")
-val nativeDeps = providers.gradleProperty("rippleNativeDeps").orElse(providers.environmentVariable("RIPPLE_NATIVE_DEPS"))
+val nativeDeps = providers.gradleProperty("rippleNativeDeps")
+  .orElse(providers.environmentVariable("RIPPLE_NATIVE_DEPS"))
+  .orElse(rootProject.file("../.local/native-deps").absolutePath)
 
 android {
   namespace = "com.roy.android.ripple.core"
@@ -20,7 +22,7 @@ android {
       cmake {
         targets += "ripple"
         arguments += "-DANDROID_STL=c++_static"
-        arguments += "-DRIPPLE_NATIVE_DEPS=" + nativeDeps.orNull.orEmpty().replace('\\', '/')
+        arguments += "-DRIPPLE_NATIVE_DEPS=" + nativeDeps.get().replace('\\', '/')
       }
     }
   }

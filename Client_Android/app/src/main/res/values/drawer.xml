@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <item name="drawer_root" type="id" />
+  <item name="drawer_mode" type="id" />
+  <style name="DrawerDialog" parent="ThemeOverlay.MaterialComponents.MaterialAlertDialog">
+    <item name="colorPrimary">@color/secondary</item>
+    <item name="colorOnPrimary">@color/on_secondary</item>
+  </style>
+  <string name="drawer_email" translatable="false">iqosjay@gmail.com</string>
+  <string name="drawer_repository_url" translatable="false">https://github.com/iqosjay/Ripple</string>
+  <string name="drawer_user_id">ID %1$s</string>
+  <string name="drawer_theme">App theme</string>
+  <string name="drawer_theme_day">Light</string>
+  <string name="drawer_theme_night">Dark</string>
+  <string name="drawer_to_day">Switch to light theme</string>
+  <string name="drawer_to_night">Switch to dark theme</string>
+  <string name="drawer_about">About</string>
+  <string name="drawer_version">%1$s · Version %2$s</string>
+  <string name="drawer_licenses">Open source licenses</string>
+  <string name="drawer_no_handler">No app is available to open this link.</string>
+</resources>

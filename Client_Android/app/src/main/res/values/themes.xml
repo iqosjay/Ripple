@@ -4,9 +4,37 @@
     <item name="colorPrimary">@color/primary</item>
     <item name="colorPrimaryVariant">@color/primary</item>
     <item name="colorOnPrimary">@color/on_primary</item>
-    <item name="colorSecondary">@color/primary</item>
-    <item name="colorOnSecondary">@color/on_primary</item>
-    <item name="android:windowBackground">?attr/colorSurface</item>
-    <item name="textInputStyle">@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox</item>
+    <item name="colorSecondary">@color/secondary</item>
+    <item name="colorOnSecondary">@color/on_secondary</item>
+    <item name="colorAccent">@color/secondary</item>
+    <item name="android:colorAccent">@color/secondary</item>
+    <item name="colorControlActivated">@color/secondary</item>
+    <item name="colorSurface">@color/surface</item>
+    <item name="colorOnSurface">@color/ink</item>
+    <item name="android:textColorPrimary">@color/ink</item>
+    <item name="android:textColorSecondary">@color/muted</item>
+    <item name="android:windowBackground">@color/paper</item>
+    <item name="materialButtonStyle">@style/RippleButton</item>
+    <item name="materialButtonOutlinedStyle">@style/RippleOutline</item>
+    <item name="borderlessButtonStyle">@style/RippleTextButton</item>
+    <item name="textInputStyle">@style/RippleInput</item>
+  </style>
+
+  <!-- Reader reserves white for the app bar. Interactive controls use the accent. -->
+  <style name="RippleActionColors" parent="">
+    <item name="colorPrimary">@color/secondary</item>
+    <item name="colorOnPrimary">@color/on_secondary</item>
+  </style>
+  <style name="RippleButton" parent="Widget.MaterialComponents.Button">
+    <item name="materialThemeOverlay">@style/RippleActionColors</item>
+  </style>
+  <style name="RippleOutline" parent="Widget.MaterialComponents.Button.OutlinedButton">
+    <item name="materialThemeOverlay">@style/RippleActionColors</item>
+  </style>
+  <style name="RippleTextButton" parent="Widget.MaterialComponents.Button.TextButton">
+    <item name="materialThemeOverlay">@style/RippleActionColors</item>
+  </style>
+  <style name="RippleInput" parent="Widget.MaterialComponents.TextInputLayout.OutlinedBox">
+    <item name="materialThemeOverlay">@style/RippleActionColors</item>
   </style>
 </resources>

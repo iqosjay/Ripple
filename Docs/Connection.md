@@ -1,19 +1,36 @@
 # v1 构建与连接联调
 
-Android 和 CLI 都可单独验证 TLS、Hello 和 Ping。Windows 还提供一个独立的双账号演示，使用相同的传输协议和本机控制台验证码，无需邮件服务或数据库。
+Android 和 CLI 都可单独验证 TLS、Hello 和 Ping。双账号演示使用本机控制台验证码，无需邮件服务或数据库。以下步骤使用同一套新版演示服务端和客户端。Windows 需要 Git for Windows 或 PATH 中的 OpenSSL 3，使用源码时先按下文生成 Release 程序。
+
+## 手机和 Windows 互发消息
+
+1. 手机和电脑接入同一局域网。在电脑运行 `launch_server.cmd`，保留服务端窗口。确认显示的 IPv4 是手机能访问的局域网地址。若显示 `127.0.0.1`，按下文的多网卡说明指定地址后重新启动。
+2. 手机首次打开涟音，点「服务器设置」，填写窗口显示的 IPv4 和端口。只将窗口提示的公开 `ca.pem` 传到手机，点「选择 CA 证书」，核对 SHA-256 指纹后点「测试连接」。测试成功后点「返回登录」。
+3. 选择 Alice，点「获取验证码」，在 75 秒内输入服务端窗口为 Alice 显示的 6 位验证码，点「登录」。在会话列表点 Bob 进入聊天。
+4. 在电脑从同一目录启动 `launch_client.cmd`，选择 Bob，输入 Bob 的验证码。两端均可发送单行文字和 Unicode 表情，每条最多 4096 个 UTF-8 字节。
+
+Android 导入时会保存公开 CA，测试连接成功后保存地址、端口和设备 UUID。无需安装系统证书。再次连接同一服务端可直接登录。源码根目录和解压目录的脚本分别生成 CA，切换时请在登录页点服务器地址，选用当前服务端的证书并重新测试。已登录时先从侧栏退出。
+
+Android 各页面共用一条顶部栏。在「会话」页点左上角三横线按钮打开侧栏，选择「应用主题」进入 [主题页](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/theme/ThemeActivity.kt)，也可进入「系统设置」或「开源许可」。点击「退出登录」并确认后才注销本机账号。右上角的搜索按钮按对方名称或 ID 筛选会话。应用重开时先显示会话列表，后台静默恢复。暂时断网会保留会话，服务端重启则会使演示凭证失效。
+
+### 实时消息和兼容性
+
+- 当前 Android 与 Windows CLI 在 Hello 中发送 `client_version = "0.1.1"`。演示服务端只向声明这一版本且已鉴权的连接推送消息。这里的版本用于演示能力识别，协议仍为 v1，Windows 包名仍为 `Ripple-0.1.0-Windows-x64.zip`。
+- 登录或恢复后先用 `GetUpdates` 补齐历史。新消息通过同一条 TLS 连接发给双方，包括发送端。客户端按连续同步序号去重，发现缺口立即补拉。Android 返回前台时补拉，空闲等待 20 秒后再次核对。CLI 每 20 秒核对一次，平时持续接收推送。
+- 旧版 CLI 连接新版服务端仍按原有方式拉取消息。若新版客户端只能间歇收到消息，请先核实正在运行的服务端是否支持推送。最早只支持连接内登录的服务端无法签发 Android 演示凭证。未启用 `--demo` 的服务端只支持 Hello 和 Ping。
 
 ## 在 Windows 上运行 Alice 与 Bob
 
-已解压 Windows 演示包时，直接从第 1 步开始。源码仓库不含可执行文件。在工程根目录安装好 Rust 的 MSVC 工具链、Visual Studio C++ 生成工具、Windows SDK、CMake 和 protoc 后，可执行 `cargo build --release --locked`，两个程序会生成在 `target/release/`。本次使用 Rust 1.96.0 与 PATH 中的 protoc 3.20.3。Android 使用独立的 protoc 37.1，详见 [Android Release](Android.md)。
+已解压 Windows 演示包时，直接从第 1 步开始。源码仓库不含可执行文件。在工程根目录安装好 Rust 的 MSVC 工具链、Visual Studio C++ 生成工具、Windows SDK、CMake 和 protoc 后，可执行 `cargo build --release --locked`，两个程序会生成在 `target/release/`。本机默认工具链为 GNU，使用 `cargo +stable-x86_64-pc-windows-msvc build --release --locked` 指定已安装的 Rust 1.95.0 MSVC，配合 protoc 35.1 完成构建。Android 使用独立的 protoc 37.1，详见 [Android Release](Android.md)。
 
-1. 安装 Git for Windows 或在 PATH 提供 OpenSSL 3。双击 `launch_server.cmd`，保留服务端控制台。脚本优先选择带网关的私有局域网 IPv4，未找到时使用 127.0.0.1。端口默认为 7443。
+1. 双击 `launch_server.cmd`，保留服务端控制台。脚本优先选择带网关的私有局域网 IPv4，未找到时使用 127.0.0.1。端口默认为 7443。
 2. 双击两次 `launch_client.cmd`，分别选 1 和 2。也可在两个终端分别执行 `.\launch_client.cmd Alice` 与 `.\launch_client.cmd Bob`。Alice 为 1001（alice@example.test），Bob 为 1002（bob@example.test）。
 3. 将服务端窗口中对应账号的临时验证码输入客户端，输入时不回显。75 秒内最多尝试 3 次。若过期，重新启动对应的客户端。演示不发送真实邮件。
-4. 登录后输入一行文字并按回车，另一端应在下一次轮询看到消息。输入 `/quit` 退出客户端，用 Ctrl+C 停止服务端。**重启服务端后所有演示消息清空**。这是当前演示的限制，正式版需按 [数据库方案](Database.md) 持久化。
+4. 登录后输入一行文字并按回车，双方应立即看到同一条消息。输入 `/quit` 退出客户端，用 Ctrl+C 停止服务端。**重启服务端后所有演示消息清空**。这是当前演示的限制，正式版需按 [数据库方案](Database.md) 持久化。
 
 多网卡时，在启动各窗口前设置同一组 `$env:RIPPLE_IP` 和 `$env:RIPPLE_PORT`。服务端启动时在脚本所在目录的 `.local/demo-tls/` 生成本机 CA 和服务器证书，地址变化时重新签发服务器证书。只把 `ca.pem` 传到另一台电脑或手机，核对控制台打印的 SHA-256 指纹。异机 CLI 还要把 `$env:RIPPLE_CA` 指向收到的公开 CA 文件。所有 `.key` 文件仅保留在服务器本机。
 
-可用 `py -3 -B tools/check_demo.py` 对已编译程序执行本机回环测试。测试用临时端口和独立的 `.local/smoke-tls/`，检查验证码重试、双向 Unicode 文本收发及退出，不会关闭用户启动的服务。
+可用 `py -3 -B tools/check_demo.py` 对已编译程序执行本机回环测试。测试用临时端口和独立的 `.local/smoke-tls/`，检查两个启动脚本、验证码重试、双向 Unicode 文本收发及退出，不会关闭用户启动的服务。源码根目录和解压包均已通过该测试。另已验证旧版 CLI 连接新版服务端，以及两端各发 100 条时顺序一致、无重复，重新登录能补齐全部 200 条。
 
 ## 工程构成
 
@@ -22,7 +39,7 @@ Android 和 CLI 都可单独验证 TLS、Hello 和 Ping。Windows 还提供一�
 | Rust 共享库 | [ripple-wire](../Protocol/rust/src/lib.rs) | [Protobuf 绑定入口](../Protocol/rust/build.rs)、1 MiB 帧边界、RPC 类型检查、TLS 配置 |
 | Rust 服务端 | [ripple-server](../Server/README.md) | Tokio 接入、Hello 分派、Ping 应答、资源限制和可选演示服务 |
 | Windows CLI | [ripple-cli](../Client_Windows/src/main.rs) | `probe` 检查连接，`demo` 登录并收发文本 |
-| Android | [LauncherActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/LauncherActivity.kt) | 服务器设置、CA 选择、语言和帮助。工作线程经 Java JNI 调用 C++ 非阻塞连接检查 |
+| Android | [LauncherActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/LauncherActivity.kt) | 演示登录、会话列表、文字聊天、服务器设置、语言和帮助。工作线程经 JNI 调用 C++ 传输层 |
 
 ### 构建前提
 

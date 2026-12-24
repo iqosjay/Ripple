@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+  <item>
+    <vector
+      android:width="48dp"
+      android:height="48dp"
+      android:viewportWidth="416"
+      android:viewportHeight="416">
+      <path android:fillColor="#9F63FC" android:pathData="M120,120 H298 V282 H120 Z" />
+    </vector>
+  </item>
+  <item android:drawable="@drawable/ic_ripple" />
+</layer-list>
