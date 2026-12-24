@@ -17,7 +17,15 @@ pub(crate) struct Config {
     #[arg(long)]
     pub(crate) key: PathBuf,
 
-    /// Enable isolated Alice/Bob sign-in and in-memory chat for local testing.
+    /// Enable isolated Alice/Bob sign-in for local testing.
     #[arg(long)]
     pub(crate) demo: bool,
+
+    /// Persist demo messages in a migrated local database using RIPPLE_MYSQL_URL.
+    #[arg(long, requires_all = ["demo", "media_dir"])]
+    pub(crate) mysql: bool,
+
+    /// Private directory for the attachments belonging to this database.
+    #[arg(long, requires = "mysql")]
+    pub(crate) media_dir: Option<PathBuf>,
 }

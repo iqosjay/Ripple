@@ -31,11 +31,14 @@ impl Backend {
         }
 
         // A published file is immutable. No file lock is held while appending the message.
-        let mut messages = self.messages.write().map_err(|_| ErrorCode::Internal)?;
-        let (reply, inserted) = messages.append(sender_id, input)?;
-        if inserted {
-            push::publish(sessions, &self.chat, messages.len());
-        }
+        let reply = self.messages.append(sender_id, input)?;
+        // A retry also repairs a lost notification when a commit succeeded but its reply was lost.
+        let id = reply.key.ok_or(ErrorCode::Internal)?.message_id;
+        push::publish(
+            sessions,
+            &self.chat,
+            usize::try_from(id).map_err(|_| ErrorCode::Internal)?,
+        );
         Ok(Response::SendMessage(reply))
     }
 }

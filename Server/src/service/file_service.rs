@@ -4,12 +4,13 @@ use ripple_wire::pb::{
     self, download_chunk_request::Source, message_body::Content, request::Payload as Request,
     response::Payload as Response, ErrorCode,
 };
-use std::sync::RwLock;
+use std::{io, path::PathBuf, sync::RwLock};
 
 use super::conversation_service::PrivateChat;
 use crate::{
     common::valid_id,
     repository::{
+        durable_files::DurableFiles,
         file_repository::{FileRepository, CHUNK_BYTES, MAX_FILE_BYTES},
         message_repository::MessageRepository,
     },
@@ -33,19 +34,32 @@ fn media_kind(mime: &str, name: &str) -> Option<MediaKind> {
     }
 }
 
-#[derive(Default)]
-pub(super) struct FileService {
-    repository: RwLock<FileRepository>,
+pub(super) enum FileService {
+    Memory(RwLock<FileRepository>),
+    Mysql(DurableFiles),
+}
+
+impl Default for FileService {
+    fn default() -> Self {
+        Self::Memory(RwLock::default())
+    }
 }
 
 impl FileService {
+    pub(super) fn mysql(pool: mysql::Pool, directory: PathBuf) -> io::Result<Self> {
+        DurableFiles::new(pool, directory).map(Self::Mysql)
+    }
+
     pub(super) fn upload(&self, owner: i32, request: Request) -> Result<Response, ErrorCode> {
-        let mut files = self.repository.write().map_err(|_| ErrorCode::Internal)?;
+        if let Request::BeginUpload(input) = &request {
+            Self::validate_declaration(input)?;
+        }
+        let mut files = match self {
+            Self::Mysql(store) => return store.upload(owner, request),
+            Self::Memory(repository) => repository.write().map_err(|_| ErrorCode::Internal)?,
+        };
         match request {
-            Request::BeginUpload(input) => {
-                Self::validate_declaration(&input)?;
-                files.reserve_upload(owner, input)
-            }
+            Request::BeginUpload(input) => files.reserve_upload(owner, input),
             Request::UploadChunk(input) => files.append(owner, input),
             Request::GetUpload(input) => files.progress(owner, input),
             Request::FinishUpload(input) => files.finish(owner, input),
@@ -81,13 +95,19 @@ impl FileService {
         expected: MediaKind,
     ) -> Result<(), ErrorCode> {
         let info = info.ok_or(ErrorCode::InvalidArgument)?;
-        let files = self.repository.read().map_err(|_| ErrorCode::Internal)?;
-        let upload = files.completed(&info.file_id)?;
-        if upload.owner != sender {
+        let (owner, stored) = match self {
+            Self::Mysql(store) => store.metadata(&info.file_id)?,
+            Self::Memory(repository) => {
+                let files = repository.read().map_err(|_| ErrorCode::Internal)?;
+                let upload = files.completed(&info.file_id)?;
+                (upload.owner, upload.info.clone())
+            }
+        };
+        if owner != sender {
             return Err(ErrorCode::PermissionDenied);
         }
         // Never accept substituted metadata or a different type for an existing file.
-        if upload.info != info || media_kind(&info.mime_type, &info.name) != Some(expected) {
+        if &stored != info || media_kind(&info.mime_type, &info.name) != Some(expected) {
             return Err(ErrorCode::InvalidArgument);
         }
         Ok(())
@@ -126,11 +146,11 @@ impl FileService {
             return Err(ErrorCode::PermissionDenied);
         }
         // Authorize each chunk from that exact message, never from the uploaded file ID alone.
-        let message = usize::try_from(key.message_id - 1)
-            .ok()
-            .and_then(|index| messages.get(index))
-            .filter(|message| message.key == Some(key))
-            .ok_or(ErrorCode::NotFound)?;
+        let index = usize::try_from(key.message_id - 1).map_err(|_| ErrorCode::NotFound)?;
+        let message = messages.get(viewer, index)?;
+        if message.key != Some(key) {
+            return Err(ErrorCode::NotFound);
+        }
         let matches_file = |file: &pb::FileInfo| file.file_id == input.file_id;
         let referenced = match message.body.as_ref().and_then(|body| body.content.as_ref()) {
             Some(Content::Image(image)) => {
@@ -147,11 +167,14 @@ impl FileService {
         if !referenced {
             return Err(ErrorCode::PermissionDenied);
         }
-        let files = self.repository.read().map_err(|_| ErrorCode::Internal)?;
-        let file = files.completed(&input.file_id)?;
         if input.length == 0 || input.length as u64 > CHUNK_BYTES {
             return Err(ErrorCode::InvalidArgument);
         }
+        let files = match self {
+            Self::Mysql(store) => return store.download(input),
+            Self::Memory(repository) => repository.read().map_err(|_| ErrorCode::Internal)?,
+        };
+        let file = files.completed(&input.file_id)?;
         if input.offset > file.data.len() as u64 {
             return Err(ErrorCode::ChunkOffset);
         }

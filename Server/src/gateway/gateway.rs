@@ -30,6 +30,25 @@ impl Gateway {
         Self { services }
     }
 
+    pub(crate) async fn handle(
+        &self,
+        mut context: RequestContext,
+        input: pb::Frame,
+    ) -> io::Result<(RequestContext, Reply)> {
+        if self.services.as_ref().is_some_and(Services::persistent)
+            && matches!(input.packet, Some(Packet::Request(_)))
+        {
+            let gateway = self.clone();
+            return crate::repository::database::run(move || {
+                let reply = gateway.dispatch(&mut context, input)?;
+                Ok((context, reply))
+            })
+            .await;
+        }
+        let reply = self.dispatch(&mut context, input)?;
+        Ok((context, reply))
+    }
+
     pub(crate) fn dispatch(
         &self,
         context: &mut RequestContext,

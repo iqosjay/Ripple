@@ -1,6 +1,6 @@
 # 涟音 · Ripple
 
-涟音是一款可自建服务的即时通信应用，面向原生 Android 和 Windows 命令行用户。当前可用 Alice 和 Bob 体验实时私聊。Android 可发送文字、表情、图片、语音和圆形视频，Windows CLI 可发送文字并接收和保存附件。演示会话、消息和附件只保存在服务进程内，重启服务端即清空。正式账号和消息持久化仍在开发中。
+涟音是一款可自建服务的即时通信应用，面向原生 Android 和 Windows 命令行用户。当前可用 Alice 和 Bob 体验实时私聊。Android 可发送文字、表情、图片、语音和圆形视频，Windows CLI 可发送文字并接收和保存附件。演示默认使用内存。启用 [MySQL 8.4 持久化](Docs/Database.md) 后，服务重启并重新登录可取回私聊历史和附件。正式账号仍在开发中。
 
 **接手开发请先读 [开发交接](Docs/Handoff.md) 和 [工程约定](AGENTS.md)。**
 
@@ -31,7 +31,7 @@
 | 目录 | 职责 |
 | --- | --- |
 | [Protocol](Protocol/) | Protobuf v1 契约、Rust 共享帧编解码、TLS 和静态检查 |
-| [Server](Server/) | Rust/Tokio 服务端、连接测试和 PostgreSQL 数据模型 |
+| [Server](Server/) | Rust/Tokio 服务端、连接测试和 MySQL 8.4 私聊存储 |
 | [Client_Android](Client_Android/) | Android 7.0 起，Material Design 2、MVP、Kotlin 布局和 C++17 核心 |
 | [Client_Windows](Client_Windows/) | Rust 命令行客户端，提供 `probe` 连接检查和 `demo` 双账号私聊 |
 | [Docs](Docs/) | 交接、设计、验收和已确认的产品决策 |

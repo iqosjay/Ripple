@@ -5,10 +5,20 @@ use tokio::{net::TcpListener, signal};
 use crate::{config::Config, demo, gateway::Gateway, network};
 
 pub(crate) async fn run(config: Config) -> io::Result<()> {
-    let services = config.demo.then(demo::start).transpose()?;
     let acceptor = network::tls_acceptor(&config.cert, &config.key)?;
     let listener = TcpListener::bind(config.bind).await?;
-    let mode = if config.demo {
+    let services = if config.demo {
+        Some(
+            tokio::task::spawn_blocking(move || demo::start(config.media_dir))
+                .await
+                .map_err(io::Error::other)??,
+        )
+    } else {
+        None
+    };
+    let mode = if config.mysql {
+        "DEMO, MySQL Alice/Bob chat"
+    } else if config.demo {
         "DEMO, volatile Alice/Bob chat"
     } else {
         "Hello and Ping only"

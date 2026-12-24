@@ -9,6 +9,8 @@ publish = false
 aws-lc-rs = { version = "1.20", default-features = false, features = ["non-fips"] }
 clap = { version = "4", features = ["derive"] }
 getrandom = "0.4"
+mysql = { version = "28.0.4", default-features = false, features = ["minimal-rust"] }
+prost = "0.14"
 ripple-wire = { path = "../Protocol/rust" }
 subtle = "2.6"
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }

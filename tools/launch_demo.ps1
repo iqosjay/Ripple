@@ -142,7 +142,17 @@ try {
         Write-Host "Public certificate for Android: $ca"
         Write-Host 'Launch the client in another window. Accounts: Alice (1001), Bob (1002).'
         Write-Host 'Keep this console open for sign-in codes. Do not share any .key file.'
-        & $binary --bind $endpoint --cert (Join-Path $tls 'server.pem') --key (Join-Path $tls 'server.key') --demo
+        $storage = @()
+        if ($env:RIPPLE_STORAGE -eq 'mysql') {
+            if (!$env:RIPPLE_MYSQL_URL) {
+                throw 'Set RIPPLE_MYSQL_URL in the server environment before starting MySQL mode.'
+            }
+            $media = if ($env:RIPPLE_MEDIA_DIR) { $env:RIPPLE_MEDIA_DIR } else { Join-Path $root '.local\mysql-media' }
+            $storage = @('--mysql', '--media-dir', $media)
+        } elseif ($env:RIPPLE_STORAGE -and $env:RIPPLE_STORAGE -ne 'memory') {
+            throw 'RIPPLE_STORAGE must be memory or mysql.'
+        }
+        & $binary --bind $endpoint --cert (Join-Path $tls 'server.pem') --key (Join-Path $tls 'server.key') --demo @storage
     } else {
         $binary = Find-RippleExecutable 'ripple-cli.exe'
         if ($env:RIPPLE_CA) {

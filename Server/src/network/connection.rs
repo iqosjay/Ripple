@@ -55,7 +55,8 @@ where
         let Some(frame) = frame else {
             return Ok(());
         };
-        let reply = gateway.dispatch(&mut context, frame)?;
+        let (updated, reply) = gateway.handle(context, frame).await?;
+        context = updated;
         transport::write(&mut writer, &reply.frame).await?;
         if reply.close {
             return Ok(());

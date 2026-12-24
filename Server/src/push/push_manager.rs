@@ -1,11 +1,8 @@
-use super::event;
 use crate::{
-    repository::message_repository::MessageRepository,
     service::conversation_service::PrivateChat,
     session::{Identity, SessionManager},
 };
-use ripple_wire::pb;
-use std::{future::pending, io, sync::RwLock};
+use std::future::pending;
 use tokio::sync::watch;
 
 pub(crate) struct Subscription {
@@ -25,41 +22,15 @@ impl Subscription {
         }
     }
 
-    pub(crate) async fn next(
-        &mut self,
-        identity: &Identity,
-        sessions: &RwLock<SessionManager>,
-        messages: &RwLock<MessageRepository>,
-        chat: &PrivateChat,
-    ) -> io::Result<pb::SyncEvent> {
+    pub(crate) async fn wait(&mut self) -> usize {
         let cursor = self.cursor;
-        // A revoked route stops delivery. Keep the socket available for SESSION_REPLACED.
-        let ready = self.latest.wait_for(|&count| count > cursor).await.is_ok();
-        if !ready {
+        if self.latest.wait_for(|&count| count > cursor).await.is_err() {
             return pending().await;
         }
+        cursor
+    }
 
-        // Notifications convey no authority. Never retain either guard over a suspension.
-        let next = {
-            let sessions = sessions
-                .read()
-                .map_err(|_| io::Error::other("Session lock failed"))?;
-            if let Ok(viewer) = sessions.authorize(identity) {
-                let messages = messages
-                    .read()
-                    .map_err(|_| io::Error::other("Message lock failed"))?;
-                Some(
-                    event(&messages, chat, viewer, cursor)
-                        .map_err(|_| io::Error::other("Invalid push cursor"))?,
-                )
-            } else {
-                None
-            }
-        };
-        let Some(next) = next else {
-            return pending().await;
-        };
+    pub(crate) fn advance(&mut self) {
         self.cursor += 1;
-        Ok(next)
     }
 }

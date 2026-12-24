@@ -1,6 +1,9 @@
 # 涟音 Ripple · 开发交接
 
-**更新于 2026-12-24 · 头像共享动画、调试设置保存、无参 BaseActivity。** 开发分支为 `dev`。用户在 PJX110 上试用最新单头像版 Debug，反馈整体正常，细节打磨留待后续。用户确认以成品质量为先，数据库设计暂留 PostgreSQL，双账号演示仍使用内存。
+**更新于 2026-12-24 · MySQL 8.4 私聊持久化与附件恢复。** 开发分支为 `dev`。用户已选定 MySQL 8.4，正式邮箱登录安排在最后阶段，当前保留双账号控制台验证码。用户在 PJX110 上试用单头像版 Debug，反馈整体正常，细节打磨留待后续。
+
+- 按 [本机初始化步骤](Database.md#初始化与启动) 可启用 MySQL。默认启动仍使用内存。MySQL 模式下消息、双方副本、同步位置及上传进度写库，附件按块写入独立目录。服务重启后重新登录，通过 `GetUpdates` 补拉。演示会话仍在内存，消息和附件尚未加密落盘，仅限隔离联调。
+- 已完成本机 MySQL 8.4.13 验证。线上未部署 Ripple，未改线上数据库。参阅[共享主机试运行建议](Architecture.md#共享主机试运行建议)，千人在线尚未压测，公网带宽和流量配额待核实。
 
 - `VirtualActivity`、`BaseActivity<P>` 和 `BaseSettingsActivity<P>` 均为空构造。13 个具体页面通过 `route`、`presenter`、`titleRes` 提供页面配置，业务参数仍由具体页面接收。
 - [聊天页](Android.md#聊天输入与附件) 的三点和头像共用资料入口，已支持回车换行、录制图标动画、无边框波纹、按键盘高度切换表情面板。群聊按用户确认的范围只提供群资料界面、类型路由和数据接口。演示环境仍只有私聊。
@@ -16,7 +19,7 @@
 - [lib_core](../Client_Android/lib_core/README.md) 的三组桥接文件已按 `jni_ripple_core`、`jni_demo_client` 和 `jni_session_controller` 成对命名。DemoClient 新增发送媒体、下载和取消传输接口。所有构建配置和 ABI 共用 `Client_Android/lib_core/src/main/cpp/pb/` 下的 13 对 Protobuf 源文件和头文件，生成文件由 CMake 管理，Git 忽略。
 
 - 侧栏「退出登录」使用原生确认框。取消、返回和点按弹窗外均保留会话，主页返回键行为未变。侧栏和关于页共用 [LicensesActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/about/LicensesActivity.kt)，已加入 Telegram 许可入口。
-- Windows 服务端、CLI 及解压包均已更新。[双账号演示](Connection.md) 使用进程内存，重启服务会清空聊天和会话。手机已保存源码目录的公开 CA。解压目录独立生成 CA，切换服务时需核对并重新导入。
+- 本机 Rust Release 已更新，使用根目录启动脚本。旧 Windows 压缩包及解压目录未重新打包，不含此次 MySQL 变更。手机已保存源码目录的公开 CA。切换到独立生成 CA 的环境需重新核验并导入。
 
 - 消息由已鉴权的长连接推送，缺失时补拉。演示服务端通过 Hello 中的客户端版本 `0.1.1` 识别支持推送的客户端，沿用 v1 协议。Android 原生传输拆为 [事件循环、通道、TLS 连接及 RPC](../Client_Android/lib_core/src/main/cpp/transport/)，原生依赖默认读取 `.local/native-deps/`。
 - Android 使用一个全局 Actionbar、三横菜单、DrawerLayout 和独立 [ThemeActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/theme/)。白色为默认主色。已确认保留会话头像进入和返回聊天页的双向共享动画。日夜切换留在同一个窗口，夜晚铺开、白天收拢，侧栏和主题页均采用 Reader 的 DayNightDrawable，详见 [Android 界面](Android.md)。
@@ -26,7 +29,7 @@
 | --- | --- |
 | `Client_Android/app/build/outputs/apk/debug/app-debug.apk` | ARM64 Debug，已覆盖安装到 PJX110，保留本机登录状态 |
 | `Client_Android/app/build/outputs/apk/release/app-release.apk` | ARM64 Release，同一调试入口，使用 Reader 公开测试签名，未安装 |
-| `dist/Ripple-0.1.0-Windows-x64.zip` | 解压到可写目录，先运行 `launch_server.cmd`，再运行两次 `launch_client.cmd`。本机已有解压版 `dist/Windows/` |
+| `dist/Ripple-0.1.0-Windows-x64.zip` | 解压到可写目录，先运行 `launch_server.cmd`，再运行两次 `launch_client.cmd`。本机已有解压版 `dist/Windows/`，仅含旧内存演示 |
 | `dist/Ripple-0.1.0-Android-deps-Windows-x64.zip` | 换机可选。解压到项目根目录的 `.local/`，得到 `.local/native-deps/`，随后按 [Android 构建步骤](Android.md) 配置环境 |
 | `dist/SHA256SUMS.txt` | 两个压缩包的 SHA-256 摘要 |
 
@@ -44,7 +47,7 @@
 
 **最重要的需求变更**　服务器保存消息、附件、回执和同步事件。已经取消一小时投递期限、纯转发服务器、仅由原设备恢复历史三项旧设想。即使双方从未同时在线、旧手机损坏，新设备登录后仍应获取账号有权查看的全部未删除历史。
 
-- 邮箱验证码登录，首次验证自动注册。一个账号可同时登录一台 Android 和一台 Windows CLI，新登录替换同平台旧会话。
+- 正式登录安排在最后阶段。此前沿用双账号演示登录，暂不配置发信服务。正式登录使用邮箱验证码，首次验证自动注册。一个账号可同时登录一台 Android 和一台 Windows CLI，新登录替换同平台旧会话。
 - **静默登录是强制要求。** 已登录用户重启后直接进会话列表，禁止闪过登录页。后台先 `ResumeSession`，凭证明确被拒后才 `RefreshSession`。除从未登录外，仅用户主动退出，或服务端在刷新重试后仍明确拒绝鉴权，才进入登录页。断网、超时、TLS 失败和服务异常均保留主界面并重试。
 - 扫码或手动添加联系人，接受申请后才能私聊和通话。群聊支持开放加入、申请审核、退出、解散及个人免打扰。仅可读取有效在群期间的消息。
 - 消息包括文本、图片、语音、文件、系统事件和通话记录。Unicode 表情属于文本，@ 提及位置按 UTF-8 字节计。首版通话限一对一，使用 FFmpeg 和 Google WebRTC。
@@ -57,7 +60,7 @@
 | 方向 | 已经写入 | 仍需实现 |
 | --- | --- | --- |
 | 协议 | [13 份契约](../Protocol/ripple/v1/)，[Frame 与 41 对 RPC](../Protocol/ripple/v1/frame.proto)，[静态检查](../Protocol/tests/check_protocol.py)，[Rust 共享帧和 TLS](../Protocol/rust/src/lib.rs)，Android 与 Rust 已通过 Hello 和 Ping 联调 | 正式业务 RPC 联调 |
-| 服务端 | [Tokio 服务入口](../Server/src/main.rs)、[网关与分派](../Server/src/gateway/gateway.rs)、[双账号演示](../Server/src/demo.rs)、[PostgreSQL 初始迁移](../Server/migrations/0001_ripple.sql)、[消息用例](../Server/tests/message_lifecycle.sql) | 邮件登录、正式会话、持久化、推送和文件服务。数据库尚未执行迁移 |
+| 服务端 | [Tokio 服务入口](../Server/src/main.rs)、[网关与分派](../Server/src/gateway/gateway.rs)、[双账号演示](../Server/src/demo.rs)、[MySQL 迁移](../Server/migrations/mysql/)、[持久化回归](../tools/check_mysql.py) | 正式会话、跨会话同步、回执、删除与存储加密。邮件登录最后接入 |
 | Android | `app`、`lib_ktv`、`lib_common`、`lib_core` 四个模块，[调试页](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/debug/DebugActivity.kt)、[C++ 探测](../Client_Android/lib_core/src/main/cpp/transport/probe.cpp)、[静默登录控制器](../Client_Android/lib_core/src/main/cpp/session/session_controller.cpp)、[演示私聊与媒体](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/)、语言设置与帮助中心 | 正式邮箱登录、本地消息及附件持久化 |
 | Windows CLI | [Rust 命令行入口](../Client_Windows/src/main.rs)、[probe](../Client_Windows/src/probe.rs)、[demo](../Client_Windows/src/demo.rs) 支持登录、收发文本、保存附件和退出 | 正式账号、静默恢复、持久化和同步 |
 
@@ -77,9 +80,17 @@
 
 复测时只使用明确指定的 USB 手机，禁止对公司电子秤安装或操作。演示会话仅在服务进程存活期间有效，重启服务后需要重新登录。
 
-后续接入正式邮箱登录、PostgreSQL 持久化、Android 本地缓存、离线三天恢复、逐条跳读和本账号删除，再接入群组、附件、通话及正式 CLI 账号。上述顺序是开发建议，不改变用户之后指定的优先级。
+后续建议先完成服务端会话恢复与存储加密、Android 本地缓存，再验证离线三天恢复、逐条跳读和本账号删除。群组、附件容量扩展及通话仍待开发。用户已确认最后再为 Android 和 Windows CLI 接入正式邮箱验证码登录。
 
 ## 检查记录
+
+### 12 月 24 日 MySQL 私聊
+
+- Rust 工作区 Release 与服务端 Debug 构建成功，44 项测试和 Clippy（警告视为错误）通过。两个存储模式下均验证了 Windows 启动脚本、双向文本及三种附件传输。使用合成数据，本轮未验证媒体解码、真机或生产负载。
+- 本机 MySQL 8.4.13 空库迁移成功。并发重发、异文冲突、强制重启、离线分页、上传跨重启续传、附件逐字节恢复与越权拒绝通过。[回归脚本](../tools/check_mysql.py) 的 `--bulk` 模式用 4 条连接追加 4,100 条消息并重试 68 次，重启后共恢复 4,103 条，双方各有完整副本。
+- 另在一次性测试库临时让第二份副本违反约束，验证整笔发送回滚且没有推送，解除约束后重试从消息号 1 开始。缺少连接配置、附件目录参数或已发布文件时均拒绝启动。
+
+### 12 月 24 日 Android
 
 最终单头像版 ARM64 Debug 与 Release 已编译。27 项 JVM 测试通过，包括 6 项地址生效与撤销测试。Debug Lint 为 0 错误、25 个警告。已核对两个 APK 的签名、16 KiB 对齐、29 个 JNI 导出及单头像过渡类。5 种语言的资源和文档链接检查通过。
 

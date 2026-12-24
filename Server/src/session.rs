@@ -14,6 +14,7 @@ pub(crate) struct SessionKey {
 }
 
 // A reconnect inherits the login ID, while a fresh login replaces it for just this platform.
+#[derive(Clone)]
 pub(crate) struct Identity {
     pub(crate) key: SessionKey,
     pub(crate) session_id: Vec<u8>,

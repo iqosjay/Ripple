@@ -8,22 +8,25 @@ pub(super) fn updates(
     viewer: i32,
     input: pb::GetUpdatesRequest,
 ) -> Result<Response, ErrorCode> {
-    if !(0..=messages.len() as i64).contains(&input.after_seq) || input.limit > 256 {
+    if input.limit > 256 {
         return Err(ErrorCode::InvalidArgument);
     }
-    let start = input.after_seq as usize;
+    let start = usize::try_from(input.after_seq).map_err(|_| ErrorCode::InvalidArgument)?;
     let limit = if input.limit == 0 {
         50
     } else {
         input.limit.min(128) as usize
     };
-    let end = messages.len().min(start + limit);
-    let events = (start..end)
-        .map(|index| push::event(messages, chat, viewer, index))
+    let (latest, page) = messages.range(viewer, start, limit)?;
+    let end = start + page.len();
+    let events = page
+        .into_iter()
+        .enumerate()
+        .map(|(offset, message)| push::event(message, chat, viewer, start + offset))
         .collect::<Result<_, _>>()?;
     Ok(Response::GetUpdates(pb::GetUpdatesResponse {
         events,
-        through_seq: messages.len() as i64,
-        has_more: end < messages.len(),
+        through_seq: latest as i64,
+        has_more: end < latest,
     }))
 }

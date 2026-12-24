@@ -1,6 +1,6 @@
 # Ripple 服务端
 
-Rust/Tokio 入口默认处理 TLS 1.3、Hello 版本协商和 Ping/Pong。协商成功不代表登录成功。默认模式下其他业务 RPC 返回 `UNSUPPORTED_METHOD`。正式消息持久化仍处于 [数据库定义与事务设计](../Docs/Database.md) 阶段。
+Rust/Tokio 入口默认处理 TLS 1.3、Hello 版本协商和 Ping/Pong。协商成功不代表登录成功。默认模式下其他业务 RPC 返回 `UNSUPPORTED_METHOD`。双账号私聊可选择内存或 [MySQL 8.4 与独立附件目录](../Docs/Database.md)。
 
 ## 代码入口
 
@@ -12,9 +12,9 @@ Rust/Tokio 入口默认处理 TLS 1.3、Hello 版本协商和 Ping/Pong。协商
 | 网关 | [Gateway](src/gateway/gateway.rs) 生成响应。[中间件](src/gateway/middleware.rs) 校验请求号、版本和设备。[分派器](src/gateway/dispatcher.rs) 在 Hello 后创建业务客户端，[上下文](src/gateway/request_context.rs) 随连接销毁。 |
 | 登录与会话 | [认证](src/service/auth_service.rs)、[限流](src/service/rate_limiter.rs)、[会话](src/session.rs)、[会话管理](src/session/session_manager.rs)、[令牌轮换](src/session/token_manager.rs)、[在线路由](src/session/online_registry.rs) 各自独立。 |
 | 业务与推送 | [客户端请求](src/service/client.rs) 从当前会话取得身份。[私聊](src/service/conversation_service.rs)、[消息](src/service/message_service.rs)、[附件](src/service/file_service.rs)、[补拉](src/service/sync_service.rs) 分别处理业务。[实时推送](src/push/push_manager.rs) 和补拉共用[事件可见性检查](src/push/event_router.rs)。 |
-| 存储 | [内存仓库](src/repository/) 分别保存用户、会话、消息和上传记录。[文件缓冲区](src/storage/file_storage.rs) 负责内容和增量校验。尚未连接数据库或磁盘附件目录。 |
+| 存储 | [消息仓库](src/repository/message_repository.rs) 支持内存和 [MySQL 事务](src/repository/mysql_messages.rs)。[附件存储](src/repository/durable_files.rs) 按块写盘，MySQL 保存进度和发布状态。[连接池](src/repository/database.rs) 限制并发。 |
 
-已有业务仅在 `--demo` 下装配，支持一个双人私聊。登录态与连接分开维护。业务访问按会话、消息、文件的顺序取得所需的锁，收发网络帧和等待通知时不持锁。消息以发送者和客户端消息 ID 去重，只有新记录追加后才向双方在线设备发布进度。
+已有业务仅在 `--demo` 下装配，支持一个双人私聊。登录态与连接分开维护。业务访问按会话、消息、文件的顺序取得所需的锁，收发网络帧和等待通知时不持锁。消息以发送者和客户端消息 ID 去重，提交成功后向双方在线设备发布进度，乱序和重复通知不会回退游标。
 
 ## 演示模式
 
@@ -26,7 +26,13 @@ Windows CLI 登录仅对当前连接有效。Android 登录额外签发两个独
 - 刷新成功后会话 ID 不变，两个令牌同时轮换。若响应丢失，在下次轮换前用同一 `operation_id` 和原刷新令牌重试，可取回相同结果。新令牌沿用上一次操作 ID 会收到 `IDEMPOTENCY_MISMATCH`。
 - 令牌无效、过期或设备不匹配时返回 `UNAUTHENTICATED`。退出、同平台替换和服务进程重启均使原令牌及刷新重试失效。
 
-两个账号在预设私聊中可以收发多行文本、图片、音频和圆形视频。每条文本最多 4096 个 UTF-8 字节。允许 LF 换行，拒绝其他控制字符及纯空白消息。进程内最多存放 4096 条消息，满后拒绝新增。重新登录可读取本次服务进程中的消息。重启清空演示状态，包括附件。构建、使用和网络配置见 [联调说明](../Docs/Connection.md)。
+两个账号在预设私聊中可以收发多行文本、图片、音频和圆形视频。每条文本最多 4096 个 UTF-8 字节。允许 LF 换行，拒绝其他控制字符及纯空白消息。默认内存模式最多存放 4096 条消息，满后拒绝新增，重启清空演示状态。MySQL 模式按需分页读取历史，重启后需重新登录，消息和已保存的附件可以恢复。构建、使用和网络配置见 [联调说明](../Docs/Connection.md)。
+
+### 可选 MySQL 模式
+
+先按 [初始化与启动](../Docs/Database.md#初始化与启动) 在本机独立库执行两份 MySQL 迁移。由运行环境提供 `RIPPLE_MYSQL_URL`，避免将凭据放进命令行。设置 `RIPPLE_STORAGE=mysql` 后运行 [launch_server.cmd](../launch_server.cmd)，或在 TLS 启动命令后加 `--demo --mysql --media-dir <私有目录>`。数据库和目录需配对保留。登录凭据仍只在进程内有效。
+
+[本机持久化回归](../tools/check_mysql.py) 使用临时 TLS 服务和合成数据，覆盖并发重试、离线分页、强制重启、未完成上传恢复和附件下载权限。仅用于已初始化的独立空白测试库。
 
 ### 图片、音频和圆形视频
 
@@ -43,7 +49,7 @@ Windows CLI 登录仅对当前连接有效。Android 登录额外签发两个独
 
 只有在 Hello 中声明 `client_version = "0.1.1"` 的演示客户端启用实时推送。登录、恢复或续期成功后，服务端把新消息按 `sync_seq` 顺序发给双方已鉴权的连接，包括发送端。旧版客户端继续使用 `GetUpdates`。推送使用现有 `EVENT → sync → message`，请求号和方法号均为 0。等待 RPC 响应时也可能收到事件。
 
-服务端为同一私聊保存最新消息序号。慢连接按各自的进度从内存记录逐条补发，每次推送前再次检查会话和访问有效期。Windows CLI 登录后先拉取历史，按连续序号去重，遇到缺口立即补拉，平时每 20 秒再核对一次。演示消息号与同步序号相同，均不代表已读。
+服务端为同一私聊保存最新消息序号。慢连接按各自的进度从所选仓库逐条补发，每次推送前再次检查会话和访问有效期。Windows CLI 登录后先拉取历史，按连续序号去重，遇到缺口立即补拉，平时每 20 秒再核对一次。演示消息号与同步序号相同，均不代表已读。
 
 ## 连接联调
 

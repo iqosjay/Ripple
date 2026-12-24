@@ -5,7 +5,10 @@ use ripple_wire::{
     demo::{MAX_TEXT_BYTES, USERS},
     pb,
 };
-use std::io::{self, IsTerminal, Write};
+use std::{
+    io::{self, IsTerminal, Write},
+    path::PathBuf,
+};
 
 #[cfg(windows)]
 fn stderr_is_pipe() -> bool {
@@ -20,7 +23,7 @@ fn stderr_is_pipe() -> bool {
     false
 }
 
-pub(crate) fn start() -> io::Result<Services> {
+pub(crate) fn start(media_dir: Option<PathBuf>) -> io::Result<Services> {
     let test_pipe =
         std::env::var("RIPPLE_DEMO_ALLOW_PIPE").as_deref() == Ok("1") && stderr_is_pipe();
     if !io::stderr().is_terminal() && !test_pipe {
@@ -29,7 +32,11 @@ pub(crate) fn start() -> io::Result<Services> {
         ));
     }
 
-    build(print_code)
+    let services = build(print_code)?;
+    match media_dir {
+        Some(directory) => services.with_mysql(directory),
+        None => Ok(services),
+    }
 }
 
 fn print_code(account: &pb::Account, code: &str) -> io::Result<()> {

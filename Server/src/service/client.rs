@@ -5,6 +5,7 @@ use ripple_wire::pb::{
 };
 
 use super::{sync_service, Client, Services, Subscription};
+use crate::{push, repository::database};
 
 impl Client {
     pub(crate) fn new(services: Services, device: pb::Device, push_enabled: bool) -> Self {
@@ -27,19 +28,49 @@ impl Client {
         let (Some(identity), Some(sub)) = (&self.identity, &mut self.subscription) else {
             return pending().await;
         };
-        let backend = &self.services.0;
-        sub.next(
-            identity,
-            &backend.sessions,
-            &backend.messages,
-            &backend.chat,
-        )
-        .await
+        let cursor = sub.wait().await;
+        let services = self.services.clone();
+        let persistent = services.persistent();
+        let identity = identity.clone();
+        let read = move || {
+            let backend = &services.0;
+            let sessions = backend
+                .sessions
+                .read()
+                .map_err(|_| io::Error::other("Session lock failed"))?;
+            let Ok(viewer) = sessions.authorize(&identity) else {
+                return Ok(None);
+            };
+            backend
+                .messages
+                .get(viewer, cursor)
+                .and_then(|message| push::event(message, &backend.chat, viewer, cursor))
+                .map(Some)
+                .map_err(|_| io::Error::other("Cannot load push event"))
+        };
+        let result = if persistent {
+            database::run(read).await?
+        } else {
+            read()?
+        };
+        let Some(event) = result else {
+            return pending().await;
+        };
+        // A competing incoming RPC may cancel the read. Only advance on actual delivery.
+        sub.advance();
+        Ok(event)
     }
 
     fn sign_in(&mut self, request: Request) -> Result<Response, ErrorCode> {
         let backend = &self.services.0;
         let mut sessions = backend.sessions.write().map_err(|_| ErrorCode::Internal)?;
+        // Read the subscription boundary before mutating the session. A database error must
+        // not rotate a token or replace a working login without a response.
+        let cursor = if self.push_enabled && self.subscription.is_none() {
+            Some(backend.messages.latest()?)
+        } else {
+            None
+        };
         let (identity, session) = match &request {
             Request::Login(input) => {
                 let account = backend.auth.verify(&mut self.challenge, input)?;
@@ -52,12 +83,7 @@ impl Client {
         };
         self.challenge = None;
         // Register under the same write guard as the login. Keep an existing cursor on refresh.
-        if self.push_enabled && self.subscription.is_none() {
-            let cursor = backend
-                .messages
-                .read()
-                .map_err(|_| ErrorCode::Internal)?
-                .len();
+        if let Some(cursor) = cursor {
             self.subscription = Some(Subscription::new(&mut sessions, &identity, cursor));
         }
         self.identity = Some(identity);
@@ -120,14 +146,12 @@ impl Client {
         match request {
             Request::SendMessage(input) => backend.send(&sessions, user_id, input),
             Request::GetUpdates(input) => {
-                let messages = backend.messages.read().map_err(|_| ErrorCode::Internal)?;
-                sync_service::updates(&messages, &backend.chat, user_id, input)
+                sync_service::updates(&backend.messages, &backend.chat, user_id, input)
             }
             Request::DownloadChunk(input) => {
-                let messages = backend.messages.read().map_err(|_| ErrorCode::Internal)?;
                 backend
                     .files
-                    .download(&messages, &backend.chat, user_id, input)
+                    .download(&backend.messages, &backend.chat, user_id, input)
             }
             Request::BeginUpload(_)
             | Request::UploadChunk(_)

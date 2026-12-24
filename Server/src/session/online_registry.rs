@@ -25,7 +25,14 @@ impl OnlineRegistry {
     pub(super) fn notify(&self, recipients: &[i32], latest: usize) {
         for (key, sender) in &self.routes {
             if recipients.contains(&key.user_id) && sender.receiver_count() != 0 {
-                sender.send_replace(latest);
+                // Commits are ordered, but their workers can finish out of order.
+                sender.send_if_modified(|cursor| {
+                    if latest <= *cursor {
+                        return false;
+                    }
+                    *cursor = latest;
+                    true
+                });
             }
         }
     }

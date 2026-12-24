@@ -12,7 +12,9 @@ mod tests;
 
 use crate::{
     push::Subscription,
-    repository::{message_repository::MessageRepository, user_repository::UserRepository},
+    repository::{
+        database, message_repository::MessageRepository, user_repository::UserRepository,
+    },
     session::{Identity, SessionManager},
 };
 use auth_service::{AuthService, Challenge, DeliverCode};
@@ -21,6 +23,7 @@ use file_service::FileService;
 use ripple_wire::pb;
 use std::{
     io,
+    path::PathBuf,
     sync::{Arc, RwLock},
 };
 
@@ -31,13 +34,27 @@ struct Backend {
     auth: AuthService,
     chat: PrivateChat,
     max_text_bytes: usize,
-    // Take session access before message or file locks. No network I/O under these locks.
+    // Lock session access before storage. Persistent requests run on bounded blocking workers.
     sessions: RwLock<SessionManager>,
-    messages: RwLock<MessageRepository>,
+    messages: MessageRepository,
     files: FileService,
 }
 
 impl Services {
+    pub(crate) fn with_mysql(mut self, directory: PathBuf) -> io::Result<Self> {
+        let backend = Arc::get_mut(&mut self.0).ok_or_else(|| {
+            io::Error::other("Storage must be configured before accepting clients")
+        })?;
+        let pool = database::open()?;
+        backend.messages = MessageRepository::mysql(pool.clone(), &backend.chat)?;
+        backend.files = FileService::mysql(pool, directory)?;
+        Ok(self)
+    }
+
+    pub(crate) fn persistent(&self) -> bool {
+        self.0.messages.persistent()
+    }
+
     pub(crate) fn private_chat(
         accounts: [pb::Account; 2],
         max_text_bytes: usize,
@@ -53,7 +70,7 @@ impl Services {
             chat: PrivateChat::new(ids)?,
             max_text_bytes,
             sessions: RwLock::default(),
-            messages: RwLock::default(),
+            messages: MessageRepository::default(),
             files: FileService::default(),
         })))
     }
