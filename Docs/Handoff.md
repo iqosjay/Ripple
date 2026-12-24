@@ -1,9 +1,14 @@
 # 涟音 Ripple · 开发交接
 
-**更新于 2026-12-24 · MySQL 8.4 私聊持久化与附件恢复。** 开发分支为 `dev`。用户已选定 MySQL 8.4，正式邮箱登录安排在最后阶段，当前保留双账号控制台验证码。用户在 PJX110 上试用单头像版 Debug，反馈整体正常，细节打磨留待后续。
+**更新于 2026-12-24 · 邮箱登录、会话恢复和 Android 加密缓存。** 本轮基于 `dev` 的 MySQL 私聊里程碑 `949a538`，提交前已完成编译复核。用户已将邮箱登录提前，选用腾讯云邮件推送与独立发信子域名。
 
-- 按 [本机初始化步骤](Database.md#初始化与启动) 可启用 MySQL。默认启动仍使用内存。MySQL 模式下消息、双方副本、同步位置及上传进度写库，附件按块写入独立目录。服务重启后重新登录，通过 `GetUpdates` 补拉。演示会话仍在内存，消息和附件尚未加密落盘，仅限隔离联调。
-- 已完成本机 MySQL 8.4.13 验证。线上未部署 Ripple，未改线上数据库。参阅[共享主机试运行建议](Architecture.md#共享主机试运行建议)，千人在线尚未压测，公网带宽和流量配额待核实。
+- [邮箱模式](Email.md) 使用独立 MySQL 库，支持首次验证注册、同平台会话替换、重启恢复、刷新与退出。Android 默认显示邮箱登录，Windows CLI 的 `login` 可验证资料并退出。新账号的会话列表为空，好友和真实账号私聊尚未接入。
+- 已在共享主机准备独立服务用户、受限配置目录、腾讯云 SDK、配置工具、独立鉴权库和五张空表。仅完成离线检查，未部署 Rust 服务、开放端口、修改 DNS、开通付费服务或对外发信。原网站、魔塔及其数据库保持不变。
+- [演示账号](Connection.md) 仍可聊天。启用 [MySQL](Database.md#初始化与启动) 可持久化消息、双方副本、同步位置和上传进度。另执行 `0003` 并配置专用密钥可恢复演示 Android 会话。默认内存模式重启仍需重新登录。服务端消息和附件尚未加密落盘，仅限隔离联调。
+- Android 使用 [SQLite 加密缓存](Android.md) 持久化演示私聊和同步游标，只保存附件引用。本轮仅本机测试，未操作手机。千人在线尚未压测，参阅[共享主机试运行建议](Architecture.md#共享主机试运行建议)。
+
+<details>
+<summary>已有功能与工程约定</summary>
 
 - `VirtualActivity`、`BaseActivity<P>` 和 `BaseSettingsActivity<P>` 均为空构造。13 个具体页面通过 `route`、`presenter`、`titleRes` 提供页面配置，业务参数仍由具体页面接收。
 - [聊天页](Android.md#聊天输入与附件) 的三点和头像共用资料入口，已支持回车换行、录制图标动画、无边框波纹、按键盘高度切换表情面板。群聊按用户确认的范围只提供群资料界面、类型路由和数据接口。演示环境仍只有私聊。
@@ -16,7 +21,7 @@
 - 侧栏「关于」打开独立 [AboutActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/about/AboutActivity.kt)。聊天页点笑脸可输入 [Telegram 内置静态表情](Emoji.md)。表情包已保留上游许可与出处，公开分发前需核对图像使用权。
 - 演示服务复用 v1 附件接口，支持 64 KiB 分块、续传、逐块鉴权和 SHA-256 校验。单文件上限 16 MiB，两个账号合计最多 128 MiB。圆形视频沿用 `MessageBody.file` 和 `round.mp4`。Android 发送，CLI 通过 `/save 消息号 新文件路径` 保存。旧版不支持视频，请同步更新服务端和两端客户端。详见 [联调步骤](Connection.md)。
 
-- [lib_core](../Client_Android/lib_core/README.md) 的三组桥接文件已按 `jni_ripple_core`、`jni_demo_client` 和 `jni_session_controller` 成对命名。DemoClient 新增发送媒体、下载和取消传输接口。所有构建配置和 ABI 共用 `Client_Android/lib_core/src/main/cpp/pb/` 下的 13 对 Protobuf 源文件和头文件，生成文件由 CMake 管理，Git 忽略。
+- [lib_core](../Client_Android/lib_core/README.md) 的桥接文件按 `jni_ripple_core`、`jni_demo_client`、`jni_session_controller` 和 `jni_sqlite` 成对命名。DemoClient 新增发送媒体、下载和取消传输接口。所有构建配置和 ABI 共用 `Client_Android/lib_core/src/main/cpp/pb/` 下的 13 对 Protobuf 源文件和头文件，生成文件由 CMake 管理，Git 忽略。
 
 - 侧栏「退出登录」使用原生确认框。取消、返回和点按弹窗外均保留会话，主页返回键行为未变。侧栏和关于页共用 [LicensesActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/about/LicensesActivity.kt)，已加入 Telegram 许可入口。
 - 本机 Rust Release 已更新，使用根目录启动脚本。旧 Windows 压缩包及解压目录未重新打包，不含此次 MySQL 变更。手机已保存源码目录的公开 CA。切换到独立生成 CA 的环境需重新核验并导入。
@@ -25,12 +30,14 @@
 - Android 使用一个全局 Actionbar、三横菜单、DrawerLayout 和独立 [ThemeActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/theme/)。白色为默认主色。已确认保留会话头像进入和返回聊天页的双向共享动画。日夜切换留在同一个窗口，夜晚铺开、白天收拢，侧栏和主题页均采用 Reader 的 DayNightDrawable，详见 [Android 界面](Android.md)。
 - 已选定 `dist/Ripple-logo-options.png` 的 05 号方案。Android 启动图标采用紫色渐变、白色气泡和浅紫声波，提供普通、自适应和单色版本。应用内白色主题保持不变。
 
+</details>
+
 | 本机构建文件 | 用法 |
 | --- | --- |
-| `Client_Android/app/build/outputs/apk/debug/app-debug.apk` | ARM64 Debug，已覆盖安装到 PJX110，保留本机登录状态 |
+| `Client_Android/app/build/outputs/apk/debug/app-debug.apk` | ARM64 Debug，含邮箱入口与 SQLite，本轮未安装 |
 | `Client_Android/app/build/outputs/apk/release/app-release.apk` | ARM64 Release，同一调试入口，使用 Reader 公开测试签名，未安装 |
 | `dist/Ripple-0.1.0-Windows-x64.zip` | 解压到可写目录，先运行 `launch_server.cmd`，再运行两次 `launch_client.cmd`。本机已有解压版 `dist/Windows/`，仅含旧内存演示 |
-| `dist/Ripple-0.1.0-Android-deps-Windows-x64.zip` | 换机可选。解压到项目根目录的 `.local/`，得到 `.local/native-deps/`，随后按 [Android 构建步骤](Android.md) 配置环境 |
+| `dist/Ripple-0.1.0-Android-deps-Windows-x64.zip` | 旧版依赖包不含 SQLite。解压到 `.local/` 后按 [原生依赖说明](../Client_Android/lib_core/README.md) 补齐并验证摘要 |
 | `dist/SHA256SUMS.txt` | 两个压缩包的 SHA-256 摘要 |
 
 ## 新会话从这里开始
@@ -47,7 +54,7 @@
 
 **最重要的需求变更**　服务器保存消息、附件、回执和同步事件。已经取消一小时投递期限、纯转发服务器、仅由原设备恢复历史三项旧设想。即使双方从未同时在线、旧手机损坏，新设备登录后仍应获取账号有权查看的全部未删除历史。
 
-- 正式登录安排在最后阶段。此前沿用双账号演示登录，暂不配置发信服务。正式登录使用邮箱验证码，首次验证自动注册。一个账号可同时登录一台 Android 和一台 Windows CLI，新登录替换同平台旧会话。
+- 邮箱验证码登录已提前。首次验证自动注册。一个账号可同时登录一台 Android 和一台 Windows CLI，新登录替换同平台旧会话。
 - **静默登录是强制要求。** 已登录用户重启后直接进会话列表，禁止闪过登录页。后台先 `ResumeSession`，凭证明确被拒后才 `RefreshSession`。除从未登录外，仅用户主动退出，或服务端在刷新重试后仍明确拒绝鉴权，才进入登录页。断网、超时、TLS 失败和服务异常均保留主界面并重试。
 - 扫码或手动添加联系人，接受申请后才能私聊和通话。群聊支持开放加入、申请审核、退出、解散及个人免打扰。仅可读取有效在群期间的消息。
 - 消息包括文本、图片、语音、文件、系统事件和通话记录。Unicode 表情属于文本，@ 提及位置按 UTF-8 字节计。首版通话限一对一，使用 FFmpeg 和 Google WebRTC。
@@ -60,9 +67,9 @@
 | 方向 | 已经写入 | 仍需实现 |
 | --- | --- | --- |
 | 协议 | [13 份契约](../Protocol/ripple/v1/)，[Frame 与 41 对 RPC](../Protocol/ripple/v1/frame.proto)，[静态检查](../Protocol/tests/check_protocol.py)，[Rust 共享帧和 TLS](../Protocol/rust/src/lib.rs)，Android 与 Rust 已通过 Hello 和 Ping 联调 | 正式业务 RPC 联调 |
-| 服务端 | [Tokio 服务入口](../Server/src/main.rs)、[网关与分派](../Server/src/gateway/gateway.rs)、[双账号演示](../Server/src/demo.rs)、[MySQL 迁移](../Server/migrations/mysql/)、[持久化回归](../tools/check_mysql.py) | 正式会话、跨会话同步、回执、删除与存储加密。邮件登录最后接入 |
-| Android | `app`、`lib_ktv`、`lib_common`、`lib_core` 四个模块，[调试页](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/debug/DebugActivity.kt)、[C++ 探测](../Client_Android/lib_core/src/main/cpp/transport/probe.cpp)、[静默登录控制器](../Client_Android/lib_core/src/main/cpp/session/session_controller.cpp)、[演示私聊与媒体](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/)、语言设置与帮助中心 | 正式邮箱登录、本地消息及附件持久化 |
-| Windows CLI | [Rust 命令行入口](../Client_Windows/src/main.rs)、[probe](../Client_Windows/src/probe.rs)、[demo](../Client_Windows/src/demo.rs) 支持登录、收发文本、保存附件和退出 | 正式账号、静默恢复、持久化和同步 |
+| 服务端 | [Tokio 服务入口](../Server/src/main.rs)、[网关与分派](../Server/src/gateway/gateway.rs)、[双账号演示](../Server/src/demo.rs)、[MySQL 迁移](../Server/migrations/mysql/)、[持久化回归](../tools/check_mysql.py)、[邮箱登录](../Server/src/service/email_auth.rs)、[持久会话](../Server/src/session/durable.rs) | 云端实际投递、真实用户私聊、多端同步、回执、删除与消息和附件存储加密 |
+| Android | `app`、`lib_ktv`、`lib_common`、`lib_core` 四个模块，[调试页](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/debug/DebugActivity.kt)、[C++ 探测](../Client_Android/lib_core/src/main/cpp/transport/probe.cpp)、[静默登录控制器](../Client_Android/lib_core/src/main/cpp/session/session_controller.cpp)、[演示私聊与媒体](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/)、邮箱登录与加密消息缓存 | 真机登录与冷启动验证、真实用户私聊、附件本地持久化 |
+| Windows CLI | [Rust 命令行入口](../Client_Windows/src/main.rs)、[probe](../Client_Windows/src/probe.rs)、[demo](../Client_Windows/src/demo.rs) 支持双账号收发和保存附件，[login](../Client_Windows/src/login.rs) 可核验邮箱登录 | 真实用户聊天、静默恢复、持久化和同步 |
 
 ### 开发时查哪里
 
@@ -74,15 +81,19 @@
 
 ## 建议的下一个可验收步骤
 
-本轮保留手机原有登录状态，未退出登录、覆盖已保存的配置或更换 CA。在未登录的测试环境核对登录页连点、旋转重建、导入证书、编辑地址及保存。在隔离的测试账号上检查「稍后」「退出」及重启后的地址生效时机。再复测首次授权、短按切换、按住松手、左滑取消、上滑锁定、预览后取消、相机切换、录制切后台及恢复。使用授权的测试素材核对圆形视频播放、语音试听、上传中断重连和新版 CLI 保存。联调需要启动新版演示服务并重新登录。
-
-按 [局域网联调步骤](Connection.md) 可复测连接，探测流程不发验证码。演示模式以外的业务 RPC 仍返回 UNSUPPORTED_METHOD，不能据此清理会话。
-
-复测时只使用明确指定的 USB 手机，禁止对公司电子秤安装或操作。演示会话仅在服务进程存活期间有效，重启服务后需要重新登录。
-
-后续建议先完成服务端会话恢复与存储加密、Android 本地缓存，再验证离线三天恢复、逐条跳读和本账号删除。群组、附件容量扩展及通话仍待开发。用户已确认最后再为 Android 和 Windows CLI 接入正式邮箱验证码登录。
+1. 按[邮件接入步骤](Email.md)完成腾讯云发信域名验证、发件地址和模板审核。凭据由管理员通过服务器交互工具录入。获得明确授权后再部署服务和验证真实投递。
+2. 在指定 USB 手机上验证邮箱登录、Keystore、冷启动恢复、断网重试与切换账号。复测调试页地址生效时机以及录制、取消、预览和续传。禁止操作公司电子秤。
+3. 接入好友关系与真实账号私聊，验证多设备离线补拉、逐条跳读、本账号删除及存储加密。群组、附件容量扩展及通话仍待开发。
 
 ## 检查记录
+
+### 12 月 24 日 邮箱与会话恢复
+
+- 提交前复核通过。Windows 服务端与 CLI Release 编译、47 项 Rust 测试、Clippy、格式、协议和 6 项邮件离线测试通过。两个启动脚本通过本机回环登录、文本收发与退出，三类附件通过续传、幂等、推送和保存检查，未验证媒体解码。Android ARM64 Debug 与 Release 编译、46 项 JVM 测试、登录身份 CTest、签名与 16 KiB 对齐均通过。Lint 仍为 0 错误、25 个警告。本次复核未重跑独立 MySQL 联调。
+
+- Rust 工作区 Release 构建、47 项测试和 Clippy 通过。腾讯云 SDK 离线测试 6 项通过。使用 [回环收件模拟](../tools/check_email.py) 与独立 MySQL 8.4.13 库验证自动注册、验证码尝试限制、设备绑定、登录重试、重启恢复、重复刷新、退出撤销及 CLI 登录核验。等过 60 秒冷却期后重新登录，用户 ID 不变，原 Android 会话失效。
+- [演示回归](../tools/check_mysql.py) 使用 `--sessions --bulk` 验证会话跨进程恢复和撤销，追加 4,100 条并重试 68 次，重启共恢复 4,103 条。本机临时 MySQL 已关闭，测试目录已移入回收站。
+- ARM64 Debug 与 Release 构建、46 项 JVM 测试及登录身份 CTest 通过。真实 SQLite 恢复 4,103 条加密记录并继续应用第 4,104 条。Debug Lint 为 0 错误、25 个警告。已核对签名、16 KiB 对齐、50 个 JNI 导出和五种语言资源。未测试手机 Keystore、实际收信及公网部署。
 
 ### 12 月 24 日 MySQL 私聊
 

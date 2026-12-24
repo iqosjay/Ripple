@@ -1,7 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <string name="login_title">示範登入</string>
-  <string name="login_intro">選擇示範帳號。在電腦上執行 launch_server.cmd，驗證碼會顯示在伺服器視窗，不會寄送電子郵件。</string>
+  <string name="login_title">登入</string>
+  <string name="login_intro">輸入電子郵件地址以取得驗證碼。首次驗證成功後會自動建立帳號。</string>
+  <string name="login_email">電子郵件地址</string>
+  <string name="login_invalid_email">請輸入有效的電子郵件地址。</string>
+  <string name="login_use_demo">使用示範帳號</string>
+  <string name="login_use_email">使用電子郵件登入</string>
+  <string name="login_demo_intro">選擇示範帳號。在電腦上執行 launch_server.cmd，驗證碼會顯示在伺服器視窗，不會寄送電子郵件。</string>
   <string name="login_endpoint">伺服器 · %1$s</string>
   <string name="login_setup">請在 1.2 秒內連點底部版本號碼 5 次，輸入偵錯密碼後設定伺服器並測試連線。</string>
   <string name="login_return">返回登入</string>
@@ -9,12 +14,15 @@
   <string name="login_confirm">登入</string>
   <string name="login_code">6 位數驗證碼</string>
   <string name="login_resend">重新取得驗證碼</string>
-  <string name="login_instructions">請在 75 秒內輸入伺服器視窗顯示的驗證碼。最多可嘗試 3 次。</string>
+  <string name="login_instructions">請查看信箱，輸入郵件中的 6 位數驗證碼。</string>
+  <string name="login_demo_instructions">請在 75 秒內輸入伺服器視窗顯示的驗證碼。最多可嘗試 3 次。</string>
+  <string name="login_countdown">%1$d 秒後可重新取得</string>
   <string name="login_invalid_code">驗證碼錯誤或已過期，請重試或重新取得。</string>
-  <string name="login_throttled">請等待 5 秒後再取得驗證碼。</string>
-  <string name="login_unsupported">請使用 launch_server.cmd 啟動新版示範伺服器。</string>
-  <string name="login_expired">示範工作階段已失效，請重新登入。</string>
-  <string name="demo_unavailable">示範服務暫時無法使用。</string>
+  <string name="login_throttled">要求過於頻繁，請稍後再試。</string>
+  <string name="login_unsupported">目前的伺服器不支援此登入方式。</string>
+  <string name="login_demo_unavailable">目前的伺服器不支援示範帳號。</string>
+  <string name="login_expired">工作階段已失效，請重新登入。</string>
+  <string name="demo_unavailable">服務暫時無法使用。</string>
   <string name="demo_invalid_message">請輸入不超過 4096 個 UTF-8 位元組的訊息，除換行外不能包含控制字元。</string>
   <string name="demo_storage">無法讀寫安全工作階段，請解鎖裝置後重試。</string>
 </resources>

@@ -37,7 +37,7 @@ pub async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(stream: &mut S) -> io::
     use pb::frame::Packet;
     use pb::response::Payload;
 
-    // Probe and demo sessions use a new ephemeral device ID for each process.
+    // All CLI commands use a new ephemeral device ID for each process.
     let hello = pb::HelloRequest {
         supported_versions: vec![VERSION],
         device: Some(pb::Device {
@@ -78,25 +78,33 @@ pub async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(stream: &mut S) -> io::
         return Err(invalid("invalid Hello parameters"));
     }
 
+    let round_trip = ping(stream, 2).await?;
+    Ok(Report { hello, round_trip })
+}
+
+pub(crate) async fn ping<S: AsyncRead + AsyncWrite + Unpin>(
+    stream: &mut S,
+    request_id: u64,
+) -> io::Result<Duration> {
+    use pb::frame::Packet;
+
     let ping = pb::Frame {
         version: VERSION,
-        request_id: 2,
+        request_id,
         r#type: pb::PacketType::Ping as i32,
         method: 0,
         packet: Some(Packet::Ping(pb::Ping {})),
     };
     let started = Instant::now();
     write_frame(stream, &ping).await?;
-    let Packet::Pong(pong) = expect_reply(stream, 2, pb::Method::Unspecified).await? else {
+    let Packet::Pong(pong) = expect_reply(stream, request_id, pb::Method::Unspecified).await?
+    else {
         return Err(invalid("expected Pong response"));
     };
     if pong.server_time <= 0 {
         return Err(invalid("missing server time"));
     }
-    Ok(Report {
-        hello,
-        round_trip: started.elapsed(),
-    })
+    Ok(started.elapsed())
 }
 
 #[cfg(test)]

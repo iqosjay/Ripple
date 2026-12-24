@@ -70,7 +70,7 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 演示登录使用服务端控制台验证码。正式邮箱验证与首次自动注册仍待开发。同一账号可同时登录一台 Android 设备和一个 Windows CLI，同平台新登录替换旧会话。
 
-已登录用户再次启动时，根据本机演示账号标记，直接显示 `DialogListActivity`。不等待网络确认，不先闪现登录页。后台按 [账号协议](../Protocol/ripple/v1/auth.proto) 恢复会话。
+已登录用户再次启动时，根据本机账号标记，直接显示 `DialogListActivity`。不等待网络确认，不先闪现登录页。后台按 [账号协议](../Protocol/ripple/v1/auth.proto) 恢复会话。
 
 控制器与宿主的职责见 [安全与会话恢复](Security.md)。[C++ 测试入口](../Client_Android/lib_core/src/test/cpp/session_controller_test.cpp) 为 `ripple::test::check_session_controller()`。后续测试目标需要包含 `lib_core/src/main/cpp`，并链接控制器实现。目前仅提供源码。
 
@@ -98,6 +98,12 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 - **侧栏与主题**　DrawerLayout 顶部高 176dp，显示头像、昵称和 ID，右下角提供日夜切换。底部分组列出应用主题、联系人、系统设置、关于、开源许可。直接复用 Reader 的 [主题页面和揭露动画](https://github.com/iqosjay/Reader/tree/0bd63052d9a71c695546ddfce57eac286648c827/app/src/main/java/com/roy/android/reader/modules/theme)，日夜切换与主题设置共用同一揭露效果。关于页面中 [开发者邮箱](mailto:iqosjay@gmail.com) 和 [项目地址](https://github.com/iqosjay/Ripple) 均显示完整地址，点击分别打开邮件应用和浏览器。
 - **会话**　通过好友申请后才能私聊或发起一对一音视频通话。`ChatActivity` 的聊天交互参考 Telegram。支持文本、Unicode 表情、图片、语音、文件、系统事件、通话记录和 @ 提及。Android 文本选择位置按 UTF-16 计，发送和显示提及时分别转换为协议的 UTF-8 字节范围和界面的 UTF-16 范围。
 - **群聊**　支持直接加入或申请加入、同意或拒绝申请、退出及解散。仅展示本人在群期间的消息，重新加入不补齐离群期间的消息。个人静音不改变未读数。群聊中只有消息作者能查看该条消息的已读人数和名单。
+
+## 邮箱登录与缓存
+
+登录页默认输入邮箱。演示模式需显式选择 Alice 或 Bob。正式账号由服务端分配 ID，空账号不展示演示对话。验证码倒计时服从服务端，切换地址会重置挑战。网络异常重试保留操作 ID。详见 [邮箱验证](Email.md)。
+
+[ChatHistory](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/ChatHistory.kt) 通过独立工作线程访问 [SQLite 桥接](../Client_Android/lib_core/src/main/cpp/sqlite/)。消息与连续同步游标在同一事务中写入，保存在应用的非备份目录。加密记录绑定账号、连接身份和记录 ID。本地保存附件引用，不缓存媒体原始文件。冷启动先恢复已验证的记录，再补拉增量。退出登录后旧缓存不能跨账号重用。
 
 ## 消息与本地数据
 

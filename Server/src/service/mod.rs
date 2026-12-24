@@ -3,7 +3,9 @@
 mod auth_service;
 mod client;
 pub(crate) mod conversation_service;
+pub(crate) mod email_auth;
 mod file_service;
+mod mailer;
 mod message_service;
 mod rate_limiter;
 mod sync_service;
@@ -15,7 +17,7 @@ use crate::{
     repository::{
         database, message_repository::MessageRepository, user_repository::UserRepository,
     },
-    session::{Identity, SessionManager},
+    session::{DurableSessions, Identity, SessionManager},
 };
 use auth_service::{AuthService, Challenge, DeliverCode};
 use conversation_service::PrivateChat;
@@ -46,6 +48,10 @@ impl Services {
             io::Error::other("Storage must be configured before accepting clients")
         })?;
         let pool = database::open()?;
+        if std::env::var_os("RIPPLE_AUTH_KEY_FILE").is_some() {
+            let store = DurableSessions::open(pool.clone(), true)?;
+            backend.sessions = RwLock::new(SessionManager::persistent(store));
+        }
         backend.messages = MessageRepository::mysql(pool.clone(), &backend.chat)?;
         backend.files = FileService::mysql(pool, directory)?;
         Ok(self)

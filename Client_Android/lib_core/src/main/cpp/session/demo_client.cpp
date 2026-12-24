@@ -6,32 +6,17 @@
 #include <openssl/crypto.h>
 #include <openssl/rand.h>
 
+#include "login_identity.h"
 #include "message_text.h"
 
 namespace ripple {
 namespace {
 
-// Match the two public fixtures in Protocol/rust/src/demo.rs.
-constexpr int kIdAlice = 1001;
-constexpr int kIdBob = 1002;
+using login_identity::demo_email;
+using login_identity::kIdAlice;
+using login_identity::kIdBob;
 constexpr auto kIdChat = (static_cast<std::int64_t>(kIdBob) << 32) | kIdAlice;
 constexpr int kSizeBatch = 64;
-
-constexpr const char* email(int id) {
-  switch (id) {
-    case kIdAlice:
-      return "alice@example.test";
-    case kIdBob:
-      return "bob@example.test";
-    default:
-      return nullptr;
-  }
-}
-
-bool valid_account(const v1::Account& account) {
-  const auto address = email(account.profile().user_id());
-  return nullptr != address && address == account.email();
-}
 
 bool new_id(std::string* id) {
   id->resize(16);
@@ -44,8 +29,9 @@ bool new_id(std::string* id) {
   return true;
 }
 
-bool valid_batch(const v1::GetUpdatesResponse& batch, std::int64_t after) {
-  if (kSizeBatch < batch.events_size() || (batch.has_more() && 0 == batch.events_size())) {
+bool valid_batch(const v1::GetUpdatesResponse& batch, std::int64_t after, int id_user) {
+  // Only the fixture accounts can access this conversation. New accounts have no contacts yet.
+  if ((demo_email(id_user).empty() && 0 != batch.events_size()) || kSizeBatch < batch.events_size() || (batch.has_more() && 0 == batch.events_size())) {
     return false;
   }
   auto cursor = after;
@@ -53,7 +39,7 @@ bool valid_batch(const v1::GetUpdatesResponse& batch, std::int64_t after) {
     const auto& message = event.message();
     // The disposable demo has one chat and only message events. This is not a general sync cursor.
     if (std::numeric_limits<std::int64_t>::max() == cursor || cursor + 1 != event.sync_seq() || event.sync_seq() != message.key().message_id() ||
-        kIdChat != message.key().conversation_id() || 0 >= message.created_at() || nullptr == email(message.sender_id()) ||
+        kIdChat != message.key().conversation_id() || 0 >= message.created_at() || demo_email(message.sender_id()).empty() ||
         !valid_uuid(message.client_message_id())) {
       return false;
     }
@@ -88,23 +74,31 @@ rpc_result demo_client::open(std::string_view ip, std::uint16_t port, std::strin
   return rpc_.open(ip, port, pem_ca, id_device);
 }
 
-rpc_result demo_client::request_code(int id_user) {
-  const auto address = email(id_user);
-  if (nullptr == address || 0 != id_user_) {
+rpc_result demo_client::request_code(int id_demo, std::string_view address, std::string_view id_operation) {
+  resend_ms_ = 0;
+  if (0 != id_demo) {
+    address = demo_email(id_demo);
+  } else if (!login_identity::valid_recipient(address) || !valid_uuid(id_operation)) {
     return rpc_result::kInvalid;
   }
-  if (id_user_requested_ != id_user) {
+  if (address.empty() || 0 != id_user_) {
+    return rpc_result::kInvalid;
+  }
+  if (id_demo_ != id_demo) {
     id_challenge_.clear();
   }
   v1::Request request;
   auto* input = request.mutable_send_email_code();
-  if (!new_id(input->mutable_operation_id())) {
+  if (0 == id_demo) {
+    input->set_operation_id(id_operation.data(), id_operation.size());
+  } else if (!new_id(input->mutable_operation_id())) {
     return rpc_result::kIo;
   }
-  input->set_email(address);
+  input->set_email(address.data(), address.size());
   v1::Response response;
   const auto result = rpc_.call(request, response);
   if (rpc_result::kOk != result) {
+    resend_ms_ = response.error().retry_after_ms();
     return result;
   }
   const auto& received = response.send_email_code();
@@ -112,14 +106,23 @@ rpc_result demo_client::request_code(int id_user) {
     return rpc_result::kProtocol;
   }
   id_challenge_ = received.challenge_id();
-  id_user_requested_ = id_user;
+  id_demo_ = id_demo;
+  resend_ms_ = received.resend_after_ms();
   return rpc_result::kOk;
 }
 
-rpc_result demo_client::accept(const v1::Session& session, int id_user_expected) {
+std::string_view demo_client::id_challenge() const {
+  return id_challenge_;
+}
+
+std::uint32_t demo_client::resend_after_ms() const {
+  return resend_ms_;
+}
+
+rpc_result demo_client::accept(const v1::Session& session, std::string_view expected) {
   const auto id_user = session.account().profile().user_id();
-  if (!valid_account(session.account()) || (0 != id_user_expected && id_user_expected != id_user) || !valid_uuid(session.session_id()) ||
-      kSizeTokenBytes != session.access_token().size() || kSizeTokenBytes != session.refresh_token().size()) {
+  if (!login_identity::valid_account(id_user, session.account().email(), expected) || (0 != id_user_ && id_user_ != id_user) ||
+      !valid_uuid(session.session_id()) || kSizeTokenBytes != session.access_token().size() || kSizeTokenBytes != session.refresh_token().size()) {
     return rpc_result::kProtocol;
   }
   auto token_access = session.access_token();
@@ -130,23 +133,36 @@ rpc_result demo_client::accept(const v1::Session& session, int id_user_expected)
   token_refresh_ = std::move(token_refresh);
   id_user_ = id_user;
   id_challenge_.clear();
+  id_demo_ = 0;
   return rpc_result::kOk;
 }
 
-rpc_result demo_client::login(std::string_view code) {
-  if (id_challenge_.empty() || 6 != code.size() || std::string_view::npos != code.find_first_not_of("0123456789")) {
+rpc_result demo_client::login(std::string_view code, std::string_view address, std::string_view id_challenge, std::string_view id_operation) {
+  if (0 != id_user_ || 6 != code.size() || std::string_view::npos != code.find_first_not_of("0123456789")) {
     return rpc_result::kInvalidCode;
   }
   v1::Request request;
   auto* input = request.mutable_login();
-  if (!new_id(input->mutable_operation_id())) {
-    return rpc_result::kIo;
+  if (0 != id_demo_) {
+    if (id_challenge_.empty() || !address.empty()) {
+      return rpc_result::kInvalidCode;
+    }
+    address = demo_email(id_demo_);
+    id_challenge = id_challenge_;
+    if (!new_id(input->mutable_operation_id())) {
+      return rpc_result::kIo;
+    }
+  } else {
+    if (!login_identity::valid_recipient(address) || !valid_uuid(id_challenge) || !valid_uuid(id_operation)) {
+      return rpc_result::kInvalidCode;
+    }
+    input->set_operation_id(id_operation.data(), id_operation.size());
   }
-  input->set_challenge_id(id_challenge_);
+  input->set_challenge_id(id_challenge.data(), id_challenge.size());
   input->set_code(code.data(), code.size());
   v1::Response response;
   const auto result = rpc_.call(request, response);
-  return rpc_result::kOk == result ? accept(response.login().session(), id_user_requested_) : result;
+  return rpc_result::kOk == result ? accept(response.login().session(), address) : result;
 }
 
 rpc_result demo_client::resume(std::string_view token_access) {
@@ -161,7 +177,7 @@ rpc_result demo_client::resume(std::string_view token_access) {
     return result;
   }
   const auto& resumed = response.resume_session();
-  if (!valid_account(resumed.account()) || !valid_uuid(resumed.session_id())) {
+  if (!login_identity::valid_account(resumed.account().profile().user_id(), resumed.account().email(), {}) || !valid_uuid(resumed.session_id())) {
     return rpc_result::kProtocol;
   }
   id_user_ = resumed.account().profile().user_id();
@@ -179,11 +195,11 @@ rpc_result demo_client::refresh(std::string_view token_refresh, std::string_view
   input->set_refresh_token(token_refresh.data(), token_refresh.size());
   v1::Response response;
   const auto result = rpc_.call(request, response);
-  return rpc_result::kOk == result ? accept(response.refresh_session().session(), id_user_) : result;
+  return rpc_result::kOk == result ? accept(response.refresh_session().session(), {}) : result;
 }
 
 rpc_result demo_client::send(std::string_view id_message, std::string_view text) {
-  if (0 == id_user_ || !valid_uuid(id_message) || !message_text::valid(text)) {
+  if (demo_email(id_user_).empty() || !valid_uuid(id_message) || !message_text::valid(text)) {
     return rpc_result::kInvalid;
   }
   v1::MessageBody body;
@@ -199,7 +215,7 @@ rpc_result demo_client::send_media(
   int height,
   std::int64_t duration_ms
 ) {
-  if (0 == id_user_) {
+  if (demo_email(id_user_).empty()) {
     return rpc_result::kInvalid;
   }
   v1::MessageBody body;
@@ -229,7 +245,7 @@ rpc_result demo_client::publish(std::string_view id_message, v1::MessageBody& bo
 }
 
 rpc_result demo_client::download(std::int64_t id_message, std::string_view id_file, std::string_view digest, int size, std::string& data) {
-  if (0 == id_user_) {
+  if (demo_email(id_user_).empty()) {
     return rpc_result::kInvalid;
   }
   v1::MessageKey key;
@@ -256,7 +272,7 @@ rpc_result demo_client::poll(std::int64_t after) {
   if (rpc_result::kOk != result) {
     return result;
   }
-  if (!valid_batch(response.get_updates(), after)) {
+  if (!valid_batch(response.get_updates(), after, id_user_)) {
     return rpc_result::kProtocol;
   }
   batch_.Swap(response.mutable_get_updates());
@@ -280,7 +296,7 @@ rpc_result demo_client::await_updates(std::int64_t after, int timeout_ms) {
   if (event.has_message()) {
     batch_.set_through_seq(event.sync_seq());
     batch_.add_events()->Swap(&event);
-    if (!valid_batch(batch_, after)) {
+    if (!valid_batch(batch_, after, id_user_)) {
       batch_.Clear();
       return rpc_result::kProtocol;
     }

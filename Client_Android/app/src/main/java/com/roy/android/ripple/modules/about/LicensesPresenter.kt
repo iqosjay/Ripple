@@ -16,6 +16,7 @@ internal class LicensesPresenter {
       entry(R.string.component_material, R.string.license_apache, R.string.license_material_url),
       entry(R.string.component_kotlin, R.string.license_apache, R.string.license_kotlin_url),
       entry(R.string.component_openssl, R.string.license_apache, R.string.license_openssl_url),
+      entry(R.string.component_sqlite, R.string.license_sqlite, R.string.license_sqlite_url),
       entry(R.string.component_abseil, R.string.license_apache, R.string.license_abseil_url),
       entry(R.string.component_protobuf, R.string.license_bsd, R.string.license_protobuf_url),
       entry(R.string.component_utf8_range, R.string.license_mit, R.string.license_utf8_range_url)

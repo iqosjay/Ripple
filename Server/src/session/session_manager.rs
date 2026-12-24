@@ -1,16 +1,24 @@
 use ripple_wire::pb::{self, request::Payload as Request, ErrorCode};
 use tokio::sync::watch;
 
-use super::{online_registry::OnlineRegistry, Identity, Session, SessionKey};
+use super::{online_registry::OnlineRegistry, DurableSessions, Identity, Session, SessionKey};
 use crate::{common::valid_id, repository::session_repository::SessionRepository};
 
 #[derive(Default)]
 pub(crate) struct SessionManager {
+    durable: Option<DurableSessions>,
     sessions: SessionRepository,
     online: OnlineRegistry,
 }
 
 impl SessionManager {
+    pub(crate) fn persistent(store: DurableSessions) -> Self {
+        Self {
+            durable: Some(store),
+            ..Self::default()
+        }
+    }
+
     pub(crate) fn login(
         &mut self,
         device: pb::Device,
@@ -22,6 +30,11 @@ impl SessionManager {
             platform: device.platform,
         };
         let session = Session::new(device, account)?;
+        if let Some(store) = &self.durable {
+            if session.device.platform() == pb::Platform::Android {
+                store.save(&session)?;
+            }
+        }
         let current = session.current.clone();
         let identity = Identity {
             key,
@@ -40,6 +53,12 @@ impl SessionManager {
     }
 
     pub(crate) fn logout(&mut self, identity: &Identity) -> Result<(), ErrorCode> {
+        if let Some(store) = &self.durable {
+            self.sessions.current(identity)?;
+            if identity.key.platform == pb::Platform::Android as i32 {
+                store.logout(identity)?;
+            }
+        }
         self.sessions.remove(identity)?;
         self.online.revoke(identity.key);
         Ok(())
@@ -61,6 +80,13 @@ impl SessionManager {
             if !valid_id(&input.operation_id) {
                 return Err(ErrorCode::InvalidArgument);
             }
+        }
+        if let Some(store) = &self.durable {
+            let session = store.recover(device, bound, request)?;
+            let identity = session.identity()?;
+            let current = session.current.clone();
+            self.sessions.replace(identity.key, session);
+            return Ok((identity, current));
         }
         // A bound connection cannot switch to another account during renewal.
         for (key, session) in self.sessions.for_device(device, bound.map(|id| id.key)) {

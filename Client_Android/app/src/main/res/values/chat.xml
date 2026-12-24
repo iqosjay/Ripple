@@ -3,6 +3,7 @@
   <string name="demo_alice" translatable="false">Alice</string>
   <string name="demo_bob" translatable="false">Bob</string>
   <string name="chat_dialogs">Chats</string>
+  <string name="chat_no_dialogs">No chats yet</string>
   <string name="chat_account">Signed in as %1$s</string>
   <string name="chat_logout">Sign out</string>
   <string name="chat_logout_confirmation">Sign out of your account on this device?</string>
@@ -18,4 +19,5 @@
   <string name="chat_sender">%1$s: %2$s</string>
   <string name="chat_more">More chat details</string>
   <string name="chat_group_unavailable">Group messaging is unavailable. Tap More to view group details.</string>
+  <string name="chat_storage_error">Cannot access chat history. Check available storage and retry.</string>
 </resources>

@@ -179,6 +179,10 @@ internal class ChatMessageAdapter(
     if ((!row.isImage && !row.isVideo) || null != holder.loading) {
       return
     }
+    holder.message.let {
+      it.setOnClickListener(null)
+      it.setText(R.string.media_loading)
+    }
     holder.loading = scope.launch {
       val bitmap = try {
         thumbnails.get(row.id) ?: run {
@@ -199,7 +203,6 @@ internal class ChatMessageAdapter(
             it.setText(R.string.media_retry)
             it.setOnClickListener {
               holder.loading = null
-              holder.message.setText(R.string.media_loading)
               loadImage(holder)
             }
           } else if (row.isVideo) {
@@ -207,6 +210,17 @@ internal class ChatMessageAdapter(
             it.setOnClickListener { preview(row) }
           }
         }
+      }
+    }
+  }
+
+  // Cached rows can be bound while the session is still offline. Retry only attached, failed previews.
+  fun retryVisibleMedia(list: RecyclerView) {
+    for (index in 0 until list.childCount) {
+      val holder = list.getChildViewHolder(list.getChildAt(index)) as? Holder ?: continue
+      if (holder.photo.isVisible && null == holder.photo.drawable && (holder.loading?.isCompleted ?: false)) {
+        holder.loading = null
+        loadImage(holder)
       }
     }
   }

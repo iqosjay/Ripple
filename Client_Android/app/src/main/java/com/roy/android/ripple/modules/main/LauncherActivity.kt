@@ -30,6 +30,7 @@ import com.roy.android.ripple.modules.about.AboutActivity
 import com.roy.android.ripple.modules.about.LicensesActivity
 import com.roy.android.ripple.modules.chat.ChatActivity
 import com.roy.android.ripple.modules.chat.ChatAttachment
+import com.roy.android.ripple.modules.chat.ChatHistory
 import com.roy.android.ripple.modules.chat.ChatPresenter
 import com.roy.android.ripple.modules.chat.DialogListActivity
 import com.roy.android.ripple.modules.chat.LoginActivity
@@ -113,8 +114,10 @@ class LauncherActivity : AppCompatActivity(), PaletteHost {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
-    presenters = lastCustomNonConfigurationInstance as? Presenters ?: ServerStore(applicationContext).let {
-      Presenters(it, ChatPresenter(it, SessionVault(applicationContext)))
+    presenters = lastCustomNonConfigurationInstance as? Presenters ?: applicationContext.let { app ->
+      val servers = ServerStore(app)
+      val history = ChatHistory { app.noBackupFilesDir }
+      Presenters(servers, ChatPresenter(servers, SessionVault(app), history))
     }
     bars = ActionbarHost(this)
     stage = FrameLayout(this)
@@ -289,7 +292,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost {
 
   private fun restoreActivity(route: String, previous: VirtualActivity): VirtualActivity? {
     return when (route) {
-      RippleRoutes.CHAT         -> if (chat.signedIn) { ChatActivity(chat, chat.privateChat(activityLayout.context), ::chooseMedia) } else { null }
+      RippleRoutes.CHAT         -> chat.privateChat(activityLayout.context)?.let { ChatActivity(chat, it, ::chooseMedia) }
       // Only a retained, verified presenter can reopen the debug activity.
       RippleRoutes.DEBUG        -> presenters.debug?.takeIf { it.signedIn == chat.signedIn }?.let(::debugActivity)
       RippleRoutes.SETTINGS     -> SettingsActivity()
@@ -307,7 +310,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost {
     if (!chat.signedIn) {
       return null
     }
-    RippleRoutes.profileId(route)?.let { return ProfileActivity(it) }
+    RippleRoutes.profileId(route)?.let { return ProfileActivity(it, self = it == chat.userId) }
     RippleRoutes.groupDetailsId(route)?.let { return (previous as? ChatActivity)?.groupDetails(it) }
     val id = RippleRoutes.groupChatId(route) ?: return null
     val group = chat.selectedGroup?.takeIf { it.id == id } ?: return null

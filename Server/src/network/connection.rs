@@ -20,6 +20,7 @@ pub(super) async fn handle(
     gateway: Gateway,
 ) -> io::Result<()> {
     // The handshake and the first complete frame share one deadline.
+    let gateway = gateway.for_peer(socket.peer_addr()?.ip());
     let deadline = Instant::now() + HELLO_TIMEOUT;
     let mut tls = tokio::select! {
         _ = stop.changed() => return Ok(()),

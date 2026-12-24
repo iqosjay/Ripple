@@ -13,6 +13,7 @@ const MAX_REQUEST_IDS: usize = 65_536;
 #[derive(Default)]
 pub(crate) struct RequestContext {
     pub(super) client: Option<Client>,
+    pub(super) email: Option<crate::service::email_auth::EmailClient>,
     pub(super) negotiated: bool,
     // IDs may arrive out of order. Rotate the connection before this set grows unbounded.
     seen: HashSet<u64>,

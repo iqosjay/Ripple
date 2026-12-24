@@ -8,6 +8,7 @@
 #include <string_view>
 
 #include "demo_client.h"
+#include "login_identity.h"
 #include "message_text.h"
 
 namespace {
@@ -111,15 +112,32 @@ FXN_DEMO_CLIENT(jint, nativeOpen, jlongArray connection, jbyteArray ip, jint por
   }
 }
 
-FXN_DEMO_CLIENT(jint, nativeRequestCode, jlong handle, jint id_user) {
-  return run(handle, [id_user](demo_client& instance) {
-    return instance.request_code(id_user);
+FXN_DEMO_CLIENT(jboolean, nativeValidEmail, jbyteArray address) {
+  try {
+    return ripple::login_identity::valid_recipient(read_bytes(env, address, ripple::login_identity::kLimitEmailBytes));
+  } catch (...) {
+    return JNI_FALSE;
+  }
+}
+
+FXN_DEMO_CLIENT(jint, nativeRequestCode, jlong handle, jint id_demo, jbyteArray address, jbyteArray id_operation) {
+  return run(handle, [&](demo_client& instance) {
+    return instance.request_code(id_demo, read_bytes(env, address, ripple::login_identity::kLimitEmailBytes), read_bytes(env, id_operation, 16));
   });
 }
 
-FXN_DEMO_CLIENT(jint, nativeLogin, jlong handle, jbyteArray code) {
+FXN_DEMO_CLIENT(jbyteArray, nativeChallengeId, jlong handle) {
+  return copy_bytes(env, client(handle)->id_challenge());
+}
+
+FXN_DEMO_CLIENT(jlong, nativeResendAfterMs, jlong handle) {
+  return client(handle)->resend_after_ms();
+}
+
+FXN_DEMO_CLIENT(jint, nativeLogin, jlong handle, jbyteArray code, jbyteArray address, jbyteArray id_challenge, jbyteArray id_operation) {
   return run(handle, [&](demo_client& instance) {
-    return instance.login(read_bytes(env, code, 6));
+    const auto email = read_bytes(env, address, ripple::login_identity::kLimitEmailBytes);
+    return instance.login(read_bytes(env, code, 6), email, read_bytes(env, id_challenge, 16), read_bytes(env, id_operation, 16));
   });
 }
 

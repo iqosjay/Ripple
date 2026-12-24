@@ -21,14 +21,14 @@ import com.roy.android.ripple.utils.dpi
 import com.roy.android.ripple.widgets.AvatarView
 import com.roy.android.ripple.widgets.ProfileAvatar
 
-internal class ProfileActivity(userId: Int) : BaseActivity<ProfilePresenter>() {
+internal class ProfileActivity(userId: Int, private val self: Boolean = false) : BaseActivity<ProfilePresenter>() {
   override val route = RippleRoutes.profile(userId)
   override val presenter = ProfilePresenter(userId)
   override val titleRes = R.string.profile_title
 
   override fun createBody(): View {
     val colors = context.palette()
-    val nickname = presenter.nickname?.let { context.getString(it) }
+    val nickname = presenter.nickname(context, self)
     val avatar = AvatarView(context).apply {
       this.bind(presenter.userId, nickname)
     }

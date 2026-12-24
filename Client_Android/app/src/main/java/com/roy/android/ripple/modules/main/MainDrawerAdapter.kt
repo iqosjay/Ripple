@@ -61,7 +61,7 @@ internal class MainDrawerAdapter(
 
   private fun header(context: Context): Holder {
     val ink = colors.text
-    val name = ProfilePresenter(account).nickname?.let { context.getString(it) }
+    val name = ProfilePresenter(account).nickname(context, self = true)
     val scene = ImageView(context).apply {
       this.scaleType = ImageView.ScaleType.FIT_XY
       this.setImageResource(R.drawable.drawer_landscape)

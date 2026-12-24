@@ -13,9 +13,7 @@ import com.roy.android.ripple.R
 import com.roy.android.ripple.modules.theme.palette
 import com.roy.android.ripple.utils.dp
 
-internal fun demoName(userId: Int) = if (1001 == userId) { R.string.demo_alice } else { R.string.demo_bob }
-
-internal fun demoPeer(userId: Int) = if (1001 == userId) { 1002 } else { 1001 }
+internal fun demoName(userId: Int) = DemoAccount.forId(userId)?.label ?: R.string.profile_name_unavailable
 
 internal fun ChatMessage.summary(context: Context) = when {
   isImage -> context.getString(R.string.media_image)

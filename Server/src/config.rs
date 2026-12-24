@@ -21,6 +21,10 @@ pub(crate) struct Config {
     #[arg(long)]
     pub(crate) demo: bool,
 
+    /// Use real email verification via a dedicated MySQL schema and Tencent SES.
+    #[arg(long, conflicts_with_all = ["demo", "mysql", "media_dir"])]
+    pub(crate) email: bool,
+
     /// Persist demo messages in a migrated local database using RIPPLE_MYSQL_URL.
     #[arg(long, requires_all = ["demo", "media_dir"])]
     pub(crate) mysql: bool,

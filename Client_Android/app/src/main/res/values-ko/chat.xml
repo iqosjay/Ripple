@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <string name="chat_dialogs">채팅</string>
+  <string name="chat_no_dialogs">아직 대화가 없습니다</string>
   <string name="chat_account">%1$s 계정으로 로그인됨</string>
   <string name="chat_logout">로그아웃</string>
   <string name="chat_logout_confirmation">이 기기에서 현재 계정을 로그아웃하시겠어요?</string>
@@ -16,4 +17,5 @@
   <string name="chat_sender">%1$s: %2$s</string>
   <string name="chat_more">더보기</string>
   <string name="chat_group_unavailable">현재 그룹 메시지를 사용할 수 없습니다. 오른쪽 위의 더보기를 눌러 그룹 정보를 확인하세요.</string>
+  <string name="chat_storage_error">대화 기록을 읽거나 쓸 수 없습니다. 기기의 저장 공간을 확인하고 다시 시도하세요.</string>
 </resources>

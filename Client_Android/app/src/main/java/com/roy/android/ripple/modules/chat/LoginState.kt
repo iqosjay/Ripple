@@ -1,0 +1,70 @@
+package com.roy.android.ripple.modules.chat
+
+import com.roy.android.ripple.R
+import com.roy.android.ripple.core.DemoClient
+
+internal enum class DemoAccount(val id: Int, val label: Int) {
+  ALICE(1001, R.string.demo_alice),
+  BOB(1002, R.string.demo_bob);
+
+  companion object {
+    fun forId(id: Int) = entries.firstOrNull { it.id == id }
+  }
+}
+
+internal fun demoPeer(userId: Int): Int? = when (DemoAccount.forId(userId)) {
+  DemoAccount.ALICE -> DemoAccount.BOB.id
+  DemoAccount.BOB   -> DemoAccount.ALICE.id
+  null              -> null
+}
+
+// A mailbox challenge can outlive the TLS connection. Keep only its opaque ID and operation ID in memory.
+internal class LoginChallenge(val id: ByteArray, val operation: EmailOperation = EmailOperation())
+
+internal class EmailOperation {
+  private val id = newOperationId()
+
+  fun run(reconnect: () -> Int, send: (ByteArray) -> Int): Int {
+    val result = send(id)
+    if (!transportFailure(result)) {
+      return result
+    }
+    val opened = reconnect()
+    return if (DemoClient.OK == opened) { send(id) } else { opened }
+  }
+
+  companion object {
+    fun transportFailure(result: Int) = DemoClient.IO_ERROR == result || DemoClient.TIMEOUT == result || DemoClient.TLS_ERROR == result
+  }
+}
+
+internal data class LoginState(
+  val selected: DemoAccount? = null,
+  val email: String = "",
+  val server: String? = null,
+  val pending: LoginChallenge? = null,
+  val resendAtMs: Long = 0L,
+  val busy: Boolean = false,
+  val status: Int = 0
+) {
+  // Check ASCII before case folding so Unicode lookalikes cannot turn into another mailbox.
+  val address: String get() = email.trim().takeIf { it.all { c -> c in '!'..'~' } }?.lowercase().orEmpty()
+  val challenge: Boolean get() = null != pending
+
+  fun edit(value: String): LoginState {
+    if (busy || null != selected || email == value) {
+      return this
+    }
+    val next = copy(email = value, status = 0)
+    return if (address == next.address) { next } else { next.copy(pending = null, resendAtMs = 0L) }
+  }
+
+  fun select(account: DemoAccount?): LoginState {
+    if (busy || selected == account) {
+      return this
+    }
+    return LoginState(selected = account, server = server)
+  }
+
+  fun remainingMs(now: Long): Long = (resendAtMs - now).coerceAtLeast(0L)
+}

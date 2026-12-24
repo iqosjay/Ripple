@@ -4,6 +4,15 @@ plugins {
 
 val rippleAbi = providers.gradleProperty("rippleAbi").orElse("arm64-v8a")
 
+// The optional host bridge must invalidate cached JVM test results when it changes.
+val sqliteBridge = providers.environmentVariable("RIPPLE_TEST_SQLITE_LIBRARY")
+tasks.withType<Test>().configureEach {
+  if (sqliteBridge.isPresent) {
+    inputs.file(sqliteBridge)
+    environment("RIPPLE_TEST_SQLITE_LIBRARY", sqliteBridge.get())
+  }
+}
+
 android {
   namespace = "com.roy.android.ripple"
   compileSdk = 37

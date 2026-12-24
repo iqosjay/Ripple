@@ -16,6 +16,7 @@ import com.roy.android.ripple.modules.about.AboutActivity
 import com.roy.android.ripple.modules.about.LicensesActivity
 import com.roy.android.ripple.modules.debug.DebugActivity
 import com.roy.android.ripple.modules.profile.ProfileActivity
+import com.roy.android.ripple.modules.profile.ProfilePresenter
 import com.roy.android.ripple.modules.settings.SettingsActivity
 import com.roy.android.ripple.modules.theme.ThemeActivity
 import com.roy.android.ripple.modules.theme.palette
@@ -31,7 +32,7 @@ internal class DialogListActivity(override val presenter: ChatPresenter, private
   private lateinit var list: RecyclerView
   private var latest: ChatState? = null
   private lateinit var notice: ChatNotice
-  private val dialogs = DialogListAdapter { openChat(presenter.privateChat(context)) }
+  private val dialogs = DialogListAdapter { presenter.privateChat(context)?.let(::openChat) }
 
   fun openChat(target: ChatTarget) {
     if (presenter.signedIn) {
@@ -42,7 +43,7 @@ internal class DialogListActivity(override val presenter: ChatPresenter, private
 
   fun openProfile() {
     if (presenter.signedIn && 0 < presenter.userId) {
-      presentActivity(ProfileActivity(presenter.userId))
+      presentActivity(ProfileActivity(presenter.userId, self = true))
     }
   }
 
@@ -103,7 +104,8 @@ internal class DialogListActivity(override val presenter: ChatPresenter, private
 
   override fun render(state: ChatState) {
     latest = state
-    actionbar.subtitle = context.getString(R.string.chat_account, context.getString(demoName(state.userId)))
+    val name = ProfilePresenter(state.userId).nickname(context, self = true)
+    actionbar.subtitle = context.getString(R.string.chat_account, name)
     notice.render(state)
     filter(state)
   }
@@ -111,13 +113,13 @@ internal class DialogListActivity(override val presenter: ChatPresenter, private
   private fun filter(state: ChatState) {
     val query = actionbar.searchText.trim()
     val peer = demoPeer(state.userId)
-    val match = context.getString(demoName(peer)).contains(query, ignoreCase = true) || peer.toString().contains(query)
-    empty.isVisible = !match
-    val items = if (match) {
-      listOf(DialogSummary(state.userId, state.messages.lastOrNull(), presenter.draft))
+    val items = if (null != peer && (context.getString(demoName(peer)).contains(query, ignoreCase = true) || peer.toString().contains(query))) {
+      listOf(DialogSummary(state.userId, peer, state.messages.lastOrNull(), presenter.draft))
     } else {
       emptyList()
     }
+    empty.isVisible = items.isEmpty()
+    empty.setText(if (query.isEmpty()) { R.string.chat_no_dialogs } else { R.string.bar_search_empty })
     dialogs.submitList(items)
   }
 }

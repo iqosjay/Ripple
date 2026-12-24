@@ -1,0 +1,93 @@
+package com.roy.android.ripple.modules.chat
+
+import com.roy.android.ripple.core.DemoClient
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class LoginStateTest {
+  @Test
+  fun emailIsDefaultAndNormalizationPreservesAliases() {
+    val state = LoginState().edit("  First.Last+Tags@Example.Test  ")
+    assertNull(state.selected)
+    assertEquals("first.last+tags@example.test", state.address)
+    assertTrue(state.edit("K@example.test").address.isEmpty())
+    assertTrue(state.edit("user @example.test").address.isEmpty())
+  }
+
+  @Test
+  fun challengeBelongsToOneCanonicalAddress() {
+    val state = LoginState(email = "user@example.test", pending = LoginChallenge(newOperationId()), resendAtMs = 90_000)
+    val same = state.edit("User@Example.Test ")
+    assertTrue(same.challenge)
+    assertEquals(90_000L, same.resendAtMs)
+    val changed = same.edit("someone@example.test")
+    assertFalse(changed.challenge)
+    assertEquals(0L, changed.resendAtMs)
+  }
+
+  @Test
+  fun changingModeDiscardsThePreviousChallenge() {
+    val state = LoginState(email = "user@example.test", server = "localhost", pending = LoginChallenge(newOperationId()), resendAtMs = 90_000)
+    val demo = state.select(DemoAccount.ALICE)
+    assertEquals(LoginState(selected = DemoAccount.ALICE, server = "localhost"), demo)
+    assertSame(demo, demo.edit("another@example.test"))
+    assertEquals(LoginState(server = "localhost"), demo.copy(pending = LoginChallenge(newOperationId())).select(null))
+  }
+
+  @Test
+  fun inFlightRequestsCannotSwitchAccounts() {
+    val busy = LoginState(email = "user@example.test", busy = true)
+    assertSame(busy, busy.edit("another@example.test"))
+    assertSame(busy, busy.select(DemoAccount.BOB))
+  }
+
+  @Test
+  fun cooldownUsesTheServerDeadlineAcrossRecreationAndSleep() {
+    val state = LoginState(resendAtMs = 65_500L)
+    assertEquals(60_000L, state.remainingMs(5_500L))
+    assertEquals(1L, state.copy().remainingMs(65_499L))
+    assertEquals(0L, state.remainingMs(65_500L))
+    assertEquals(0L, state.remainingMs(180_000L))
+  }
+
+  @Test
+  fun onlyFixturesHaveADemoConversation() {
+    assertEquals(1002, demoPeer(1001))
+    assertEquals(1001, demoPeer(1002))
+    for (id in listOf(0, 1003, 10000, Int.MAX_VALUE)) {
+      assertNull(demoPeer(id))
+      assertNull(DemoAccount.forId(id))
+    }
+  }
+
+  @Test
+  fun reconnectReusesOperationAndStopsAfterOneRetry() {
+    val sent = mutableListOf<ByteArray>()
+    val result = EmailOperation().run({ DemoClient.OK }) {
+      sent.add(it)
+      DemoClient.TIMEOUT
+    }
+    assertEquals(DemoClient.TIMEOUT, result)
+    assertEquals(2, sent.size)
+    assertSame(sent.first(), sent.last())
+  }
+
+  @Test
+  fun explicitErrorsAreNotRetriedAndReconnectFailureStopsTheRequest() {
+    val operation = EmailOperation()
+    for (result in listOf(DemoClient.INVALID_CODE, DemoClient.RATE_LIMITED, DemoClient.PROTOCOL_ERROR)) {
+      assertEquals(result, operation.run({ error("Unexpected reconnect") }) { result })
+    }
+    var sent = 0
+    val result = operation.run({ DemoClient.TLS_ERROR }) {
+      ++sent
+      DemoClient.IO_ERROR
+    }
+    assertEquals(DemoClient.TLS_ERROR, result)
+    assertEquals(1, sent)
+  }
+}

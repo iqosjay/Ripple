@@ -68,7 +68,26 @@ add_custom_command(
 )
 source_group("pb" FILES ${pb_files})
 
+option(RIPPLE_TEST_SQLITE_JNI "Build the SQLite bridge for JVM tests" OFF)
+if(ANDROID OR RIPPLE_TEST_SQLITE_JNI)
+  set(sqlite_dir "${RIPPLE_NATIVE_DEPS}/sqlite-amalgamation-3550000")
+  if(NOT EXISTS "${sqlite_dir}/sqlite3.c" OR NOT EXISTS "${sqlite_dir}/sqlite3.h")
+    message(FATAL_ERROR "Missing SQLite 3.55.0 amalgamation. See lib_core/README.md.")
+  endif()
+  add_library(ripple_sqlite STATIC "${sqlite_dir}/sqlite3.c")
+  target_include_directories(ripple_sqlite PUBLIC "${sqlite_dir}")
+  target_compile_definitions(ripple_sqlite PRIVATE SQLITE_OMIT_LOAD_EXTENSION SQLITE_SECURE_DELETE SQLITE_TEMP_STORE=3 SQLITE_DQS=0)
+  set_target_properties(ripple_sqlite PROPERTIES C_VISIBILITY_PRESET hidden)
+endif()
+
 if(NOT ANDROID)
+  if(RIPPLE_TEST_SQLITE_JNI)
+    find_package(JNI REQUIRED)
+    add_library(ripple_sqlite_jni SHARED src/main/cpp/sqlite/jni_sqlite.cpp)
+    target_include_directories(ripple_sqlite_jni PRIVATE ${JNI_INCLUDE_DIRS})
+    target_link_libraries(ripple_sqlite_jni PRIVATE ripple_sqlite)
+  endif()
+
   # Exercise the production framing code without a JVM, network connection or device.
   enable_testing()
   add_executable(ripple_codec_test src/test/cpp/codec_test.cpp src/main/cpp/transport/codec.cpp ${pb_files})
@@ -83,6 +102,10 @@ if(NOT ANDROID)
   target_include_directories(ripple_message_text_test PRIVATE "${cpp_dir}")
   target_link_libraries(ripple_message_text_test PRIVATE utf8_validity)
   add_test(NAME ripple_message_text COMMAND ripple_message_text_test)
+
+  add_executable(ripple_login_identity_test src/test/cpp/login_identity_test.cpp src/main/cpp/session/login_identity.cpp)
+  target_include_directories(ripple_login_identity_test PRIVATE "${cpp_dir}")
+  add_test(NAME ripple_login_identity COMMAND ripple_login_identity_test)
 
   # Only the path may enter the CMake cache. The test reads the fixture at runtime.
   set(RIPPLE_TEST_DEBUG_PASSWORD_FILE "" CACHE FILEPATH "Private input file for the optional host password test")
@@ -102,9 +125,11 @@ add_library(ripple SHARED
   src/main/cpp/session/demo_client.cpp
   src/main/cpp/session/jni_demo_client.cpp
   src/main/cpp/session/jni_session_controller.cpp
+  src/main/cpp/session/login_identity.cpp
   src/main/cpp/session/media_transfer.cpp
   src/main/cpp/session/message_text.cpp
   src/main/cpp/session/session_controller.cpp
+  src/main/cpp/sqlite/jni_sqlite.cpp
   src/main/cpp/transport/channel.cpp
   src/main/cpp/transport/codec.cpp
   src/main/cpp/transport/connection.cpp
@@ -119,6 +144,6 @@ add_custom_target(ripple_openssl_inputs DEPENDS
 )
 add_dependencies(ripple ripple_openssl_inputs)
 target_include_directories(ripple PRIVATE "${cpp_dir}" "${ssl_dir}/include")
-target_link_libraries(ripple PRIVATE protobuf::libprotobuf "${ssl_dir}/lib/libssl.a" "${ssl_dir}/lib/libcrypto.a" dl)
+target_link_libraries(ripple PRIVATE ripple_sqlite protobuf::libprotobuf "${ssl_dir}/lib/libssl.a" "${ssl_dir}/lib/libcrypto.a" dl)
 set_target_properties(ripple PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 target_link_options(ripple PRIVATE "-Wl,--exclude-libs,ALL")

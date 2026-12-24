@@ -49,9 +49,9 @@
 
 其他线程可用 `DemoClient.wake()` 唤醒空闲等待，用 `cancelTransfer()` 请求停止当前连接上的媒体传输。两者都不会中断正在进行的 RPC。唤醒后即使先发送新请求，也会从原偏移继续读取尚未收齐的帧。收到首字节后，当前帧的 15 秒期限不会因分段或唤醒而延长。销毁会话时先取消传输并唤醒等待，再由工作线程关闭连接、释放原生对象。
 
-## 演示会话
+## 邮箱与演示会话
 
-[DemoClient](src/main/java/com/roy/android/ripple/core/DemoClient.java) 的验证码申请和提交使用同一条 TLS 连接。Hello 使用客户端版本 `0.1.1`，登录或恢复成功后，演示服务向收发双方推送 `SyncEvent.message`。演示会话支持一对一文字、图片、音频和圆形视频消息。消息 ID 与同步序号相同的约束仅用于 [demo_client](src/main/cpp/session/demo_client.cpp)。Java 和 C++ 之间用 UTF-8 字节数组传输文本和 MIME 类型。
+[DemoClient](src/main/java/com/roy/android/ripple/core/DemoClient.java) 的演示验证码申请和提交使用同一条 TLS 连接。[邮箱模式](../../Docs/Email.md) 使用 ASCII 邮箱和服务端分配的账号 ID，挑战绑定同一平台与设备，连接中断时可以复用原操作 ID 恢复请求。Hello 使用客户端版本 `0.1.1`，登录或恢复成功后，演示服务向收发双方推送 `SyncEvent.message`。演示会话支持一对一文字、图片、音频和圆形视频消息。消息 ID 与同步序号相同的约束仅用于 [demo_client](src/main/cpp/session/demo_client.cpp)。Java 和 C++ 之间用 UTF-8 字节数组传输文本和 MIME 类型。
 
 首次同步和重新连接后使用 `poll(after)` 分页拉取历史。追平后调用 `awaitUpdates(after, timeoutMs)` 等待推送，按已处理的连续同步序号去重。序号跳跃、队列溢出或空闲超时时使用 `GetUpdates` 补齐。应用将空闲等待设为 20 秒。主动唤醒返回空页，不推进同步进度。
 
@@ -82,12 +82,13 @@
 bin/protoc.exe                         Windows 宿主，其他系统放 bin/protoc
 abseil-cpp-20250814.1/CMakeLists.txt   完整源码树
 protobuf-37.1/CMakeLists.txt           完整源码树，包含 third_party/utf8_range
+sqlite-amalgamation-3550000/           需要 sqlite3.c 和 sqlite3.h
 openssl-3.5.10/<ABI>/include/openssl/  对应该 ABI 的安装头文件
 openssl-3.5.10/<ABI>/lib/libssl.a
 openssl-3.5.10/<ABI>/lib/libcrypto.a
 ```
 
-宿主 protoc 与 Android 目标的 [Protobuf C++ 运行库必须来自相同版本](https://protobuf.dev/support/cross-version-runtime-guarantee/)。各 ABI 静态链接 Protobuf、utf8_range、Abseil、OpenSSL 和 libc++。唯一打包的自研原生库是 `libripple.so`。配置过程不自动下载第三方源码或工具。
+宿主 protoc 与 Android 目标的 [Protobuf C++ 运行库必须来自相同版本](https://protobuf.dev/support/cross-version-runtime-guarantee/)。各 ABI 静态链接 Protobuf、utf8_range、Abseil、OpenSSL、SQLite 和 libc++。唯一打包的自研原生库是 `libripple.so`。配置过程不自动下载第三方源码或工具。
 
 [共享协议](../../Protocol/ripple/v1/) 的 `*.pb.cc` 和 `*.pb.h` 统一放在 `src/main/cpp/pb/`，由各构建配置和 ABI 共用。CMake 将它们归入 `pb` 分组，C++ 使用 `#include "pb/frame.pb.h"`。生成文件由原生构建自动创建，不随 Git 提交。
 
@@ -97,6 +98,7 @@ openssl-3.5.10/<ABI>/lib/libcrypto.a
 
 | 发布包 | SHA-256 |
 | --- | --- |
+| [sqlite-amalgamation-3550000.zip](https://www.sqlite.org/2026/sqlite-amalgamation-3550000.zip) | `c3408626159420e3096ff78825648787eb92e3e1250ecbae1ea096cfeb1fd782` |
 | [openssl-3.5.10.tar.gz](https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz) | `809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03` |
 | [abseil-cpp-20250814.1.tar.gz](https://github.com/abseil/abseil-cpp/releases/download/20250814.1/abseil-cpp-20250814.1.tar.gz) | `1692f77d1739bacf3f94337188b78583cf09bab7e420d2dc6c5605a4f86785a1` |
 | [protobuf-37.1.tar.gz](https://github.com/protocolbuffers/protobuf/releases/download/v37.1/protobuf-37.1.tar.gz) | `860ce50b453364b758cec7edd13d9adbb999e00eca5a535bc5bbe5c0d2e7cb61` |
@@ -113,7 +115,7 @@ openssl-3.5.10/<ABI>/lib/libcrypto.a
 
 ### 1. 在 PowerShell 下载、核对并解压
 
-脚本直接读取上表，复用已下载的同名文件。离线时可把上述八个 Windows 所需的压缩包拷入 `.local/native-archives`。OpenSSL 的摘要针对源码包。为补齐 Git Bash 缺少的 make 和 Perl 模块，只提取 MSYS2 包的指定内容，不替换本机 Perl。
+脚本直接读取上表，复用已下载的同名文件。离线时可把上述九个 Windows 所需的压缩包拷入 `.local/native-archives`。OpenSSL 的摘要针对源码包。为补齐 Git Bash 缺少的 make 和 Perl 模块，只提取 MSYS2 包的指定内容，不替换本机 Perl。
 
 ```powershell
 $ErrorActionPreference = 'Stop'
@@ -144,7 +146,7 @@ foreach ($row in $rows) {
   if ($LASTEXITCODE) { throw "Extraction failed for $name" }
   ++$count
 }
-if ($count -ne 8) { throw 'Check the package table' }
+if ($count -ne 9) { throw 'Check the package table' }
 ```
 
 ### 2. 在 Git Bash 交叉编译 OpenSSL
@@ -204,6 +206,10 @@ ctest.exe --test-dir $build -R '^ripple_debug_password$' --output-on-failure
 ```
 
 CMake 和 CTest 只记录文件路径。[测试程序](src/test/cpp/debug_password_test.cpp) 运行时读取输入，直接调用 Android 使用的 `verify_debug_password()`。它检查正确输入、单个数字变化、空值、长度不足或超出、非数字、末尾及中间的 NUL 字节。程序退出前清空输入缓冲区，失败信息不含密码。用 `cmake.exe -S Client_Android/lib_core -B $build -U RIPPLE_TEST_DEBUG_PASSWORD_FILE` 可关闭该测试。
+
+## 宿主登录与 SQLite 检查
+
+CMake 的 `ripple_login_identity_test` 目标验证邮箱规范、测试账号隔离和用户 ID。使用上述宿主测试工程时，设置 `-DRIPPLE_TEST_SQLITE_JNI=ON` 并提供 JDK 的 JNI 头文件，构建 `ripple_sqlite_jni`。运行 Android 单元测试前把环境变量 `RIPPLE_TEST_SQLITE_LIBRARY` 设为生成的宿主动态库绝对路径，以验证真实 SQLite 的事务回滚、重启恢复和损坏处理。旧版依赖压缩包没有 SQLite，需单独补齐上表中的 SQLite 源码包。
 
 ## 联调验收
 

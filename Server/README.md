@@ -2,6 +2,10 @@
 
 Rust/Tokio 入口默认处理 TLS 1.3、Hello 版本协商和 Ping/Pong。协商成功不代表登录成功。默认模式下其他业务 RPC 返回 `UNSUPPORTED_METHOD`。双账号私聊可选择内存或 [MySQL 8.4 与独立附件目录](../Docs/Database.md)。
 
+## 邮箱登录
+
+[邮箱模式](../Docs/Email.md) 使用 `--email` 参数，提供真实邮箱注册、验证码校验、设备绑定、续期、资料读取和退出。凭据与邮箱加密保存，邮件通过 [腾讯云 SES 发送程序](mail/send_code.py) 投递。此入口不向新账号提供演示聊天数据。服务端重启后 Android 可用原会话继续登录。
+
 ## 代码入口
 
 | 职责 | 实现 |
@@ -14,23 +18,23 @@ Rust/Tokio 入口默认处理 TLS 1.3、Hello 版本协商和 Ping/Pong。协商
 | 业务与推送 | [客户端请求](src/service/client.rs) 从当前会话取得身份。[私聊](src/service/conversation_service.rs)、[消息](src/service/message_service.rs)、[附件](src/service/file_service.rs)、[补拉](src/service/sync_service.rs) 分别处理业务。[实时推送](src/push/push_manager.rs) 和补拉共用[事件可见性检查](src/push/event_router.rs)。 |
 | 存储 | [消息仓库](src/repository/message_repository.rs) 支持内存和 [MySQL 事务](src/repository/mysql_messages.rs)。[附件存储](src/repository/durable_files.rs) 按块写盘，MySQL 保存进度和发布状态。[连接池](src/repository/database.rs) 限制并发。 |
 
-已有业务仅在 `--demo` 下装配，支持一个双人私聊。登录态与连接分开维护。业务访问按会话、消息、文件的顺序取得所需的锁，收发网络帧和等待通知时不持锁。消息以发送者和客户端消息 ID 去重，提交成功后向双方在线设备发布进度，乱序和重复通知不会回退游标。
+双账号聊天仅在 `--demo` 下装配，支持一个双人私聊。登录态与连接分开维护。业务访问按会话、消息、文件的顺序取得所需的锁，收发网络帧和等待通知时不持锁。消息以发送者和客户端消息 ID 去重，提交成功后向双方在线设备发布进度，乱序和重复通知不会回退游标。
 
 ## 演示模式
 
 [启动脚本](../launch_server.cmd) 显式传入 `--demo` 才会启用 [演示配置](src/demo.rs)。它使用 [两个固定身份](../Protocol/rust/src/demo.rs)，支持验证码登录、会话恢复、私聊收发、附件传输、同步和退出。仅在本地交互终端显示临时验证码，不发邮件。每个账号每 5 秒可申请一次，验证码绑定申请时的连接，有效期为 75 秒，最多尝试 3 次。
 
-Windows CLI 登录仅对当前连接有效。Android 登录额外签发两个独立的 32 字节随机令牌，分别用于访问（15 分钟）和刷新（30 天），仅保留在当前服务进程内。[会话](src/session.rs) 绑定到 Hello 中的平台和设备 UUID。每个账号的 Android 和 CLI 可同时在线。同平台重新登录会替换旧会话，原连接在下次业务请求时收到 `SESSION_REPLACED` 并断开。
+Windows CLI 登录仅对当前连接有效。Android 登录额外签发两个独立的 32 字节随机令牌，分别用于访问（15 分钟）和刷新（30 天），默认仅保留在当前服务进程内。[会话](src/session.rs) 绑定到 Hello 中的平台和设备 UUID。每个账号的 Android 和 CLI 可同时在线。同平台重新登录会替换旧会话，原连接在下次业务请求时收到 `SESSION_REPLACED` 并断开。
 
 - Android 断线后重新发送 Hello，使用访问令牌调用 `ResumeSession`，成功返回原会话 ID 和账号。访问令牌被拒时可在同一连接调用 `RefreshSession`。
 - 刷新成功后会话 ID 不变，两个令牌同时轮换。若响应丢失，在下次轮换前用同一 `operation_id` 和原刷新令牌重试，可取回相同结果。新令牌沿用上一次操作 ID 会收到 `IDEMPOTENCY_MISMATCH`。
-- 令牌无效、过期或设备不匹配时返回 `UNAUTHENTICATED`。退出、同平台替换和服务进程重启均使原令牌及刷新重试失效。
+- 令牌无效、过期或设备不匹配时返回 `UNAUTHENTICATED`。退出或同平台替换会使原令牌及刷新重试失效。未配置会话持久化时，服务进程重启也会使其失效。
 
-两个账号在预设私聊中可以收发多行文本、图片、音频和圆形视频。每条文本最多 4096 个 UTF-8 字节。允许 LF 换行，拒绝其他控制字符及纯空白消息。默认内存模式最多存放 4096 条消息，满后拒绝新增，重启清空演示状态。MySQL 模式按需分页读取历史，重启后需重新登录，消息和已保存的附件可以恢复。构建、使用和网络配置见 [联调说明](../Docs/Connection.md)。
+两个账号在预设私聊中可以收发多行文本、图片、音频和圆形视频。每条文本最多 4096 个 UTF-8 字节。允许 LF 换行，拒绝其他控制字符及纯空白消息。默认内存模式最多存放 4096 条消息，满后拒绝新增，重启清空演示状态。MySQL 模式按需分页读取历史。服务端重启后，重新登录或恢复会话即可取回消息和已保存的附件。构建、使用和网络配置见 [联调说明](../Docs/Connection.md)。
 
 ### 可选 MySQL 模式
 
-先按 [初始化与启动](../Docs/Database.md#初始化与启动) 在本机独立库执行两份 MySQL 迁移。由运行环境提供 `RIPPLE_MYSQL_URL`，避免将凭据放进命令行。设置 `RIPPLE_STORAGE=mysql` 后运行 [launch_server.cmd](../launch_server.cmd)，或在 TLS 启动命令后加 `--demo --mysql --media-dir <私有目录>`。数据库和目录需配对保留。登录凭据仍只在进程内有效。
+先按 [初始化与启动](../Docs/Database.md#初始化与启动) 在本机独立库执行两份 MySQL 迁移。由运行环境提供 `RIPPLE_MYSQL_URL`，避免将凭据放进命令行。设置 `RIPPLE_STORAGE=mysql` 后运行 [launch_server.cmd](../launch_server.cmd)，或在 TLS 启动命令后加 `--demo --mysql --media-dir <私有目录>`。数据库和目录需配对保留。如需恢复 Android 演示登录，按[会话说明](../Docs/Email.md) 另行配置 0003 与专用应用密钥。
 
 [本机持久化回归](../tools/check_mysql.py) 使用临时 TLS 服务和合成数据，覆盖并发重试、离线分页、强制重启、未完成上传恢复和附件下载权限。仅用于已初始化的独立空白测试库。
 

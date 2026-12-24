@@ -8,8 +8,11 @@
   (JNIEnv* env, jclass, __VA_ARGS__)
 
 FXN_DEMO_CLIENT(jint, nativeOpen, jlongArray connection, jbyteArray ip, jint port, jbyteArray pem_ca, jbyteArray id_device);
-FXN_DEMO_CLIENT(jint, nativeRequestCode, jlong handle, jint id_user);
-FXN_DEMO_CLIENT(jint, nativeLogin, jlong handle, jbyteArray code);
+FXN_DEMO_CLIENT(jboolean, nativeValidEmail, jbyteArray address);
+FXN_DEMO_CLIENT(jint, nativeRequestCode, jlong handle, jint id_demo, jbyteArray address, jbyteArray id_operation);
+FXN_DEMO_CLIENT(jbyteArray, nativeChallengeId, jlong handle);
+FXN_DEMO_CLIENT(jlong, nativeResendAfterMs, jlong handle);
+FXN_DEMO_CLIENT(jint, nativeLogin, jlong handle, jbyteArray code, jbyteArray address, jbyteArray id_challenge, jbyteArray id_operation);
 FXN_DEMO_CLIENT(jint, nativeResume, jlong handle, jbyteArray token_access);
 FXN_DEMO_CLIENT(jint, nativeRefresh, jlong handle, jbyteArray token_refresh, jbyteArray id_operation);
 FXN_DEMO_CLIENT(jint, nativeSend, jlong handle, jbyteArray id_message, jbyteArray text);

@@ -1,8 +1,10 @@
 package com.roy.android.ripple.modules.chat
 
+import android.os.SystemClock
 import com.roy.android.ripple.R
 import com.roy.android.ripple.core.DemoClient
 import com.roy.android.ripple.core.SessionController
+import com.roy.android.ripple.core.sqlite.SQLiteException
 import com.roy.android.ripple.modules.connection.Endpoint
 import com.roy.android.ripple.modules.connection.ServerStore
 import kotlinx.coroutines.CompletableDeferred
@@ -25,6 +27,7 @@ internal typealias ChatMessage = DemoClient.Message
 internal data class ChatState(
   val userId: Int,
   val messages: List<ChatMessage> = emptyList(),
+  val sequence: Long = 0,
   val online: Boolean = false,
   val sending: Boolean = false,
   val preparing: Boolean = false,
@@ -32,15 +35,11 @@ internal data class ChatState(
   val status: Int = 0
 )
 
-internal data class LoginState(
-  val selected: Int = 1001,
-  val server: String? = null,
-  val challenge: Boolean = false,
-  val busy: Boolean = false,
-  val status: Int = 0
-)
-
-internal class ChatPresenter(private val servers: ServerStore, private val vault: SessionVault) : AutoCloseable {
+internal class ChatPresenter(
+  private val servers: ServerStore,
+  private val vault: SessionVault,
+  private val history: ChatHistory
+) : AutoCloseable {
   interface View {
     fun render(state: ChatState)
   }
@@ -76,6 +75,7 @@ internal class ChatPresenter(private val servers: ServerStore, private val vault
   init {
     // Finish a switch if the previous process exited after the vault was cleared.
     if (0 == state.userId) {
+      history.release(erase = true)
       servers.activatePending()
     }
   }
@@ -110,8 +110,10 @@ internal class ChatPresenter(private val servers: ServerStore, private val vault
     updateLogin(login.copy(server = server))
   }
 
-  fun detachLogin() {
-    loginView = null
+  fun detachLogin(view: LoginView) {
+    if (loginView === view) {
+      loginView = null
+    }
   }
 
   private fun updateLogin(next: LoginState) {
@@ -119,15 +121,25 @@ internal class ChatPresenter(private val servers: ServerStore, private val vault
     loginView?.render(next)
   }
 
-  fun select(id: Int) {
-    if (!login.busy && login.selected != id) {
-      updateLogin(LoginState(selected = id, server = login.server))
+  fun select(account: DemoAccount?) {
+    val next = login.select(account)
+    if (next !== login) {
+      updateLogin(next)
+    }
+  }
+
+  fun editEmail(value: String) {
+    val next = login.edit(value)
+    if (next.challenge != login.challenge || next.resendAtMs != login.resendAtMs || next.status != login.status) {
+      updateLogin(next)
+    } else {
+      login = next
     }
   }
 
   fun resetChallenge() {
     if (!login.busy) {
-      updateLogin(login.copy(challenge = false, status = 0))
+      updateLogin(login.copy(pending = null, resendAtMs = 0L, status = 0))
     }
   }
 
@@ -145,9 +157,20 @@ internal class ChatPresenter(private val servers: ServerStore, private val vault
 
   private fun DemoClient.connect(endpoint: Endpoint): Int = open(endpoint.ip, endpoint.port, endpoint.ca, endpoint.device)
 
-  fun requestCode() = authenticate(null)
+  fun requestCode() {
+    if (signedIn || login.busy || 0L < login.remainingMs(SystemClock.elapsedRealtime())) {
+      return
+    }
+    if (null == login.selected && !DemoClient.validEmail(login.address)) {
+      return updateLogin(login.copy(status = R.string.login_invalid_email))
+    }
+    authenticate(null)
+  }
 
   fun verify(code: String) {
+    if (signedIn || login.busy) {
+      return
+    }
     if (login.challenge && 6 == code.length && code.all { it in '0'..'9' }) {
       authenticate(code)
     } else {
@@ -155,29 +178,59 @@ internal class ChatPresenter(private val servers: ServerStore, private val vault
     }
   }
 
+  private fun DemoClient.authenticate(endpoint: Endpoint, attempt: LoginState, code: String?): Int {
+    val account = attempt.selected
+    if (null != code) {
+      if (null != account) {
+        return login(code)
+      }
+      val challenge = checkNotNull(attempt.pending)
+      return challenge.operation.run({ connect(endpoint) }) { login(code, attempt.address, challenge.id, it) }
+    }
+    // Keep the existing stream alive for demo resends, including throttled requests.
+    if (!attempt.challenge) {
+      val opened = connect(endpoint)
+      if (DemoClient.OK != opened) {
+        return opened
+      }
+    }
+    if (null != account) {
+      return requestCode(account.id)
+    }
+    return EmailOperation().run({ connect(endpoint) }) { requestCode(attempt.address, it) }
+  }
+
   private fun authenticate(code: String?) {
     if (signedIn || login.busy) {
       return
     }
     val endpoint = servers.endpoint() ?: return updateLogin(login.copy(status = R.string.login_setup))
-    val id = login.selected
+    val attempt = login
     val link = client
     updateLogin(login.copy(busy = true, status = 0))
     work = scope.launch {
       try {
-        val result = withContext(Dispatchers.IO) {
-          if (null == code) {
-            val opened = link.connect(endpoint)
-            if (DemoClient.OK == opened) { link.requestCode(id) } else { opened }
-          } else {
-            link.login(code)
-          }
-        }
+        val result = withContext(Dispatchers.IO) { link.authenticate(endpoint, attempt, code) }
+        val resendAt = if (null == code) { SystemClock.elapsedRealtime() + link.resendAfterMs } else { attempt.resendAtMs }
         if (DemoClient.OK != result) {
-          updateLogin(login.copy(busy = false, challenge = DemoClient.INVALID_CODE == result, status = error(result)))
+          val interrupted = null == attempt.selected && EmailOperation.transportFailure(result)
+          val challenge = when {
+            DemoClient.INVALID_CODE == result                -> attempt.pending?.let { LoginChallenge(it.id) }
+            DemoClient.RATE_LIMITED == result || interrupted -> attempt.pending
+            else                                             -> null
+          }
+          val status = when {
+            DemoClient.INVALID != result -> error(result)
+            null != code                 -> R.string.login_invalid_code
+            null != attempt.selected     -> R.string.login_demo_unavailable
+            else                         -> R.string.login_unsupported
+          }
+          updateLogin(attempt.copy(pending = challenge, resendAtMs = resendAt, status = status))
         } else if (null == code) {
-          updateLogin(login.copy(busy = false, challenge = true))
+          updateLogin(attempt.copy(pending = LoginChallenge(link.challengeId), resendAtMs = resendAt, status = 0))
         } else {
+          val id = link.userId
+          check(0 < id && (null == attempt.selected || attempt.selected.id == id))
           save(link, id, endpoint)
           controller.close()
           controller = SessionController(SessionController.AUTHENTICATED)
@@ -188,15 +241,15 @@ internal class ChatPresenter(private val servers: ServerStore, private val vault
         }
       } catch (x: Throwable) {
         currentCoroutineContext().ensureActive()
-        updateLogin(login.copy(busy = false, challenge = false, status = R.string.demo_storage))
+        updateLogin(login.copy(busy = false, pending = null, status = R.string.demo_storage))
       }
     }
   }
 
-  private suspend fun save(link: DemoClient, id: Int, endpoint: Endpoint) {
+  private suspend fun save(link: DemoClient, id: Int, endpoint: Endpoint, credentials: Credentials? = null) {
     check(id == link.userId)
     val envelope = withContext(Dispatchers.IO) {
-      vault.seal(id, endpoint, link.accessToken, link.refreshToken)
+      vault.seal(id, endpoint, link.accessToken, link.refreshToken, credentials?.historyKey)
     }
     // Publish on the same dispatcher as logout so a cancelled attempt cannot restore a cleared account.
     vault.save(id, envelope)
@@ -276,10 +329,25 @@ internal class ChatPresenter(private val servers: ServerStore, private val vault
     }
   }
 
-  private suspend fun recover(link: DemoClient): Int {
+  private suspend fun restoreHistory(): Credentials {
     val endpoint = checkNotNull(servers.endpoint())
     val id = state.userId
     val credentials = withContext(Dispatchers.IO) { vault.load(id, endpoint) }
+    credentials.upgrade?.let { vault.save(id, it) }
+    if (null != demoPeer(id)) {
+      val saved = history.restore(id, endpoint, credentials.historyKey)
+      clearDownloads()
+      publish(state.copy(messages = saved.messages, sequence = saved.sequence))
+    } else {
+      history.release(erase = true)
+    }
+    return credentials
+  }
+
+  private suspend fun recover(link: DemoClient, restored: Credentials?): Int {
+    val endpoint = checkNotNull(servers.endpoint())
+    val id = state.userId
+    val credentials = restored ?: withContext(Dispatchers.IO) { vault.load(id, endpoint) }
     val opened = withContext(Dispatchers.IO) { link.connect(endpoint) }
     if (DemoClient.OK != opened) {
       return opened
@@ -299,7 +367,7 @@ internal class ChatPresenter(private val servers: ServerStore, private val vault
           return DemoClient.PROTOCOL_ERROR
         }
         if (SessionController.REFRESH == action) {
-          save(link, id, endpoint)
+          save(link, id, endpoint, credentials)
         }
       }
       val outcome = when (result) {
@@ -359,18 +427,26 @@ internal class ChatPresenter(private val servers: ServerStore, private val vault
       downloads.remove(request)
       request.result.complete(data)
     }
-    val after = state.messages.lastOrNull()?.id ?: 0L
-    val result = withContext(Dispatchers.IO) {
-      if (catchUp || null != message || null != request || link.hasMore()) {
+    val after = state.sequence
+    val (result, batch) = withContext(Dispatchers.IO) {
+      val status = if (catchUp || null != message || null != request || link.hasMore()) {
         link.poll(after)
       } else {
         link.awaitUpdates(after, 20.seconds.inWholeMilliseconds.toInt())
       }
+      status to if (DemoClient.OK == status) { link.messages } else { emptyArray<ChatMessage>() }
     }
     if (DemoClient.OK == result) {
-      val batch = link.messages
-      val messages = if (batch.isEmpty()) { state.messages } else { state.messages + batch }
-      publish(state.copy(messages = messages, online = true, status = validation))
+      if (batch.isEmpty()) {
+        publish(state.copy(online = true, status = validation))
+      } else {
+        if (null == demoPeer(state.userId)) {
+          return DemoClient.PROTOCOL_ERROR
+        }
+        // A failed transaction must leave both the visible list and the next poll cursor untouched.
+        val through = history.append(after, batch)
+        publish(state.copy(messages = state.messages + batch, sequence = through, online = true, status = validation))
+      }
     }
     return result
   }
@@ -381,15 +457,19 @@ internal class ChatPresenter(private val servers: ServerStore, private val vault
       var backoff = 1
       var connected = state.online
       var catchUp = true
+      var restored = false
       while (isActive) {
         if (null == switchRoot) {
           wake.receive()
           catchUp = true
           continue
         }
+        var storageError = R.string.demo_storage
         val result = try {
+          val credentials = if (restored) { null } else { restoreHistory() }
+          restored = true
           if (!connected) {
-            val recovery = recover(link)
+            val recovery = recover(link, credentials)
             currentCoroutineContext().ensureActive()
             connected = DemoClient.OK == recovery
             if (connected) { exchange(link, true) } else { recovery }
@@ -398,6 +478,10 @@ internal class ChatPresenter(private val servers: ServerStore, private val vault
           }
         } catch (x: Throwable) {
           currentCoroutineContext().ensureActive()
+          if (x is SQLiteException) {
+            storageError = R.string.chat_storage_error
+          }
+          restored = false
           null
         }
         if (DemoClient.OK != result) {
@@ -406,7 +490,7 @@ internal class ChatPresenter(private val servers: ServerStore, private val vault
             controller.onRevoked()
           }
           controller.onTransportLost()
-          publish(state.copy(online = false, status = result?.let(::error) ?: R.string.demo_storage))
+          publish(state.copy(online = false, status = result?.let(::error) ?: storageError))
           withTimeoutOrNull(backoff.seconds) { wake.receive() }
           backoff = minOf(30, 2 * backoff)
         } else {
@@ -424,10 +508,10 @@ internal class ChatPresenter(private val servers: ServerStore, private val vault
     controller.onLogout()
     vault.clear()
     servers.activatePending()
-    release(explicit && state.online)
+    release(explicit && state.online, eraseHistory = true)
     client = DemoClient()
     controller = SessionController(SessionController.NO_ACCOUNT)
-    login = LoginState(selected = id, status = if (explicit) { 0 } else { R.string.login_expired })
+    login = LoginState(selected = DemoAccount.forId(id), status = if (explicit) { 0 } else { R.string.login_expired })
     state = ChatState(0)
     selectedGroup = null
     pending = null
@@ -436,16 +520,21 @@ internal class ChatPresenter(private val servers: ServerStore, private val vault
     switchRoot?.invoke()
   }
 
-  private fun release(logout: Boolean) {
-    preparation?.cancel()
-    preparation = null
+  private fun clearDownloads() {
     downloads.toList().forEach { it.result.complete(null) }
     downloads.clear()
+  }
+
+  private fun release(logout: Boolean, eraseHistory: Boolean = false) {
+    preparation?.cancel()
+    preparation = null
+    clearDownloads()
     pending = null
     val old = client
     val job = work
     work = null
     job?.cancel()
+    history.release(eraseHistory)
     old.cancelTransfer()
     old.wake()
     controller.close()

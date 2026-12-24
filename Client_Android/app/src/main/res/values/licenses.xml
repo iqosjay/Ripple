@@ -17,6 +17,9 @@
   <string name="component_kotlin" translatable="false">Kotlin</string>
   <string name="license_kotlin_url" translatable="false">https://github.com/JetBrains/kotlin/blob/master/license/LICENSE.txt</string>
   <string name="component_openssl" translatable="false">OpenSSL</string>
+  <string name="component_sqlite" translatable="false">SQLite</string>
+  <string name="license_sqlite" translatable="false">SQLite Dedication</string>
+  <string name="license_sqlite_url" translatable="false">https://www.sqlite.org/copyright.html</string>
   <string name="license_openssl_url" translatable="false">https://github.com/openssl/openssl/blob/openssl-3.5.10/LICENSE.txt</string>
   <string name="component_abseil" translatable="false">Abseil</string>
   <string name="license_abseil_url" translatable="false">https://github.com/abseil/abseil-cpp/blob/20250814.1/LICENSE</string>

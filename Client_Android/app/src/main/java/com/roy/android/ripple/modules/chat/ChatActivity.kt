@@ -52,6 +52,7 @@ internal class ChatActivity(override val presenter: ChatPresenter, private val t
   private lateinit var progress: ProgressBar
   private val scope = MainScope()
   private var loading: Job? = null
+  private var online = false
   private var displayed = emptyList<ChatMessage>()
 
   override fun configureActionbar() {
@@ -276,6 +277,10 @@ internal class ChatActivity(override val presenter: ChatPresenter, private val t
   override fun render(state: ChatState) {
     notice.render(state)
     composer.render(state)
+    if (state.online && !online) {
+      messages.retryVisibleMedia(list)
+    }
+    online = state.online
     empty.let {
       it.isVisible = state.online && state.messages.isEmpty()
       it.text = context.getString(R.string.chat_empty, target.name)

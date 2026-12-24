@@ -7,11 +7,11 @@ use super::{middleware, RequestContext};
 use crate::{
     common::clock::unix_millis,
     network::heartbeat,
-    service::{Client, Services},
+    service::{email_auth::EmailClient, Client},
 };
 
 pub(super) fn request(
-    services: Option<&Services>,
+    gateway: &super::Gateway,
     context: &mut RequestContext,
     request: pb::Request,
 ) -> Result<Response, ErrorCode> {
@@ -20,7 +20,13 @@ pub(super) fn request(
             // Older clients expect only a matching reply on each read.
             let push_enabled = hello.client_version == "0.1.1";
             let device = middleware::validate_hello(hello)?;
-            if let Some(services) = services {
+            if let Some(mail) = &gateway.email {
+                context.email = Some(EmailClient::new(
+                    mail.clone(),
+                    device,
+                    gateway.peer.ok_or(ErrorCode::Internal)?,
+                ));
+            } else if let Some(services) = &gateway.services {
                 context.client = Some(Client::new(services.clone(), device, push_enabled));
             }
             context.negotiated = true;
@@ -32,11 +38,14 @@ pub(super) fn request(
             }))
         }
         (false, _) | (true, Some(Request::Hello(_))) => Err(ErrorCode::Protocol),
-        (true, Some(payload)) => context
-            .client
-            .as_mut()
-            .ok_or(ErrorCode::UnsupportedMethod)?
-            .request(payload),
+        (true, Some(payload)) => match context.email.as_mut() {
+            Some(client) => client.request(payload),
+            None => context
+                .client
+                .as_mut()
+                .ok_or(ErrorCode::UnsupportedMethod)?
+                .request(payload),
+        },
         (true, None) => Err(ErrorCode::UnsupportedMethod),
     }
 }

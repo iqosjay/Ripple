@@ -1,7 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <string name="login_title">デモログイン</string>
-  <string name="login_intro">アカウントを選択し、パソコンで launch_server.cmd を実行してください。確認コードはサーバー画面に表示され、メールは送信されません。</string>
+  <string name="login_title">ログイン</string>
+  <string name="login_intro">メールアドレスを入力して確認コードを取得します。初回の認証時にアカウントが自動で作成されます。</string>
+  <string name="login_email">メールアドレス</string>
+  <string name="login_invalid_email">有効なメールアドレスを入力してください。</string>
+  <string name="login_use_demo">デモアカウントを使う</string>
+  <string name="login_use_email">メールでログイン</string>
+  <string name="login_demo_intro">アカウントを選択し、パソコンで launch_server.cmd を実行してください。確認コードはサーバー画面に表示され、メールは送信されません。</string>
   <string name="login_endpoint">サーバー · %1$s</string>
   <string name="login_setup">画面下部のバージョン番号を 1.2 秒以内に 5 回タップしてください。デバッグ用パスワードを入力してサーバーを設定し、接続をテストします。</string>
   <string name="login_return">ログインに戻る</string>
@@ -9,12 +14,15 @@
   <string name="login_confirm">ログイン</string>
   <string name="login_code">6 桁の確認コード</string>
   <string name="login_resend">確認コードを再取得</string>
-  <string name="login_instructions">75 秒以内にサーバー画面の確認コードを入力してください。3 回まで試せます。</string>
+  <string name="login_instructions">メールに記載された 6 桁の確認コードを入力してください。</string>
+  <string name="login_demo_instructions">75 秒以内にサーバー画面の確認コードを入力してください。3 回まで試せます。</string>
+  <string name="login_countdown">%1$d 秒後に再取得できます</string>
   <string name="login_invalid_code">確認コードが違うか期限切れです。再入力するか、新しいコードを取得してください。</string>
-  <string name="login_throttled">5 秒待ってから確認コードを再取得してください。</string>
-  <string name="login_unsupported">launch_server.cmd で最新のデモサーバーを起動してください。</string>
-  <string name="login_expired">デモセッションが終了しました。再度ログインしてください。</string>
-  <string name="demo_unavailable">現在デモサーバーを利用できません。</string>
+  <string name="login_throttled">リクエストが多すぎます。しばらくしてからもう一度お試しください。</string>
+  <string name="login_unsupported">このサーバーはこのログイン方法に対応していません。</string>
+  <string name="login_demo_unavailable">このサーバーではデモアカウントを利用できません。</string>
+  <string name="login_expired">セッションが終了しました。再度ログインしてください。</string>
+  <string name="demo_unavailable">一時的にサーバーを利用できません。</string>
   <string name="demo_invalid_message">メッセージは UTF-8 で 4096 バイト以内にしてください。改行以外の制御文字は使用できません。</string>
   <string name="demo_storage">セッション情報にアクセスできません。端末のロックを解除して再試行してください。</string>
 </resources>

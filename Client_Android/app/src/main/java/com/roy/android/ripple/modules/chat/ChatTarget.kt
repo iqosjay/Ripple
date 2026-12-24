@@ -4,8 +4,11 @@ import android.content.Context
 import com.roy.android.ripple.RippleRoutes
 import com.roy.android.ripple.modules.group.GroupRepository
 
-internal fun ChatPresenter.privateChat(context: Context): ChatTarget.Private {
-  val peer = demoPeer(userId)
+internal fun ChatPresenter.privateChat(context: Context): ChatTarget.Private? {
+  if (!signedIn) {
+    return null
+  }
+  val peer = demoPeer(userId) ?: return null
   return ChatTarget.Private(peer, context.getString(demoName(peer)))
 }
 

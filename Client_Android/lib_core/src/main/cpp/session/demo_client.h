@@ -16,8 +16,10 @@ class demo_client {
   demo_client();
   ~demo_client();
   rpc_result open(std::string_view ip, std::uint16_t port, std::string_view pem_ca, std::string_view id_device);
-  rpc_result request_code(int id_user);
-  rpc_result login(std::string_view code);
+  rpc_result request_code(int id_demo, std::string_view address, std::string_view id_operation);
+  std::string_view id_challenge() const;
+  std::uint32_t resend_after_ms() const;
+  rpc_result login(std::string_view code, std::string_view address, std::string_view id_challenge, std::string_view id_operation);
   rpc_result resume(std::string_view token_access);
   rpc_result refresh(std::string_view token_refresh, std::string_view id_operation);
   rpc_result send(std::string_view id_message, std::string_view text);
@@ -40,17 +42,18 @@ class demo_client {
   const v1::GetUpdatesResponse& batch() const;
 
  private:
-  rpc_result accept(const v1::Session& session, int id_user_expected);
+  rpc_result accept(const v1::Session& session, std::string_view expected);
   rpc_result publish(std::string_view id_message, v1::MessageBody& body);
 
-  rpc_session rpc_;              // The challenge and authenticated identity belong to this stream.
-  media_transfer media_;         // Keep uploads and downloads on the authenticated session.
-  int id_user_requested_ = 0;    // Reject a login response for a different demo account.
-  std::string id_challenge_;     // Preserve the challenge for a mistyped code.
-  int id_user_ = 0;              // Publish only after checking the complete response.
-  std::string token_access_;     // Resume confirms the account without issuing credentials.
-  std::string token_refresh_;    // Replace both tokens together.
-  v1::GetUpdatesResponse batch_; // Retain only one validated batch for the Java caller.
+  rpc_session rpc_;               // Authenticated identities and demo challenges belong to this stream.
+  media_transfer media_;          // Keep uploads and downloads on the authenticated session.
+  int id_demo_ = 0;               // The public fixtures do not support reconnecting a challenge.
+  std::uint32_t resend_ms_ = 0;   // Server delay for this recipient, including rate-limit responses.
+  std::string id_challenge_;      // Preserve the challenge for a mistyped code.
+  int id_user_ = 0;               // Publish only after checking the complete response.
+  std::string token_access_;      // Resume confirms the account without issuing credentials.
+  std::string token_refresh_;     // Replace both tokens together.
+  v1::GetUpdatesResponse batch_;  // Retain only one validated batch for the Java caller.
 };
 
 }

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <string name="chat_dialogs">会话</string>
+  <string name="chat_no_dialogs">暂无会话</string>
   <string name="chat_account">当前账号 · %1$s</string>
   <string name="chat_logout">退出登录</string>
   <string name="chat_logout_confirmation">确定要在此设备上退出当前账号吗？</string>
@@ -16,4 +17,5 @@
   <string name="chat_sender">%1$s：%2$s</string>
   <string name="chat_more">更多</string>
   <string name="chat_group_unavailable">群消息暂不可用，可点右上角的更多查看群资料。</string>
+  <string name="chat_storage_error">无法读写聊天记录，请检查设备存储空间后重试。</string>
 </resources>

@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import queue
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -98,12 +99,12 @@ def concurrent_send(alice, directory, request):
         return first
 
 
-def expect_error(client, method, code, **fields):
+def expect_error(client, method, expected_code, **fields):
     try:
         client.call(method, **fields)
     except AssertionError as error:
         # Sender.call reports a protocol rejection as (method, error code).
-        if error.args != ((method, code),):
+        if error.args != ((method, expected_code),):
             raise
         return
     raise AssertionError(f"{method} succeeded despite an expected rejection")
@@ -182,11 +183,17 @@ def bulk_recovery(running, frames, directory, history):
     print("Four concurrent writers, 4,100 additional messages, 68 retries and ordered recovery passed.")
 
 
-def exercise(binary, directory, database_url, bulk):
+def exercise(binary, directory, database_url, bulk, sessions):
     frames = bindings(directory)
     from ripple.v1 import error_pb2, message_pb2
 
     tls = prepare_tls(directory)
+    # Never pass an operator's live key to a disposable server.
+    os.environ.pop("RIPPLE_AUTH_KEY_FILE", None)
+    if sessions:
+        auth_key = directory / "auth.key"
+        auth_key.write_bytes(secrets.token_bytes(32))
+        os.environ["RIPPLE_AUTH_KEY_FILE"] = str(auth_key)
 
     @contextmanager
     def running():
@@ -225,7 +232,22 @@ def exercise(binary, directory, database_url, bulk):
         ref = dict(upload_id=partial.upload_id)
         chunk = alice.call("upload_chunk", **ref, offset=0, data=audio[:CHUNK])
         assert chunk.next_offset == CHUNK
+        device, access = alice.device, alice.access
     print("Concurrent retry, mismatch rejection and attachment upload passed. Server stopped.", flush=True)
+
+    if sessions:
+        with running() as server, closing(Sender(frames, directory, server.port)) as recovered:
+            recovered.device = device
+            recovered.connect()
+            reply = recovered.call("resume_session", access_token=access)
+            assert reply.account.profile.user_id == 1001
+            check_history(recovered, history)
+            recovered.call("logout")
+        with running() as server, closing(Sender(frames, directory, server.port)) as revoked:
+            revoked.device = device
+            revoked.connect()
+            expect_error(revoked, "resume_session", error_pb2.ERROR_CODE_UNAUTHENTICATED, access_token=access)
+        print("Demo Android session survived restart and remained revoked after logout.")
 
     with (
         running() as server,
@@ -268,6 +290,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server", type=Path, default=ROOT / "target/debug/ripple-server.exe")
     parser.add_argument("--bulk", action="store_true", help="also cross the old 4096-message limit")
+    parser.add_argument("--sessions", action="store_true", help="check durable sessions using migration 0003")
     args = parser.parse_args()
     if not __debug__:
         parser.error("Run without -O so all wire assertions are enabled")
@@ -275,7 +298,7 @@ def main():
     if not re.fullmatch(r"mysql://[^@\s/?#\\]+@127\.0\.0\.1:[1-9][0-9]{0,4}/[A-Za-z0-9_]+_test", database_url):
         parser.error("Set RIPPLE_MYSQL_URL for 127.0.0.1 with an explicit port and a dedicated *_test database")
     with tempfile.TemporaryDirectory() as temp:
-        exercise(args.server.resolve(strict=True), Path(temp), database_url, args.bulk)
+        exercise(args.server.resolve(strict=True), Path(temp), database_url, args.bulk, args.sessions)
 
 
 if __name__ == "__main__":

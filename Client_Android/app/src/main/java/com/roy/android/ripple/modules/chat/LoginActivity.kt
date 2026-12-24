@@ -1,5 +1,6 @@
 package com.roy.android.ripple.modules.chat
 
+import android.os.SystemClock
 import android.text.InputFilter
 import android.text.InputType
 import android.view.Gravity
@@ -13,6 +14,8 @@ import android.widget.ScrollView
 import android.widget.Space
 import android.widget.TextView
 import androidx.core.view.isVisible
+import androidx.core.widget.doAfterTextChanged
+import androidx.lifecycle.lifecycleScope
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.google.android.material.radiobutton.MaterialRadioButton
@@ -25,13 +28,22 @@ import com.roy.android.ripple.modules.debug.DebugActivity
 import com.roy.android.ripple.modules.debug.DebugVersion
 import com.roy.android.ripple.modules.settings.SettingsActivity
 import com.roy.android.ripple.modules.theme.palette
+import com.roy.android.ripple.modules.theme.themeHost
 import com.roy.android.ripple.utils.dp
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.milliseconds
 
 internal class LoginActivity(override val presenter: ChatPresenter, private val requestDebug: () -> Unit) :
   BaseActivity<ChatPresenter>(), ChatPresenter.LoginView {
   override val route = RippleRoutes.LOGIN
   override val titleRes = R.string.app_name
 
+  private lateinit var intro: TextView
+  private lateinit var emailField: TextInputLayout
+  private lateinit var email: TextInputEditText
+  private lateinit var mode: MaterialButton
   private lateinit var accounts: RadioGroup
   private lateinit var alice: MaterialRadioButton
   private lateinit var bob: MaterialRadioButton
@@ -44,6 +56,7 @@ internal class LoginActivity(override val presenter: ChatPresenter, private val 
   private lateinit var resend: MaterialButton
   private lateinit var progress: LinearProgressIndicator
   private lateinit var status: TextView
+  private var countdown: Job? = null
 
   override fun configureActionbar() {
     actionbar.action(R.id.bar_action, R.drawable.ic_settings, context.getString(R.string.settings_title)) {
@@ -82,22 +95,46 @@ internal class LoginActivity(override val presenter: ChatPresenter, private val 
       this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Headline5)
       this.setText(R.string.login_title)
     }, 8)
-    row(TextView(context).apply {
+    intro = TextView(context).apply {
       this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Body1)
       this.setTextColor(colors.muted)
-      this.setText(R.string.login_intro)
-    }, 12)
+    }
+    row(intro, 12)
+    emailField = TextInputLayout(context).apply {
+      this.hint = context.getString(R.string.login_email)
+    }
+    email = TextInputEditText(emailField.context).apply {
+      this.isSaveEnabled = false
+      this.setSingleLine()
+      this.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+      this.imeOptions = EditorInfo.IME_ACTION_DONE
+      this.doAfterTextChanged { presenter.editEmail(it.toString()) }
+      this.setOnEditorActionListener { _, action, _ ->
+        if (EditorInfo.IME_ACTION_DONE == action) {
+          if (field.isVisible) {
+            code.requestFocus()
+          } else {
+            presenter.requestCode()
+          }
+          true
+        } else {
+          false
+        }
+      }
+    }
+    emailField.addView(email, MATCH_PARENT, WRAP_CONTENT)
+    row(emailField, 16)
 
     accounts = RadioGroup(context).apply { this.orientation = RadioGroup.HORIZONTAL }
-    fun choice(id: Int) = MaterialRadioButton(context).apply {
+    fun choice(account: DemoAccount) = MaterialRadioButton(context).apply {
       this.id = View.generateViewId()
       this.minHeight = context.dp(48)
-      this.setText(demoName(id))
+      this.setText(account.label)
       accounts.addView(this, RadioGroup.LayoutParams(0, WRAP_CONTENT, 1f))
     }
-    alice = choice(1001)
-    bob = choice(1002)
-    accounts.setOnCheckedChangeListener { _, id -> presenter.select(if (alice.id == id) { 1001 } else { 1002 }) }
+    alice = choice(DemoAccount.ALICE)
+    bob = choice(DemoAccount.BOB)
+    accounts.setOnCheckedChangeListener { _, id -> presenter.select(if (alice.id == id) { DemoAccount.ALICE } else { DemoAccount.BOB }) }
     row(accounts, 12)
     server = TextView(context).apply {
       this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Body2)
@@ -105,12 +142,12 @@ internal class LoginActivity(override val presenter: ChatPresenter, private val 
     }
     row(server, 12)
     hint = TextView(context).apply {
-      this.setText(R.string.login_instructions)
       this.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
     row(hint, 20)
     field = TextInputLayout(context).apply {
       this.hint = context.getString(R.string.login_code)
+      this.isVisible = false
     }
     code = TextInputEditText(field.context).apply {
       this.isSaveEnabled = false
@@ -148,6 +185,8 @@ internal class LoginActivity(override val presenter: ChatPresenter, private val 
       this.setTextColor(colors.muted)
     }
     row(status, 8)
+    mode = MaterialButton(context, null, androidx.appcompat.R.attr.borderlessButtonStyle)
+    row(mode, 12)
     version = DebugVersion(context, requestDebug)
     content.let {
       it.addView(Space(context), LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
@@ -163,19 +202,39 @@ internal class LoginActivity(override val presenter: ChatPresenter, private val 
 
   override fun onStart() = presenter.attachLogin(this)
   override fun onStop() {
+    countdown?.cancel()
+    countdown = null
+    code.text?.clear()
     version.reset()
-    presenter.detachLogin()
+    presenter.detachLogin(this)
   }
 
   override fun render(state: LoginState) {
-    accounts.check(if (1001 == state.selected) { alice.id } else { bob.id })
+    val demo = null != state.selected
+    intro.setText(if (demo) { R.string.login_demo_intro } else { R.string.login_intro })
+    mode.let {
+      it.setText(if (demo) { R.string.login_use_email } else { R.string.login_use_demo })
+      it.setOnClickListener { presenter.select(if (demo) { null } else { DemoAccount.ALICE }) }
+    }
+    emailField.isVisible = !demo
+    if (email.text.toString() != state.email) {
+      email.setText(state.email)
+    }
+    accounts.isVisible = demo
+    if (demo) {
+      accounts.check(if (DemoAccount.ALICE == state.selected) { alice.id } else { bob.id })
+    }
     actionbar.actionEnabled = !state.busy
-    listOf(version.label, alice, bob, resend, code).forEach { it.isEnabled = !state.busy }
+    listOf(version.label, alice, bob, mode, email, code).forEach { it.isEnabled = !state.busy }
     server.text = state.server?.let { context.getString(R.string.login_endpoint, it) } ?: context.getString(R.string.login_setup)
+    hint.setText(if (demo) { R.string.login_demo_instructions } else { R.string.login_instructions })
     hint.isVisible = state.challenge
+    val focusCode = !field.isVisible && state.challenge
     field.isVisible = state.challenge
     if (!state.challenge) {
       code.text?.clear()
+    } else if (focusCode) {
+      code.requestFocus()
     }
     submit.let {
       it.isEnabled = !state.busy && null != state.server
@@ -189,6 +248,20 @@ internal class LoginActivity(override val presenter: ChatPresenter, private val 
       }
     }
     resend.isVisible = state.challenge
+    countdown?.cancel()
+    countdown = context.themeHost().lifecycleScope.launch {
+      val button = if (state.challenge) { resend } else { submit }
+      while (true) {
+        val remaining = state.remainingMs(SystemClock.elapsedRealtime())
+        button.isEnabled = !state.busy && null != state.server && 0L == remaining
+        if (0L == remaining) {
+          button.setText(if (state.challenge) { R.string.login_resend } else { R.string.login_request })
+          break
+        }
+        button.text = context.getString(R.string.login_countdown, (remaining + 999L) / 1000L)
+        delay(((remaining - 1L) % 1000L + 1L).milliseconds)
+      }
+    }
     progress.isVisible = state.busy
     status.let {
       it.isVisible = 0 != state.status

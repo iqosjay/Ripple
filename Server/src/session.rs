@@ -1,7 +1,10 @@
+mod durable;
 mod online_registry;
+mod protection;
 mod session_manager;
 mod token_manager;
 
+pub(crate) use durable::DurableSessions;
 pub(crate) use session_manager::SessionManager;
 
 use ripple_wire::pb::{self, ErrorCode};
@@ -27,7 +30,11 @@ pub(crate) struct Session {
 }
 
 impl Session {
-    fn new(device: pb::Device, account: pb::Account) -> Result<Self, ErrorCode> {
+    pub(crate) fn was_refreshed(&self) -> bool {
+        self.previous_refresh.is_some()
+    }
+
+    pub(crate) fn new(device: pb::Device, account: pb::Account) -> Result<Self, ErrorCode> {
         let mut session = Self {
             device,
             current: pb::Session {

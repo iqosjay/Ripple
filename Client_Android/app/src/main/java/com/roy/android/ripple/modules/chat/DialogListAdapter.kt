@@ -21,7 +21,7 @@ import com.roy.android.ripple.utils.dp
 import com.roy.android.ripple.widgets.AvatarView
 import java.util.Date
 
-internal data class DialogSummary(val userId: Int, val last: ChatMessage?, val draft: String)
+internal data class DialogSummary(val userId: Int, val peerId: Int, val last: ChatMessage?, val draft: String)
 
 internal class DialogListAdapter(private val openChat: () -> Unit) :
   BaseListAdapter<DialogSummary, DialogListAdapter.Holder>({ it.userId }) {
@@ -83,10 +83,10 @@ internal class DialogListAdapter(private val openChat: () -> Unit) :
   override fun onBindViewHolder(holder: Holder, position: Int) {
     val row = getItem(position)
     val context = holder.itemView.context
-    val peer = context.getString(demoName(demoPeer(row.userId)))
+    val peer = context.getString(demoName(row.peerId))
     val last = row.last
     holder.run {
-      avatar.bind(demoPeer(row.userId), peer)
+      avatar.bind(row.peerId, peer)
       name.text = peer
       time.isVisible = null != last
       if (null != last) {

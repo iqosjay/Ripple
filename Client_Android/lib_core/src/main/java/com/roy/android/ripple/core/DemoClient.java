@@ -32,7 +32,7 @@ public final class DemoClient implements AutoCloseable {
     private final byte[] idFile;
     private final byte[] sha256;
 
-    private Message(
+    public Message(
       final long id,
       final long time,
       final int sender,
@@ -54,8 +54,8 @@ public final class DemoClient implements AutoCloseable {
       this.height = height;
       this.durationMs = durationMs;
       this.sizeBytes = sizeBytes;
-      this.idFile = null == idFile ? EMPTY : idFile;
-      this.sha256 = null == sha256 ? EMPTY : sha256;
+      this.idFile = null == idFile ? EMPTY : idFile.clone();
+      this.sha256 = null == sha256 ? EMPTY : sha256.clone();
     }
 
     public boolean isImage() {
@@ -111,15 +111,41 @@ public final class DemoClient implements AutoCloseable {
     return result;
   }
 
+  public static boolean validEmail(final String email) {
+    return null != email && 254 >= email.length() && nativeValidEmail(email.getBytes(StandardCharsets.UTF_8));
+  }
+
+  public synchronized int requestCode(final String email, final byte[] idOperation) {
+    if (!validEmail(email)) {
+      return INVALID;
+    }
+    return check(nativeRequestCode(handle, 0, email.getBytes(StandardCharsets.UTF_8), idOperation));
+  }
+
   public synchronized int requestCode(final int idUser) {
-    return check(nativeRequestCode(handle, idUser));
+    return check(nativeRequestCode(handle, idUser, null, null));
+  }
+
+  public synchronized byte[] getChallengeId() {
+    return 0 == handle ? new byte[0] : nativeChallengeId(handle);
+  }
+
+  public synchronized long getResendAfterMs() {
+    return 0 == handle ? 0 : nativeResendAfterMs(handle);
   }
 
   public synchronized int login(final String code) {
     if (null == code || 6 != code.length()) {
       return INVALID_CODE;
     }
-    return check(nativeLogin(handle, code.getBytes(StandardCharsets.UTF_8)));
+    return check(nativeLogin(handle, code.getBytes(StandardCharsets.UTF_8), null, null, null));
+  }
+
+  public synchronized int login(final String code, final String email, final byte[] idChallenge, final byte[] idOperation) {
+    if (null == code || 6 != code.length() || !validEmail(email)) {
+      return INVALID_CODE;
+    }
+    return check(nativeLogin(handle, code.getBytes(StandardCharsets.UTF_8), email.getBytes(StandardCharsets.UTF_8), idChallenge, idOperation));
   }
 
   public synchronized int resume(final byte[] tokenAccess) {
@@ -237,8 +263,11 @@ public final class DemoClient implements AutoCloseable {
   }
 
   private static native int nativeOpen(final long[] connection, final byte[] ip, final int port, final byte[] pemCA, final byte[] idDevice);
-  private static native int nativeRequestCode(final long handle, final int idUser);
-  private static native int nativeLogin(final long handle, final byte[] code);
+  private static native boolean nativeValidEmail(final byte[] address);
+  private static native int nativeRequestCode(final long handle, final int idDemo, final byte[] address, final byte[] idOperation);
+  private static native byte[] nativeChallengeId(final long handle);
+  private static native long nativeResendAfterMs(final long handle);
+  private static native int nativeLogin(final long handle, final byte[] code, final byte[] address, final byte[] idChallenge, final byte[] idOperation);
   private static native int nativeResume(final long handle, final byte[] tokenAccess);
   private static native int nativeRefresh(final long handle, final byte[] tokenRefresh, final byte[] idOperation);
   private static native int nativeSend(final long handle, final byte[] idClientMessage, final byte[] text);

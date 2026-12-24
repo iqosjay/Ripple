@@ -14,6 +14,7 @@ use tokio::{io::AsyncWriteExt, net::TcpStream, time::timeout};
 use tokio_rustls::{rustls::pki_types::ServerName, TlsConnector};
 
 mod demo;
+mod login;
 mod probe;
 
 #[derive(Parser)]
@@ -27,6 +28,15 @@ struct Args {
 enum Command {
     /// Verify TLS and exchange Hello and Ping without logging in.
     Probe {
+        /// Server IP address and port, for example 192.168.1.10:7443.
+        #[arg(long)]
+        server: SocketAddr,
+        /// PEM certificate of the trusted CA for this server.
+        #[arg(long)]
+        ca: PathBuf,
+    },
+    /// Sign in by email, verify the account profile, then sign out.
+    Login {
         /// Server IP address and port, for example 192.168.1.10:7443.
         #[arg(long)]
         server: SocketAddr,
@@ -60,7 +70,12 @@ fn read_ca(path: &Path) -> io::Result<Vec<u8>> {
     Ok(ca)
 }
 
-async fn run(server: SocketAddr, ca: &Path, account: Option<&str>) -> io::Result<()> {
+async fn run(command: Command) -> io::Result<()> {
+    let (server, ca) = match &command {
+        Command::Probe { server, ca }
+        | Command::Login { server, ca }
+        | Command::Demo { server, ca, .. } => (*server, ca),
+    };
     if server.port() == 0
         || server.ip().is_unspecified()
         || server.ip().is_multicast()
@@ -97,10 +112,10 @@ async fn run(server: SocketAddr, ca: &Path, account: Option<&str>) -> io::Result
         report.hello.heartbeat_interval_ms,
         report.round_trip.as_secs_f64() * 1000.0
     );
-    let result = if let Some(user) = account {
-        demo::run(&mut stream, user).await
-    } else {
-        Ok(())
+    let result = match command {
+        Command::Probe { .. } => Ok(()),
+        Command::Login { .. } => login::run(&mut stream, report.hello.heartbeat_interval_ms).await,
+        Command::Demo { user, .. } => demo::run(&mut stream, &user).await,
     };
     let _ = timeout(Duration::from_secs(1), stream.shutdown()).await;
     result
@@ -108,11 +123,7 @@ async fn run(server: SocketAddr, ca: &Path, account: Option<&str>) -> io::Result
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
-    let outcome = match Args::parse().command {
-        Command::Probe { server, ca } => run(server, &ca, None).await,
-        Command::Demo { server, ca, user } => run(server, &ca, Some(&user)).await,
-    };
-    match outcome {
+    match run(Args::parse().command).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("Ripple client failed: {error}");

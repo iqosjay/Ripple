@@ -16,7 +16,16 @@ pub(crate) async fn run(config: Config) -> io::Result<()> {
     } else {
         None
     };
-    let mode = if config.mysql {
+    let gateway = if config.email {
+        tokio::task::spawn_blocking(Gateway::email)
+            .await
+            .map_err(io::Error::other)??
+    } else {
+        Gateway::new(services)
+    };
+    let mode = if config.email {
+        "email authentication"
+    } else if config.mysql {
         "DEMO, MySQL Alice/Bob chat"
     } else if config.demo {
         "DEMO, volatile Alice/Bob chat"
@@ -27,13 +36,7 @@ pub(crate) async fn run(config: Config) -> io::Result<()> {
         "Ripple listening on {} (TLS, {mode})",
         listener.local_addr()?
     );
-    network::serve(
-        listener,
-        acceptor,
-        Gateway::new(services),
-        shutdown_signal(),
-    )
-    .await
+    network::serve(listener, acceptor, gateway, shutdown_signal()).await
 }
 
 async fn shutdown_signal() -> io::Result<()> {
