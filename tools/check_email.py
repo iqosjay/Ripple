@@ -37,7 +37,31 @@ def receive(listener):
         return value
 
 
-def run(folder, binaries, url, listener, replacement):
+def social(first, second, listener):
+    def register(client):
+        challenge = client.call("send_email_code", email=f"{uuid.uuid4().hex}@example.test", operation_id=uuid.uuid4().bytes)
+        reply = client.call("login", challenge_id=challenge.challenge_id, operation_id=uuid.uuid4().bytes, code=receive(listener))
+        assert reply.registered
+        return reply.session.account.profile.user_id
+
+    owner, member = register(first), register(second)
+    application = first.call("request_contact", target_id=member, operation_id=uuid.uuid4().bytes).contact
+    pending, = second.call("list_contacts").contacts
+    assert pending.application_id == application.application_id and pending.peer.user_id == owner
+    second.call("decide_contact", application_id=pending.application_id, operation_id=uuid.uuid4().bytes, accept=True)
+    accepted, = first.call("list_contacts").contacts
+    assert accepted.state == 2 and accepted.peer.user_id == member
+    room = first.call("create_group", name="Email test", join_policy="JOIN_POLICY_OPEN", operation_id=uuid.uuid4().bytes).group
+    second.call("join_group", group_id=room.group_id, operation_id=uuid.uuid4().bytes)
+    assert second.call("list_groups", watch_changes=True).watching
+    first.call("send_message", conversation_id=room.group_id, client_message_id=uuid.uuid4().bytes, body={"text": {"text": "test"}})
+    assert second.read_packet().event.HasField("group_list_changed")
+    message, = second.call("get_history", conversation_id=room.group_id).messages
+    assert message.sender_id == owner and message.body.text.text == "test"
+    print("Offline email registration, contact approval, group notification and message history passed.")
+
+
+def run(folder, binaries, url, listener, replacement, social_only=False):
     frames = bindings(folder)
     from ripple.v1 import error_pb2 as error
     tls = prepare_tls(folder)
@@ -72,6 +96,11 @@ def run(folder, binaries, url, listener, replacement):
                 client.device = device
             client.connect()
             yield client
+
+    if social_only:
+        with server() as port, connect(port) as first, connect(port) as second:
+            social(first, second, listener)
+        return
 
     address = f"{uuid.uuid4().hex}@example.test"
     with server() as port, connect(port) as client:
@@ -168,6 +197,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binaries", type=Path, default=ROOT / "target/release")
     parser.add_argument("--replacement", action="store_true", help="wait 60 seconds for same-account login")
+    parser.add_argument("--social-only", action="store_true", help="use two offline email accounts with migrations 0003, 0006 and 0007")
     args = parser.parse_args()
     url = os.environ.pop("RIPPLE_MYSQL_URL", "")
     if not __debug__ or not re.fullmatch(r"mysql://[^@\s/?#\\]+@127\.0\.0\.1:[1-9][0-9]{0,4}/[A-Za-z0-9_]+_test", url):
@@ -176,7 +206,7 @@ def main():
         listener.bind(("127.0.0.1", 0))
         listener.listen()
         listener.settimeout(12)
-        run(Path(folder), args.binaries.resolve(strict=True), url, listener, args.replacement)
+        run(Path(folder), args.binaries.resolve(strict=True), url, listener, args.replacement, args.social_only)
 
 
 if __name__ == "__main__":

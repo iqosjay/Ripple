@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="list_empty">Nothing here yet</string>
+  <string name="list_dialogs_hint">Tap the button below to choose a contact.</string>
+  <string name="list_contacts_hint">People you can chat with will appear here.</string>
+  <string name="list_search_hint">Try another name or user ID.</string>
+  <string name="list_chat_hint">Send a message or share a photo.</string>
+</resources>

@@ -21,6 +21,10 @@ pub(crate) struct Config {
     #[arg(long)]
     pub(crate) demo: bool,
 
+    /// Accept the public demo code without a console or operator. Use only for disposable data.
+    #[arg(long, requires = "demo", conflicts_with = "email")]
+    pub(crate) demo_direct: bool,
+
     /// Use real email verification via a dedicated MySQL schema and Tencent SES.
     #[arg(long, conflicts_with_all = ["demo", "mysql", "media_dir"])]
     pub(crate) email: bool,
@@ -32,4 +36,33 @@ pub(crate) struct Config {
     /// Private directory for the attachments belonging to this database.
     #[arg(long, requires = "mysql")]
     pub(crate) media_dir: Option<PathBuf>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn direct_sign_in_requires_an_isolated_demo() {
+        let parse = |extra: &[&str]| {
+            Config::try_parse_from(
+                [
+                    "ripple-server",
+                    "--bind",
+                    "127.0.0.1:7443",
+                    "--cert",
+                    "server.pem",
+                    "--key",
+                    "server.key",
+                ]
+                .into_iter()
+                .chain(extra.iter().copied()),
+            )
+        };
+        assert!(!parse(&["--demo"]).unwrap().demo_direct);
+        assert!(parse(&["--demo", "--demo-direct"]).unwrap().demo_direct);
+        assert!(parse(&["--demo-direct"]).is_err());
+        assert!(parse(&["--email", "--demo-direct"]).is_err());
+        assert!(parse(&["--email", "--demo", "--demo-direct"]).is_err());
+    }
 }

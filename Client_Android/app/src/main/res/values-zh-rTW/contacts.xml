@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="contact_id_hint">請輸入對方的使用者 ID</string>
+  <string name="contact_request">送出申請</string>
+  <string name="contact_sent">申請已送出，等待對方確認。</string>
+  <string name="contact_not_found">找不到使用者，請確認 ID。</string>
+  <string name="contact_unavailable">暫時無法更新聯絡人，請稍後再試。</string>
+  <string name="contact_unsupported">此伺服器尚未支援聯絡人申請。</string>
+  <string name="contact_failed">未能更新申請，請檢查聯絡人清單。</string>
+  <string name="contact_incoming">收到聯絡人申請 · 點選處理</string>
+  <string name="contact_waiting">等待對方同意</string>
+  <string name="contact_review">要將 %1$s（ID %2$s）加入聯絡人嗎？</string>
+  <string name="contact_demo">示範帳號已互為聯絡人，輸入對方 ID 或點選下方聯絡人即可聊天。</string>
+</resources>

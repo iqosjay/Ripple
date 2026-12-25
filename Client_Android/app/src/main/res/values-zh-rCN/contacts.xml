@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="contact_id_hint">请输入对方的用户 ID</string>
+  <string name="contact_request">发送申请</string>
+  <string name="contact_sent">已发送申请，等待对方确认。</string>
+  <string name="contact_not_found">未找到用户，请核对 ID。</string>
+  <string name="contact_unavailable">暂时无法刷新联系人，请稍后再试。</string>
+  <string name="contact_unsupported">此服务器暂不支持联系人申请。</string>
+  <string name="contact_failed">申请未能更新，请检查联系人列表。</string>
+  <string name="contact_incoming">收到联系人申请 · 点击处理</string>
+  <string name="contact_waiting">等待对方同意</string>
+  <string name="contact_review">同意将 %1$s（ID %2$s）添加为联系人吗？</string>
+  <string name="contact_demo">演示账号已互为联系人，输入对方 ID 或点下方联系人即可聊天。</string>
+</resources>

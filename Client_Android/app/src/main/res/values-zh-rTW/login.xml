@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <string name="login_hosted_intro">選擇 Alice 或 Bob。請先讓管理員在伺服器上等候所選帳號的驗證碼，再點選「取得驗證碼」。</string>
-  <string name="login_hosted_instructions">請在 75 秒內輸入管理員提供的驗證碼。最多可嘗試 3 次。</string>
+  <string name="login_hosted_intro">選擇 Alice 或 Bob，使用固定示範碼登入。無需收取郵件。</string>
+  <string name="login_hosted_instructions">請在 75 秒內輸入固定示範碼，最多可嘗試 3 次。</string>
   <string name="login_title">登入</string>
   <string name="login_intro">輸入電子郵件地址以取得驗證碼。首次驗證成功後會自動建立帳號。</string>
   <string name="login_email">電子郵件地址</string>
@@ -27,4 +27,5 @@
   <string name="demo_unavailable">服務暫時無法使用。</string>
   <string name="demo_invalid_message">請輸入不超過 4096 個 UTF-8 位元組的訊息，除換行外不能包含控制字元。</string>
   <string name="demo_storage">無法讀寫安全工作階段，請解鎖裝置後重試。</string>
+  <string name="login_enter_code">輸入驗證碼</string>
 </resources>

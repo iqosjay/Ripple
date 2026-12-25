@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="contact_id_hint">Enter another user’s ID</string>
+  <string name="contact_request">Send request</string>
+  <string name="contact_sent">Request sent. Waiting for a response.</string>
+  <string name="contact_not_found">No matching user. Check the ID.</string>
+  <string name="contact_unavailable">Could not refresh contacts. Try again later.</string>
+  <string name="contact_unsupported">This server does not support contact requests yet.</string>
+  <string name="contact_failed">Unable to update this request. Check your contacts.</string>
+  <string name="contact_incoming">Contact request · Tap to review</string>
+  <string name="contact_waiting">Awaiting approval</string>
+  <string name="contact_review">Add %1$s (ID %2$s) to your contacts?</string>
+  <string name="contact_demo">The two demo accounts are already contacts. Enter the other ID or tap the contact below.</string>
+</resources>

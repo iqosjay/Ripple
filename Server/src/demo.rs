@@ -28,10 +28,20 @@ fn stderr_is_pipe() -> bool {
     false
 }
 
-pub(crate) fn start(media_dir: Option<PathBuf>) -> io::Result<Services> {
+pub(crate) fn start(media_dir: Option<PathBuf>, direct: bool) -> io::Result<Services> {
     #[cfg(target_os = "linux")]
     if operator::configured()? {
+        if direct {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Choose either --demo-direct or RIPPLE_DEMO_CODE_DIR",
+            ));
+        }
         return build_with_storage(media_dir, operator::deliver);
+    }
+    if direct {
+        // Only delivery changes. AuthService still requires a live, connection-bound challenge.
+        return build_with_storage(media_dir, |_, _| Ok(()));
     }
     let test_pipe =
         std::env::var("RIPPLE_DEMO_ALLOW_PIPE").as_deref() == Ok("1") && stderr_is_pipe();
@@ -87,5 +97,5 @@ fn build(deliver: fn(&pb::Account, &str) -> io::Result<()>) -> io::Result<Servic
 
 #[cfg(test)]
 pub(crate) fn server() -> Services {
-    build(|_, _| Ok(())).unwrap()
+    start(None, true).unwrap()
 }

@@ -193,6 +193,19 @@ public final class DemoClient implements AutoCloseable {
     return result;
   }
 
+  public synchronized ContactReply contacts(final int method, final long id, final byte[] operation, final boolean accept) {
+    final ContactReply reply = new ContactReply();
+    reply.status = check(nativeContacts(handle, method, id, operation, accept, reply));
+    return reply;
+  }
+
+  public synchronized GroupReply group(final int method, final int id, final byte[] operation, final String text, final byte[] cursor) {
+    final GroupReply reply = new GroupReply();
+    reply.groupId = id;
+    reply.status = check(nativeGroup(handle, method, id, operation, text.getBytes(StandardCharsets.UTF_8), cursor, reply));
+    return reply;
+  }
+
   public static boolean validEmail(final String email) {
     return null != email && 254 >= email.length() && nativeValidEmail(email.getBytes(StandardCharsets.UTF_8));
   }
@@ -373,6 +386,10 @@ public final class DemoClient implements AutoCloseable {
     return 0 == handle ? new Update[0] : nativeUpdates(handle);
   }
 
+  public synchronized boolean takeGroupChange() {
+    return 0 != handle && nativeTakeGroupChange(handle);
+  }
+
   public synchronized boolean hasMore() {
     return 0 != handle && nativeHasMore(handle);
   }
@@ -391,6 +408,8 @@ public final class DemoClient implements AutoCloseable {
 
   private static native int nativeOpen(final long[] connection, final byte[] ip, final int port, final byte[] pemCA, final byte[] idDevice);
   private static native boolean nativeValidEmail(final byte[] address);
+  private static native int nativeContacts(final long handle, final int method, final long id, final byte[] operation, final boolean accept, final ContactReply reply);
+  private static native int nativeGroup(final long handle, final int method, final int id, final byte[] operation, final byte[] text, final byte[] cursor, final GroupReply reply);
   private static native int nativeRequestCode(final long handle, final int idDemo, final byte[] address, final byte[] idOperation);
   private static native byte[] nativeChallengeId(final long handle);
   private static native long nativeResendAfterMs(final long handle);
@@ -431,5 +450,6 @@ public final class DemoClient implements AutoCloseable {
   private static native boolean nativeSupportsMessageEvents(final long handle);
   private static native Update[] nativeUpdates(final long handle);
   private static native boolean nativeHasMore(final long handle);
+  private static native boolean nativeTakeGroupChange(final long handle);
   private static native void nativeClose(final long handle);
 }

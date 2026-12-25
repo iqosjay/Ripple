@@ -2,9 +2,12 @@
 
 mod auth_service;
 mod client;
+mod contact_service;
 pub(crate) mod conversation_service;
 pub(crate) mod email_auth;
 mod file_service;
+mod group_events;
+mod group_service;
 mod mailer;
 mod message_service;
 mod profile_service;
@@ -14,6 +17,7 @@ mod sync_service;
 #[cfg(test)]
 mod tests;
 
+use crate::repository::group_repository::Groups;
 use crate::{
     push::Subscription,
     repository::{
@@ -42,6 +46,8 @@ struct Backend {
     // Lock session access before storage. Persistent requests run on bounded blocking workers.
     sessions: RwLock<SessionManager>,
     messages: MessageRepository,
+    groups: Groups,
+    group_events: group_events::GroupEvents,
     files: FileService,
     profiles: RwLock<Profiles>,
 }
@@ -57,6 +63,7 @@ impl Services {
             backend.sessions = RwLock::new(SessionManager::persistent(store));
         }
         backend.messages = MessageRepository::mysql(pool.clone(), backend.chat)?;
+        backend.groups = Groups::mysql(pool.clone(), false);
         backend.profiles = RwLock::new(Profiles::open(pool.clone())?);
         backend.files = FileService::mysql(pool, directory)?;
         Ok(self)
@@ -85,6 +92,8 @@ impl Services {
             max_text_bytes,
             sessions: RwLock::default(),
             messages: MessageRepository::memory(chat),
+            groups: Groups::default(),
+            group_events: Default::default(),
             files: FileService::default(),
             profiles: RwLock::default(),
         })))
@@ -98,4 +107,5 @@ pub(crate) struct Client {
     identity: Option<Identity>,
     push_enabled: bool,
     subscription: Option<Subscription>,
+    group_watch: Option<group_events::GroupWatch>,
 }

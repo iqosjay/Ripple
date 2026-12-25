@@ -81,5 +81,13 @@ internal data class LoginState(
     return LoginState(selected = account, server = server)
   }
 
+  // Back abandons the challenge without letting the same account skip its resend cooldown.
+  fun cancelEntry(): LoginState {
+    if (busy || !challenge) {
+      return this
+    }
+    return copy(pending = null, status = 0)
+  }
+
   fun remainingMs(now: Long): Long = (resendAtMs - now).coerceAtLeast(0L)
 }

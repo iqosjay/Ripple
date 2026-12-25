@@ -189,9 +189,7 @@ try {
             default { throw 'Expected Alice or Bob.' }
         }
         if ($Mode -eq 'remote') {
-            Write-Host "In the server's SSH terminal, run this command for $user first:"
-            Write-Host "  sudo -u ripple-demo /usr/local/bin/ripple-code $user"
-            [void](Read-Host 'When the terminal says Ready, press Enter here to request the code')
+            Write-Host "Signing in as $user. Enter the fixed demo code within 75 seconds. No email will be sent."
         } else {
             Write-Host "Signing in as $user. Read the verification code in the local server window."
         }

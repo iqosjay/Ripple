@@ -183,6 +183,7 @@ message Event {
     SyncEvent sync = 1;
     SessionRevoked revoked = 2;
     CallEvent call = 3;
+    GroupListChanged group_list_changed = 4;
   }
 }
 

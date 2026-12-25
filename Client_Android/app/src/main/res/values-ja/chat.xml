@@ -19,6 +19,7 @@
   <string name="chat_sent">%1$s、送信済み</string>
   <string name="chat_read">%1$s、既読</string>
   <string name="chat_delete">削除</string>
+  <string name="chat_delete_message">メッセージを削除</string>
   <string name="chat_delete_title">メッセージを削除しますか？</string>
   <string name="chat_delete_confirmation">すべての端末で自分のアカウントからこのメッセージが削除されます。同期後は元に戻せません。</string>
   <string name="chat_delete_both">%1$s さんの画面からも削除</string>
@@ -27,4 +28,8 @@
   <plurals name="chat_unread">
     <item quantity="other">未読メッセージ %1$d 件</item>
   </plurals>
+  <string name="chat_contacts">連絡先</string>
+  <string name="chat_no_contacts">連絡先はありません</string>
+  <string name="chat_new">チャットを開始</string>
+  <string name="chat_today">今日</string>
 </resources>

@@ -14,6 +14,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.roy.android.ripple.R
 import com.roy.android.ripple.modules.theme.palette
 import com.roy.android.ripple.utils.dpi
+import com.roy.android.ripple.widgets.RecyclerListView
 
 internal class EmojiPanel(context: Context, attrs: AttributeSet?, style: Int, res: Int) : LinearLayout(context, attrs, style, res) {
   constructor(context: Context, attrs: AttributeSet?, style: Int) : this(context, attrs, style, 0)
@@ -37,7 +38,7 @@ internal class EmojiPanel(context: Context, attrs: AttributeSet?, style: Int, re
     this.isVisible = false
     this.setBackgroundColor(colors.background)
   }
-  private val grid = RecyclerView(context).apply {
+  private val grid = RecyclerListView(context).apply {
     this.layoutManager = gridLayout
     this.itemAnimator = null
     this.adapter = EmojiAdapter(::choose, ::expand).also { it.submitList(groups) }
@@ -106,14 +107,15 @@ internal class EmojiPanel(context: Context, attrs: AttributeSet?, style: Int, re
   }
 
   override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-    val columns = (MeasureSpec.getSize(widthMeasureSpec) / 44.dpi).coerceAtLeast(1)
+    val columns = (MeasureSpec.getSize(widthMeasureSpec) / 48.dpi).coerceAtLeast(1)
     if (columns != gridLayout.spanCount) {
       gridLayout.spanCount = columns
     }
     super.onMeasure(widthMeasureSpec, heightMeasureSpec)
   }
 
-  private fun strip(adapter: EmojiAdapter) = RecyclerView(context).apply {
+  private fun strip(adapter: EmojiAdapter) = RecyclerListView(context).apply {
+    this.isEmptyViewEnabled = false
     this.layoutManager = LinearLayoutManager(context, RecyclerView.HORIZONTAL, false)
     this.itemAnimator = null
     this.adapter = adapter

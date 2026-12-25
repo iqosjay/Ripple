@@ -34,6 +34,7 @@ internal class ChatComposer(
   private val playback: ChatPlayback,
   private val choose: (MediaChoice) -> Unit,
   private val scroll: () -> Unit,
+  private val groupId: Int?,
   private val previewVideo: (ByteArray) -> Unit
 ) {
   private val colors = context.palette()
@@ -43,6 +44,15 @@ internal class ChatComposer(
   val overlay = RecordOverlay(context)
   val camera = RecordingCamera(context)
   private var state = ChatState(presenter.userId)
+  private var draft: String
+    get() = if (null == groupId) { presenter.draft } else { presenter.groups.draft(groupId) }
+    set(value) {
+      if (null == groupId) {
+        presenter.draft = value
+      } else {
+        presenter.groups.edit(groupId, value)
+      }
+    }
 
   private fun button(icon: Int, label: Int) = AppCompatImageButton(context).apply {
     this.setImageResource(icon)
@@ -58,7 +68,9 @@ internal class ChatComposer(
   private val send: AppCompatImageButton = button(R.drawable.ic_chat_send, R.string.chat_send).apply {
     this.setColorFilter(colors.actionIcon)
     this.setOnClickListener {
-      if (record.locked) {
+      if (null != groupId) {
+        presenter.groups.send(groupId)
+      } else if (record.locked) {
         record.finish(true)
       } else if (canRecord()) {
         record.switchMode()
@@ -100,15 +112,12 @@ internal class ChatComposer(
     this.setPaddingRelative(8.dpi, 0, 0, 0)
   }
   private val input = AppCompatEditText(context).apply {
-    this.background = GradientDrawable().apply {
-      this.setColor(MaterialColors.layer(this@ChatComposer.colors.surface, ink, 0.06f))
-      this.cornerRadius = 20.dpf
-    }
+    this.background = null
     this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Body1)
     this.setHint(R.string.chat_hint)
     this.setTextColor(ink)
     this.setHintTextColor(MaterialColors.compositeARGBWithAlpha(ink, 150))
-    this.setPadding(14.dpi, 7.dpi, 14.dpi, 7.dpi)
+    this.setPadding(4.dpi, 7.dpi, 4.dpi, 7.dpi)
     this.gravity = Gravity.CENTER_VERTICAL or Gravity.START
     this.minimumHeight = 0
     this.minHeight = 40.dpi
@@ -118,7 +127,7 @@ internal class ChatComposer(
     this.imeOptions = EditorInfo.IME_ACTION_NONE or EditorInfo.IME_FLAG_NO_ENTER_ACTION or EditorInfo.IME_FLAG_NO_EXTRACT_UI
     EmojiText.attach(this)
     this.doAfterTextChanged {
-      presenter.draft = it.toString()
+      draft = it.toString()
       updateSend()
     }
   }
@@ -133,7 +142,11 @@ internal class ChatComposer(
   private val bar = LinearLayout(context).apply {
     this.isBaselineAligned = false
     this.gravity = Gravity.BOTTOM
-    this.setPadding(4.dpi, 2.dpi, 8.dpi, 2.dpi)
+    this.elevation = 3.dpf
+    this.background = GradientDrawable().apply {
+      this.setColor(this@ChatComposer.colors.surface)
+      this.cornerRadius = 13.dpf
+    }
     this.addView(emoji, size, size)
     this.addView(input, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply {
       this.topMargin = 4.dpi
@@ -149,9 +162,11 @@ internal class ChatComposer(
 
   val root = LinearLayout(context).apply {
     this.orientation = LinearLayout.VERTICAL
-    this.elevation = 4.dpf
-    this.setBackgroundColor(colors.surface)
-    this.addView(bar, MATCH_PARENT, WRAP_CONTENT)
+    this.clipToPadding = false
+    this.setBackgroundColor(colors.chatBackground)
+    this.addView(bar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+      this.setMargins(10.dpi, 4.dpi, 10.dpi, 8.dpi)
+    })
     this.addView(keyboard.space, MATCH_PARENT, 0)
   }
 
@@ -172,11 +187,11 @@ internal class ChatComposer(
     val offset = keyboard.space.height
     overlay.translationY = -offset.toFloat()
     camera.root.updateLayoutParams<FrameLayout.LayoutParams> {
-      bottomMargin = offset + bar.height
+      bottomMargin = offset + bar.height + 12.dpi
     }
   }
 
-  private fun canRecord() = presenter.draft.isBlank() && !state.preparing && !state.sending && null == state.attachment
+  private fun canRecord() = null == groupId && draft.isBlank() && !state.preparing && !state.sending && null == state.attachment
 
   private fun togglePanel() {
     if (0 == keyboard.space.height) {
@@ -208,7 +223,7 @@ internal class ChatComposer(
     val enabled = when {
       record.active -> !record.finishing
       idle          -> true
-      else          -> state.online && !state.sending && !state.preparing && (null != state.attachment || presenter.draft.isNotBlank())
+      else          -> state.online && !state.sending && !state.preparing && (null != state.attachment || draft.isNotBlank())
     }
     send.let {
       it.isEnabled = enabled
@@ -244,7 +259,7 @@ internal class ChatComposer(
     emoji.isVisible = composing
     input.isVisible = composing
     attach.let {
-      it.isVisible = composing
+      it.isVisible = composing && null == groupId
       it.isEnabled = !state.sending
     }
     review.isVisible = record.locked && !record.finishing
@@ -279,8 +294,8 @@ internal class ChatComposer(
     val previous = state
     state = next
     input.let {
-      if (it.text.toString() != presenter.draft) {
-        it.setText(presenter.draft)
+      if (it.text.toString() != draft) {
+        it.setText(draft)
         it.setSelection(it.length())
       }
     }
@@ -293,7 +308,9 @@ internal class ChatComposer(
 
   init {
     input.setOnClickListener { keyboard.showKeyboard() }
-    record.bind()
+    if (null == groupId) {
+      record.bind()
+    }
     updateMode()
   }
 

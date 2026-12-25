@@ -9,13 +9,10 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.LinearLayout
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.GravityCompat
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.doOnLayout
 import androidx.drawerlayout.widget.DrawerLayout
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
 import com.roy.android.ripple.R
 import com.roy.android.ripple.modules.debug.DebugVersion
 import com.roy.android.ripple.modules.profile.UserProfile
@@ -23,14 +20,16 @@ import com.roy.android.ripple.modules.theme.palette
 import com.roy.android.ripple.modules.theme.toggleMode
 import com.roy.android.ripple.utils.dpf
 import com.roy.android.ripple.utils.dpi
-import com.roy.android.ripple.widgets.ProfileAvatar
+import com.roy.android.ripple.widgets.RecyclerListView
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 internal class MainDrawer(
   private val host: AppCompatActivity,
   content: View,
+  private val onSlide: (Float) -> Unit,
   private val profile: () -> Unit,
+  private val contacts: () -> Unit,
   private val settings: () -> Unit,
   private val about: () -> Unit,
   private val licenses: () -> Unit,
@@ -43,7 +42,7 @@ internal class MainDrawer(
   private val dialogs = DrawerDialogs(context)
   private var confirmation: Job? = null
   private var account = 0
-  private var profileOwner: Int? = null
+  private var enabled = false
   private val menu = menuView(context)
   private val version = DebugVersion(context, ::showDebug)
   private val panel = LinearLayout(context).apply {
@@ -51,8 +50,8 @@ internal class MainDrawer(
     this.setBackgroundColor(colors.surface)
     this.addView(menu, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
     this.addView(version.label, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
-      this.gravity = Gravity.END
-      this.marginEnd = 24.dpi
+      this.gravity = Gravity.START
+      this.marginStart = 16.dpi
     })
   }
 
@@ -64,7 +63,12 @@ internal class MainDrawer(
     this.addView(panel, DrawerLayout.LayoutParams(panelWidth(host.resources.displayMetrics.widthPixels), MATCH_PARENT, Gravity.START))
     this.setDrawerLockMode(DrawerLayout.LOCK_MODE_LOCKED_CLOSED, panel)
     this.addDrawerListener(object : DrawerLayout.SimpleDrawerListener() {
-      override fun onDrawerClosed(drawerView: View) = version.reset()
+      override fun onDrawerSlide(drawerView: View, slideOffset: Float) = onSlide(slideOffset)
+      override fun onDrawerOpened(drawerView: View) = onSlide(1f)
+      override fun onDrawerClosed(drawerView: View) {
+        onSlide(0f)
+        version.reset()
+      }
     })
     this.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
       val targetWidth = panelWidth(right - left)
@@ -74,36 +78,29 @@ internal class MainDrawer(
         }
       }
     }
-    ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
-      val edges = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-      panel.setPadding(edges.left, edges.top, edges.right, edges.bottom)
-      insets
-    }
   }
-
-  private val transition: DrawerProfileTransition = DrawerProfileTransition(root, panel, menu)
 
   init {
     // DrawerLayout restores its own locks across recreation. The active activity decides access.
-    root.doOnLayout { updateLock() }
+    root.doOnLayout {
+      updateLock()
+      // Restoring an open drawer before the first layout skips onDrawerSlide.
+      onSlide(if (root.isDrawerOpen(panel)) { 1f } else { 0f })
+    }
     // doOnDetach would run immediately because the new drawer is not attached yet.
     root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
       override fun onViewAttachedToWindow(v: View) {}
 
       override fun onViewDetachedFromWindow(v: View) {
-        finishTransition()
         dismissDialogs()
       }
     })
   }
 
-  fun finishTransition() {
-    transition.finish()
-  }
-
   private fun panelWidth(available: Int) = (available - 64.dpi).coerceIn(1, 320.dpi)
 
-  private fun menuView(context: Context) = RecyclerView(context).apply {
+  private fun menuView(context: Context) = RecyclerListView(context).apply {
+    this.isEmptyViewEnabled = false
     this.layoutManager = LinearLayoutManager(context)
     this.itemAnimator = null
     this.setPadding(0, 0, 0, 8.dpi)
@@ -114,43 +111,35 @@ internal class MainDrawer(
     (menu.adapter as? MainDrawerAdapter)?.updateProfile(profile)
   }
 
-  fun bind(userId: Int, profile: UserProfile?, target: ProfileAvatar?): Boolean {
-    val active = userId.coerceAtLeast(0)
-    if (account == active && profileOwner == target?.id) {
-      return false
+  fun bind(userId: Int, profile: UserProfile?, allowOpen: Boolean) {
+    val owner = userId.coerceAtLeast(0)
+    val active = allowOpen && 0 < owner
+    if (account == owner && enabled == active) {
+      return
     }
-    finishTransition()
     dismissDialogs()
-    val returning = profileOwner == active
-    val opening = target?.takeIf { it.id == account && root.isDrawerOpen(panel) }
-    profileOwner = target?.id
-    account = active
-    if (null != opening) {
-      transition.start(opening)
-    } else if (returning) {
-      // Keep the scroll position and let any in-flight drawer close finish uninterrupted.
-      updateProfile(profile)
-    } else {
-      // A restored profile may be the first visible page after recreation.
-      val owner = profileOwner ?: active
+    enabled = active
+    // Locking the drawer should preserve scroll position within the same account.
+    if (owner != account) {
+      account = owner
       menu.adapter = if (0 == owner) { null } else { MainDrawerAdapter(owner, colors, ::showProfile, ::select, profile) }
+    } else if (enabled) {
+      updateProfile(profile)
     }
     updateLock()
-    return null != opening
   }
 
   private fun updateLock() {
-    val locked = 0 == account
     root.let {
-      if (locked && null == profileOwner) {
+      if (!enabled) {
         it.closeDrawer(panel, false)
       }
-      it.setDrawerLockMode(if (locked) { DrawerLayout.LOCK_MODE_LOCKED_CLOSED } else { DrawerLayout.LOCK_MODE_UNLOCKED }, panel)
+      it.setDrawerLockMode(if (enabled) { DrawerLayout.LOCK_MODE_UNLOCKED } else { DrawerLayout.LOCK_MODE_LOCKED_CLOSED }, panel)
     }
   }
 
-  fun open() {
-    if (0 != account) {
+  fun toggle() {
+    if (enabled && !closeIfOpen()) {
       root.openDrawer(panel)
     }
   }
@@ -158,13 +147,13 @@ internal class MainDrawer(
   fun isVisible() = root.isDrawerVisible(panel)
 
   fun openImmediately() {
-    if (0 != account) {
+    if (enabled) {
       root.openDrawer(panel, false)
     }
   }
 
   fun closeIfOpen(): Boolean {
-    if (0 == account || !root.isDrawerVisible(panel)) {
+    if (!enabled || !root.isDrawerVisible(panel)) {
       return false
     }
     root.closeDrawer(panel)
@@ -185,7 +174,7 @@ internal class MainDrawer(
     confirmation = host.lifecycleScope.launch {
       val button = dialogs.confirmLogout()
       confirmation = null
-      if (DialogInterface.BUTTON_POSITIVE == button && userId == account && root.isAttachedToWindow && !host.isFinishing && !host.isDestroyed) {
+      if (DialogInterface.BUTTON_POSITIVE == button && enabled && userId == account && root.isAttachedToWindow && !host.isFinishing && !host.isDestroyed) {
         root.closeDrawer(panel, false)
         logout()
       }
@@ -193,40 +182,30 @@ internal class MainDrawer(
   }
 
   private fun showProfile(userId: Int) {
-    if (userId == account && root.isAttachedToWindow && root.isDrawerOpen(panel)) {
+    if (enabled && userId == account && root.isAttachedToWindow && root.isDrawerOpen(panel)) {
       profile()
     }
   }
 
   private fun showDebug() {
-    if (0 != account && root.isAttachedToWindow && root.isDrawerOpen(panel)) {
+    if (enabled && root.isAttachedToWindow && root.isDrawerOpen(panel)) {
       root.closeDrawer(panel, false)
       requestDebug()
     }
   }
 
   private fun select(item: DrawerEntry, source: View) {
-    if (0 == account || !root.isDrawerOpen(panel)) {
+    if (!enabled || !root.isDrawerOpen(panel)) {
       return
     }
+    // Bind the target bar before updateLock closes the drawer. Its back arrow is already in place.
     when (item) {
       DrawerEntry.HEADER   -> context.toggleMode(source)
-      DrawerEntry.THEME    -> {
-        root.closeDrawer(panel, false)
-        theme()
-      }
-      DrawerEntry.SETTINGS -> {
-        root.closeDrawer(panel, false)
-        settings()
-      }
-      DrawerEntry.ABOUT    -> {
-        root.closeDrawer(panel, false)
-        about()
-      }
-      DrawerEntry.LICENSES -> {
-        root.closeDrawer(panel, false)
-        licenses()
-      }
+      DrawerEntry.THEME    -> theme()
+      DrawerEntry.CONTACTS -> contacts()
+      DrawerEntry.SETTINGS -> settings()
+      DrawerEntry.ABOUT    -> about()
+      DrawerEntry.LICENSES -> licenses()
       DrawerEntry.LOGOUT   -> confirmLogout()
     }
   }

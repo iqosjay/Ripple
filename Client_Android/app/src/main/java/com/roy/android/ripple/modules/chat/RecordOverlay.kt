@@ -11,6 +11,7 @@ import android.os.SystemClock
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.View
+import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.withRotation
 import androidx.core.graphics.withSave
@@ -85,7 +86,7 @@ internal class RecordOverlay(context: Context, attrs: AttributeSet?, style: Int,
     visibility = INVISIBLE
   }
 
-  private fun icon(id: Int) = requireNotNull(context.getDrawable(id)).mutate().apply {
+  private fun icon(id: Int) = requireNotNull(AppCompatResources.getDrawable(context, id)).mutate().apply {
     this.setTint(Color.WHITE)
     this.setBounds(-13, -13, 13, 13)
   }
@@ -170,12 +171,12 @@ internal class RecordOverlay(context: Context, attrs: AttributeSet?, style: Int,
     level += (target - level) * ((now - lastFrame) / damping).coerceAtMost(1f)
     lastFrame = now
     val w = width / density
-    val center = w - 32f
+    val center = w - 34f
     val x = center + (0.6f * w - center) * slide
     val y = -58f * lift
-    val radius = (43f - 12f * slide) * (1f - 0.52f * (1f - enter) * (1f - enter))
+    val radius = (29f - 6f * slide) * (1f - 0.52f * (1f - enter) * (1f - enter))
     // Match the 48 dp touch target and the composer's bottom padding.
-    val baseline = height - 26f * density
+    val baseline = height - 32f * density
     canvas.withSave {
       translate(0f, baseline)
       scale(this@RecordOverlay.density, this@RecordOverlay.density)
@@ -210,9 +211,9 @@ internal class RecordOverlay(context: Context, attrs: AttributeSet?, style: Int,
   private fun drawBar(canvas: Canvas, w: Float, tick: Long, pulse: Float, exit: Float) {
     val cover = ((1f - exit) / 0.18f).coerceAtMost(1f)
     val alpha = (1f - exit * 8f).coerceAtLeast(0f)
-    canvas.drawRoundRect(5f, -24f, w - 5f, 26f, 25f, 25f, fill(Color.BLACK, 0.07f * cover))
-    canvas.drawRoundRect(6f, -24f, w - 6f, 24f, 24f, 24f, fill(colors.surface, cover))
-    canvas.drawRoundRect(6f, -24f, w - 6f, 24f, 24f, 24f, stroke(colors.text, 0.75f, 0.08f * cover))
+    canvas.drawRoundRect(9f, -24f, w - 9f, 26f, 14f, 14f, fill(Color.BLACK, 0.07f * cover))
+    canvas.drawRoundRect(10f, -24f, w - 10f, 24f, 13f, 13f, fill(colors.surface, cover))
+    canvas.drawRoundRect(10f, -24f, w - 10f, 24f, 13f, 13f, stroke(colors.text, 0.75f, 0.08f * cover))
     if (0f >= alpha) {
       return
     }

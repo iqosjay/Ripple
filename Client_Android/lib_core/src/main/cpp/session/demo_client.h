@@ -25,6 +25,8 @@ class demo_client {
   rpc_result resume(std::string_view token_access);
   rpc_result refresh(std::string_view token_refresh, std::string_view id_operation);
   rpc_result send(std::string_view id_message, std::string_view text);
+  rpc_result call_authenticated(v1::Request& request, v1::Response& response);
+  bool take_group_change();
   rpc_result send_media(
     std::string_view id_message,
     std::string_view data,

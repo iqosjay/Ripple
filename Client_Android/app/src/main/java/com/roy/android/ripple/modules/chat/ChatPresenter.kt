@@ -77,6 +77,10 @@ internal class ChatPresenter(
   private val downloads = ArrayDeque<Download>()
   private val actions = MessageActions()
   private var profiles = ProfileSync()
+  var groups = GroupSync(::retry) { view?.render(state) }
+    private set
+  var contacts = ContactSync(::retry) { view?.render(state) }
+    private set
   private var pendingDeletes = emptyList<PendingDelete>()
   private var historyRevision = 0L
   private val deleteJobs = mutableSetOf<Job>()
@@ -173,6 +177,10 @@ internal class ChatPresenter(
     } else {
       login = next
     }
+  }
+
+  fun returnToAccounts() {
+    updateLogin(login.cancelEntry())
   }
 
   fun resetChallenge() {
@@ -564,11 +572,13 @@ internal class ChatPresenter(
       request.result.complete(data)
     }
     val after = state.sequence
+    val groupWork = groups.hasWork || contacts.busy
+    val timeoutMs = groups.timeoutMs
     val (result, batch) = withContext(Dispatchers.IO) {
-      val status = if (catchUp || more || act || null != message || null != request) {
+      val status = if (catchUp || more || act || null != message || null != request || groupWork) {
         link.poll(after)
       } else {
-        link.awaitUpdates(after, 20.seconds.inWholeMilliseconds.toInt())
+        link.awaitUpdates(after, timeoutMs)
       }
       status to if (DemoClient.OK == status) { link.updates } else { emptyArray<DemoClient.Update>() }
     }
@@ -583,8 +593,15 @@ internal class ChatPresenter(
         val saved = history.append(after, batch)
         showHistory(saved, state.copy(online = true, messageEvents = events, status = validation))
       }
+      val groupChanged = link.takeGroupChange()
+      val groupResult = groups.synchronize(state.userId, catchUp || groupChanged) { call ->
+        withContext(Dispatchers.IO) { link.group(call.method, call.id, call.operation, call.text, call.cursor) }
+      }
+      if (DemoClient.OK != groupResult) {
+        return groupResult
+      }
       if (null == demoPeer(state.userId)) {
-        return DemoClient.OK
+        return contacts.synchronize(link)
       }
       val status = profiles.synchronize(link, state.userId, catchUp)
       if (profiles.state != state.profiles) {
@@ -676,6 +693,9 @@ internal class ChatPresenter(
     deleteJobs.toList().forEach { it.cancel() }
     deleteJobs.clear()
     actions.clear()
+    groups.close()
+    groups = GroupSync(::retry) { view?.render(state) }
+    contacts = ContactSync(::retry) { view?.render(state) }
     profiles = ProfileSync()
     pendingDeletes = emptyList()
     historyRevision = 0L

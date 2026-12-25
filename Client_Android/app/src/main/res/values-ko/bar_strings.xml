@@ -5,4 +5,5 @@
   <string name="bar_search_clear">검색어 지우기</string>
   <string name="bar_search_close">검색 닫기</string>
   <string name="bar_search_empty">일치하는 채팅이 없습니다</string>
+  <string name="bar_close_drawer">탐색 메뉴 닫기</string>
 </resources>

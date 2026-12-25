@@ -10,6 +10,7 @@
 #include <string_view>
 
 #include "session/chat_sync.h"
+#include "session/group_rpc.h"
 #include "transport/codec.h"
 
 namespace ripple::test {
@@ -180,6 +181,41 @@ void reject(std::string_view bytes) {
   require(nullptr == stream.input().first && stream.encode(ping()).empty(), "malformed connection reused");
 }
 
+void check_group_rpc() {
+  constexpr int kViewer = 1001;
+  constexpr int kRoom = 100001;
+  std::string key(16, 'x');
+  key[6] = 0x40;
+  key[8] = static_cast<char>(0x80);
+  v1::Request request;
+  require(group_rpc::prepare(request, v1::METHOD_LIST_GROUPS, 0, {}, {}, {}), "group list");
+  require(request.list_groups().watch_changes(), "group watch opt-in");
+  require(!group_rpc::prepare(request, v1::METHOD_JOIN_GROUP, 0, key, {}, {}), "zero group ID");
+  require(!group_rpc::prepare(request, v1::METHOD_CREATE_GROUP, 0, key, " ", {}), "blank group name");
+  require(group_rpc::prepare(request, v1::METHOD_CREATE_GROUP, 0, key, "Test", {}), "group create");
+  require(v1::JOIN_POLICY_OPEN == request.create_group().join_policy(), "open groups only");
+  require(group_rpc::prepare(request, v1::METHOD_SEND_MESSAGE, kRoom, key, "line\n🌊", {}), "multiline group send");
+  require(request.send_message().client_message_id() == key && kRoom == request.send_message().conversation_id(), "group key");
+  require(group_rpc::prepare(request, v1::METHOD_GET_HISTORY, kRoom, {}, {}, "test"), "group history");
+  require("test" == request.get_history().pagination().page().cursor(), "opaque cursor");
+  v1::Response reply;
+  auto* batch = reply.mutable_get_history();
+  auto* message = batch->add_messages();
+  message->mutable_key()->set_message_id(9);
+  message->mutable_key()->set_conversation_id(kRoom);
+  message->set_sender_id(kViewer);
+  message->set_client_message_id(key);
+  message->set_created_at(1);
+  message->mutable_body()->mutable_text()->set_text("test");
+  require(group_rpc::valid(reply, kRoom, kViewer), "authorized group batch");
+  require(!group_rpc::valid(reply, kRoom + 1, kViewer), "cross-group batch");
+  batch->mutable_page()->set_has_more(true);
+  require(!group_rpc::valid(reply, kRoom, kViewer), "missing history cursor");
+  batch->mutable_page()->set_next_cursor("test");
+  *batch->add_messages() = *message;
+  require(!group_rpc::valid(reply, kRoom, kViewer), "duplicate group key");
+}
+
 void check_envelopes() {
   reject("\x00\x00\x00\x00"sv);
   reject("\x00\x10\x00\x01"sv);
@@ -210,6 +246,8 @@ void check_envelopes() {
   require(stream.encode(frame).empty(), "event with request ID");
   frame.set_request_id(0);
   require(!stream.encode(frame).empty(), "event without request ID");
+  frame.mutable_event()->mutable_group_list_changed();
+  require(!stream.encode(frame).empty(), "group notice without sync position");
 }
 
 }
@@ -219,6 +257,7 @@ void check_codec() {
   check_limits();
   check_envelopes();
   check_chat_sync();
+  check_group_rpc();
 }
 
 }

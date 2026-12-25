@@ -26,13 +26,13 @@ internal class ActionbarHost(context: Context) {
       return false
     }
     val profile = ProfileTransition.create(bar, previous, state, forward)
-    bar.prepare(state, forward)
-    profile?.prepare()
     val listActivity = if (forward) { previous } else { state }
     val chatActivity = if (forward) { state } else { previous }
+    val candidate = listActivity.rowAvatar?.invoke()?.takeIf { it.isLaidOut && null != chatActivity.avatar }
+    bar.prepare(state, forward, null != profile || null != candidate)
+    profile?.prepare()
     val avatar = bar.avatar
-    val row = listActivity.rowAvatar?.invoke()
-      ?.takeIf { it.isLaidOut && it.transitionName == avatar.transitionName && null != chatActivity.avatar }
+    val row = candidate?.takeIf { it.transitionName == avatar.transitionName }
     val start = IntArray(2)
     val end = IntArray(2)
     if (null != row) {
@@ -49,7 +49,7 @@ internal class ActionbarHost(context: Context) {
       interpolator = FastOutSlowInInterpolator()
       addUpdateListener {
         val progress = it.animatedFraction
-        bar.progress(progress)
+        bar.progress(progress, shared)
         profile?.progress(progress)
         if (null != row) {
           // Track both centers in window coordinates, including insets and the list scroll offset.

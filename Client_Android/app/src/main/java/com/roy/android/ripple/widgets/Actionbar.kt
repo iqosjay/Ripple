@@ -5,6 +5,7 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -12,12 +13,13 @@ import android.graphics.Point
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
+import android.graphics.drawable.RippleDrawable
 import android.os.Build
 import android.os.SystemClock
 import android.text.InputType
 import android.text.TextUtils
 import android.util.AttributeSet
-import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -43,6 +45,7 @@ import androidx.core.view.doOnPreDraw
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator
+import com.google.android.material.color.MaterialColors
 import com.roy.android.ripple.R
 import com.roy.android.ripple.utils.dpf
 import com.roy.android.ripple.utils.dpi
@@ -50,6 +53,11 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.roundToInt
+
+private const val BUTTON_TOUCH_DP = 48
+private const val BUTTON_ICON_DP = 24
+private const val BUTTON_PADDING_DP = 8
+private const val BUTTON_RIPPLE_DP = BUTTON_ICON_DP + 2 * BUTTON_PADDING_DP
 
 internal class ActionbarContent(private val context: Context, navigation: ImageView, private val trailing: ImageView) {
   val titleInset = 72.dpi
@@ -68,11 +76,11 @@ internal class ActionbarContent(private val context: Context, navigation: ImageV
       this.addView(subtitle, MATCH_PARENT, WRAP_CONTENT)
     }
     this.addView(labels, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-    this.addView(trailing, 48.dpi, 48.dpi)
+    this.addView(trailing, BUTTON_TOUCH_DP.dpi, BUTTON_TOUCH_DP.dpi)
   }
   val toolbar = FrameLayout(context).apply {
     this.addView(contents, MATCH_PARENT, MATCH_PARENT)
-    this.addView(navigation, FrameLayout.LayoutParams(48.dpi, 48.dpi, Gravity.START or Gravity.CENTER_VERTICAL).apply {
+    this.addView(navigation, FrameLayout.LayoutParams(BUTTON_TOUCH_DP.dpi, BUTTON_TOUCH_DP.dpi, Gravity.START or Gravity.CENTER_VERTICAL).apply {
       this.marginStart = 4.dpi
     })
   }
@@ -122,6 +130,9 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
 
   private var activityState: ActionbarState? = null
   val avatar = AvatarView(context).apply { this.visibility = INVISIBLE }
+  var onHeaderColor: ((Int) -> Unit)? = null
+  private var drawerOffset = 0f
+  private val drawerMenu get() = MenuDrawable.Icon.MENU == activityState?.navigation?.icon && !searchOpen
   private val arrow = MenuDrawable()
   private val navigation = button().apply {
     this.setImageDrawable(arrow)
@@ -142,12 +153,19 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
   private val slide = 24.dpf
 
   private fun button() = AppCompatImageButton(context).apply {
-    this.scaleType = ImageView.ScaleType.CENTER
-    this.setPadding(0, 0, 0, 0)
-    val value = TypedValue()
-    if (context.theme.resolveAttribute(androidx.appcompat.R.attr.selectableItemBackgroundBorderless, value, true)) {
-      this.setBackgroundResource(value.resourceId)
+    // Keep edge taps inside the same circle without shrinking the touch target.
+    val inset = ((BUTTON_TOUCH_DP - BUTTON_RIPPLE_DP) / 2).dpi
+    val mask = GradientDrawable().apply {
+      this.shape = GradientDrawable.OVAL
+      this.setColor(Color.WHITE)
     }
+    val highlight = MaterialColors.getColor(this, android.R.attr.colorControlHighlight, 0x1F000000)
+    this.background = RippleDrawable(ColorStateList.valueOf(highlight), null, InsetDrawable(mask, inset)).apply {
+      this.radius = (BUTTON_RIPPLE_DP / 2).dpi
+    }
+    val padding = BUTTON_PADDING_DP.dpi
+    this.scaleType = ImageView.ScaleType.CENTER
+    this.setPadding(padding, padding, padding, padding)
   }
 
   private val searchLayer = LinearLayout(context).apply {
@@ -175,14 +193,10 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
     this.includeFontPadding = false
     this.setPaddingRelative(paddingStart, 0, paddingEnd, 0)
   }
-  private val clearButton = AppCompatImageButton(context).apply {
+  private val clearButton = button().apply {
     this.id = R.id.clear
     this.visibility = INVISIBLE
     this.setImageResource(R.drawable.ic_bar_close)
-    val value = TypedValue()
-    if (context.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, value, true)) {
-      this.setBackgroundResource(value.resourceId)
-    }
   }
   private val keyboard = context.getSystemService(InputMethodManager::class.java)
   private var clearText = ""
@@ -224,8 +238,7 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
 
   init {
     isSaveFromParentEnabled = false
-    elevation = 4.dpf
-    val size = 48.dpi
+    val size = BUTTON_TOUCH_DP.dpi
     searchLayer.let {
       it.addView(magnifier, size, size)
       it.addView(query, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
@@ -298,7 +311,7 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
   private fun performAction() {
     val owner = activityState ?: return
     val action = owner.action ?: return
-    if (!interactive || !owner.actionEnabled) {
+    if (!interactive || !owner.actionEnabled || (drawerMenu && 0f < drawerOffset)) {
       return
     }
     if (null == owner.search) {
@@ -310,17 +323,32 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
     }
   }
 
+  fun setDrawerOffset(offset: Float) {
+    drawerOffset = offset.coerceIn(0f, 1f)
+    if (drawerMenu && null == outgoing) {
+      updateNavigation(false)
+    }
+  }
+
   private fun updateNavigation(animate: Boolean, revealing: Boolean = searchTransitionActive) {
     val owner = activityState ?: return
     val nav = owner.navigation
     navigation.let {
       it.id = if (MenuDrawable.Icon.MENU == nav?.icon) { owner.menuButtonId } else { View.NO_ID }
-      it.contentDescription = if (searchOpen && keepsNavigation) {
-        owner.searchBackDescription
-      } else {
-        nav?.description
+      it.contentDescription = when {
+        drawerMenu && 0f < drawerOffset -> context.getString(R.string.bar_close_drawer)
+        searchOpen && keepsNavigation   -> owner.searchBackDescription
+        else                            -> nav?.description
       }
       it.isVisible = null != nav && (keepsNavigation || !searchOpen || revealing)
+    }
+    if (drawerMenu) {
+      trailing.alpha = (1f - drawerOffset) * if (owner.actionEnabled) { 1f } else { .38f }
+      trailing.importantForAccessibility = if (0f < drawerOffset) { IMPORTANT_FOR_ACCESSIBILITY_NO } else { IMPORTANT_FOR_ACCESSIBILITY_AUTO }
+      if (null == outgoing && 0f < drawerOffset) {
+        arrow.setTransition(MenuDrawable.Icon.MENU, MenuDrawable.Icon.BACK, drawerOffset)
+        return
+      }
     }
     if (null == outgoing && arrow.icon != navigationIcon) {
       arrow.setIcon(navigationIcon, animate)
@@ -337,7 +365,6 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
       }
     }
     val action = owner.action
-    updateNavigation(interactive && owner.animated)
     trailing.let {
       it.id = action?.id ?: View.NO_ID
       it.contentDescription = action?.description
@@ -367,6 +394,7 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
     }
     setBackgroundColor(primary)
     normal.bind(owner, owner.subtitle, onPrimary)
+    updateNavigation(interactive && owner.animated)
     arrow.iconColor = onPrimary
     if (!searchTransitionActive && null == searchFade) {
       paintSearch(primary)
@@ -421,6 +449,8 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
       it.changed = null
       it.back = null
     }
+    trailing.alpha = 1f
+    trailing.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_AUTO
     activityState = null
   }
 
@@ -439,6 +469,9 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
   fun resumeInput() {
     val owner = activityState ?: return
     interactive = true
+    if (drawerMenu && 0f < drawerOffset) {
+      updateNavigation(false)
+    }
     importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_AUTO
     if (owner.requestKeyboard && searchOpen) {
       owner.requestKeyboard = false
@@ -452,18 +485,22 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
       bind(owner)
     }
     arrow.setIcon(navigationIcon, false)
+    if (drawerMenu) {
+      updateNavigation(false)
+    }
   }
 
   fun release() {
+    drawerOffset = 0f
     unbind()
     clearTransition()
     arrow.jumpToCurrentState()
     query.text?.clear()
   }
 
-  fun prepare(owner: ActionbarState, forward: Boolean) {
+  fun prepare(owner: ActionbarState, forward: Boolean, sharedAvatar: Boolean) {
     outgoingWithoutNavigation = searchOpen && !keepsNavigation
-    outgoing = navigationIcon
+    outgoing = if (drawerMenu && 0f < drawerOffset) { MenuDrawable.Icon.BACK } else { navigationIcon }
     direction = if (forward != (LAYOUT_DIRECTION_RTL == layoutDirection)) { 1f } else { -1f }
     val hideNavigation = owner.searchOpen && null == owner.searchBackDescription
     val old = when {
@@ -474,9 +511,15 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
     if (0 < width && 0 < height) {
       val snapshot = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
       val canvas = Canvas(snapshot)
-      old.let {
-        canvas.translate(it.left.toFloat(), it.top.toFloat())
-        it.draw(canvas)
+      fun capture(view: View) {
+        val save = canvas.save()
+        canvas.translate(view.left.toFloat(), view.top.toFloat())
+        view.draw(canvas)
+        canvas.restoreToCount(save)
+      }
+      capture(old)
+      if (!sharedAvatar && avatar.isVisible) {
+        capture(avatar)
       }
       previous.let {
         it.setImageBitmap(snapshot)
@@ -484,10 +527,10 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
       }
     }
     bind(owner)
-    progress(0f)
+    progress(0f, sharedAvatar)
   }
 
-  fun progress(fraction: Float) {
+  fun progress(fraction: Float, sharedAvatar: Boolean) {
     val start = outgoing ?: return
     arrow.setTransition(start, navigationIcon, fraction)
     val distance = slide * direction
@@ -499,6 +542,12 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
     current.let {
       it.alpha = fraction
       it.translationX = distance * (1f - fraction)
+    }
+    if (!sharedAvatar) {
+      avatar.let {
+        it.alpha = current.alpha
+        it.translationX = current.translationX
+      }
     }
     navigation.alpha = if (outgoingWithoutNavigation) { fraction } else { 1f }
   }
@@ -514,6 +563,10 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
 
   private fun clearTransition() {
     outgoing = null
+    avatar.let {
+      it.alpha = 1f
+      it.translationX = 0f
+    }
     previous.let {
       it.setImageDrawable(null)
       it.isVisible = false
@@ -531,6 +584,7 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
 
   private fun paintSearch(background: Int) {
     searchLayer.setBackgroundColor(background)
+    onHeaderColor?.invoke(background)
     // Blending the text colors could make them disappear against the moving background.
     val opaque = ColorUtils.setAlphaComponent(background, 255)
     val foreground = when (background) {

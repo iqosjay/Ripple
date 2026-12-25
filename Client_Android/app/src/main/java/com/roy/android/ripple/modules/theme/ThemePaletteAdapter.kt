@@ -14,6 +14,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.appcompat.content.res.AppCompatResources
 import androidx.appcompat.widget.AppCompatImageButton
 import androidx.appcompat.widget.TooltipCompat
 import androidx.core.graphics.ColorUtils
@@ -74,7 +75,7 @@ internal class ThemePaletteAdapter(
       ThemeRow.CURATED, ThemeRow.PERSONAL -> Holder(TextView(context).apply {
         this.textSize = 14f
         this.typeface = Typeface.DEFAULT_BOLD
-        this.setTextColor(colors.text)
+        this.setTextColor(colors.muted)
         this.minHeight = 44.dpi
         this.gravity = Gravity.CENTER_VERTICAL
         this.setText(if (ThemeRow.CURATED == kind) { R.string.theme_curated } else { R.string.theme_personal })
@@ -88,7 +89,7 @@ internal class ThemePaletteAdapter(
         this.minHeight = 56.dpi
         this.compoundDrawablePadding = 20.dpi
         this.setPaddingRelative(12.dpi, 0, 12.dpi, 0)
-        val plus = context.getDrawable(R.drawable.ic_theme_add)?.mutate()
+        val plus = AppCompatResources.getDrawable(context, R.drawable.ic_theme_add)?.mutate()
         plus?.setTint(colors.actionIcon)
         this.setCompoundDrawablesRelativeWithIntrinsicBounds(plus, null, null, null)
         this.ripple()
@@ -108,8 +109,8 @@ internal class ThemePaletteAdapter(
     }
     val dot = View(context)
     val pair = FrameLayout(context).apply {
-      this.addView(color, FrameLayout.LayoutParams(44.dpi, 44.dpi, Gravity.CENTER))
-      this.addView(dot, FrameLayout.LayoutParams(18.dpi, 18.dpi, Gravity.END or Gravity.BOTTOM))
+      this.addView(color, FrameLayout.LayoutParams(48.dpi, 48.dpi, Gravity.CENTER))
+      this.addView(dot, FrameLayout.LayoutParams(14.dpi, 14.dpi, Gravity.END or Gravity.BOTTOM))
     }
     val label = TextView(context).apply {
       this.textSize = if (saved) { 16f } else { 12f }
@@ -158,9 +159,18 @@ internal class ThemePaletteAdapter(
     val context = holder.itemView.context
     holder.run {
       color.let {
-        it.background = disc(choice.primary)
+        val ink = if (choice == selected && android.graphics.Color.WHITE == choice.primary) {
+          choice.accent
+        } else {
+          RipplePalette.onSwatch(choice.primary)
+        }
+        it.background = disc(choice.primary).apply {
+          if (choice == selected) {
+            this.setStroke(2.dpi, ink)
+          }
+        }
         it.setImageResource(if (choice == selected) { R.drawable.ic_theme_check } else { 0 })
-        it.setColorFilter(RipplePalette.onSwatch(choice.primary))
+        it.setColorFilter(ink)
       }
       dot.background = disc(choice.accent)
       label.text = choice.name

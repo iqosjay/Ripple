@@ -6,6 +6,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.util.AttributeSet
 import android.view.View
+import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.withScale
 import com.roy.android.ripple.R
@@ -21,7 +22,7 @@ internal class ThemePreview(context: Context, attrs: AttributeSet?, style: Int, 
   private val title = context.getString(R.string.app_brand)
   private val users = listOf(context.getString(R.string.demo_alice), context.getString(R.string.demo_bob))
   private val previews = listOf(context.getString(R.string.theme_sample_one), context.getString(R.string.theme_sample_two))
-  private val search = context.getDrawable(R.drawable.ic_bar_search)?.mutate()
+  private val search = AppCompatResources.getDrawable(context, R.drawable.ic_bar_search)?.mutate()
   var palette = context.palette()
     set(value) {
       field = value

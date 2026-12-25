@@ -4,7 +4,7 @@ Rust/Tokio 入口默认处理 TLS 1.3、Hello 版本协商和 Ping/Pong。协商
 
 ## 邮箱登录
 
-[邮箱模式](../Docs/Email.md) 使用 `--email` 参数，提供真实邮箱注册、验证码校验、设备绑定、续期、资料读取和退出。凭据与邮箱加密保存，邮件通过 [腾讯云 SES 发送程序](mail/send_code.py) 投递。此入口不向新账号提供演示聊天数据。服务端重启后 Android 可用原会话继续登录。
+[邮箱模式](../Docs/Email.md) 使用 `--email` 参数，提供真实邮箱注册、验证码校验、设备绑定、续期、资料读取、联系人申请和退出。凭据与邮箱加密保存，邮件通过 [腾讯云 SES 发送程序](mail/send_code.py) 投递。此入口不向新账号提供演示聊天数据。服务端重启后 Android 可用原会话继续登录。
 
 首次部署须先按[邮件配置](../Docs/Email.md#在服务器上录入配置)初始化累计计数，再执行离线检查。每个部署共用 100 次发信尝试，调用 SDK 之前记账。跨天和重启保留计数，升级时不要重复初始化。[基础单元](deploy/ripple-email.service)默认仅监听回环地址。对外开放及停用见[部署说明](../Docs/Email.md#公网监听与停用)。
 
@@ -24,7 +24,7 @@ Rust/Tokio 入口默认处理 TLS 1.3、Hello 版本协商和 Ping/Pong。协商
 
 ## 演示模式
 
-Linux 上的[共享主机演示](../Docs/HostedDemo.md)通过 `RIPPLE_DEMO_CODE_DIR` 选择[本机数据报投递](src/demo/operator.rs)。只有管理员在专用目录中开启所选账号的接收端后才签发有效挑战。未设置此变量时保持原本机终端行为。
+[共享主机演示](../Docs/HostedDemo.md)已显式启用 `--demo --demo-direct`，无需接收端，不向日志输出验证码。该开关不可与邮箱模式或 Linux 操作员投递一起使用。仅在未启用直接登录的 Linux 演示服务上，才通过 `RIPPLE_DEMO_CODE_DIR` 选择[本机数据报投递](src/demo/operator.rs)。只有管理员在专用目录中开启所选账号的接收端后才签发有效挑战。未设置此变量时保持原本机终端行为。
 
 [启动脚本](../launch_server.cmd) 显式传入 `--demo` 才会启用 [演示配置](src/demo.rs)。[Alice 和 Bob](../Protocol/rust/src/demo.rs) 共用固定测试码，不发邮件。每次登录仍须申请新的挑战，在原连接上于 75 秒内完成验证。每个账号每 5 秒可申请一次，每次最多尝试 3 次。登录后支持会话恢复、私聊收发、附件传输、同步和退出。`--email` 使用独立的随机验证码，拒绝两个演示邮箱。
 
@@ -38,7 +38,7 @@ Windows CLI 登录仅对当前连接有效。Android 登录额外签发两个独
 
 ### 可选 MySQL 模式
 
-先按 [初始化与启动](../Docs/Database.md#初始化与启动) 在本机独立库依次执行 0001、0002、[0004](migrations/mysql/0004_message_events.sql) 和 [0005](migrations/mysql/0005_demo_profiles.sql)。已有私聊库先停服，配对备份数据库及附件目录，只执行尚未应用的迁移。0004 以原副本序号初始化账号事件流，不推断旧消息已读。运行账号需要对原消息和副本表追加 UPDATE 权限，对事件表、删除及资料操作表授予 SELECT、INSERT，对公开资料表授予 SELECT、INSERT、UPDATE。之后不得直接换回忽略删除标记的旧服务端。
+先按 [初始化与启动](../Docs/Database.md#初始化与启动) 在本机独立库依次执行 0001、0002、[0004](migrations/mysql/0004_message_events.sql) 和 [0005](migrations/mysql/0005_demo_profiles.sql)。演示库和邮箱库还需执行 [0006](migrations/mysql/0006_groups.sql) 并配置[群表权限](../Docs/Groups.md)。仅邮箱库再执行 [0007](migrations/mysql/0007_email_contacts.sql) 并配置[联系人权限](../Docs/Email.md#联系人与群聊)。已有私聊库先停服，配对备份数据库及附件目录，只执行尚未应用的迁移。0004 以原副本序号初始化账号事件流，不推断旧消息已读。运行账号需要对原消息和副本表追加 UPDATE 权限，对事件表、删除及资料操作表授予 SELECT、INSERT，对公开资料表授予 SELECT、INSERT、UPDATE。之后不得直接换回忽略删除标记的旧服务端。
 
 由运行环境提供 `RIPPLE_MYSQL_URL`，避免将凭据放进命令行。设置 `RIPPLE_STORAGE=mysql` 后运行 [launch_server.cmd](../launch_server.cmd)，或在 TLS 启动命令后加 `--demo --mysql --media-dir <私有目录>`。如需恢复 Android 演示登录，按[会话说明](../Docs/Email.md) 另行配置 0003 与专用应用密钥。
 

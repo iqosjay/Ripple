@@ -5,6 +5,8 @@ internal object RippleRoutes {
   const val STATE_KEY = "routes"                // Bundle key for the ordered activity stack.
   const val LOGIN = "login"                     // Root for a signed-out account.
   const val DIALOGS = "dialogs"                 // Root for a signed-in account.
+  const val CONTACTS = "contacts"               // Available private chat recipients.
+  const val ADD_CONTACT = "contacts/add"        // Contact requests by public user ID.
   const val CHAT = "chat"                       // Current private conversation.
   const val DEBUG = "debug"                     // Server settings after local verification.
   const val SETTINGS = "settings"               // Language and help entry points.

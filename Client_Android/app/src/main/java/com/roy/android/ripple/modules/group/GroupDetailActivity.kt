@@ -1,10 +1,12 @@
 package com.roy.android.ripple.modules.group
 
 import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.os.Build
 import android.view.View
 import android.widget.Toast
 import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
 import com.roy.android.ripple.R
 import com.roy.android.ripple.RippleRoutes
 import com.roy.android.ripple.base.BaseActivity
@@ -13,6 +15,7 @@ import com.roy.android.ripple.modules.profile.ProfileActivity
 import com.roy.android.ripple.modules.theme.palette
 import com.roy.android.ripple.modules.theme.themeHost
 import com.roy.android.ripple.utils.dpi
+import com.roy.android.ripple.widgets.RecyclerListView
 import kotlinx.coroutines.CompletableDeferred
 
 internal class GroupDetailActivity(
@@ -26,12 +29,18 @@ internal class GroupDetailActivity(
   override val presenter = GroupDetailPresenter(groupId, groupName, repository)
   override val titleRes = R.string.group_details
 
-  private val rows = GroupDetailAdapter { presenter.select(this, it) }
-  private lateinit var list: RecyclerView
+  private val rows = GroupDetailAdapter {
+    if (it is GroupRow.Header) {
+      copyGroupId()
+    } else {
+      presenter.select(this, it)
+    }
+  }
+  private lateinit var list: RecyclerListView
   private var dialog: AlertDialog? = null
 
   override fun createBody(): View {
-    list = RecyclerView(context).apply {
+    list = RecyclerListView(context).apply {
       this.layoutManager = LinearLayoutManager(context)
       this.adapter = rows
       this.clipToPadding = false
@@ -57,6 +66,14 @@ internal class GroupDetailActivity(
 
   override fun render(rows: List<GroupRow>) {
     this.rows.submitList(rows)
+  }
+
+  private fun copyGroupId() {
+    val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
+    clipboard.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.group_details), presenter.groupId.toString()))
+    if (Build.VERSION_CODES.TIRAMISU > Build.VERSION.SDK_INT) {
+      Toast.makeText(context, R.string.group_copied, Toast.LENGTH_SHORT).show()
+    }
   }
 
   override fun profile(userId: Int) {

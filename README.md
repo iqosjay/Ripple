@@ -2,7 +2,7 @@
 
 涟音是一款可自建服务的即时通信应用。Android 和 Windows 命令行客户端都支持实时私聊、逐条已读、未读计数、删除、撤回和个人资料编辑。手机可按住录制语音和圆形视频，电脑可从本地发送图片、音频和 MP4，并将收到的附件另存为文件。
 
-首次安装 Android 默认使用 Alice 和 Bob 的演示服务。在登录页点「使用邮箱登录」可切换至独立的邮箱服务，使用内置服务时无需手动导入证书。本机服务默认使用内存，重启后清空。启用 [MySQL 8.4 持久化](Docs/Database.md) 后，重新登录可取回仍有权访问的历史和附件。[邮箱注册、登录与会话恢复](Docs/Email.md) 使用独立服务端入口，正式账号的联系人和聊天尚未接入。
+首次安装 Android 默认使用 Alice 和 Bob 的演示服务。在登录页点「使用邮箱登录」可切换至独立的邮箱服务，使用内置服务时无需手动导入证书。本机服务默认使用内存，重启后清空。启用 [MySQL 8.4 持久化](Docs/Database.md) 后，重新登录可取回仍有权访问的历史和附件。[邮箱注册、登录与会话恢复](Docs/Email.md) 使用独立服务端入口，Android 和云端两套服务均已支持[开放群聊](Docs/Groups.md)。邮箱账号可按用户 ID 添加联系人。演示账号和邮箱账号的群聊彼此独立。邮箱账号之间的私聊仍待接入。
 
 **接手开发请先读 [开发交接](Docs/Handoff.md) 和 [工程约定](AGENTS.md)。**
 
@@ -18,7 +18,7 @@ powershell.exe -NoProfile -File .\Client_Android\tools\restore_native_deps.ps1
 
 | 环境 | 启动方式 | 验证码 |
 | --- | --- | --- |
-| 腾讯云 | [launch_client_remote.cmd](launch_client_remote.cmd)，无需在本机开服 | 按提示在 [SSH 终端](Docs/HostedDemo.md)等候所选账号的验证码 |
+| 腾讯云 | [launch_client_remote.cmd](launch_client_remote.cmd)，无需在本机开服 | 申请后输入[固定演示码](Docs/HostedDemo.md) |
 | 本地 | 先开启 [launch_server.cmd](launch_server.cmd)，再运行 [launch_client_local.cmd](launch_client_local.cmd) | 在本机服务端窗口查看 |
 
 两个入口均可选择 Alice 或 Bob。手机使用默认账户 Alice 时，电脑选 Bob 即可互聊。改过昵称后仍按原账号登录。只检查连接可运行 `.\launch_client_remote.cmd probe` 或 `.\launch_client_local.cmd probe`，无需验证码。
@@ -27,7 +27,7 @@ powershell.exe -NoProfile -File .\Client_Android\tools\restore_native_deps.ps1
 
 ## Android 与 Windows 双账号演示
 
-全新安装的 Android 已预设[共享主机演示环境](Docs/HostedDemo.md)，由管理员在 SSH 终端等候所选账号的登录请求。本版[演示服务](Server/src/demo.rs)的 Alice 和 Bob 共用固定测试码，仍须先申请验证码。旧版服务按终端实际显示的数字登录。下列步骤用于改连本机 Windows 服务。
+全新安装的 Android 已预设[共享主机演示环境](Docs/HostedDemo.md)，无需 SSH 接收窗口。本版[演示服务](Server/src/demo.rs)的 Alice 和 Bob 共用固定测试码，仍须先申请验证码。旧版服务按终端实际显示的数字登录。下列步骤用于改连本机 Windows 服务。
 
 1. 手机和电脑接入同一局域网。在电脑运行 [launch_server.cmd](launch_server.cmd)，保留服务端窗口。
 2. 手机首次打开涟音，在登录页版本号上 1.2 秒内连点 5 次，输入[六位调试密码](Docs/Android.md#调试入口与会话边界)进入调试页，按窗口提示填写地址和端口，导入公开的 `ca.pem`，核对指纹并测试连接，成功后点击「保存」。

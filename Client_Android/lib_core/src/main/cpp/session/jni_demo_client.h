@@ -9,6 +9,8 @@
 
 FXN_DEMO_CLIENT(jint, nativeOpen, jlongArray connection, jbyteArray ip, jint port, jbyteArray pem_ca, jbyteArray id_device);
 FXN_DEMO_CLIENT(jboolean, nativeValidEmail, jbyteArray address);
+FXN_DEMO_CLIENT(jint, nativeContacts, jlong handle, jint method, jlong id, jbyteArray operation, jboolean accept, jobject output);
+FXN_DEMO_CLIENT(jint, nativeGroup, jlong handle, jint method, jint id, jbyteArray operation, jbyteArray text, jbyteArray cursor, jobject output);
 FXN_DEMO_CLIENT(jint, nativeRequestCode, jlong handle, jint id_demo, jbyteArray address, jbyteArray id_operation);
 FXN_DEMO_CLIENT(jbyteArray, nativeChallengeId, jlong handle);
 FXN_DEMO_CLIENT(jlong, nativeResendAfterMs, jlong handle);
@@ -34,4 +36,5 @@ FXN_DEMO_CLIENT(jint, nativeDeleteMessages, jlong handle, jbyteArray id_operatio
 FXN_DEMO_CLIENT(jboolean, nativeSupportsMessageEvents, jlong handle);
 FXN_DEMO_CLIENT(jobjectArray, nativeUpdates, jlong handle);
 FXN_DEMO_CLIENT(jboolean, nativeHasMore, jlong handle);
+FXN_DEMO_CLIENT(jboolean, nativeTakeGroupChange, jlong handle);
 FXN_DEMO_CLIENT(void, nativeClose, jlong handle);

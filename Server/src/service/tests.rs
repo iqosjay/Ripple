@@ -12,6 +12,8 @@ use ripple_wire::{
 use std::time::{Duration, Instant};
 use uuid::Uuid;
 
+mod contacts;
+mod groups;
 mod profiles;
 mod receipts;
 mod routing;

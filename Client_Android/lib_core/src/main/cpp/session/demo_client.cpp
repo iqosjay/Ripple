@@ -193,6 +193,17 @@ rpc_result demo_client::refresh(std::string_view token_refresh, std::string_view
   return rpc_result::kOk == result ? accept(response.refresh_session().session(), {}) : result;
 }
 
+bool demo_client::take_group_change() {
+  return rpc_.take_group_change();
+}
+
+rpc_result demo_client::call_authenticated(v1::Request& request, v1::Response& response) {
+  if (0 >= id_user_) {
+    return rpc_result::kInvalid;
+  }
+  return rpc_.call(request, response);
+}
+
 rpc_result demo_client::send(std::string_view id_message, std::string_view text) {
   if (demo_email(id_user_).empty() || !valid_uuid(id_message) || !message_text::valid(text)) {
     return rpc_result::kInvalid;

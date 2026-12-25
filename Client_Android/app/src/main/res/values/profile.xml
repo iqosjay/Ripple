@@ -16,4 +16,5 @@
   <string name="profile_invalid_name">Use 1–32 characters without control characters or text direction overrides.</string>
   <string name="profile_update_failed">Could not save your profile. Please try again.</string>
   <string name="profile_server_update">Update the server to edit your profile.</string>
+  <string name="profile_message">Send message</string>
 </resources>

@@ -1,5 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <string name="group_copied">已复制群号</string>
+  <string name="group_copy_id">群号 %1$s · 自由加入 · 点击复制</string>
+  <string name="menu_add_contact">添加联系人</string>
+  <string name="menu_group_chat">群聊</string>
+  <string name="menu_close">收起菜单</string>
+  <string name="group_create">创建群聊</string>
+  <string name="group_join">按群号加入</string>
+  <string name="group_name_hint">群名称（1–32 个字符）</string>
+  <string name="group_number_hint">请输入有效的群号</string>
+  <string name="group_create_hint">知道群号的人都能加入。建群后点顶部头像即可查看群号。</string>
+  <string name="group_join_hint">只能查看自己在群期间发送和收到的消息。</string>
+  <string name="group_not_found">未找到该群，请核对群号。</string>
+  <string name="group_unsupported">当前服务器暂不支持群聊。</string>
+  <string name="group_earlier">加载更早的消息</string>
+  <string name="group_sender_stamp">%1$s · %2$s</string>
   <string name="group_details">群聊详情</string>
   <string name="group_id">群 ID %1$s</string>
   <string name="group_policy_open">群 ID %1$s · 自由加入</string>

@@ -70,12 +70,19 @@ message GetGroupResponse {
 
 message ListGroupsRequest {
   SnapshotPage pagination = 1;
+  // Opt in per authenticated stream. Older clients never receive an unknown event.
+  bool watch_changes = 2;
 }
 
 message ListGroupsResponse {
   repeated Group groups = 1;
   PageInfo page = 2;
+  bool watching = 3;
+  repeated int32 muted_group_ids = 4;
 }
+
+// Coalescible invalidation only. Re-read ListGroups on this stream or after reconnecting.
+message GroupListChanged {}
 
 message ListMembersRequest {
   int32 group_id = 1;

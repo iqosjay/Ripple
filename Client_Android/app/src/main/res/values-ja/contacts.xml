@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="contact_id_hint">相手のユーザー ID を入力</string>
+  <string name="contact_request">申請する</string>
+  <string name="contact_sent">申請しました。承認をお待ちください。</string>
+  <string name="contact_not_found">ユーザーが見つかりません。ID を確認してください。</string>
+  <string name="contact_unavailable">連絡先を更新できません。後でもう一度お試しください。</string>
+  <string name="contact_unsupported">このサーバーは連絡先の申請に対応していません。</string>
+  <string name="contact_failed">申請を更新できません。連絡先を確認してください。</string>
+  <string name="contact_incoming">連絡先の申請 · タップして確認</string>
+  <string name="contact_waiting">承認待ち</string>
+  <string name="contact_review">%1$s（ID %2$s）を連絡先に追加しますか？</string>
+  <string name="contact_demo">デモ用の連絡先は登録済みです。相手の ID を入力するか、下の連絡先を選んでください。</string>
+</resources>

@@ -1,5 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <string name="group_copied">グループ ID をコピーしました</string>
+  <string name="group_copy_id">グループ ID %1$s · 自由参加 · タップでコピー</string>
+  <string name="menu_add_contact">連絡先を追加</string>
+  <string name="menu_group_chat">グループ</string>
+  <string name="menu_close">メニューを閉じる</string>
+  <string name="group_create">グループを作成</string>
+  <string name="group_join">グループ ID で参加</string>
+  <string name="group_name_hint">グループ名（1～32 文字）</string>
+  <string name="group_number_hint">グループ ID を入力してください</string>
+  <string name="group_create_hint">グループ ID を知っている人は誰でも参加できます。作成後、上部のアイコンで ID を確認できます。</string>
+  <string name="group_join_hint">参加中に送信されたメッセージのみ表示できます。</string>
+  <string name="group_not_found">グループが見つかりません。ID を確認してください。</string>
+  <string name="group_unsupported">このサーバーはまだグループに対応していません。</string>
+  <string name="group_earlier">以前のメッセージを読み込む</string>
+  <string name="group_sender_stamp">%1$s · %2$s</string>
   <string name="group_details">グループ情報</string>
   <string name="group_id">グループ ID %1$s</string>
   <string name="group_policy_open">グループ ID %1$s · 誰でも参加可能</string>

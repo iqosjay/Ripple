@@ -153,11 +153,11 @@ internal class GroupDetailAdapter(private val select: (GroupRow) -> Unit) :
           EmojiText.show(title, row.name.ifBlank { context.getString(R.string.group_details) })
           val id = row.groupId.toString()
           subtitle.text = when (row.policy) {
-            GroupJoinPolicy.OPEN     -> context.getString(R.string.group_policy_open, id)
+            GroupJoinPolicy.OPEN     -> context.getString(R.string.group_copy_id, id)
             GroupJoinPolicy.APPROVAL -> context.getString(R.string.group_policy_approval, id)
             GroupJoinPolicy.UNKNOWN  -> context.getString(R.string.group_id, id)
           }
-          false
+          GroupJoinPolicy.OPEN == row.policy
         }
         is GroupRow.Status    -> {
           title.setText(row.message)

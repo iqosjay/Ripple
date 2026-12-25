@@ -6,79 +6,53 @@ import android.graphics.SurfaceTexture
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
-import android.view.Gravity
 import android.view.Surface
 import android.view.TextureView
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
-import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-import android.widget.FrameLayout
-import android.widget.ProgressBar
 import android.widget.Toast
-import androidx.core.graphics.ColorUtils
 import androidx.core.view.isVisible
 import com.roy.android.ripple.R
-import com.roy.android.ripple.modules.theme.palette
-import com.roy.android.ripple.utils.dpi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.milliseconds
 
 @Suppress("DEPRECATION")
-internal class RoundVideoPlayer(private val context: Context) : TextureView.SurfaceTextureListener {
+internal class RoundVideoPlayer(
+  private val context: Context,
+  private val onFirstFrame: () -> Unit,
+  private val dismiss: () -> Unit
+) : TextureView.SurfaceTextureListener {
   private val scope = MainScope()
   private val audio = context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
   private val focus = AudioManager.OnAudioFocusChangeListener { change ->
-    if (0 > change) {
-      hide()
+    if (0 > change && null != player) {
+      dismiss()
     }
   }
   private val texture = TextureView(context).apply {
     this.surfaceTextureListener = this@RoundVideoPlayer
     this.isOpaque = false
   }
-  private val circle = VideoCircle(context).apply {
-    this.addView(texture, MATCH_PARENT, MATCH_PARENT)
-  }
-  private val spinner = ProgressBar(context)
-  val root = FrameLayout(context).apply {
+  val circle = VideoCircle(context).apply {
     this.isVisible = false
-    this.contentDescription = context.getString(R.string.video_close)
-    this.setOnClickListener { hide() }
-    this.setBackgroundColor(ColorUtils.setAlphaComponent(context.palette().background, 230))
-    val margin = 8.dpi
-    this.addView(circle, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.CENTER).apply {
-      this.setMargins(margin, margin, margin, margin)
-    })
-    this.addView(spinner, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
+    this.addView(texture, MATCH_PARENT, MATCH_PARENT)
   }
   private var player: MediaPlayer? = null
   private var surface: Surface? = null
   private var pending: ByteArray? = null
-  private var load: Job? = null
   private var progress: Job? = null
 
-  fun open(bytes: suspend () -> ByteArray?) {
+  fun open(data: ByteArray) {
     hide()
-    root.isVisible = true
-    spinner.isVisible = true
-    circle.progress = 0f
-    texture.alpha = 0f
-    load = scope.launch {
-      try {
-        val data = requireNotNull(bytes())
-        currentCoroutineContext().ensureActive()
-        pending = data
-        texture.surfaceTexture?.let(::prepare)
-      } catch (x: Throwable) {
-        currentCoroutineContext().ensureActive()
-        failed()
-      }
+    circle.let {
+      it.progress = 0f
+      it.isVisible = true
     }
+    pending = data
+    texture.surfaceTexture?.let(::prepare)
   }
 
   // Surface availability and verified network bytes can arrive in either order.
@@ -96,8 +70,14 @@ internal class RoundVideoPlayer(private val context: Context) : TextureView.Surf
         setDataSource(AttachmentSource(bytes))
         setOnCompletionListener {
           if (player === it) {
-            hide()
+            dismiss()
           }
+        }
+        setOnInfoListener { source, event, _ ->
+          if (player === source && MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START == event) {
+            onFirstFrame()
+          }
+          false
         }
         setOnErrorListener { source, _, _ ->
           if (player === source) {
@@ -106,7 +86,7 @@ internal class RoundVideoPlayer(private val context: Context) : TextureView.Surf
           true
         }
         setOnPreparedListener { source ->
-          if (player === source && root.isAttachedToWindow && root.isShown) {
+          if (player === source && circle.isAttachedToWindow && circle.isShown) {
             play(source)
           }
         }
@@ -124,9 +104,7 @@ internal class RoundVideoPlayer(private val context: Context) : TextureView.Surf
         focus, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
       ))
       source.start()
-      texture.alpha = 1f
-      spinner.isVisible = false
-      root.keepScreenOn = true
+      circle.keepScreenOn = true
       progress = scope.launch {
         val duration = source.duration.coerceAtLeast(1)
         while (player === source) {
@@ -147,14 +125,12 @@ internal class RoundVideoPlayer(private val context: Context) : TextureView.Surf
   }
 
   private fun failed() {
-    hide()
+    dismiss()
     Toast.makeText(context, R.string.video_failed, Toast.LENGTH_SHORT).show()
   }
 
   fun hide() {
-    load?.cancel()
     progress?.cancel()
-    load = null
     progress = null
     pending = null
     val previous = player
@@ -165,7 +141,7 @@ internal class RoundVideoPlayer(private val context: Context) : TextureView.Surf
     if (null != previous) {
       audio.abandonAudioFocus(focus)
     }
-    root.let {
+    circle.let {
       it.keepScreenOn = false
       it.isVisible = false
     }
@@ -174,11 +150,13 @@ internal class RoundVideoPlayer(private val context: Context) : TextureView.Surf
   override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) = prepare(surface)
 
   override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
-    player?.takeIf { !spinner.isVisible }?.let(::crop)
+    player?.takeIf { null != progress }?.let(::crop)
   }
 
   override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
-    hide()
+    if (null != player || null != pending) {
+      dismiss()
+    }
     return true
   }
 

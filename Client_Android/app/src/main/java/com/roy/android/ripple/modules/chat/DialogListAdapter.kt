@@ -1,5 +1,7 @@
 package com.roy.android.ripple.modules.chat
 
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
@@ -12,10 +14,12 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
 import com.roy.android.ripple.R
 import com.roy.android.ripple.common.BaseListAdapter
+import com.roy.android.ripple.core.ContactReply
 import com.roy.android.ripple.modules.chat.emoji.EmojiText
 import com.roy.android.ripple.modules.profile.UserProfile
 import com.roy.android.ripple.modules.theme.RipplePalette
@@ -25,10 +29,37 @@ import com.roy.android.ripple.utils.dpi
 import com.roy.android.ripple.widgets.AvatarView
 import java.util.Date
 
-internal data class DialogSummary(val userId: Int, val peerId: Int, val last: ChatMessage?, val draft: String, val unread: Int, val profile: UserProfile?)
+internal data class DialogSummary(
+  val userId: Int,
+  val peerId: Int,
+  val last: ChatMessage?,
+  val draft: String,
+  val unread: Int,
+  val profile: UserProfile?,
+  val groupName: String? = null,
+  val contact: ContactReply.Contact? = null
+) {
+  // A group and a user may have the same public number.
+  val key get() = if (null == groupName) { peerId } else { -peerId }
+}
 
-internal class DialogListAdapter(private val openChat: () -> Unit) :
-  BaseListAdapter<DialogSummary, DialogListAdapter.Holder>({ it.userId }) {
+internal class DialogListAdapter(private val contacts: Boolean = false, private val openChat: (DialogSummary) -> Unit) :
+  BaseListAdapter<DialogSummary, DialogListAdapter.Holder>({ it.key }) {
+
+  class Divider(colors: RipplePalette) : RecyclerView.ItemDecoration() {
+    private val line = Paint().apply { this.color = ColorUtils.setAlphaComponent(colors.text, 26) }
+
+    override fun onDrawOver(canvas: Canvas, parent: RecyclerView, state: RecyclerView.State) {
+      val start = 76.dpf
+      val end = parent.width - 16.dpf
+      val rtl = android.view.View.LAYOUT_DIRECTION_RTL == parent.layoutDirection
+      for (index in 0 until parent.childCount) {
+        val row = parent.getChildAt(index)
+        val y = row.y + row.height - 1f
+        canvas.drawLine(if (rtl) { 16.dpf } else { start }, y, if (rtl) { parent.width - start } else { end }, y, line)
+      }
+    }
+  }
 
   class Holder(
     root: LinearLayout,
@@ -69,8 +100,8 @@ internal class DialogListAdapter(private val openChat: () -> Unit) :
       this.setTypeface(Typeface.DEFAULT, Typeface.BOLD)
       this.setTextColor(RipplePalette.onSwatch(fill))
       this.gravity = Gravity.CENTER
-      this.minWidth = 22.dpi
-      this.minHeight = 22.dpi
+      this.minWidth = 20.dpi
+      this.minHeight = 20.dpi
       this.setPadding(6.dpi, 0, 6.dpi, 0)
       this.background = GradientDrawable().apply {
         this.setColor(fill)
@@ -86,7 +117,7 @@ internal class DialogListAdapter(private val openChat: () -> Unit) :
     }
     val details = LinearLayout(context).apply {
       this.orientation = LinearLayout.VERTICAL
-      this.setPaddingRelative(16.dpi, 0, 0, 0)
+      this.setPaddingRelative(12.dpi, 0, 0, 0)
       this.addView(header, MATCH_PARENT, WRAP_CONTENT)
       this.addView(preview, MATCH_PARENT, WRAP_CONTENT)
     }
@@ -99,9 +130,10 @@ internal class DialogListAdapter(private val openChat: () -> Unit) :
       this.setBackgroundResource(ripple.resourceId)
       this.addView(avatar, 48.dpi, 48.dpi)
       this.addView(details, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-      this.setOnClickListener { openChat() }
     }
-    return Holder(root, avatar, name, time, summary, badge)
+    val holder = Holder(root, avatar, name, time, summary, badge)
+    root.setOnClickListener { currentList.getOrNull(holder.bindingAdapterPosition)?.let(openChat) }
+    return holder
   }
 
   override fun onViewRecycled(holder: Holder) = EmojiText.release(holder.summary)
@@ -109,10 +141,10 @@ internal class DialogListAdapter(private val openChat: () -> Unit) :
   override fun onBindViewHolder(holder: Holder, position: Int) {
     val row = getItem(position)
     val context = holder.itemView.context
-    val peer = row.profile?.name ?: context.getString(demoName(row.peerId))
+    val peer = row.groupName ?: row.contact?.nickname ?: row.profile?.name ?: context.getString(demoName(row.peerId))
     val last = row.last
     holder.run {
-      avatar.bind(row.peerId, peer, row.profile?.photo)
+      avatar.bind(row.key, peer, row.profile?.photo)
       name.text = peer
       time.isVisible = null != last
       if (null != last) {
@@ -133,11 +165,15 @@ internal class DialogListAdapter(private val openChat: () -> Unit) :
       }
       summary.let {
         it.setTextColor(colors.muted)
+        val contact = row.contact
         val text = when {
-          row.draft.isNotBlank()    -> context.getString(R.string.chat_draft, row.draft)
-          null == last              -> context.getString(R.string.chat_no_messages)
-          row.userId == last.sender -> context.getString(R.string.chat_outgoing, last.summary(context))
-          else                      -> last.summary(context)
+          null != contact && contact.pending    -> context.getString(if (contact.incoming) { R.string.contact_incoming } else { R.string.contact_waiting })
+          contacts                              -> context.getString(R.string.drawer_user_id, row.peerId.toString())
+          row.draft.isNotBlank()                -> context.getString(R.string.chat_draft, row.draft)
+          null != row.groupName && null == last -> context.getString(R.string.group_id, row.peerId.toString())
+          null == last                          -> context.getString(R.string.chat_no_messages)
+          row.userId == last.sender             -> context.getString(R.string.chat_outgoing, last.summary(context))
+          else                                  -> last.summary(context)
         }
         EmojiText.show(it, text)
       }

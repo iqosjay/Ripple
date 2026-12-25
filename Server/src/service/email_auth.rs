@@ -21,6 +21,8 @@ const HOUR: i64 = 3_600_000;
 
 pub(crate) struct EmailAuth {
     store: DurableSessions,
+    groups: super::Groups,
+    group_events: super::group_events::GroupEvents,
     mailer: Mailer,
 }
 
@@ -29,6 +31,7 @@ pub(crate) struct EmailClient {
     device: pb::Device,
     peer: IpAddr,
     bound: Option<(Identity, pb::Account)>,
+    group_watch: Option<super::group_events::GroupWatch>,
 }
 
 fn normalize(input: &str) -> Result<String, ErrorCode> {
@@ -107,7 +110,13 @@ impl EmailAuth {
              FROM ripple_accounts a, ripple_challenges c, ripple_mail_limits l LIMIT 0",
         )
         .map_err(|_| io::Error::other("Apply the MySQL email authentication migration"))?;
-        Ok(Arc::new(Self { store, mailer }))
+        let groups = super::Groups::mysql(store.pool.clone(), true);
+        Ok(Arc::new(Self {
+            store,
+            mailer,
+            groups,
+            group_events: Default::default(),
+        }))
     }
 
     fn issue(
@@ -329,6 +338,7 @@ impl EmailClient {
             device,
             peer,
             bound: None,
+            group_watch: None,
         }
     }
 
@@ -368,10 +378,26 @@ impl EmailClient {
                 if matches!(other, Request::Logout(_)) {
                     self.service.store.logout(identity)?;
                     self.bound = None;
+                    self.group_watch = None;
                     return Ok(Response::Logout(pb::LogoutResponse {}));
                 }
                 self.service.store.authorize(identity)?;
+                if super::group_service::handles(&other) {
+                    let user = account.profile.as_ref().ok_or(ErrorCode::Internal)?;
+                    return self.service.groups.request(
+                        user,
+                        other,
+                        &self.service.group_events,
+                        &mut self.group_watch,
+                    );
+                }
                 match other {
+                    Request::ListContacts(_)
+                    | Request::RequestContact(_)
+                    | Request::DecideContact(_) => {
+                        let uid = account.profile.as_ref().ok_or(ErrorCode::Internal)?.user_id;
+                        super::contact_service::request(&self.service.store.pool, uid, other)
+                    }
                     Request::GetProfile(_) => Ok(Response::GetProfile(pb::GetProfileResponse {
                         account: Some(account.clone()),
                     })),
@@ -385,7 +411,21 @@ impl EmailClient {
         }
     }
 
+    pub(crate) async fn next_group_event(&self) -> io::Result<()> {
+        let (Some(watch), Some((identity, _))) = (&self.group_watch, &self.bound) else {
+            return std::future::pending().await;
+        };
+        watch.wait().await;
+        let service = self.service.clone();
+        let identity = identity.clone();
+        if database::run(move || Ok(service.store.authorize(&identity).is_ok())).await? {
+            return Ok(());
+        }
+        std::future::pending().await
+    }
+
     fn bind(&mut self, session: &Session) -> Result<(), ErrorCode> {
+        self.group_watch = None;
         let account = session.current.account.clone().ok_or(ErrorCode::Internal)?;
         self.bound = Some((session.identity()?, account));
         Ok(())

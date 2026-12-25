@@ -37,7 +37,7 @@ python -I -B tools/check_release.py --dexdump "$buildTools/dexdump.exe" --nm $nm
 
 Android 应用的 namespace 和 applicationId 均为 `com.roy.android.ripple`。当前 [LauncherActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/LauncherActivity.kt) 承载 VirtualActivity 页面栈。全新安装时自动生成设备 UUID，登录页默认选择演示账号 Alice，也可选择 Bob。点「使用邮箱登录」切到独立邮箱服务，点「使用演示账号」切回演示服务。两个[内置入口](#调试入口与会话边界)均无需手动导入证书。已有会话时沿用原连接配置，直接进入会话列表。
 
-使用默认演示服务器时，请先让管理员在服务器上等候所选账号的验证码，再点「获取验证码」，在 75 秒内输入。见 [跨端联调](Connection.md)。
+使用默认演示服务器时，选 Alice 或 Bob，点「获取验证码」后在 75 秒内输入固定演示码，无需管理员开接收窗口。见 [跨端联调](Connection.md)。演示和邮箱登录共用两步表单。申请成功后展示收件地址或演示账号，单一原生数字输入框绘制六格掩码，保留粘贴和删除。返回取消本次验证并保留当前账号的冷却时间。页面停止时清空输入，验证码不写入视图状态。
 
 [ActivityLayout](../Client_Android/lib_ktv/src/main/java/lib/roy/android/ktv/widget/ActivityLayout.kt) 的 `activities` 按顺序持有 VirtualActivity 和对应 View，`currentActivity` 指向栈顶。通用尺寸换算由 [utils/Dimensions.kt](../Client_Android/app/src/main/java/com/roy/android/ripple/utils/Dimensions.kt) 提供。`routes` 从栈底到栈顶提取标识，供宿主保存状态、系统重建和主题切换使用。所有标识、参数生成和解析集中在 [RippleRoutes](../Client_Android/app/src/main/java/com/roy/android/ripple/RippleRoutes.kt)。`LauncherActivity` 依次恢复，遇到无法重建的 Activity 时停止，防止子界面脱离所依赖的上一级。例如 `dialogs → chat → profile/1002` 表示由会话列表进入私聊，再查看用户资料。恢复时检查登录状态和目标数据。单独的调试或群资料标识不能恢复调试权限或群成员身份。
 
@@ -47,7 +47,7 @@ Android 应用的 namespace 和 applicationId 均为 `com.roy.android.ripple`。
 
 1. 切换至自建服务器时，在登录页的版本号上 1.2 秒内连点 5 次，输入六位调试密码进入 [DebugActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/debug/DebugActivity.kt)。输入 IPv4 和端口，从系统文件选择器导入单张 PEM 格式的 CA 证书，核对指纹后测试连接，再点击「保存」。只需在涟音内选择服务端窗口提示的公开 `ca.pem`，无需安装系统证书。源码根目录和解压目录的启动脚本各自生成 CA，必须与实际运行的服务端对应。参数和设备 UUID 在本机保存。测试在工作线程中调用 [RippleCore](../Client_Android/lib_core/src/main/java/com/roy/android/ripple/core/RippleCore.java)，不发送登录凭证。参阅 [联调步骤](Connection.md) 与 [原生依赖](../Client_Android/lib_core/README.md)。
 2. 由登录页右上角的齿轮，或会话列表左上角的三横菜单进入 [系统设置](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/settings/SettingsActivity.kt)，选择语言或帮助中心。使用 `lib_ktv` 虚拟页面栈，`SettingsAdapter` 基于 `lib_common` 的 BaseListAdapter。
-3. [HelpCenter](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/settings/HelpCenter.kt) 只保存资源 ID，HelpPresenter 按顺序输出八组问答。帮助内容描述最终产品规则。演示版支持双账号私聊和本地加密缓存，邮箱账号尚未接入联系人及私聊。
+3. [HelpCenter](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/settings/HelpCenter.kt) 只保存资源 ID，HelpPresenter 按顺序输出八组问答。帮助内容描述最终产品规则。演示版支持双账号私聊和本地加密缓存，邮箱账号支持联系人申请和[群聊](Groups.md)，好友间私聊待接入。
 4. 系统设置的语言选项依次为跟随系统、英语、简体中文、繁体中文、日语、韩语。按 Reader 的应用语言切换方式更新语言，跟随系统时清除应用覆盖项。切换后重新绑定设置项和已打开的帮助内容。英语使用默认 [strings.xml](../Client_Android/app/src/main/res/values/strings.xml)，其余资源目录为 `values-zh-rCN`、`values-zh-rTW`、`values-ja`、`values-ko`。所有可见文案和无障碍说明均使用字符串资源。
 
 ## 调试入口与会话边界
@@ -71,7 +71,7 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 点击侧栏头像查看和编辑本人资料，点击私聊顶部栏头像查看对方资料。两处都把用户 ID 传给 [ProfileActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/profile/ProfileActivity.kt)。页面沿用 VirtualActivity 栈和全局 Actionbar，重建时从 `profile/<用户 ID>` 恢复。
 
-- 从侧栏进入时，[DrawerProfileTransition](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/DrawerProfileTransition.kt) 接管入场，跳过默认页面转场。64 dp 头像随 DrawerLayout 收起移动到资料页的 96 dp 头像位置。返回时资料页按默认动效平移淡出，露出会话列表，侧栏保持关闭。再次手动打开侧栏时显示最新头像和昵称，保留同一账号的列表滚动位置。
+- 点击侧栏头像时，侧栏关闭，本人资料页和其他侧栏菜单项一样使用普通页面转场。头像与可编辑账号的相机按钮随页面一起显示。返回会话列表时侧栏保持关闭，再次打开时显示最新头像和昵称，保留同一账号的列表滚动位置。
 - 从私聊进入时，[ProfileTransition](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/ProfileTransition.kt) 以用户 ID 匹配聊天顶部栏和资料页的头像，保留 280 毫秒双向共享元素动画，昵称留在各自界面。资料头像已滚出视口时跳过共享动画。群成员入口不触发该过渡。
 
 - 本人资料页可复制用户 ID。连接支持资料编辑的新演示服务后，可修改昵称、更换或移除头像。昵称去除首尾空白后为 1–32 个 Unicode 码点，拒绝控制字符和双向文本控制符。查看他人资料时没有编辑入口。
@@ -81,7 +81,7 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 ## 会话资料入口
 
-聊天页点击顶部栏头像进入详情。私聊按对方 ID 打开 ProfileActivity。群聊通过 [ChatTarget.Group](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/ChatTarget.kt) 传递群 ID、名称及当前账号的 [GroupRepository](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/group/GroupRepository.kt)，打开 [GroupDetailActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/group/GroupDetailActivity.kt)。成员可查看资料、设置个人免打扰、退出，群主可审核入群申请或解散群。操作提交前重新检查权限，退出和解散须弹窗确认。群资料页不接收私聊消息或草稿。双账号演示暂不提供群会话或群 RPC 数据源。
+聊天页点击顶部栏头像进入详情。私聊按对方 ID 打开 ProfileActivity。群聊通过 [ChatTarget.Group](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/ChatTarget.kt) 传递群 ID、名称及当前账号的 [GroupRepository](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/group/GroupRepository.kt)，打开 [GroupDetailActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/group/GroupDetailActivity.kt)。[GroupSync](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/GroupSync.kt) 按登录账号管理群与群内草稿。点击群头像查看群号和成员，成员可设置个人免打扰或退出，群主可解散群，退出和解散需弹窗确认。首版仅支持自由加入。群消息复用多行输入、表情和文本选择，隐藏附件、录制、回执与删除入口。点「加载更早的消息」按 40 条向前读取。详见[群聊](Groups.md)。
 
 ## 聊天输入与附件
 
@@ -95,7 +95,8 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 - 输入为空时轻点右侧按钮切换语音和视频，按住开始录制。语音需要麦克风权限，视频还需要相机权限。首次授权后要重新按住。录制不足半秒会丢弃。在线时松手即发送，离线时保留待确认的附件。
 - [录制手势](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/HoldToRecord.kt) 支持左滑取消、上滑锁定。锁定后松手继续录制，可直接发送、取消或点停止后预览。返回、窗口失焦或离开页面均取消正在进行的录制。计时从录制就绪开始。
 - 语音使用单声道 AAC，封装为 M4A，最长 5 分钟。[视频](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/RoundVideoRecorder.kt) 使用 CameraX，最长 60 秒，优先前置镜头，按硬件能力提供切换镜头和补光。预览和播放采用圆形裁剪，保存的标准 MP4 可能包含圆外画面。应用与 `lib_core` 使用相同的 `rippleAbi`，默认仅打包 ARM64。
-- 消息内的图片可点开，语音点按播放或停止，圆形视频点按播放。离开页面停止播放，列表项解绑会取消排队中的缩略图加载，避免旧结果覆盖其他行。
+- 点按图片或圆形视频时，[ChatMediaPreview](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/ChatMediaPreview.kt) 从气泡内的缩略图或视频封面展开，过渡时长 280 毫秒。大图按比例完整显示，支持双指放大至 4 倍及拖动。视频封面在首帧开始渲染时让位给圆形播放器。语音点按播放或停止。
+- 点按预览或返回时按消息 ID 重新查找气泡，目标仍可见时收回原处。消息被删除、页面退出或目标已离屏时直接清理预览。预览期间暂停可见已读判定和新消息自动跟随，列表项解绑会取消缩略图加载。
 
 [ChatPresenter](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/ChatPresenter.kt) 在同一条已鉴权的 TLS 连接上串行处理收发、回执、删除、资料和下载。历史只存附件引用。列表可见时下载图片和视频并提取缩略图，音频在点按播放后下载。进程退出会丢失尚未完成的本地发送、已读上报和资料编辑任务，已写入加密缓存的删除任务可恢复。上传和下载见 [原生传输](../Client_Android/lib_core/README.md) 和 [演示服务限制](../Server/README.md)。
 
@@ -105,7 +106,7 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 [VisibleMessages](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/VisibleMessages.kt) 仅在私聊处于前台、窗口有焦点、列表静止且没有被预览或录制界面遮挡时检查实际可见的气泡。至少展示气泡和列表两者较小高度的一半，稳定 250 毫秒后再核对。图片和视频需已显示缩略图。切换页面、返回手势、失焦或进入后台时停止判定。滚动经过、预加载以及只看到日期分隔符都不会触发已读。每次只提交实际看到的消息 ID，每批最多 256 条，同步游标不参与未读数计算。
 
-长按文字、图片、语音或圆形视频气泡，选择「删除」并确认。文字菜单还可复制原文。默认只删除当前账号的服务器副本，其他设备下次同步时移除。本人发送的私聊消息可勾选「同时为对方删除」，默认不勾选。对方自行保存的文件或截图不受影响。
+长按消息正文可拖动系统选区手柄，复制选中的文字或全选。选区菜单的「删除消息」针对整条消息，仍需二次确认。长按文字气泡留白可复制原文或删除，长按图片、语音或圆形视频可删除。默认只删除当前账号的服务器副本，其他设备下次同步时移除。本人发送的私聊消息可勾选「同时为对方删除」，默认不勾选。对方自行保存的文件或截图不受影响。
 
 删除任务先连同操作 ID 和范围写入加密 SQLite，写入成功后在本机隐藏。网络恢复后用相同操作 ID 重试，待服务器同步事件确认再移除记录。服务端明确拒绝时恢复显示并提示。删除同步同时更新摘要、计数和日期分隔符，取消对应下载、播放和预览，清理缩略图。
 
@@ -123,13 +124,17 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 ## 界面与交互约定
 
-采用 Material Design 2、MVP、纯 Kotlin 布局和 [Reader](https://github.com/iqosjay/Reader) 的 VirtualActivity 机制。这是本工程对全局 Android MVVM 和 DataBinding 规则的特例。`app` 定义泛型 `BaseActivity<P>`，其中 `P` 为 Presenter，最终继承 `VirtualActivity`。`VirtualActivity`、`BaseActivity<P>`、`BaseSettingsActivity<P>` 的构造函数均无参数。具体 Activity 实现 `route`、`presenter` 和 `titleRes` 抽象属性，基类在挂载时读取这些属性。列表使用 RecyclerView，适配器独立成文件。
+采用 Material Design 2、MVP、纯 Kotlin 布局和 [Reader](https://github.com/iqosjay/Reader) 的 VirtualActivity 机制。这是本工程对全局 Android MVVM 和 DataBinding 规则的特例。`app` 定义泛型 `BaseActivity<P>`，其中 `P` 为 Presenter，最终继承 `VirtualActivity`。`VirtualActivity`、`BaseActivity<P>`、`BaseSettingsActivity<P>` 的构造函数均无参数。具体 Activity 实现 `route`、`presenter` 和 `titleRes` 抽象属性，基类在挂载时读取这些属性。所有原生列表均使用 [RecyclerListView](../Client_Android/app/src/main/java/com/roy/android/ripple/widgets/RecyclerListView.kt)，适配器独立成文件。
 
-默认采用 Reader 白色主题，主色 #FFFFFF，前景 #000000，页面背景 #FAF9F6，操作色 #DD2C00。初始明暗模式跟随系统。窗口只创建一个 [Actionbar](../Client_Android/app/src/main/java/com/roy/android/ripple/widgets/Actionbar.kt)，高度 56 dp，沿用 Reader 的 4 dp 阴影。虚拟页面只提供 ActionbarState，标题、操作和图标由当前页面决定，系统栏图标根据主色明暗调整。
+列表参考 [Reader](https://github.com/iqosjay/Reader/tree/0bd63052d9a71c695546ddfce57eac286648c827/lib_common/src/main/java/com/roy/android/reader/common/widgets) 的做法，挂载时观察适配器，切换适配器或脱离窗口时解除旧观察。空列表使用 [EmptyView](../Client_Android/app/src/main/java/com/roy/android/ripple/widgets/EmptyView.kt) 显示图标、说明和可选提示。占位图不占用列表位置，也不参与已读统计。无会话、搜索无结果、联系人为空和私聊暂无消息各有对应的插图或图标。键盘弹出时优先保留文本。连接中和表情分类条等非内容区域按需关闭占位。
 
-会话列表未连接且没有错误提示时，顶部栏单行标题显示本地化的「正在连接…」，列表上方不留提示行。其余状态和主题预览显示「Ripple」，不显示登录账号副标题。应用图标下的名称仍按语言本地化。会话列表左上角的三横菜单打开侧栏，右上角搜索按昵称或用户 ID 过滤会话。点击会话时，[ActionbarHost](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/ActionbarHost.kt) 按窗口坐标将 48 dp 的列表头像移到聊天标题旁的 40 dp 位置，返回时原路复位。双向均为 280 ms，使用 FastOutSlowIn 插值。用户头像按圆形展示，没有照片时显示昵称首字符。
+默认采用 Reader 白色主题，主色 #FFFFFF，前景 #000000，页面背景 #FAF9F6，操作色 #DD2C00。初始明暗模式跟随系统。窗口只创建一个 [Actionbar](../Client_Android/app/src/main/java/com/roy/android/ripple/widgets/Actionbar.kt)，操作区高 56 dp。导航和操作图标为 24 dp，四周各留 8 dp，圆形遮罩将波纹限制在直径 40 dp 内，触控区域为 48 × 48 dp。状态栏与 Actionbar 在同一容器内，同色无分界，4 dp 阴影只投到容器下方。DrawerLayout 只包裹下方的页面区域，左右和底部安全距离由外层统一处理。虚拟页面只提供 ActionbarState，标题、操作和图标由当前页面决定，系统栏图标根据主色明暗调整。
 
-会话列表和私聊页共用 [ChatNotice](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/ChatNotice.kt)。私聊仍在提示行显示连接进度。主界面进入无错误的连接中状态时立即收起旧的错误行，不改变已有的网络重试策略。布局完成后，断网提示在 220 ms 内从顶部展开并淡入，恢复连接时收起淡出。外层高度随动画逐帧变化，列表同步让出或收回空间。内部文字和重试按钮按完整高度测量。网络状态快速反转时从当前高度和透明度继续，页面停止时结束动画。
+会话列表未连接且没有错误提示时，顶部栏单行标题显示本地化的「正在连接…」，列表上方不留提示行。其余状态和主题预览显示「Ripple」，不显示登录账号副标题。应用图标下的名称仍按语言本地化。会话列表左上角的三横菜单开关侧栏。箭头形变和右侧搜索按钮淡出跟随抽屉实际滑动比例，搜索展开时锁定抽屉。搜索按昵称、群名称和对应 ID 过滤会话。主会话列表按会话类型与 ID 定位选中行，打开聊天和返回时头像在列表与顶部栏间双向移动 280 毫秒。目标行不可用时回退到普通转场。联系人列表进入私聊仍可共享头像。用户头像按圆形展示，没有照片时显示昵称首字符。
+
+主页右下角的 [FloatingMenu](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/FloatingMenu.kt) 参考 Reader。点击加号旋转 135 度，遮罩上展开「添加联系人」「群聊」两项。点遮罩、按返回键收起，搜索时隐藏。群聊入口可建群或按群号加入。
+
+会话列表、群聊和私聊页共用 [ChatNotice](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/ChatNotice.kt)。私聊仍在提示行显示连接进度。主界面进入无错误的连接中状态时立即收起旧的错误行，不改变已有的网络重试策略。布局完成后，断网提示在 220 ms 内从顶部展开并淡入，恢复连接时收起淡出。外层高度随动画逐帧变化，列表同步让出或收回空间。内部文字和重试按钮按完整高度测量。网络状态快速反转时从当前高度和透明度继续，页面停止时结束动画。
 
 侧栏「关于」打开 [AboutActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/about/AboutActivity.kt)，顶部显示应用名与版本，列表提供完整邮箱、项目地址及开源许可入口。侧栏或关于页均可打开 [LicensesActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/about/LicensesActivity.kt)。两页经 [BaseSettingsActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/settings/BaseSettingsActivity.kt) 继承 `BaseActivity`，复用虚拟页面栈、全局 Actionbar 和设置列表，支持按原路径返回和重建。
 
@@ -141,10 +146,14 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 [DayNightDrawable](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/theme/DayNightDrawable.kt) 沿用 Reader 的 24 dp 绘制路径。月牙、圆面和八道光芒通过同一 `sunFraction` 在 240 ms 内变形。截图不含静态图标，覆盖层和实际按钮各持一个 Drawable，跟随同一动画进度，反向时插值同步反转。明暗外观相同的模式切换只保存偏好。
 
-下列为完整产品交互目标，联系人、扫码、媒体及通话仍待实现。
+「+ → 添加联系人」与侧栏「联系人」使用 [ContactsActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/ContactsActivity.kt)。加号入口显示对方 ID 输入框。演示账号已互为联系人，可按 ID 或列表项打开原私聊。邮箱账号向本服务的其他用户发起申请，对方从侧栏联系人列表点击申请同意或拒绝。已通过的邮箱联系人可打开资料页，尚无邮箱私聊入口。私聊资料页的「发消息」返回已有会话，保留当前草稿和滚动位置。本人资料页提供头像编辑入口和可复制的用户 ID。
 
-- **主界面**　`DialogListActivity` 仅显示会话列表。点击右上角搜索图标，沿用 Reader 搜索框的揭露动画并允许输入。联系人图标的 FAB 按 Reader 的 `FloatingMenu` 向上展开「扫一扫」「手动添加」。扫码页参照 [MFA 扫描器](https://github.com/iqosjay/MFA/tree/8e48c547196de81aa92f824a37d73eab41006615/app/src/main/java/com/roy/android/mfa/scanner)，用 CameraX 和 ZXing 识别联系人二维码，沿用涟音的虚拟页面和 Kotlin 布局。
-- **侧栏与主题**　DrawerLayout 顶部高 176dp，显示头像、昵称和 ID，右下角提供日夜切换。底部分组列出应用主题、联系人、系统设置、关于、开源许可。直接复用 Reader 的 [主题页面和揭露动画](https://github.com/iqosjay/Reader/tree/0bd63052d9a71c695546ddfce57eac286648c827/app/src/main/java/com/roy/android/reader/modules/theme)，日夜切换与主题设置共用同一揭露效果。关于页面中 [开发者邮箱](mailto:iqosjay@gmail.com) 和 [项目地址](https://github.com/iqosjay/Ripple) 均显示完整地址，点击分别打开邮件应用和浏览器。
+私聊使用浅暖色背景、圆角输入栏和紧凑气泡。气泡上下各留 6 dp 外边距，避免消息行的内边距裁掉阴影。短消息与时间同行，长消息和多行消息的时间另起一行，图片载入成功后将时间放在图上。语音条的波形图标用作媒体类型标识，不代表实际振幅。
+
+下列为完整产品的交互目标。扫码、通话、入群审批、群已读回执和邮箱用户私聊仍待实现。
+
+- **主界面**　`DialogListActivity` 仅显示会话列表。点击右上角搜索图标，沿用 Reader 搜索框的揭露动画并允许输入。加号按 Reader 的 `FloatingMenu` 向上展开「添加联系人」「群聊」。未来可在添加联系人页提供扫码入口。扫码页参照 [MFA 扫描器](https://github.com/iqosjay/MFA/tree/8e48c547196de81aa92f824a37d73eab41006615/app/src/main/java/com/roy/android/mfa/scanner)，用 CameraX 和 ZXing 识别联系人二维码，沿用涟音的虚拟页面和 Kotlin 布局。
+- **侧栏与主题**　DrawerLayout 顶部高 176dp，显示头像、昵称和 ID，右上角提供日夜切换。底部分组列出应用主题、联系人、系统设置、关于、开源许可。直接复用 Reader 的 [主题页面和揭露动画](https://github.com/iqosjay/Reader/tree/0bd63052d9a71c695546ddfce57eac286648c827/app/src/main/java/com/roy/android/reader/modules/theme)，日夜切换与主题设置共用同一揭露效果。关于页面中 [开发者邮箱](mailto:iqosjay@gmail.com) 和 [项目地址](https://github.com/iqosjay/Ripple) 均显示完整地址，点击分别打开邮件应用和浏览器。
 - **会话**　通过好友申请后才能私聊或发起一对一音视频通话。`ChatActivity` 的聊天交互参考 Telegram。支持文本、Unicode 表情、图片、语音、文件、系统事件、通话记录和 @ 提及。Android 文本选择位置按 UTF-16 计，发送和显示提及时分别转换为协议的 UTF-8 字节范围和界面的 UTF-16 范围。
 - **群聊**　支持直接加入或申请加入、同意或拒绝申请、退出及解散。仅展示本人在群期间的消息，重新加入不补齐离群期间的消息。个人静音不改变未读数。群聊中只有消息作者能查看该条消息的已读人数和名单。
 
@@ -172,11 +181,11 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 本地使用 SQLite 官方源码，沿用 Reader 的 [Java 数据库接口](https://github.com/iqosjay/Reader/tree/0bd63052d9a71c695546ddfce57eac286648c827/lib_common/src/main/java/com/roy/android/reader/common/sqlite) 和 [JNI 实现](https://github.com/iqosjay/Reader/blob/0bd63052d9a71c695546ddfce57eac286648c827/lib_common/src/main/cpp/jni_sqlite.cpp)。连接和语句仅由所属数据库线程操作。适配包名时同步更新 JNI 导出符号与异常类路径。敏感内容用 AES-GCM 加密后再绑定 BLOB，读取时校验并解密。这只保护已加密的字段。不得保留明文备份或把消息原文写入搜索索引、日志和未加密缓存。
 
-## 2026-12-24 本机构建与验证
+## 2026-12-24 至 25 日构建与验证
 
 ARM64 的 `:app:assembleDebug` 与 `:app:testDebugUnitTest` 通过，生成 `Client_Android/app/build/outputs/apk/debug/app-debug.apk`。该次构建包括单行「Ripple」标题、断网提示动画、私聊删除和回执以及个人资料编辑。62 项本机测试全部通过，无跳过，包含 10 项 SQLite JNI 用例、5 项[消息操作与可见区域用例](../Client_Android/app/src/test/java/com/roy/android/ripple/modules/chat/MessageActionsTest.kt)和 2 项[资料编辑校验](../Client_Android/app/src/test/java/com/roy/android/ripple/modules/profile/ProfileSyncTest.kt)。五种语言的聊天和资料资源键一致。
 
-本轮未安装到手机，未验证系统图片选择、软键盘、弹窗、手势、动画及实际滚动中的回执时机。部署旧服务的环境仍需升级后才能使用新接口。
+2026-12-25 群聊版 Release 已覆盖安装到 PJX110 并核对归档哈希。尚未在此版本真机验证系统图片选择、软键盘、弹窗、手势、动画及实际滚动中的回执时机。
 
 ## 接入后的验收
 

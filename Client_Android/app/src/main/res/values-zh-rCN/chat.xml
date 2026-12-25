@@ -19,6 +19,7 @@
   <string name="chat_sent">%1$s，已发送</string>
   <string name="chat_read">%1$s，已读</string>
   <string name="chat_delete">删除</string>
+  <string name="chat_delete_message">删除消息</string>
   <string name="chat_delete_title">删除这条消息？</string>
   <string name="chat_delete_confirmation">将从你的账号和所有已登录设备中删除这条消息。同步后无法恢复。</string>
   <string name="chat_delete_both">同时为 %1$s 删除</string>
@@ -27,4 +28,8 @@
   <plurals name="chat_unread">
     <item quantity="other">%1$d 条未读消息</item>
   </plurals>
+  <string name="chat_contacts">联系人</string>
+  <string name="chat_no_contacts">暂无联系人</string>
+  <string name="chat_new">发起聊天</string>
+  <string name="chat_today">今天</string>
 </resources>

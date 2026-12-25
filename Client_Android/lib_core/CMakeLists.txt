@@ -94,11 +94,13 @@ if(NOT ANDROID)
     src/test/cpp/codec_test.cpp
     src/main/cpp/transport/codec.cpp
     src/main/cpp/session/chat_sync.cpp
+    src/main/cpp/session/group_rpc.cpp
     src/main/cpp/session/login_identity.cpp
+    src/main/cpp/session/message_text.cpp
     ${pb_files}
   )
   target_include_directories(ripple_codec_test PRIVATE "${cpp_dir}")
-  target_link_libraries(ripple_codec_test PRIVATE protobuf::libprotobuf)
+  target_link_libraries(ripple_codec_test PRIVATE protobuf::libprotobuf utf8_validity)
   if(MSVC)
     target_compile_options(ripple_codec_test PRIVATE /utf-8 /bigobj)
   endif()
@@ -130,6 +132,7 @@ add_library(ripple SHARED
   src/main/cpp/jni_ripple_core.cpp
   src/main/cpp/session/chat_sync.cpp
   src/main/cpp/session/demo_client.cpp
+  src/main/cpp/session/group_rpc.cpp
   src/main/cpp/session/jni_demo_client.cpp
   src/main/cpp/session/jni_session_controller.cpp
   src/main/cpp/session/login_identity.cpp

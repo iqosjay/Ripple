@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <string name="login_hosted_intro">Choose Alice or Bob. Ask the server administrator to watch for that account’s code before you tap Get sign-in code.</string>
-  <string name="login_hosted_instructions">Enter the code from the administrator within 75 seconds. You have three attempts.</string>
+  <string name="login_hosted_intro">Choose Alice or Bob and use the fixed demo code. No email will be sent.</string>
+  <string name="login_hosted_instructions">Enter the fixed demo code within 75 seconds. You have three attempts.</string>
   <string name="login_title">Sign in</string>
   <string name="login_intro">Enter your email to get a verification code. We’ll create your account the first time you verify it.</string>
   <string name="login_email">Email address</string>
@@ -27,4 +27,5 @@
   <string name="demo_unavailable">The server is temporarily unavailable.</string>
   <string name="demo_invalid_message">Enter a message up to 4,096 UTF-8 bytes. Only line breaks are allowed as control characters.</string>
   <string name="demo_storage">Cannot access the secure session. Unlock this device and try again.</string>
+  <string name="login_enter_code">Enter your code</string>
 </resources>

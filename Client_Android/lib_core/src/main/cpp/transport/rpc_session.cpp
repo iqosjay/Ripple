@@ -13,15 +13,21 @@ constexpr auto kTimeoutRpc = std::chrono::seconds(15);
 rpc_result classify(const v1::Error& error, const v1::Request& request) {
   // These commands can fail permanently for one resource without revoking the session.
   if (!error.retryable() && (request.has_delete_messages() || request.has_report_read() || request.has_find_user() ||
-                             request.has_update_profile() || request.download_chunk().has_user_id())) {
-    if (v1::ERROR_CODE_NOT_FOUND == error.code()) {
+                             request.has_update_profile() || request.download_chunk().has_user_id() || request.has_get_history() ||
+                             request.has_list_members() || request.has_join_group() || request.has_leave_group() || request.has_set_mute() ||
+                             request.has_dissolve_group() || request.has_get_group() || request.has_send_message() ||
+                             request.has_request_contact() || request.has_decide_contact())) {
+    if (v1::ERROR_CODE_NOT_FOUND == error.code() || v1::ERROR_CODE_GROUP_DISSOLVED == error.code()) {
       return rpc_result::kNotFound;
     }
-    if (v1::ERROR_CODE_PERMISSION_DENIED == error.code()) {
+    if (v1::ERROR_CODE_PERMISSION_DENIED == error.code() || v1::ERROR_CODE_NOT_MEMBER == error.code()) {
       return rpc_result::kPermissionDenied;
     }
   }
   switch (error.code()) {
+    case v1::ERROR_CODE_ALREADY_DECIDED:
+    case v1::ERROR_CODE_CONFLICT:
+    case v1::ERROR_CODE_CURSOR_EXPIRED:
     case v1::ERROR_CODE_INVALID_ARGUMENT:
     case v1::ERROR_CODE_IDEMPOTENCY_MISMATCH:
     case v1::ERROR_CODE_CHUNK_OFFSET:
@@ -85,6 +91,10 @@ rpc_result rpc_session::receive(v1::Frame& frame, connection::deadline until, bo
 }
 
 bool rpc_session::enqueue(v1::Frame& frame) {
+  if (authenticated_ && v1::PACKET_TYPE_EVENT == frame.type() && frame.event().has_group_list_changed()) {
+    groups_changed_ = true;
+    return true;
+  }
   constexpr std::size_t kLimitEvents = 64;
   constexpr std::size_t kLimitQueueBytes = 1024 * 1024;
   const auto& event = frame.event().sync();
@@ -139,7 +149,7 @@ rpc_result rpc_session::await_event(std::int64_t after, int timeout_ms, v1::Sync
   }
   const auto until = connection::clock::now() + std::chrono::milliseconds(timeout_ms);
   for (;;) {
-    if (connection_.take_wake()) {
+    if (connection_.take_wake() || groups_changed_) {
       return rpc_result::kOk;
     }
     if (overflow_) {
@@ -170,10 +180,6 @@ rpc_result rpc_session::await_event(std::int64_t after, int timeout_ms, v1::Sync
       return rpc_result::kProtocol;
     }
   }
-}
-
-bool valid_uuid(std::string_view value) {
-  return 16 == value.size() && 0x40 == (value[6] & 0xf0) && 0x80 == (value[8] & 0xc0);
 }
 
 rpc_session::~rpc_session() {
@@ -229,6 +235,12 @@ rpc_result rpc_session::open(std::string_view ip, std::uint16_t port, std::strin
   }
   ready_ = true;
   return rpc_result::kOk;
+}
+
+bool rpc_session::take_group_change() {
+  const bool pending = groups_changed_;
+  groups_changed_ = false;
+  return pending;
 }
 
 bool rpc_session::supports_message_events() const {

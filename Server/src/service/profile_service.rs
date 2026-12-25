@@ -6,6 +6,12 @@ use ripple_wire::pb::{
 use super::Backend;
 use crate::common::valid_id;
 
+pub(super) fn valid_display_name(value: &str) -> bool {
+    (1..=32).contains(&value.trim().chars().count()) && !value.chars().any(|c| {
+        c.is_control() || matches!(c, '\u{061c}' | '\u{200e}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{206f}')
+    })
+}
+
 impl Backend {
     fn initial(&self, id: i32) -> Result<&pb::User, ErrorCode> {
         if !self.chat.members.contains(&id) {
@@ -44,8 +50,7 @@ impl Backend {
         let mut next = profiles.get(initial).clone();
         if let Some(value) = &input.nickname {
             let name = value.trim();
-            if !(1..=32).contains(&name.chars().count()) || value.chars().any(|c| c.is_control() ||
-                matches!(c, '\u{061c}' | '\u{200e}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{206f}')) {
+            if !valid_display_name(value) {
                 return Err(ErrorCode::InvalidArgument);
             }
             next.nickname = name.into();

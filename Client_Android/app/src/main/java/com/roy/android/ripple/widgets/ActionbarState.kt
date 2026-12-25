@@ -65,6 +65,11 @@ internal class ActionbarState(@param:IdRes internal val menuButtonId: Int) {
   var onSearchChanged: (String) -> Unit = {}
   var onSearchMode: (Boolean) -> Unit = {}
 
+  fun clearNavigation() {
+    navigation = null
+    changed?.invoke()
+  }
+
   fun navigation(icon: MenuDrawable.Icon, description: String, click: () -> Unit) {
     navigation = Navigation(icon, description, click)
     changed?.invoke()

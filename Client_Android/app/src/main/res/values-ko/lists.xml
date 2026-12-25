@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="list_empty">아직 항목이 없습니다</string>
+  <string name="list_dialogs_hint">오른쪽 아래 버튼을 눌러 연락처를 선택하세요.</string>
+  <string name="list_contacts_hint">대화 가능한 연락처가 여기에 표시됩니다.</string>
+  <string name="list_search_hint">다른 이름이나 사용자 ID로 검색하세요.</string>
+  <string name="list_chat_hint">메시지나 사진을 보내 보세요.</string>
+</resources>

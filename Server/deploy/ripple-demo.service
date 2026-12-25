@@ -16,10 +16,9 @@ StateDirectory=ripple-demo
 StateDirectoryMode=0700
 WorkingDirectory=/var/lib/ripple-demo
 EnvironmentFile=/etc/ripple-demo/server.env
-Environment=RIPPLE_DEMO_CODE_DIR=/run/ripple-demo
 Environment=RIPPLE_AUTH_KEY_FILE=/etc/ripple-demo/session.key
 Environment=TOKIO_WORKER_THREADS=2
-ExecStart=/opt/ripple-demo/ripple-server --bind 0.0.0.0:7443 --cert /etc/ripple-demo/server.pem --key /etc/ripple-demo/server.key --demo --mysql --media-dir /var/lib/ripple-demo/media
+ExecStart=/opt/ripple-demo/ripple-server --bind 0.0.0.0:7443 --cert /etc/ripple-demo/server.pem --key /etc/ripple-demo/server.key --demo --demo-direct --mysql --media-dir /var/lib/ripple-demo/media
 Restart=on-failure
 RestartSec=10
 TimeoutStopSec=20

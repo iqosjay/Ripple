@@ -1,12 +1,23 @@
 # 涟音 Ripple · 开发交接
 
-**更新于 2026-12-24 23:00 · 云端演示已升级，Android Release 已覆盖安装，公网邮箱已验证投递。** 分支 `dev`，本次演示服务和手机安装包对应源码 `9e004a8`。换机先拉取分支并按下文恢复原生依赖。
+**更新于 2026-12-25 12:01 · PJX110 已覆盖安装群聊 Release，云端演示和邮箱服务均已升级。** 分支 `dev`。换机先拉取分支并按下文恢复原生依赖。
 
-- **手机。** PJX110 从 Debug 直接升级至 R8 Release 0.1.0（ARM64）。Debug 和 Release 共用 [publicSigning](../Client_Android/app/build.gradle.kts)。签名一致，未卸载、清数据或切换账号。已验证冷启动进入会话列表。安装包、R8 映射与校验值仅在个人电脑的 `dist/`，文件名前缀为 `Ripple-20261224-2242-Android-arm64-release`。
-- **交互。** 用户确认侧栏头像共享入场和返回手感。已实测从本人资料返回会话列表，侧栏保持关闭。普通页面默认用 220 ms 渐显渐隐与水平平移，明确指定的共享元素、揭露等动画优先。已修正 [MainDrawer](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/MainDrawer.kt) 初始化和分离时清理顺序。聊天页去掉右上角三点，点头像进入资料。连接中直接替换标题。10 项开源许可改为应用内阅读。尺寸统一用 `dpi` 和 `dpf`。详见 [Android](Android.md)。
-- **[邮箱登录](Email.md#android-真机联调)。** 全新安装预选 Alice。登录页选择邮箱时，内置服务从 7443 切到 7444，分别校验独立 CA。手动配置保留。已登录用户须先自行退出。确认公网 TLS 1.3、Hello、Ping 和实际发信，用户确认收齐三封邮件。真机邮箱注册、再次登录及恢复仍待验证。正式账号暂时没有联系人及聊天。
+- **本轮功能。** 主页加号按 Reader 展开「添加联系人」「群聊」，搜索和返回可收起。主列表按实际会话恢复头像双向共享转场。[群聊](Groups.md) 支持创建开放群、复制群号、按号加入、会话列表、文字收发、历史、成员、静音、退出和解散。[邮箱账号](Email.md) 支持按 ID 申请、审批、查看联系人，好友间私聊尚未接入。演示和邮箱账号按服务隔离。
+- **本机验证。** Android 签名 Release 及 78 项宿主单测通过。R8 重命名 344 个类，60 个 JNI 导出、4 个构造函数、6 个回调、签名及 16 KB 对齐通过。APK 和映射已校验归档到 `dist/Ripple-20261225-1149-Android-arm64-release` 前缀。C++ 3 组、Rust 服务端含隔离 MySQL 8.4 的 45 项及协议 12 项测试通过，Clippy 无警告。
+- **本机联调。** [双端 TLS](../tools/check_groups.py) 使用两个 Android 协议客户端验证通知、重试、双向收发与进程重启，47 条测试消息中按成员期分两页读回 45 条。另用本机邮件替身验证两人注册、联系人申请审批与群内收发。未对外发信。尚未真机检查加号展开、头像转场、切群与输入。
+- **装机。** 已比对 PJX110 的旧包、签名及本次 11:49 的 Release。ADB 覆盖安装 0.1.0 成功，应用 ID 和首次安装时间不变，设备 APK 的 SHA-256 与归档一致。未卸载或启动应用。
+- **云端。** Linux x86-64 Release 通过 44 项服务端和 12 项协议测试，另有 2 项依赖隔离库的测试在 Linux 跳过。备份旧程序、数据库及演示附件后，两库均应用 [0006](../Server/migrations/mysql/0006_groups.sql)，仅邮箱库应用 [0007](../Server/migrations/mysql/0007_email_contacts.sql)。新表和授权、原消息及会话等数量、运行程序哈希、两端口 TLS 1.3、Hello、Ping 与未登录访问拦截通过。未更改系统服务配置或防火墙，未申请真实邮件。详见[部署与回滚](HostedDemo.md#服务和维护)。
+- **下一步。** 真机检查会话恢复和头像转场，用同一服务的两个账号验证「+ → 群聊」、按号加入、双向收发和重连历史。线上未做登录或写消息测试。群媒体、回执、未读、入群审批和 Windows CLI 群命令不在首版范围。
+
+- **气泡阴影。** [ChatMessageAdapter](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/ChatMessageAdapter.kt) 将消息行上下各 6 dp 内边距移为气泡外边距，给阴影留出绘制空间。Kotlin 语法和差异检查通过，静态核对 17 档屏幕密度下有无日期分隔的行高均保持不变。已随本轮 Release 编译，待真机核对收发两侧的阴影。
+- **[Android 聊天](Android.md)。** 主会话列表恢复头像共享转场，侧栏本人资料仍为普通转场，联系人和私聊资料入口保留原动效。图片和圆形视频封面从气泡展开，关闭时按消息 ID 寻找原位置。大图支持双指缩放和拖动。长按正文可选中部分文字，选区菜单提供整条消息删除确认。
+- **顶栏点击反馈。** [Actionbar](../Client_Android/app/src/main/java/com/roy/android/ripple/widgets/Actionbar.kt) 导航、右侧操作和搜索清除按钮统一使用 24 dp 图标、四周各 8 dp 留白和直径 40 dp 的圆形波纹，触控区域保留 48 dp。已静态核对 5 个图标和 17 档屏幕密度的尺寸计算。待真机检查靠边按压和长按效果。
+- **[云端演示](HostedDemo.md)。** 仅演示服务启用 `--demo --demo-direct`，保留原连接挑战、75 秒有效期、3 次尝试和 5 秒冷却。公开测试账号只用合成数据。
+- **此前演示登录验证。** 云端通过 Windows CLI 协议验证两账号登录退出，通过 Android 协议确认两账号申请成功。用户已实测固定码登录成功。
+- **[Android 界面](Android.md)。** 已按设计调整两步登录、会话列表、私聊输入和消息、个人资料、侧栏及主题。状态栏和 56 dp 顶栏同层，抽屉在下方，三横与返回箭头随抽屉进度联动。侧栏打开联系人列表，主页加号提供添加联系人与群聊入口。所有列表改用 RecyclerListView，空态依据页面显示图标和提示。邮箱账号可按 ID 添加联系人。
+- **交互。** 侧栏进入和返回本人资料使用普通页面的 220 ms 渐变与水平平移。头像和相机随页面显示，返回时侧栏保持关闭。聊天页去掉右上角三点，点头像进入资料。连接中直接替换标题。10 项开源许可改为应用内阅读。尺寸统一用 `dpi` 和 `dpf`。详见 [Android](Android.md)。
+- **[邮箱登录](Email.md#android-真机联调)。** 全新安装预选 Alice。登录页选择邮箱时，内置服务从 7443 切到 7444，分别校验独立 CA。手动配置保留。已登录用户须先自行退出。确认公网 TLS 1.3、Hello、Ping 和实际发信，用户确认收齐三封邮件。真机邮箱注册、再次登录及恢复仍待验证。邮箱账号好友间私聊尚未接入。
 - **[公网服务](Email.md#公网监听与停用)。** 腾讯云已放行全部 IPv4 来源的 TCP 7444，`ripple-email` 已运行，未启用开机自启。独立的 `ripple-demo` 仍在 7443 运行。发信脚本已部署[累计上限](Email.md#累计发送上限)，所有收件人共用 100 次，失败也计数。启用后的公网测试占 1 次，前两封在启用前发送。23:00 复核累计已用 3 次，演示部署未申请真实邮件。实时用量以服务器计数文件为准，升级时保留。不要记录凭据、验证码或请求正文。
-- **[云端演示](HostedDemo.md)已升级。** [Alice 和 Bob](../Server/src/demo.rs) 共用固定测试码，每次登录仍需为所选账号开启 SSH 接收终端并申请挑战。原连接、75 秒有效期、3 次尝试和 5 秒冷却不变。固定测试码公开，7443 入站规则仍需注意来源范围，勿用于真实账号。邮箱模式仍使用独立随机验证码。
 - 个人电脑 12 月 23 日的 Windows CLI 缺少 `supports_message_events`，探测当前演示服务会返回错误码 2。使用配套新版 CLI 再执行 `launch_client_remote.cmd probe`。旧 CLI 已用 APK 配套邮箱 CA 通过 7444 探测。勿放宽演示服务的能力校验。
 
 **此前公司电脑发布。** [云端演示服务](HostedDemo.md)已升级，PJX110 已安装新版 Release 并登录 Alice。开发分支为 `dev`，应用和服务端发布基线为 `e3c24ef`，安装包和 R8 映射仅保存在当时的构建机。
@@ -15,7 +26,7 @@
 - 工程使用 AGP `9.3.3` 和 Gradle `9.5.0`。若 IDE 提示最高支持 AGP `9.2.1`，按[官方兼容表](https://developer.android.com/build/releases/about-agp)升级 Android Studio。个人电脑已在原目录安装 Rabbit 3 Patch 1（2026.2.3.7），已核对快捷方式和运行版本，`Client_Android` 已通过 Gradle 同步。
 
 - [消息与同步](Synchronization.md) 已在双账号演示中实现。长按消息可删除本人服务器副本，发送者还可选双方撤回。按可见消息逐条上报已读，聊天页显示单勾和双勾，会话列表显示未读数。旧客户端不能消费新事件，需同步换新。
-- [Android](Android.md) 和 [Windows CLI](Connection.md) 均可编辑本人昵称、上传或移除头像。CLI 新增会话、联系人、资料、消息操作和媒体收发。真实账号关系和群聊尚未接入。Android 主界面保持单行标题，断网提示可展开和收起，调试密码框已恢复取消按钮。
+- [Android](Android.md) 和 [Windows CLI](Connection.md) 均可编辑本人昵称、上传或移除头像。CLI 新增会话、联系人、资料、消息操作和媒体收发。CLI 仍只支持双账号私聊。Android 主界面保持单行标题，断网提示可展开和收起，调试密码框已恢复取消按钮。
 - [腾讯云](HostedDemo.md) 演示服务已应用 MySQL 0004、0005，原有 8 条消息保留，原网站、魔塔、共享 MySQL 运行正常。演示数据在服务端未加密落盘，只供受邀测试。
 - 此前公司电脑按用户确认清除手机旧 Debug 数据，全新安装工程公开测试签名的 R8 Release。已实测冷启动、云端登录及主列表。未在真机点进会话、发送消息、更改资料或验证删除。未操作电子秤。
 - Android 离线删除任务保存在加密缓存，未提交的已读和资料更新仅在内存中。无可见副本的消息清除正文，已发布的附件仍需另做无引用文件回收。服务端未做千人在线压测。
@@ -24,12 +35,12 @@
 <summary>已有功能与工程约定</summary>
 
 - `VirtualActivity`、`BaseActivity<P>` 和 `BaseSettingsActivity<P>` 均为空构造。具体页面通过 `route`、`presenter`、`titleRes` 提供页面配置，业务参数仍由具体页面接收。
-- [聊天页](Android.md#聊天输入与附件) 通过头像进入资料页，已支持回车换行、录制图标动画、无边框波纹、按键盘高度切换表情面板。群聊按用户确认的范围只提供群资料界面、类型路由和数据接口。演示环境仍只有私聊。
+- [聊天页](Android.md#聊天输入与附件) 通过头像进入资料页，已支持回车换行、录制图标动画、无边框波纹、按键盘高度切换表情面板。群聊已接入群资料页。
 - [App](../Client_Android/app/src/main/java/com/roy/android/ripple/App.kt) 统一加载原生库。AndroidX 处理返回，Gradle 生成五种语言配置，备份仅纳入外观偏好。尺寸换算移到 [utils/Dimensions.kt](../Client_Android/app/src/main/java/com/roy/android/ripple/utils/Dimensions.kt)。
 - `ActivityLayout` 使用 `activities`、`Entry.activity`、`currentActivity` 和 `onActivityChanged`，设置类基类改为 `BaseSettingsActivity`。[RippleRoutes](../Client_Android/app/src/main/java/com/roy/android/ripple/RippleRoutes.kt) 统一标识和 ID 解析，常量使用对齐的英文注释。`routes` 保留为重建虚拟 Activity 栈的标识序列。已按用户要求将当前调试密码写入 `DebugActivity.kt` 的源码注释，分享源码时可见，运行时仍由 C++ 验证。
 - [服务端模块入口](../Server/README.md) 已按接入、网关、会话、推送、业务、仓库和文件存储分开。Rust 共用 [codec](../Protocol/rust/src/codec.rs) 和 [frame](../Protocol/rust/src/frame.rs)，Android [codec.h](../Client_Android/lib_core/src/main/cpp/transport/codec.h) 与 [codec.cpp](../Client_Android/lib_core/src/main/cpp/transport/codec.cpp) 已抽出。协议版本仍为 v1，能力标记见 [Protocol.md](Protocol.md)。
 - [DebugActivity](Android.md#调试入口与会话边界) 已接管服务器设置。Debug 和 Release 均在登录页或侧栏底部的版本号上 1.2 秒内连点 5 次，输入独立的六位调试密码，由 C++ 加盐派生后校验。弹窗自动调起数字键盘，可点「取消」终止校验并关闭。返回键和点击外部均不关闭弹窗。切到后台清空输入，回到原入口重新验证。已登录时允许临时编辑 IP 和端口，使用当前 CA 和临时设备 UUID 测试连接，「测试连接」不写配置。「保存」在未登录时立即生效，已登录时保存的新地址会弹出「稍后」「退出」。稍后继续使用当前连接，退出登录后才启用新地址。更换 CA 仍需先退出登录。
-- 侧栏头像和聊天栏头像分别打开本人和对方的 [ProfileActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/profile/ProfileActivity.kt)。侧栏只在进入时共享头像，私聊保留双向动画，昵称不参与。虚拟页面路径保留用户 ID。
+- 侧栏头像和聊天栏头像分别打开本人和对方的 [ProfileActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/profile/ProfileActivity.kt)。仅私聊入口保留双向头像共享动画，昵称不参与。虚拟页面路径保留用户 ID。
 - [聊天页](Android.md) 的回形针只选图。输入为空时轻点右侧按钮切换语音和圆形视频，按住录制、在线松手发送、左滑取消、上滑锁定，锁定后可停止并预览。语音最长 5 分钟，视频最长 60 秒。圆形是显示效果，MP4 可能包含圆外画面。
 - 侧栏「关于」打开独立 [AboutActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/about/AboutActivity.kt)。聊天页点笑脸可输入 [Telegram 内置静态表情](Emoji.md)。表情包已保留上游许可与出处，公开分发前需核对图像使用权。
 - 演示服务复用 v1 附件接口，支持 64 KiB 分块、续传、逐块鉴权和 SHA-256 校验。单文件上限 16 MiB，两个账号合计最多 128 MiB。圆形视频沿用 `MessageBody.file` 和 `round.mp4`。两端均可发送，CLI 通过 `/save 消息号 新文件路径` 保存。旧版不支持视频，请同步更新服务端和两端客户端。详见 [联调步骤](Connection.md)。
@@ -40,7 +51,7 @@
 - 本机 Rust Release 已更新。使用根目录的新启动脚本或日期为 20261224 的 Windows 压缩包。旧版解压目录及 ZIP 仅作历史留存。
 
 - 消息由已鉴权的长连接推送，缺失时补拉。演示服务端要求 Hello 声明 `supports_message_events`，客户端版本 `0.1.1` 或 `0.1.2` 开启推送，沿用 v1 协议。Android 原生传输拆为 [事件循环、通道、TLS 连接及 RPC](../Client_Android/lib_core/src/main/cpp/transport/)，原生依赖默认读取 `.local/native-deps/`。
-- Android 使用一个全局 Actionbar、三横菜单、DrawerLayout 和独立 [ThemeActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/theme/)。白色为默认主色。已确认保留会话头像进入和返回聊天页的双向共享动画。日夜切换留在同一个窗口，夜晚铺开、白天收拢，侧栏和主题页均采用 Reader 的 DayNightDrawable，详见 [Android 界面](Android.md)。
+- Android 使用一个全局 Actionbar、三横菜单、DrawerLayout 和独立 [ThemeActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/theme/)。白色为默认主色。主会话列表与聊天页已恢复头像共享转场，联系人入口保留原动效。日夜切换留在同一个窗口，夜晚铺开、白天收拢，侧栏和主题页均采用 Reader 的 DayNightDrawable，详见 [Android 界面](Android.md)。
 - 已选定 `dist/Ripple-logo-options.png` 的 05 号方案。Android 启动图标采用紫色渐变、白色气泡和浅紫声波，提供普通、自适应和单色版本。应用内白色主题保持不变。
 
 </details>
@@ -97,12 +108,17 @@
 
 ## 建议的下一个可验收步骤
 
-1. 下次真机联合验收优先对照 Windows Bob 验证已读、未读、删除、撤回、头像和昵称，确认后再操作测试数据。检查主界面连接标题、搜索返回、断网和快速重连时的列表位移，覆盖多行提示和切页场景。复测调试弹窗。核对空输入、输入一半、校验中点击「取消」以及取消后切入后台再恢复，均不应进入调试页或自动重弹。
+1. 先在获授权的手机上核对新版两步登录、抽屉拖动与主题切换、头像转场、联系人、搜索及空列表，检查键盘和表情切换、长消息与录制。再对照 Windows Bob 验证已读、未读、删除、撤回、头像和昵称，确认后再操作测试数据。检查主界面连接标题、搜索返回、断网和快速重连时的列表位移，覆盖多行提示和切页场景。复测调试弹窗。核对空输入、输入一半、校验中点击「取消」以及取消后切入后台再恢复，均不应进入调试页或自动重弹。
 2. 参照 [Android 真机联调](Email.md#android-真机联调) 由用户从手机自行申请新邮件并完成验证。核对端口、首次注册、再次登录账号一致性、Keystore、冷启动恢复、断网重试、同平台替换及主动退出。本轮已授权的投递均已完成。
 3. 复测调试页地址切换、资料编辑后手动展开侧栏、快速返回、旋转恢复、离线许可阅读、录制、取消、预览和续传。仅操作指定手机，禁止操作公司电子秤。
-4. 接入好友关系与真实账号私聊，验证多设备离线补拉、逐条跳读、本账号删除及存储加密。群组、附件容量扩展及通话仍待开发。
+4. 接入真实账号私聊、移除联系人与群审批，验证多设备离线补拉、逐条跳读、本账号删除及存储加密。群媒体、群已读、附件容量扩展及通话仍待开发。
 
 ## 检查记录
+
+### 12 月 25 日 云端演示登录和 Android 界面
+
+- 已在原云端用 Android 协议复现两个账号申请均返回服务不可用。仅重启演示服务并启用固定码直接验证。Linux Release 40 项测试通过，保留禁用直接登录时的人工投递检查。正式邮箱服务进程未改变，未发信。用户确认现有手机端固定码登录成功。Windows 远程启动脚本已去掉等待 SSH 的提示，`launch_client_remote.cmd probe` 验证通过。
+- Android 执行 `:app:assembleRelease`、`:app:testDebugUnitTest` 和 `:app:lintDebug`，指定本机 SQLite JNI 桥后 69 项单元测试全部通过，无跳过。已有宿主登录身份检查通过。R8 已启用，APK 签名校验通过。Lint 0 个错误、31 条警告，主要是 KTX、依赖版本、平台兼容和资源建议。核对五种语言的相关资源，未操作设备，未验证新 UI 的运行效果。
 
 ### 12 月 24 日晚 云端演示升级
 

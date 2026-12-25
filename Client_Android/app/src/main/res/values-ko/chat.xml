@@ -19,6 +19,7 @@
   <string name="chat_sent">%1$s, 전송됨</string>
   <string name="chat_read">%1$s, 읽음</string>
   <string name="chat_delete">삭제</string>
+  <string name="chat_delete_message">메시지 삭제</string>
   <string name="chat_delete_title">메시지를 삭제할까요?</string>
   <string name="chat_delete_confirmation">모든 기기에서 내 계정의 이 메시지가 삭제됩니다. 동기화 후에는 복구할 수 없습니다.</string>
   <string name="chat_delete_both">%1$s님의 대화에서도 삭제</string>
@@ -27,4 +28,8 @@
   <plurals name="chat_unread">
     <item quantity="other">읽지 않은 메시지 %1$d개</item>
   </plurals>
+  <string name="chat_contacts">연락처</string>
+  <string name="chat_no_contacts">연락처가 없습니다</string>
+  <string name="chat_new">채팅 시작</string>
+  <string name="chat_today">오늘</string>
 </resources>

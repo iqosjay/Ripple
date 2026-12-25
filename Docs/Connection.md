@@ -1,6 +1,6 @@
 # v1 构建与连接联调
 
-Android 和 CLI 都可单独验证 TLS、Hello 和 Ping。连接[共享主机](HostedDemo.md)时使用随客户端提供的公开 CA，由管理员在 SSH 终端接收演示验证码。本机开服需要 Git for Windows 或 PATH 中的 OpenSSL 3，验证码显示在本机服务端控制台。默认使用内存，无需邮件服务或数据库。启用持久化请先按 [MySQL 初始化与启动](Database.md#初始化与启动)准备环境。
+Android 和 CLI 都可单独验证 TLS、Hello 和 Ping。连接[共享主机](HostedDemo.md)时使用随客户端提供的公开 CA，申请后输入固定演示码。本机开服需要 Git for Windows 或 PATH 中的 OpenSSL 3，验证码显示在本机服务端控制台。默认使用内存，无需邮件服务或数据库。启用持久化请先按 [MySQL 初始化与启动](Database.md#初始化与启动)准备环境。
 
 ## 手机和 Windows 互发消息
 
@@ -32,7 +32,7 @@ Android 各页面共用一条顶部栏。在「会话」页点左上角三横线
 
 ## 在 Windows 上运行 Alice 与 Bob
 
-直连腾讯云使用 [launch_client_remote.cmd](../launch_client_remote.cmd)，无需运行本机服务器。按[远程登录步骤](HostedDemo.md)在 SSH 终端接收验证码。只检查连接可执行 `.\launch_client_remote.cmd probe`。远程入口固定使用部署地址和配套公开 CA，忽略 `RIPPLE_IP`、`RIPPLE_PORT` 和 `RIPPLE_CA`。
+直连腾讯云使用 [launch_client_remote.cmd](../launch_client_remote.cmd)，无需运行本机服务器。按[远程登录步骤](HostedDemo.md)申请后输入固定演示码。只检查连接可执行 `.\launch_client_remote.cmd probe`。远程入口固定使用部署地址和配套公开 CA，忽略 `RIPPLE_IP`、`RIPPLE_PORT` 和 `RIPPLE_CA`。
 
 以下步骤使用 [launch_client_local.cmd](../launch_client_local.cmd)。本地服务启动后可以先运行 `.\launch_client_local.cmd probe`。两种探测均只进行 TLS、Hello、Ping，不申请验证码。新版演示服务应显示 `Message events true | Profiles true`。
 
@@ -124,4 +124,4 @@ Android 各页面共用一条顶部栏。在「会话」页点左上角三横线
 - 服务端确认支持 v1 后，客户端以请求号 2 发 Ping。只有收到对应的有效 Pong 才显示连接成功。仅 TCP 建连或 TLS 握手完成都不代表探测通过。
 - [协议样例](Protocol.md) 中请求号 1 的 Ping 用于独立验证编码。它不能直接充当新连接的首帧。
 - Hello 只协商协议，不授予账号权限。未实现的 RPC 返回 UNSUPPORTED_METHOD。不能将该错误作为静默登录失败或强制退出依据。
-- 连接探测是一次性操作。[邮箱入口](Email.md)提供独立身份验证和资料查询，正式账号的聊天与联系人尚未接入。具体进度见 [开发交接](Handoff.md)。
+- 连接探测是一次性操作。[邮箱入口](Email.md)提供独立身份验证、资料查询、联系人申请与[群聊](Groups.md)。邮箱账号之间的私聊待接入。具体进度见 [开发交接](Handoff.md)。

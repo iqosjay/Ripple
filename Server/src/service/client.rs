@@ -16,6 +16,7 @@ impl Client {
             identity: None,
             push_enabled,
             subscription: None,
+            group_watch: None,
         }
     }
 
@@ -61,6 +62,21 @@ impl Client {
         Ok(event)
     }
 
+    pub(crate) async fn next_payload(&mut self) -> io::Result<pb::event::Payload> {
+        let Some(notice) = self.group_watch.as_ref().map(|watch| watch.notifier()) else {
+            return self.next_event().await.map(pb::event::Payload::Sync);
+        };
+        tokio::select! {
+            event = self.next_event() => event.map(pb::event::Payload::Sync),
+            _ = notice.notified() => {
+                let identity = self.identity.as_ref().ok_or_else(|| io::Error::other("No active session"))?;
+                let sessions = self.services.0.sessions.read().map_err(|_| io::Error::other("Session lock failed"))?;
+                sessions.authorize(identity).map_err(|_| io::Error::other("Inactive session"))?;
+                Ok(pb::event::Payload::GroupListChanged(pb::GroupListChanged{}))
+            }
+        }
+    }
+
     fn sign_in(&mut self, request: Request) -> Result<Response, ErrorCode> {
         let backend = &self.services.0;
         let mut sessions = backend.sessions.write().map_err(|_| ErrorCode::Internal)?;
@@ -90,6 +106,7 @@ impl Client {
             let cursor = positions[backend.chat.index(identity.key.user_id)?];
             self.subscription = Some(Subscription::new(&mut sessions, &identity, cursor));
         }
+        self.group_watch = None;
         self.identity = Some(identity);
         match request {
             Request::Login(_) => Ok(Response::Login(pb::LoginResponse {
@@ -121,6 +138,7 @@ impl Client {
             return match request {
                 Request::SendEmailCode(input) => backend.auth.issue(&mut self.challenge, input),
                 Request::Login(_) => self.sign_in(request),
+                r if super::group_service::handles(&r) => Err(ErrorCode::Unauthenticated),
                 Request::SendMessage(_)
                 | Request::GetProfile(_)
                 | Request::FindUser(_)
@@ -148,12 +166,21 @@ impl Client {
                 .logout(identity)?;
             self.identity = None;
             self.subscription = None;
+            self.group_watch = None;
             return Ok(Response::Logout(pb::LogoutResponse {}));
         }
 
         // A replacement or logout must not race an already authorized operation.
         let sessions = backend.sessions.read().map_err(|_| ErrorCode::Internal)?;
         let user_id = sessions.authorize(identity)?;
+        if super::group_service::handles(&request) {
+            return backend.groups.request(
+                &backend.profile(user_id)?,
+                request,
+                &backend.group_events,
+                &mut self.group_watch,
+            );
+        }
         match request {
             Request::GetProfile(_) => {
                 let mut account = backend.auth.users.get(user_id)?.clone();

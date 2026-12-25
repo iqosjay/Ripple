@@ -19,6 +19,10 @@ internal class AvatarView(context: Context, attrs: AttributeSet?, style: Int) : 
   constructor(context: Context, attrs: AttributeSet?) : this(context, attrs, 0)
   constructor(context: Context) : this(context, null)
 
+  private companion object {
+    val swatches = intArrayOf(0xFFCEEDDC.toInt(), 0xFFE7CDFD.toInt(), 0xFFBBDFFA.toInt(), 0xFFFFDACB.toInt())
+  }
+
   init {
     importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     gravity = Gravity.CENTER
@@ -28,11 +32,12 @@ internal class AvatarView(context: Context, attrs: AttributeSet?, style: Int) : 
 
   fun bind(id: Int, nickname: String?, photo: Bitmap? = null, openProfile: (() -> Unit)? = null) {
     val colors = context.palette()
-    setTextColor(colors.onAction)
+    val fill = swatches[id.mod(swatches.size)]
+    setTextColor(0xFF344050.toInt())
     val disc = if (null == photo) {
       GradientDrawable().apply {
         this.shape = GradientDrawable.OVAL
-        this.setColor(colors.action)
+        this.setColor(fill)
       }
     } else {
       RoundedBitmapDrawableFactory.create(resources, photo).apply {

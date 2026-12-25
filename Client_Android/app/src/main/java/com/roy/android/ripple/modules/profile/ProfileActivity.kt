@@ -4,19 +4,24 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.DialogInterface
 import android.content.res.ColorStateList
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.widget.AppCompatEditText
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.isVisible
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -46,10 +51,16 @@ internal interface ProfilePicker {
   fun chooseAvatar()
 }
 
-internal class ProfileActivity(userId: Int, private val chat: ChatPresenter) : BaseActivity<ProfilePresenter>(), ChatPresenter.View {
+internal class ProfileActivity(
+  userId: Int,
+  private val chat: ChatPresenter,
+  private val fromChat: Boolean = false
+) : BaseActivity<ProfilePresenter>(), ChatPresenter.View {
   override val route = RippleRoutes.profile(userId)
   override val presenter = ProfilePresenter(userId)
   override val titleRes = R.string.profile_title
+  // IDs must keep the same ungrouped ASCII digits when displayed and copied.
+  private val idText = userId.toString()
   private val self = userId == chat.userId
   private val editable = self && null != demoPeer(userId)
   private val scope = MainScope()
@@ -60,66 +71,157 @@ internal class ProfileActivity(userId: Int, private val chat: ChatPresenter) : B
   private lateinit var avatar: AvatarView
   private lateinit var name: TextView
   private lateinit var status: TextView
+  private lateinit var camera: FrameLayout
   private lateinit var nicknameButton: MaterialButton
   private lateinit var photoButton: MaterialButton
   private lateinit var removeButton: MaterialButton
 
   override fun createBody(): View {
     val colors = context.palette()
-    val nickname = current?.name ?: presenter.nickname(context, self)
+    val nickname = current?.name ?: publicName()
     avatar = AvatarView(context).apply {
+      this.textSize = 36f
       this.bind(presenter.userId, nickname, current?.photo)
     }
     name = TextView(context).apply {
       this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Headline5)
+      this.typeface = Typeface.DEFAULT_BOLD
       this.setTextColor(colors.text)
       this.gravity = Gravity.CENTER
       this.text = nickname ?: context.getString(R.string.profile_name_unavailable)
     }
-    val identifier = TextView(context).apply {
-      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Body1)
-      this.setTextColor(colors.muted)
-      this.gravity = Gravity.CENTER
-      this.text = context.getString(R.string.drawer_user_id, presenter.userId.toString())
+    val portrait = FrameLayout(context).apply {
+      this.addView(avatar, 108.dpi, 108.dpi)
+    }
+    if (editable) {
+      val icon = ImageView(context).apply {
+        this.setImageResource(R.drawable.ic_profile_camera)
+        this.setColorFilter(colors.onAction)
+        this.setPadding(8.dpi, 8.dpi, 8.dpi, 8.dpi)
+        this.background = GradientDrawable().apply {
+          this.shape = GradientDrawable.OVAL
+          this.setColor(colors.action)
+          this.setStroke(2.dpi, colors.surface)
+        }
+      }
+      camera = FrameLayout(context).apply {
+        this.contentDescription = context.getString(R.string.profile_change_photo)
+        this.isFocusable = true
+        this.addView(icon, FrameLayout.LayoutParams(36.dpi, 36.dpi, Gravity.BOTTOM or Gravity.END))
+        this.setOnClickListener { choosePhoto() }
+      }
+      portrait.addView(camera, FrameLayout.LayoutParams(48.dpi, 48.dpi, Gravity.BOTTOM or Gravity.END))
     }
     status = TextView(context).apply {
       this.setTextColor(colors.muted)
       this.gravity = Gravity.CENTER
+      this.setPadding(16.dpi, 12.dpi, 16.dpi, 12.dpi)
       this.isVisible = false
     }
-    val copy = button(R.string.profile_copy_id, ::copyId)
+    val identifier = TextView(context).apply {
+      this.setTextColor(colors.text)
+      this.textSize = 17f
+      this.text = idText
+    }
+    val label = TextView(context).apply {
+      this.setTextColor(colors.muted)
+      this.setText(R.string.profile_id)
+      this.textSize = 13f
+    }
+    val identity = LinearLayout(context).apply {
+      this.orientation = LinearLayout.VERTICAL
+      this.addView(label, MATCH_PARENT, WRAP_CONTENT)
+      this.addView(identifier, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { this.topMargin = 5.dpi })
+    }
+    val copy = ImageView(context).apply {
+      this.setImageResource(R.drawable.ic_profile_copy)
+      this.setColorFilter(colors.muted)
+    }
+    val row = LinearLayout(context).apply {
+      this.gravity = Gravity.CENTER_VERTICAL
+      this.setPaddingRelative(22.dpi, 16.dpi, 22.dpi, 16.dpi)
+      this.addView(identity, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+      this.addView(copy, 22.dpi, 22.dpi)
+      this.isFocusable = true
+      this.contentDescription = context.getString(R.string.profile_copy_id) + " " + idText
+      val ripple = TypedValue()
+      context.theme.resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)
+      this.setBackgroundResource(ripple.resourceId)
+      this.setOnClickListener { copyId() }
+    }
+    fun divider() = View(context).apply {
+      this.setBackgroundColor(ColorUtils.setAlphaComponent(colors.text, 30))
+    }
     val details = LinearLayout(context).apply {
       this.orientation = LinearLayout.VERTICAL
       this.gravity = Gravity.CENTER_HORIZONTAL
-      this.setPadding(24.dpi, 40.dpi, 24.dpi, 24.dpi)
-      this.addView(avatar, 96.dpi, 96.dpi)
-      this.addView(name, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { this.topMargin = 16.dpi })
-      this.addView(identifier, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { this.topMargin = 4.dpi })
-      this.addView(copy, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { this.topMargin = 20.dpi })
+      this.setPadding(0, 36.dpi, 0, 24.dpi)
+      this.addView(portrait, WRAP_CONTENT, WRAP_CONTENT)
+      this.addView(name, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+        this.setMargins(20.dpi, 16.dpi, 20.dpi, 28.dpi)
+      })
+      this.addView(divider(), MATCH_PARENT, 1)
+      this.addView(row, MATCH_PARENT, WRAP_CONTENT)
       if (editable) {
-        nicknameButton = button(R.string.profile_edit_name) { edit { editNickname() } }
-        photoButton = button(R.string.profile_change_photo) { (context.themeHost() as ProfilePicker).chooseAvatar() }
-        removeButton = button(R.string.profile_remove_photo) { edit { removeAvatar() } }
-        this.addView(nicknameButton, WRAP_CONTENT, WRAP_CONTENT)
-        this.addView(photoButton, WRAP_CONTENT, WRAP_CONTENT)
-        this.addView(removeButton, WRAP_CONTENT, WRAP_CONTENT)
+        this.addView(divider(), MATCH_PARENT, 1)
+        nicknameButton = button(R.string.profile_edit_name, R.drawable.ic_profile_edit) { edit { editNickname() } }
+        photoButton = button(R.string.profile_change_photo, R.drawable.ic_profile_camera, ::choosePhoto)
+        removeButton = button(R.string.profile_remove_photo, R.drawable.ic_profile_remove) { edit { removeAvatar() } }
+        this.addView(nicknameButton, MATCH_PARENT, WRAP_CONTENT)
+        this.addView(photoButton, MATCH_PARENT, WRAP_CONTENT)
+        this.addView(removeButton, MATCH_PARENT, WRAP_CONTENT)
+      } else if (fromChat && presenter.userId == demoPeer(chat.userId)) {
+        // Reuse the existing conversation and its draft, scroll position and avatar transition.
+        val send = MaterialButton(context).apply {
+          this.setText(R.string.profile_message)
+          this.backgroundTintList = ColorStateList.valueOf(colors.action)
+          this.setTextColor(colors.onAction)
+          this.cornerRadius = 5.dpi
+          this.minHeight = 56.dpi
+          this.setOnClickListener { finish() }
+        }
+        this.addView(send, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+          this.setMargins(24.dpi, 24.dpi, 24.dpi, 0)
+        })
       }
       this.addView(status, MATCH_PARENT, WRAP_CONTENT)
     }
     return ScrollView(context).apply {
-      this.setBackgroundColor(colors.background)
+      this.setBackgroundColor(colors.surface)
       this.addView(details, MATCH_PARENT, WRAP_CONTENT)
-      actionbar.profileAvatar = ProfileAvatar(presenter.userId, this, avatar)
+      if (fromChat) {
+        actionbar.profileAvatar = ProfileAvatar(presenter.userId, this, avatar)
+      }
     }
   }
 
-  private fun button(label: Int, click: () -> Unit) = MaterialButton(
-    context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle
+  private fun publicName(): String? {
+    val id = presenter.userId
+    return presenter.nickname(context, self) ?: chat.contacts.contacts.firstOrNull { it.id == id }?.nickname
+      ?: chat.groups.threads.values.firstNotNullOfOrNull { it.members[id] }
+  }
+
+  private fun choosePhoto() {
+    if (started && editable && photoButton.isEnabled) {
+      (context.themeHost() as ProfilePicker).chooseAvatar()
+    }
+  }
+
+  private fun button(label: Int, image: Int, click: () -> Unit) = MaterialButton(
+    context, null, androidx.appcompat.R.attr.borderlessButtonStyle
   ).apply {
-    val palette = context.palette()
+    val colors = context.palette()
     this.setText(label)
-    this.setTextColor(palette.actionText)
-    this.strokeColor = ColorStateList.valueOf(palette.actionIcon)
+    this.isAllCaps = false
+    this.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+    this.textSize = 16f
+    this.setTextColor(colors.text)
+    this.setPaddingRelative(22.dpi, 4.dpi, 22.dpi, 4.dpi)
+    this.minHeight = 54.dpi
+    this.setIconResource(image)
+    this.iconSize = 22.dpi
+    this.iconPadding = 22.dpi
+    this.iconTint = ColorStateList.valueOf(colors.muted)
     this.setOnClickListener { click() }
   }
 
@@ -148,7 +250,7 @@ internal class ProfileActivity(userId: Int, private val chat: ChatPresenter) : B
     val user = profiles.entries[presenter.userId]
     if (current !== user) {
       current = user
-      val display = user?.name ?: presenter.nickname(context, self)
+      val display = user?.name ?: publicName()
       name.text = display ?: context.getString(R.string.profile_name_unavailable)
       avatar.bind(presenter.userId, display, user?.photo)
     }
@@ -156,6 +258,8 @@ internal class ProfileActivity(userId: Int, private val chat: ChatPresenter) : B
       return
     }
     val enabled = state.online && (profiles.available ?: false) && !profiles.saving && null != user
+    camera.isEnabled = enabled
+    camera.alpha = if (enabled) { 1f } else { .45f }
     nicknameButton.isEnabled = enabled
     photoButton.isEnabled = enabled
     removeButton.let {
@@ -288,7 +392,7 @@ internal class ProfileActivity(userId: Int, private val chat: ChatPresenter) : B
 
   private fun copyId() {
     val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
-    clipboard.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.profile_id), presenter.userId.toString()))
+    clipboard.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.profile_id), idText))
     // Android 13 and later already display the system clipboard confirmation.
     if (Build.VERSION_CODES.TIRAMISU > Build.VERSION.SDK_INT) {
       Toast.makeText(context, R.string.profile_copied, Toast.LENGTH_SHORT).show()

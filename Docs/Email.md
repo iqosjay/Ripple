@@ -1,6 +1,13 @@
 # 邮箱验证码与会话恢复
 
-本阶段提前开发邮箱登录。正式账号和 Alice、Bob 演示账号使用两个互斥的服务端入口。邮箱模式只提供登录、个人资料、会话恢复、刷新和退出。新账号暂无好友，会话列表为空。不要把正式用户映射到任一演示账号。
+本阶段提前开发邮箱登录。正式账号和 Alice、Bob 演示账号使用两个互斥的服务端入口。线上邮箱模式提供登录、个人资料、会话恢复、刷新、退出、[群聊](Groups.md)与按 ID 申请联系人，邮箱账号之间的私聊尚未接入。新账号暂无好友，会话列表为空。不要把正式用户映射到任一演示账号。
+
+## 联系人与群聊
+
+在邮箱专用库完成 0003 后，另行应用 [0006 群聊](../Server/migrations/mysql/0006_groups.sql) 和 [0007 联系人](../Server/migrations/mysql/0007_email_contacts.sql)。运行账号需对 `ripple_contact_locks`、`ripple_contacts` 拥有 SELECT、INSERT、UPDATE，群表授权见[群聊](Groups.md)。2026-12-25 云端已应用两项迁移并核对权限，升级未重置发信计数。详见[部署与回滚](HostedDemo.md#服务和维护)。
+
+- 添加联系人使用 `RequestContact` 提交对方用户 ID。`ListContacts` 只返回本人相关的待处理和已接受关系，合计上限 128 条。联系人公开资料只含 ID 和默认公开昵称。每对账号同时只允许一条有效关系，接收人才能通过 `DecideContact` 作出决定。拒绝后允许再次申请。暂不支持删除联系人。
+- 本机隔离库可以用 `python -B tools/check_email.py --binaries target/debug --social-only` 验证两账号注册、联系人申请与审批、建群加群、在线通知与历史。沿用下文的本机测试环境和邮件替身，测试不调用真实发信接口。
 
 ## 开通前需要准备什么
 
@@ -108,7 +115,7 @@ sudo -u ripple /usr/bin/python3 -I -B -c 'import sqlite3; print(sqlite3.connect(
 
 ## 服务端
 
-- 新建独立 MySQL 8.4 库，执行 [0003_email_auth.sql](../Server/migrations/mysql/0003_email_auth.sql)。邮箱模式仅需此文件。使用本机低权限账号。应用密钥标识表需 SELECT、INSERT、UPDATE，账号表需 SELECT、INSERT，验证码和限流表需 SELECT、INSERT、UPDATE、DELETE，会话表需 SELECT、INSERT、DELETE。
+- 新建独立 MySQL 8.4 库，执行 [0003_email_auth.sql](../Server/migrations/mysql/0003_email_auth.sql)。随后按[联系人与群聊](#联系人与群聊)执行 0006 和 0007。使用本机低权限账号。应用密钥标识表需 SELECT、INSERT、UPDATE，账号表需 SELECT、INSERT，验证码和限流表需 SELECT、INSERT、UPDATE、DELETE，会话表需 SELECT、INSERT、DELETE。
 - 按 [数据库说明](Database.md#初始化与启动) 设置 `RIPPLE_MYSQL_URL`。设置 `RIPPLE_AUTH_KEY_FILE` 指向持久的 32 字节随机二进制密钥，单独受控备份。密钥丢失后不能通过重新生成恢复原有数据。首次启动将校验值写入库，后续不匹配则拒绝启动。
 - `RIPPLE_SES_PYTHON` 指向专用 Python 解释器，`RIPPLE_SES_SCRIPT` 指向 [send_code.py](../Server/mail/send_code.py)。两者和配置文件均使用绝对路径。限制服务账号对解释器、脚本和配置的写权限。启动时只调用 `--check`，不会发信。
 - 在常规 TLS 启动参数后追加 `--email`。不能与 `--demo`、`--mysql` 或 `--media-dir` 同用。邮箱入口固定使用 MySQL。双账号聊天继续用 [原启动脚本](../launch_server.cmd)。如需让演示 Android 会话跨服务重启恢复，给演示库也执行 0003，另设专用的 `RIPPLE_AUTH_KEY_FILE`，并使用 MySQL 模式。不要和正式库混用密钥或表。

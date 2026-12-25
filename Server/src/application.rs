@@ -9,7 +9,7 @@ pub(crate) async fn run(config: Config) -> io::Result<()> {
     let listener = TcpListener::bind(config.bind).await?;
     let services = if config.demo {
         Some(
-            tokio::task::spawn_blocking(move || demo::start(config.media_dir))
+            tokio::task::spawn_blocking(move || demo::start(config.media_dir, config.demo_direct))
                 .await
                 .map_err(io::Error::other)??,
         )

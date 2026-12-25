@@ -11,6 +11,23 @@ import org.junit.Test
 
 class LoginStateTest {
   @Test
+  fun returningFromCodeEntryKeepsTheDemoAccountAndCooldown() {
+    val state = LoginState(
+      selected = DemoAccount.BOB, server = HostedServer.DEMO_ADDRESS,
+      pending = LoginChallenge(newOperationId()), resendAtMs = 5_000L, status = 1
+    )
+    val busy = state.copy(busy = true)
+    assertSame(busy, busy.cancelEntry())
+    val cancelled = state.cancelEntry()
+    assertFalse(cancelled.challenge)
+    assertEquals(DemoAccount.BOB, cancelled.selected)
+    assertEquals(0, cancelled.status)
+    assertEquals(2_000L, cancelled.remainingMs(3_000L))
+    assertEquals(0L, cancelled.remainingMs(5_000L))
+    assertSame(cancelled, cancelled.cancelEntry())
+  }
+
+  @Test
   fun onlyTheDeploymentStartsInDemoModeAndReattachmentPreservesTheChoice() {
     val demo = LoginState().bindServer(HostedServer.DEMO_ADDRESS)
     assertEquals(DemoAccount.ALICE, demo.selected)

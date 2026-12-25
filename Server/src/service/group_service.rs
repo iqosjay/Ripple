@@ -1,0 +1,428 @@
+//! Each write and its retry record share the transaction that checked membership.
+use super::group_events::{GroupEvents, GroupWatch};
+use crate::{
+    common::{clock::unix_millis, valid_id},
+    repository::group_repository::{Groups, Member, Room, Store},
+};
+use aws_lc_rs::digest::{digest, SHA256};
+use prost::Message;
+use ripple_wire::{
+    demo::MAX_TEXT_BYTES,
+    message_text,
+    pb::{self, request::Payload as Request, response::Payload as Response, ErrorCode},
+};
+
+type Result<T> = std::result::Result<T, ErrorCode>;
+const MAX_GROUPS: usize = 64;
+const MAX_MEMBERS: usize = 128;
+
+pub(super) fn handles(request: &Request) -> bool {
+    match request {
+        Request::SendMessage(input) => (1..=i64::from(i32::MAX)).contains(&input.conversation_id),
+        Request::CreateGroup(_)
+        | Request::JoinGroup(_)
+        | Request::GetGroup(_)
+        | Request::ListGroups(_)
+        | Request::ListMembers(_)
+        | Request::GetHistory(_)
+        | Request::LeaveGroup(_)
+        | Request::DissolveGroup(_)
+        | Request::SetMute(_) => true,
+        _ => false,
+    }
+}
+
+fn operation(request: &Request) -> Option<&[u8]> {
+    Some(match request {
+        Request::CreateGroup(r) => &r.operation_id,
+        Request::JoinGroup(r) => &r.operation_id,
+        Request::LeaveGroup(r) => &r.operation_id,
+        Request::DissolveGroup(r) => &r.operation_id,
+        Request::SetMute(r) => &r.operation_id,
+        Request::SendMessage(r) => &r.client_message_id,
+        _ => return None,
+    })
+}
+
+impl Groups {
+    pub(super) fn request(
+        &self,
+        user: &pb::User,
+        request: Request,
+        events: &GroupEvents,
+        watch: &mut Option<GroupWatch>,
+    ) -> Result<Response> {
+        let uid = user.user_id;
+        if let Request::ListGroups(input) = &request {
+            // Install the watch before reading the snapshot to avoid a lost wakeup.
+            if !input.watch_changes {
+                *watch = None;
+            } else if watch.is_none() {
+                *watch = Some(events.subscribe(uid));
+            }
+        }
+        let mut recipients = Vec::new();
+        let reply = self.transaction(operation(&request).is_some(), |store| {
+            let Some(key) = operation(&request) else {
+                return read(store, uid, request);
+            };
+            if !valid_id(key) {
+                return Err(ErrorCode::InvalidArgument);
+            }
+            let key = key.to_vec();
+            let hash = digest(
+                &SHA256,
+                &pb::Request {
+                    payload: Some(request.clone()),
+                }
+                .encode_to_vec(),
+            );
+            if let Some((saved, bytes)) = store.replay(uid, &key)? {
+                if saved != hash.as_ref() {
+                    return Err(ErrorCode::IdempotencyMismatch);
+                }
+                return pb::Response::decode(&*bytes)
+                    .ok()
+                    .and_then(|r| r.payload)
+                    .ok_or(ErrorCode::Internal);
+            }
+            // For departures capture the old roster before closing the intervals.
+            let affected = match &request {
+                Request::LeaveGroup(r) => Some(r.group_id),
+                Request::DissolveGroup(r) => Some(r.group_id),
+                _ => None,
+            };
+            if let Some(id) = affected {
+                check(store, id, uid, true)?;
+                recipients = store.members(id)?.into_iter().map(|m| m.user).collect();
+            }
+            let response = write(store, user, request)?;
+            match &response {
+                Response::SendMessage(r) => {
+                    let id = group_id(r.key.ok_or(ErrorCode::Internal)?.conversation_id)?;
+                    recipients = store.members(id)?.into_iter().map(|m| m.user).collect();
+                }
+                Response::JoinGroup(r) => {
+                    let id = r.application.as_ref().ok_or(ErrorCode::Internal)?.group_id;
+                    recipients = store.members(id)?.into_iter().map(|m| m.user).collect();
+                }
+                Response::CreateGroup(_) | Response::SetMute(_) => recipients.push(uid),
+                _ => {}
+            }
+            store.remember(
+                uid,
+                key,
+                hash.as_ref().to_vec(),
+                pb::Response {
+                    payload: Some(response.clone()),
+                },
+            )?;
+            Ok(response)
+        })?;
+        if !recipients.is_empty() {
+            events.publish(&recipients);
+        }
+        Ok(reply)
+    }
+}
+
+fn group_id(id: i64) -> Result<i32> {
+    i32::try_from(id)
+        .ok()
+        .filter(|v| *v > 0)
+        .ok_or(ErrorCode::InvalidArgument)
+}
+
+fn role(room: &Room, uid: i32) -> i32 {
+    if room.meta.owner_id == uid {
+        pb::GroupRole::Owner as i32
+    } else {
+        pb::GroupRole::Member as i32
+    }
+}
+
+fn check(store: &mut Store<'_>, id: i32, uid: i32, write: bool) -> Result<Room> {
+    let room = store.get(id, write)?;
+    store.membership(id, uid)?.ok_or(ErrorCode::NotMember)?;
+    Ok(room)
+}
+
+fn write(store: &mut Store<'_>, user: &pb::User, request: Request) -> Result<Response> {
+    let uid = user.user_id;
+    let now = unix_millis();
+    let member = Member {
+        user: uid,
+        nickname: user.nickname.clone(),
+        time: now,
+        muted: false,
+    };
+    match request {
+        Request::CreateGroup(input) => {
+            let name = input.name.trim();
+            if !super::profile_service::valid_display_name(name)
+                || input.join_policy != pb::JoinPolicy::Open as i32
+                || !input.avatar_file_id.is_empty()
+            {
+                return Err(ErrorCode::InvalidArgument);
+            }
+            if store.list(uid)?.len() >= MAX_GROUPS {
+                return Err(ErrorCode::Conflict);
+            }
+            let room = store.create(uid, name.into())?;
+            store.join(&room, member)?;
+            Ok(Response::CreateGroup(pb::CreateGroupResponse {
+                group: Some(room.meta),
+            }))
+        }
+        Request::JoinGroup(input) => {
+            let id = input.group_id;
+            let room = store.get(id, true)?;
+            let members = store.members(id)?;
+            if members.iter().any(|m| m.user == uid)
+                || members.len() >= MAX_MEMBERS
+                || store.list(uid)?.len() >= MAX_GROUPS
+            {
+                return Err(ErrorCode::Conflict);
+            }
+            let application_id = store.join(&room, member)?;
+            store.save(room)?;
+            Ok(Response::JoinGroup(pb::JoinGroupResponse {
+                application: Some(pb::JoinApplication {
+                    application_id,
+                    group_id: id,
+                    applicant: Some(user.clone()),
+                    state: pb::JoinState::Accepted as i32,
+                    updated_at: now,
+                }),
+            }))
+        }
+        Request::LeaveGroup(input) => {
+            let room = check(store, input.group_id, uid, true)?;
+            if room.meta.owner_id == uid {
+                return Err(ErrorCode::PermissionDenied);
+            }
+            store.leave(&room, Some(uid))?;
+            store.save(room)?;
+            Ok(Response::LeaveGroup(pb::LeaveGroupResponse {}))
+        }
+        Request::DissolveGroup(input) => {
+            let mut room = check(store, input.group_id, uid, true)?;
+            if room.meta.owner_id != uid {
+                return Err(ErrorCode::PermissionDenied);
+            }
+            store.leave(&room, None)?;
+            room.meta.dissolved = true;
+            store.save(room)?;
+            Ok(Response::DissolveGroup(pb::DissolveGroupResponse {}))
+        }
+        Request::SetMute(input) => {
+            let id = group_id(input.conversation_id)?;
+            let value = input.muted.ok_or(ErrorCode::InvalidArgument)?;
+            check(store, id, uid, true)?;
+            store.mute(id, uid, value)?;
+            Ok(Response::SetMute(pb::SetMuteResponse {
+                conversation: Some(conversation(id, value)),
+            }))
+        }
+        Request::SendMessage(input) => {
+            let id = group_id(input.conversation_id)?;
+            let Some(pb::message_body::Content::Text(text)) =
+                input.body.as_ref().and_then(|b| b.content.as_ref())
+            else {
+                return Err(ErrorCode::InvalidArgument);
+            };
+            if !message_text::valid(&text.text, MAX_TEXT_BYTES) || !text.mentions.is_empty() {
+                return Err(ErrorCode::InvalidArgument);
+            }
+            let mut room = check(store, id, uid, true)?;
+            room.last = room.last.checked_add(1).ok_or(ErrorCode::Unavailable)?;
+            let key = Some(pb::MessageKey {
+                conversation_id: input.conversation_id,
+                message_id: room.last,
+            });
+            store.append(
+                id,
+                room.last,
+                pb::ChatMessage {
+                    key,
+                    sender_id: uid,
+                    created_at: now,
+                    client_message_id: input.client_message_id,
+                    body: input.body,
+                    ..Default::default()
+                },
+            )?;
+            store.save(room)?;
+            Ok(Response::SendMessage(pb::SendMessageResponse {
+                key,
+                created_at: now,
+            }))
+        }
+        _ => Err(ErrorCode::UnsupportedMethod),
+    }
+}
+
+fn conversation(id: i32, muted: bool) -> pb::Conversation {
+    pb::Conversation {
+        conversation_id: id.into(),
+        r#type: pb::ConversationType::Group as i32,
+        peer: Some(pb::conversation::Peer::GroupId(id)),
+        muted,
+        ..Default::default()
+    }
+}
+
+// Untrusted cursors are exclusive positions, never credentials. Check membership on every read.
+fn cursor(uid: i32, id: i32, position: i64) -> Vec<u8> {
+    [
+        uid.to_be_bytes().as_slice(),
+        id.to_be_bytes().as_slice(),
+        position.to_be_bytes().as_slice(),
+    ]
+    .concat()
+}
+
+fn bounds(
+    page: Option<pb::PageRequest>,
+    uid: i32,
+    id: i32,
+    maximum: usize,
+    initial: i64,
+) -> Result<(usize, i64)> {
+    let page = page.unwrap_or_default();
+    let limit = if page.limit == 0 {
+        maximum
+    } else {
+        (page.limit as usize).min(maximum)
+    };
+    let bytes = page.cursor;
+    if bytes.is_empty() {
+        return Ok((limit, initial));
+    }
+    let value = i64::from_be_bytes(
+        bytes
+            .get(8..)
+            .and_then(|s| s.try_into().ok())
+            .ok_or(ErrorCode::InvalidArgument)?,
+    );
+    if value <= 0 || bytes != cursor(uid, id, value) {
+        return Err(ErrorCode::InvalidArgument);
+    }
+    Ok((limit, value))
+}
+
+fn batch<T>(
+    mut records: Vec<T>,
+    page: Option<pb::PageRequest>,
+    uid: i32,
+    id: i32,
+    max: usize,
+) -> Result<(Vec<T>, Option<pb::PageInfo>)> {
+    let (limit, offset) = bounds(page, uid, id, max, 0)?;
+    let start = usize::try_from(offset).map_err(|_| ErrorCode::InvalidArgument)?;
+    if start > records.len() {
+        return Err(ErrorCode::CursorExpired);
+    }
+    let has_more = records.len() - start > limit;
+    records.drain(..start);
+    records.truncate(limit);
+    let next_cursor = if has_more {
+        cursor(uid, id, (start + limit) as i64)
+    } else {
+        vec![]
+    };
+    Ok((
+        records,
+        Some(pb::PageInfo {
+            has_more,
+            next_cursor,
+        }),
+    ))
+}
+
+fn live(pagination: Option<pb::SnapshotPage>) -> Result<Option<pb::PageRequest>> {
+    let value = pagination.unwrap_or_default();
+    if !value.snapshot_id.is_empty() {
+        return Err(ErrorCode::CursorExpired);
+    }
+    Ok(value.page)
+}
+
+fn read(store: &mut Store<'_>, uid: i32, request: Request) -> Result<Response> {
+    match request {
+        Request::ListGroups(input) => {
+            let (entries, page) = batch(
+                store.list(uid)?,
+                live(input.pagination)?,
+                uid,
+                0,
+                MAX_GROUPS,
+            )?;
+            let muted_group_ids = entries
+                .iter()
+                .filter_map(|(group, muted)| muted.then_some(group.group_id))
+                .collect();
+            let groups = entries.into_iter().map(|(group, _)| group).collect();
+            Ok(Response::ListGroups(pb::ListGroupsResponse {
+                groups,
+                page,
+                muted_group_ids,
+                watching: input.watch_changes,
+            }))
+        }
+        Request::GetGroup(input) => {
+            let room = check(store, input.group_id, uid, false)?;
+            Ok(Response::GetGroup(pb::GetGroupResponse {
+                my_role: role(&room, uid),
+                group: Some(room.meta),
+            }))
+        }
+        Request::ListMembers(input) => {
+            let id = input.group_id;
+            let room = check(store, id, uid, false)?;
+            let (rows, page) = batch(store.members(id)?, input.page, uid, -id - 1, MAX_MEMBERS)?;
+            let members = rows
+                .into_iter()
+                .map(|m| pb::GroupMember {
+                    user: Some(pb::User {
+                        user_id: m.user,
+                        nickname: m.nickname,
+                        ..Default::default()
+                    }),
+                    role: role(&room, m.user),
+                    joined_at: m.time,
+                })
+                .collect();
+            Ok(Response::ListMembers(pb::ListMembersResponse {
+                members,
+                page,
+            }))
+        }
+        Request::GetHistory(input) => {
+            let id = group_id(input.conversation_id)?;
+            check(store, id, uid, false)?;
+            let (limit, before) = bounds(live(input.pagination)?, uid, id, 64, i64::MAX)?;
+            let mut messages = store.history(id, uid, before, limit + 1)?;
+            let has_more = messages.len() > limit;
+            messages.truncate(limit);
+            messages.reverse();
+            let next_cursor = if has_more {
+                cursor(
+                    uid,
+                    id,
+                    messages[0].key.ok_or(ErrorCode::Internal)?.message_id,
+                )
+            } else {
+                vec![]
+            };
+            Ok(Response::GetHistory(pb::GetHistoryResponse {
+                messages,
+                page: Some(pb::PageInfo {
+                    next_cursor,
+                    has_more,
+                }),
+            }))
+        }
+        _ => Err(ErrorCode::UnsupportedMethod),
+    }
+}

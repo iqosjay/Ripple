@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="list_empty">暫無內容</string>
+  <string name="list_dialogs_hint">點選右下角按鈕，選擇聯絡人開始聊天。</string>
+  <string name="list_contacts_hint">可聊天的聯絡人會顯示在這裡。</string>
+  <string name="list_search_hint">試試其他暱稱或使用者 ID。</string>
+  <string name="list_chat_hint">傳送一則訊息，或分享一張相片。</string>
+</resources>

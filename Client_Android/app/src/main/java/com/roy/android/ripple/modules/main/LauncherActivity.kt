@@ -35,6 +35,7 @@ import com.roy.android.ripple.modules.chat.ChatActivity
 import com.roy.android.ripple.modules.chat.ChatAttachment
 import com.roy.android.ripple.modules.chat.ChatHistory
 import com.roy.android.ripple.modules.chat.ChatPresenter
+import com.roy.android.ripple.modules.chat.ContactsActivity
 import com.roy.android.ripple.modules.chat.DialogListActivity
 import com.roy.android.ripple.modules.chat.LoginActivity
 import com.roy.android.ripple.modules.chat.MediaChoice
@@ -53,6 +54,7 @@ import com.roy.android.ripple.modules.theme.PaletteHost
 import com.roy.android.ripple.modules.theme.ThemeActivity
 import com.roy.android.ripple.modules.theme.ThemeEditorActivity
 import com.roy.android.ripple.modules.theme.palette
+import com.roy.android.ripple.utils.dpf
 import com.roy.android.ripple.utils.dpi
 import lib.roy.android.ktv.base.VirtualActivity
 import lib.roy.android.ktv.widget.ActivityLayout
@@ -63,6 +65,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker {
   }
 
   private lateinit var stage: FrameLayout
+  private lateinit var content: LinearLayout
   private lateinit var reveal: ThemeReveal
   private lateinit var activityLayout: ActivityLayout
   private lateinit var bars: ActionbarHost
@@ -154,6 +157,14 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker {
         if (drawer.closeIfOpen() || (presenters.debug?.saving ?: false)) {
           return
         }
+        val dialogs = activityLayout.currentActivity as? DialogListActivity
+        if (null != dialogs && dialogs.collapseMenu()) {
+          return
+        }
+        val login = activityLayout.currentActivity as? LoginActivity
+        if (null != login && login.consumeBack()) {
+          return
+        }
         val activeChat = activityLayout.currentActivity as? ChatActivity
         if (null != activeChat && activeChat.consumeBack()) {
           return
@@ -185,25 +196,44 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker {
       it.isAppearanceLightNavigationBars = darkIcons
     }
     activityLayout = ActivityLayout(themed)
-    val content = LinearLayout(themed).apply {
+    // One elevated surface keeps the status inset and toolbar flush. The avatar may travel below it.
+    val header = FrameLayout(themed).apply {
+      this.clipChildren = false
+      this.clipToPadding = false
+      this.elevation = 4.dpf
+      this.setBackgroundColor(colors.brand)
+      this.addView(bars.bar, MATCH_PARENT, 56.dpi)
+    }
+    val controller = WindowCompat.getInsetsController(window, window.decorView)
+    var headerColor = colors.brand
+    bars.bar.onHeaderColor = { color ->
+      if (color != headerColor) {
+        headerColor = color
+        header.setBackgroundColor(color)
+        controller.isAppearanceLightStatusBars = MaterialColors.isColorLight(color)
+      }
+    }
+    content = LinearLayout(themed).apply {
       this.clipChildren = false
       this.orientation = LinearLayout.VERTICAL
       this.setBackgroundColor(colors.brand)
-      this.addView(bars.bar, MATCH_PARENT, 56.dpi)
-      this.addView(activityLayout, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+      this.addView(header, MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
     }
     activityLayout.setBackgroundColor(colors.background)
     ViewCompat.setOnApplyWindowInsetsListener(content) { view, insets ->
       val bars = WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
       // The chat composer shares one bottom space between the keyboard and the emoji picker.
       val edges = insets.getInsets(if (activityLayout.currentActivity is ChatActivity) { bars } else { bars or WindowInsetsCompat.Type.ime() })
-      view.setPadding(edges.left, edges.top, edges.right, edges.bottom)
+      header.setPadding(0, edges.top, 0, 0)
+      view.setPadding(edges.left, 0, edges.right, edges.bottom)
       insets
     }
     drawer = MainDrawer(
       this,
-      content,
+      activityLayout,
+      onSlide = bars.bar::setDrawerOffset,
       profile = { (activityLayout.currentActivity as? DialogListActivity)?.openProfile() },
+      contacts = { (activityLayout.currentActivity as? DialogListActivity)?.openContacts() },
       settings = { (activityLayout.currentActivity as? DialogListActivity)?.openSettings() },
       about = { (activityLayout.currentActivity as? DialogListActivity)?.openAbout() },
       licenses = { (activityLayout.currentActivity as? DialogListActivity)?.openLicenses() },
@@ -211,6 +241,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker {
       theme = { (activityLayout.currentActivity as? DialogListActivity)?.openTheme() },
       requestDebug = ::requestDebug
     )
+    content.addView(drawer.root, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
     activityLayout.onActivityChanged = { activity, forward ->
       ViewCompat.requestApplyInsets(content)
       debugAccess.cancel()
@@ -220,14 +251,15 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker {
       val state = (activity as BaseActivity<*>).actionbar
       state.onSearchMode = {
         if (activity === activityLayout.currentActivity) {
+          (activity as? DialogListActivity)?.searchChanged()
           updateDrawer()
         }
       }
       val sharedBar = bars.show(state, forward)
-      val sharedDrawer = updateDrawer()
-      sharedBar || sharedDrawer
+      updateDrawer()
+      sharedBar
     }
-    stage.addView(drawer.root, MATCH_PARENT, MATCH_PARENT)
+    stage.addView(content, MATCH_PARENT, MATCH_PARENT)
     bindActivities(routes)
     if (openDrawer) {
       drawer.openImmediately()
@@ -251,7 +283,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker {
         it.close()
       }
       (bars.bar.parent as? ViewGroup)?.removeView(bars.bar)
-      stage.removeView(drawer.root)
+      stage.removeView(content)
       mount(routes, open)
       if (null != scroll) {
         activityLayout.findViewById<RecyclerView>(R.id.theme_palette)?.layoutManager?.onRestoreInstanceState(scroll)
@@ -261,15 +293,11 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker {
     }
   }
 
-  private fun updateDrawer(): Boolean {
+  private fun updateDrawer() {
     val current = activityLayout.currentActivity
-    val enabled = current is DialogListActivity && !current.actionbar.searchOpen
-    val account = chat.userId
-    val ownProfile = (current as? ProfileActivity)?.actionbar?.profileAvatar?.takeIf {
-      // Only this stack comes from the drawer. A group member can also open their own profile.
-      it.id == account && activityLayout.routes.let { routes -> 2 == routes.size && RippleRoutes.DIALOGS == routes.first() }
-    }
-    return drawer.bind(if (enabled) { account } else { 0 }, chat.profile(account), ownProfile)
+    val enabled = current is DialogListActivity && !current.actionbar.searchOpen && !current.menuExpanded
+    val account = if (chat.signedIn) { chat.userId } else { 0 }
+    drawer.bind(account, chat.profile(account), enabled)
   }
 
   private fun requestDebug() {
@@ -300,7 +328,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker {
 
   private fun bindActivities(routes: List<String>) {
     val root = if (chat.signedIn) {
-      DialogListActivity(chat, drawer::open, ::chooseMedia, drawer::updateProfile)
+      DialogListActivity(chat, drawer::toggle, ::updateDrawer, ::chooseMedia, drawer::updateProfile)
     } else {
       LoginActivity(chat, ::requestDebug)
     }
@@ -320,6 +348,8 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker {
       RippleRoutes.CHAT         -> chat.privateChat(activityLayout.context)?.let { ChatActivity(chat, it, ::chooseMedia) }
       // Only a retained, verified presenter can reopen the debug activity.
       RippleRoutes.DEBUG        -> presenters.debug?.takeIf { it.signedIn == chat.signedIn }?.let(::debugActivity)
+      RippleRoutes.CONTACTS     -> if (previous is DialogListActivity) { ContactsActivity(chat, ::chooseMedia) } else { null }
+      RippleRoutes.ADD_CONTACT  -> if (previous is DialogListActivity) { ContactsActivity(chat, ::chooseMedia, true) } else { null }
       RippleRoutes.SETTINGS     -> SettingsActivity()
       RippleRoutes.LANGUAGE     -> LanguageActivity()
       RippleRoutes.HELP         -> HelpActivity()
@@ -338,7 +368,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker {
     if (previous is LicensesActivity) {
       return LicenseNotice.fromRoute(route)?.let(::LicenseDetailActivity)
     }
-    RippleRoutes.profileId(route)?.let { return ProfileActivity(it, chat) }
+    RippleRoutes.profileId(route)?.let { return ProfileActivity(it, chat, fromChat = previous is ChatActivity) }
     RippleRoutes.groupDetailsId(route)?.let { return (previous as? ChatActivity)?.groupDetails(it) }
     val id = RippleRoutes.groupChatId(route) ?: return null
     val group = chat.selectedGroup?.takeIf { it.id == id } ?: return null
@@ -440,7 +470,6 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker {
   override fun onStop() {
     recordingActivity = null
     reveal.cancel()
-    drawer.finishTransition()
     bars.stop()
     chat.stop()
     activityLayout.stop()

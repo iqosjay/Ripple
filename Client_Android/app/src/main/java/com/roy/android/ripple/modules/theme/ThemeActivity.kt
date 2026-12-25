@@ -3,19 +3,19 @@ package com.roy.android.ripple.modules.theme
 import android.view.View
 import androidx.appcompat.app.AlertDialog
 import androidx.recyclerview.widget.GridLayoutManager
-import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.roy.android.ripple.R
 import com.roy.android.ripple.RippleRoutes
 import com.roy.android.ripple.base.BaseActivity
 import com.roy.android.ripple.utils.dpi
+import com.roy.android.ripple.widgets.RecyclerListView
 
 internal class ThemeActivity : BaseActivity<ThemePresenter>() {
   override val route = RippleRoutes.THEME
   override val presenter = ThemePresenter()
   override val titleRes = R.string.drawer_theme
 
-  private lateinit var gallery: RecyclerView
+  private lateinit var gallery: RecyclerListView
   private var dialog: AlertDialog? = null
   private val paletteHost get() = context.themeHost() as PaletteHost
 
@@ -46,7 +46,7 @@ internal class ThemeActivity : BaseActivity<ThemePresenter>() {
         override fun getSpanSize(position: Int) = if (themes.isPreset(position)) { 1 } else { columns }
       }
     }
-    gallery = RecyclerView(context).apply {
+    gallery = RecyclerListView(context).apply {
       this.id = R.id.theme_palette
       this.layoutManager = grid
       this.itemAnimator = null
@@ -54,7 +54,7 @@ internal class ThemeActivity : BaseActivity<ThemePresenter>() {
       this.isVerticalScrollBarEnabled = true
       val inset = 16.dpi
       this.setPadding(inset, inset, inset, inset)
-      this.setBackgroundColor(context.palette().background)
+      this.setBackgroundColor(context.palette().surface)
       this.adapter = themes
     }
     return gallery

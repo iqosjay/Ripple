@@ -1,5 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <string name="group_copied">Group ID copied</string>
+  <string name="group_copy_id">Group ID %1$s · Open group · Tap to copy</string>
+  <string name="menu_add_contact">Add contact</string>
+  <string name="menu_group_chat">Group chat</string>
+  <string name="menu_close">Close menu</string>
+  <string name="group_create">Create group</string>
+  <string name="group_join">Join by group ID</string>
+  <string name="group_name_hint">Group name (1–32 characters)</string>
+  <string name="group_number_hint">Enter a valid group ID</string>
+  <string name="group_create_hint">Anyone with the group ID can join. Tap the group avatar to find the ID.</string>
+  <string name="group_join_hint">You can only see messages sent while you are a member.</string>
+  <string name="group_not_found">Group not found. Check the ID.</string>
+  <string name="group_unsupported">This server does not support group chats yet.</string>
+  <string name="group_earlier">Load earlier messages</string>
+  <string name="group_sender_stamp">%1$s · %2$s</string>
   <string name="group_details">Group details</string>
   <string name="group_id">Group ID %1$s</string>
   <string name="group_policy_open">Group ID %1$s · Anyone can join</string>

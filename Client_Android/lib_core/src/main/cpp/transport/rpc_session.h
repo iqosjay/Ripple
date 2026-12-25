@@ -7,10 +7,9 @@
 
 #include "codec.h"
 #include "connection.h"
+#include "uuid.h"
 
 namespace ripple {
-
-bool valid_uuid(std::string_view value);
 
 // One outstanding request per connection. Live events can precede an RPC response.
 class rpc_session {
@@ -20,6 +19,7 @@ class rpc_session {
   rpc_result call(v1::Request& request, v1::Response& response);
   bool supports_message_events() const;
   bool supports_profiles() const;
+  bool take_group_change();
   rpc_result await_event(std::int64_t after, int timeout_ms, v1::SyncEvent& event, bool& synchronize);
   void wake() const;
 
@@ -36,6 +36,7 @@ class rpc_session {
   bool authenticated_ = false;             // A probe must never receive a push.
   bool message_events_ = false;            // Never downgrade an unsend to a local deletion.
   bool profiles_ = false;                  // Legacy servers cannot authorize avatar downloads.
+  bool groups_changed_ = false;            // Coalesce hints separately from the private sync cursor.
   std::deque<v1::SyncEvent> events_;       // Queue pushes while waiting for a matching RPC reply.
   bool overflow_ = false;                  // Repair dropped pushes using the committed cursor.
 };

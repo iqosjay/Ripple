@@ -13,6 +13,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.appcompat.content.res.AppCompatResources
 import androidx.appcompat.widget.AppCompatImageButton
 import androidx.core.graphics.ColorUtils
 import androidx.recyclerview.widget.RecyclerView
@@ -28,6 +29,7 @@ import com.roy.android.ripple.widgets.AvatarView
 internal enum class DrawerEntry(val label: Int = 0, val icon: Int = 0, val divider: Boolean = false) {
   HEADER,
   THEME(R.string.drawer_theme, R.drawable.ic_drawer_theme),
+  CONTACTS(R.string.chat_contacts, R.drawable.ic_group_people),
   SETTINGS(R.string.settings_title, R.drawable.ic_settings),
   ABOUT(R.string.drawer_about, R.drawable.ic_drawer_about, true),
   LICENSES(R.string.drawer_licenses, R.drawable.ic_drawer_licenses),
@@ -44,7 +46,6 @@ internal class MainDrawerAdapter(
   class Holder(
     root: View,
     val button: View,
-    val avatar: AvatarView? = null,
     val bindProfile: ((UserProfile?) -> Unit)? = null
   ) : RecyclerView.ViewHolder(root)
 
@@ -98,8 +99,8 @@ internal class MainDrawerAdapter(
     }
     val profile = LinearLayout(context).apply {
       this.orientation = LinearLayout.VERTICAL
-      this.setPaddingRelative(16.dpi, 20.dpi, 64.dpi, 16.dpi)
-      this.addView(avatar, 64.dpi, 64.dpi)
+      this.setPaddingRelative(20.dpi, 20.dpi, 64.dpi, 18.dpi)
+      this.addView(avatar, 68.dpi, 68.dpi)
       this.addView(nickname, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
         this.topMargin = 12.dpi
       })
@@ -115,15 +116,15 @@ internal class MainDrawerAdapter(
     }
     val root = FrameLayout(context).apply {
       this.minimumHeight = 176.dpi
-      this.setBackgroundColor(ColorUtils.blendARGB(colors.surface, 0xFFECD5A6.toInt(), if (colors.dark) { 0.06f } else { 0.2f }))
+      this.setBackgroundColor(ColorUtils.blendARGB(colors.surface, 0xFFA6DCDC.toInt(), if (colors.dark) { 0.06f } else { 0.2f }))
       this.addView(scene, MATCH_PARENT, MATCH_PARENT)
       this.addView(profile, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
-      this.addView(toggle, FrameLayout.LayoutParams(48.dpi, 48.dpi, Gravity.BOTTOM or Gravity.END).apply {
+      this.addView(toggle, FrameLayout.LayoutParams(48.dpi, 48.dpi, Gravity.TOP or Gravity.END).apply {
         this.marginEnd = 8.dpi
-        this.bottomMargin = 8.dpi
+        this.topMargin = 12.dpi
       })
     }
-    return Holder(root, toggle, avatar) { user ->
+    return Holder(root, toggle) { user ->
       val display = user?.name ?: name ?: context.getString(R.string.profile_name_unavailable)
       nickname.text = display
       avatar.bind(account, display, user?.photo) { openProfile(account) }
@@ -131,17 +132,19 @@ internal class MainDrawerAdapter(
   }
 
   private fun action(context: Context, item: DrawerEntry): Holder {
-    val icon = context.getDrawable(item.icon)?.mutate()?.apply {
-      this.setTint(colors.actionIcon)
+    val logout = DrawerEntry.LOGOUT == item
+    val danger = if (colors.dark) { 0xFFFF9381.toInt() } else { 0xFFC82D15.toInt() }
+    val icon = AppCompatResources.getDrawable(context, item.icon)?.mutate()?.apply {
+      this.setTint(if (logout) { danger } else { colors.muted })
     }
     val button = TextView(context).apply {
       this.setText(item.label)
       this.textSize = 16f
-      this.setTextColor(colors.text)
+      this.setTextColor(if (logout) { danger } else { colors.text })
       this.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, null, null, null)
-      this.compoundDrawablePadding = 32.dpi
-      this.setPaddingRelative(16.dpi, 8.dpi, 16.dpi, 8.dpi)
-      this.minimumHeight = 56.dpi
+      this.compoundDrawablePadding = 24.dpi
+      this.setPaddingRelative(20.dpi, 8.dpi, 20.dpi, 8.dpi)
+      this.minimumHeight = 52.dpi
       this.gravity = Gravity.CENTER_VERTICAL
       this.isFocusable = true
       this.setBackgroundResource(ripple(context, android.R.attr.selectableItemBackground))

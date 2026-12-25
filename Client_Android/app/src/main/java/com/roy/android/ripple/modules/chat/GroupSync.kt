@@ -1,0 +1,318 @@
+package com.roy.android.ripple.modules.chat
+
+import android.os.SystemClock
+import com.roy.android.ripple.R
+import com.roy.android.ripple.core.DemoClient
+import com.roy.android.ripple.core.GroupReply
+import com.roy.android.ripple.modules.group.GroupAction
+import com.roy.android.ripple.modules.group.GroupDetails
+import com.roy.android.ripple.modules.group.GroupJoinPolicy
+import com.roy.android.ripple.modules.group.GroupMember
+import com.roy.android.ripple.modules.group.GroupRepository
+import com.roy.android.ripple.modules.group.GroupRole
+import java.nio.ByteBuffer
+import java.util.UUID
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.mapNotNull
+
+internal data class GroupThread(
+  val id: Int,
+  val owner: Int,
+  val name: String,
+  val revision: Long = 0,
+  val messages: List<ChatMessage> = emptyList(),
+  val earlier: ByteArray = byteArrayOf(),
+  val members: Map<Int, String> = emptyMap(),
+  val muted: Boolean = false
+) {
+  fun details(viewer: Int): GroupDetails {
+    fun role(id: Int) = if (owner == id) { GroupRole.OWNER } else { GroupRole.MEMBER }
+    val roster = members.map { GroupMember(it.key, it.value, role(it.key)) }.sortedBy { it.userId != owner }
+    return GroupDetails(id, name, viewer, owner, role(viewer), GroupJoinPolicy.OPEN, muted, roster)
+  }
+
+  // If a burst spans more than one batch, restart at the newest window. The cursor
+  // then walks the gap instead of splicing two disjoint runs into one timeline.
+  fun latest(batch: List<ChatMessage>, cursor: ByteArray, version: Long): GroupThread {
+    val last = messages.lastOrNull()?.id
+    if (null == last || batch.none { it.id == last }) {
+      return copy(messages = batch, earlier = cursor, revision = version)
+    }
+    return copy(messages = messages + batch.filter { it.id > last }, revision = version)
+  }
+
+  fun prepend(batch: List<ChatMessage>, cursor: ByteArray): GroupThread {
+    val first = messages.firstOrNull()?.id ?: Long.MAX_VALUE
+    return copy(messages = batch.filter { it.id < first } + messages, earlier = cursor)
+  }
+}
+
+internal class GroupCall(
+  val method: Int,
+  val id: Int = 0,
+  val text: String = "",
+  val operation: ByteArray = byteArrayOf(),
+  val cursor: ByteArray = byteArrayOf()
+) {
+  val result = CompletableDeferred<GroupReply>()
+}
+
+// Only the presenter's exchange loop may call the native client. Keep commands and
+// drafts on the main thread, scoped to the lifetime of one authenticated account.
+internal class GroupSync(
+  private val wake: () -> Unit,
+  private val now: () -> Long = { SystemClock.elapsedRealtime() },
+  private val changed: () -> Unit
+) : GroupRepository {
+  private val pending = ArrayDeque<GroupCall>()
+  private val snapshots = MutableStateFlow<Map<Int, GroupDetails>>(emptyMap())
+  private val drafts = mutableMapOf<Int, String>()
+  private val errors = mutableMapOf<Int, Int>()
+  private var viewer = 0
+  private var active = 0
+  private var nextRefresh = 0L
+  private var refreshMembers = false
+  private var unsupported = false
+  private var selection = 0L
+  private var watching = false
+  private var backlog = false
+  var threads: Map<Int, GroupThread> = emptyMap()
+    private set
+
+  val hasWork get() = pending.isNotEmpty() || backlog
+  val timeoutMs get() = when {
+    watching || unsupported || threads.isEmpty() -> 20_000
+    0 < active                                   -> 1_000
+    else                                         -> 5_000
+  }
+
+  fun draft(id: Int) = drafts[id].orEmpty()
+  fun edit(id: Int, value: String) {
+    if (value.isEmpty()) {
+      drafts.remove(id)
+    } else {
+      drafts[id] = value
+    }
+  }
+
+  fun select(id: Int) {
+    ++selection
+    active = id
+    if (0 < id) {
+      refreshMembers = true
+      nextRefresh = 0
+      wake()
+    }
+  }
+
+  fun sending(id: Int) = pending.any { it.id == id && GroupReply.SEND == it.method }
+  fun loading(id: Int) = pending.any { it.id == id && GroupReply.HISTORY == it.method }
+  fun status(id: Int) = errors[id] ?: 0
+
+  private fun enqueue(call: GroupCall) {
+    pending.addLast(call)
+    errors.remove(call.id)
+    changed()
+    wake()
+  }
+
+  suspend fun enter(name: String, id: Int): GroupReply {
+    val method = if (0 == id) { GroupReply.CREATE } else { GroupReply.JOIN }
+    val call = GroupCall(method, id, name, newOperationId())
+    enqueue(call)
+    return call.result.await()
+  }
+
+  fun send(id: Int) {
+    if (sending(id) || id !in threads) {
+      return
+    }
+    val text = MessageText.normalize(draft(id))
+    if (!MessageText.valid(text)) {
+      errors[id] = R.string.demo_invalid_message
+      changed()
+      return
+    }
+    enqueue(GroupCall(GroupReply.SEND, id, text, newOperationId()))
+  }
+
+  fun earlier(id: Int) {
+    val cursor = threads[id]?.earlier ?: return
+    if (cursor.isNotEmpty() && !loading(id)) {
+      enqueue(GroupCall(GroupReply.HISTORY, id, cursor = cursor))
+    }
+  }
+
+  override fun observe(groupId: Int) = snapshots.mapNotNull { it[groupId] }.distinctUntilChanged()
+
+  override suspend fun execute(groupId: Int, action: GroupAction, operationId: UUID) {
+    check(snapshots.value[groupId]?.allows(action) ?: false)
+    val key = ByteBuffer.allocate(16).putLong(operationId.mostSignificantBits).putLong(operationId.leastSignificantBits).array()
+    val call = when (action) {
+      is GroupAction.Mute       -> GroupCall(GroupReply.MUTE, groupId, if (action.muted) { "1" } else { "0" }, key)
+      GroupAction.Dissolve      -> GroupCall(GroupReply.DISSOLVE, groupId, operation = key)
+      GroupAction.Leave         -> GroupCall(GroupReply.LEAVE, groupId, operation = key)
+      is GroupAction.DecideJoin -> error("Only open groups are supported")
+    }
+    enqueue(call)
+    check(DemoClient.OK == call.result.await().status)
+  }
+
+  fun close() {
+    pending.forEach { it.result.cancel() }
+    pending.clear()
+    drafts.clear()
+    errors.clear()
+    snapshots.value = emptyMap()
+    threads = emptyMap()
+  }
+
+  private fun update(next: Map<Int, GroupThread>) {
+    if (threads == next) {
+      return
+    }
+    val removed = threads.keys - next.keys
+    for (id in removed) {
+      drafts.remove(id)
+      errors.remove(id)
+    }
+    threads = next
+    val details = snapshots.value.toMutableMap()
+    for (id in removed) {
+      details[id]?.let { details[id] = it.copy(dissolved = true, members = emptyList()) }
+    }
+    for (thread in next.values) {
+      if (thread.members.isNotEmpty()) {
+        details[thread.id] = thread.details(viewer)
+      }
+    }
+    snapshots.value = details
+    changed()
+  }
+
+  private fun complete(call: GroupCall, reply: GroupReply) {
+    pending.removeFirst()
+    val id = call.id
+    val room = threads[id]
+    if (DemoClient.OK == reply.status) {
+      when (call.method) {
+        GroupReply.CREATE                         -> {
+          val group = reply.groups.single()
+          update(threads + (group.id to GroupThread(group.id, group.owner, group.name)))
+        }
+        GroupReply.HISTORY                        -> if (null != room && call.cursor.contentEquals(room.earlier)) {
+          update(threads + (id to room.prepend(reply.messages, reply.cursor)))
+        }
+        GroupReply.SEND                           -> if (call.text == MessageText.normalize(draft(id))) {
+          edit(id, "")
+        }
+        GroupReply.MUTE                           -> if (null != room) {
+          update(threads + (id to room.copy(muted = "1" == call.text)))
+        }
+        GroupReply.LEAVE, GroupReply.DISSOLVE     -> update(threads - id)
+      }
+    } else if (GroupReply.SEND == call.method || GroupReply.HISTORY == call.method) {
+      errors[id] = R.string.group_action_failed
+    }
+    changed()
+    call.result.complete(reply)
+  }
+
+  private fun retryable(status: Int) = when (status) {
+    DemoClient.IO_ERROR, DemoClient.TIMEOUT, DemoClient.TLS_ERROR,
+    DemoClient.PROTOCOL_ERROR, DemoClient.REJECTED -> true
+    else                                          -> false
+  }
+
+  suspend fun synchronize(
+    userId: Int,
+    force: Boolean,
+    request: suspend (GroupCall) -> GroupReply
+  ): Int {
+    viewer = userId
+    val command = pending.firstOrNull()
+    if (null != command) {
+      val answer = request(command)
+      if (retryable(answer.status)) {
+        return answer.status
+      }
+      complete(command, answer)
+      nextRefresh = 0
+    }
+    if (!force && null == command && !backlog && (unsupported || now() < nextRefresh)) {
+      return DemoClient.OK
+    }
+    backlog = false
+    val listing = request(GroupCall(GroupReply.LIST))
+    if (retryable(listing.status)) {
+      return listing.status
+    }
+    unsupported = DemoClient.UNSUPPORTED == listing.status
+    if (DemoClient.OK != listing.status) {
+      nextRefresh = now() + 20_000
+      return DemoClient.OK
+    }
+    watching = listing.watching
+    val next = listing.groups.associate { group ->
+      val room = threads[group.id] ?: GroupThread(group.id, group.owner, group.name)
+      group.id to room.copy(name = group.name, owner = group.owner, muted = group.id in listing.muted)
+    }.toMutableMap()
+    update(next.toMap())
+    val current = selection
+    // Yield to private sends and incoming events between batches on accounts with many groups.
+    var loaded = 0
+    var failed = false
+    for (group in listing.groups.sortedBy { it.id != active }) {
+      val id = group.id
+      var room = next.getValue(id)
+      val stale = group.revision != room.revision
+      if (stale) {
+        if (2 <= loaded) {
+          backlog = !failed
+          break
+        }
+        ++loaded
+        val history = request(GroupCall(GroupReply.HISTORY, id))
+        if (retryable(history.status)) {
+          return history.status
+        }
+        if (DemoClient.OK != history.status) {
+          if (DemoClient.PERMISSION_DENIED == history.status || DemoClient.NOT_FOUND == history.status) {
+            next.remove(id)
+          } else {
+            failed = true
+          }
+          continue
+        }
+        room = room.latest(history.messages, history.cursor, group.revision)
+        next[id] = room
+      }
+      if (active == id && (stale || refreshMembers || room.members.isEmpty())) {
+        val members = request(GroupCall(GroupReply.MEMBERS, id))
+        if (retryable(members.status)) {
+          return members.status
+        }
+        if (DemoClient.OK != members.status) {
+          if (DemoClient.PERMISSION_DENIED == members.status || DemoClient.NOT_FOUND == members.status) {
+            next.remove(id)
+          }
+          continue
+        }
+        room = room.copy(members = members.members)
+        if (active == id) {
+          refreshMembers = false
+        }
+        next[id] = room
+      }
+    }
+    update(next.toMap())
+    // An activity can change while an older room is waiting for its history RPC.
+    if (current != selection && 0 < active) {
+      backlog = true
+    }
+    nextRefresh = now() + timeoutMs
+    return DemoClient.OK
+  }
+}

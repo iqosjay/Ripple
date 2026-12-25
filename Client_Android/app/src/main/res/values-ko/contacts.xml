@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="contact_id_hint">상대방의 사용자 ID 입력</string>
+  <string name="contact_request">요청 보내기</string>
+  <string name="contact_sent">요청을 보냈습니다. 응답을 기다리고 있습니다.</string>
+  <string name="contact_not_found">사용자를 찾을 수 없습니다. ID를 확인하세요.</string>
+  <string name="contact_unavailable">연락처를 새로 고칠 수 없습니다. 나중에 다시 시도하세요.</string>
+  <string name="contact_unsupported">이 서버는 아직 연락처 요청을 지원하지 않습니다.</string>
+  <string name="contact_failed">요청을 업데이트할 수 없습니다. 연락처를 확인하세요.</string>
+  <string name="contact_incoming">연락처 요청 · 눌러서 확인</string>
+  <string name="contact_waiting">승인 대기 중</string>
+  <string name="contact_review">%1$s(ID %2$s)님을 연락처에 추가할까요?</string>
+  <string name="contact_demo">데모 계정은 이미 서로의 연락처에 있습니다. 상대 ID를 입력하거나 아래 연락처를 누르세요.</string>
+</resources>

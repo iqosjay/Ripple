@@ -77,6 +77,12 @@ internal class RipplePalette(val primary: Int, val action: Int, val dark: Boolea
   val surface = if (dark) { ColorUtils.blendARGB(0xFF262626.toInt(), primary, 0.03f) } else { ColorUtils.blendARGB(Color.WHITE, primary, 0.02f) }
   val text = if (dark) { 0xFFF5F5F5.toInt() } else { 0xFF212121.toInt() }
   val muted = if (dark) { 0xFFBDBDBD.toInt() } else { 0xFF616161.toInt() }
+  val chatBackground = if (!dark && Color.WHITE == primary) { 0xFFF7F3EC.toInt() } else { background }
+  val outgoingBubble = when {
+    dark                   -> ColorUtils.blendARGB(surface, action, 0.22f)
+    Color.WHITE == primary -> 0xFFFFE6C8.toInt()
+    else                   -> ColorUtils.blendARGB(surface, action, 0.14f)
+  }
   val onBrand = onSwatch(brand)
   val onAction = onSwatch(action)
   val actionText by lazy(LazyThreadSafetyMode.NONE) { readable(4.5) }

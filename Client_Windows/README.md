@@ -1,6 +1,6 @@
 # Ripple Windows CLI
 
-在 Windows Terminal 中运行。远程演示使用 `launch_client_remote.cmd`，选择 Alice 或 Bob。等管理员在对应的 SSH 接收终端看到 Ready 后再按回车申请验证码。测试公网连接可以运行 `launch_client_remote.cmd probe`，不需要登录。
+在 Windows Terminal 中运行。远程演示使用 `launch_client_remote.cmd`，选择 Alice 或 Bob。申请成功后直接输入固定演示码。测试公网连接可以运行 `launch_client_remote.cmd probe`，不需要登录。
 
 本地演示需要 OpenSSL 3 或 Git for Windows。解压到可写目录，打开 `launch_server.cmd`，再分别打开两个 `launch_client_local.cmd`。从本地服务窗口获取各自的登录验证码。默认内存服务关闭后不保留消息。两个入口的登录身份固定，修改昵称不会改变账号。不要发送私人内容。
 

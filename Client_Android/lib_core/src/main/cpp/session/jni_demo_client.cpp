@@ -4,6 +4,7 @@
 #include <cstdint>
 
 #include <array>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -12,6 +13,7 @@
 
 #include "chat_sync.h"
 #include "demo_client.h"
+#include "group_rpc.h"
 #include "login_identity.h"
 #include "message_text.h"
 
@@ -134,6 +136,91 @@ jobject make_update(
   return env->ExceptionCheck() ? nullptr : env->NewObjectA(type, constructor, fields);
 }
 
+bool fill_group(JNIEnv* env, jobject output, const ripple::v1::Response& reply) {
+  const auto type = env->GetObjectClass(output);
+  if (nullptr == type) {
+    return false;
+  }
+  if (reply.has_create_group() || reply.has_list_groups()) {
+    const auto add = env->GetMethodID(type, "addGroup", "(II[BJ)V");
+    if (nullptr == add) {
+      return false;
+    }
+    const auto append = [&](const ripple::v1::Group& group) {
+      const auto name = copy_bytes(env, group.name());
+      if (nullptr != name) {
+        env->CallVoidMethod(output, add, group.group_id(), group.owner_id(), name, static_cast<jlong>(group.revision()));
+        env->DeleteLocalRef(name);
+      }
+      return !env->ExceptionCheck();
+    };
+    if (reply.has_create_group()) {
+      return append(reply.create_group().group());
+    }
+    const auto settings = env->GetMethodID(type, "settings", "(Z[I)V");
+    const auto& list = reply.list_groups();
+    if (nullptr == settings) {
+      return false;
+    }
+    const auto ids = env->NewIntArray(list.muted_group_ids_size());
+    if (nullptr == ids) {
+      return false;
+    }
+    if (0 < list.muted_group_ids_size()) {
+      env->SetIntArrayRegion(ids, 0, list.muted_group_ids_size(), list.muted_group_ids().data());
+    }
+    env->CallVoidMethod(output, settings, static_cast<jboolean>(list.watching()), ids);
+    if (env->ExceptionCheck()) {
+      return false;
+    }
+    for (const auto& group : reply.list_groups().groups()) {
+      if (!append(group)) {
+        return false;
+      }
+    }
+  } else if (reply.has_list_members()) {
+    const auto add = env->GetMethodID(type, "addMember", "(I[B)V");
+    if (nullptr == add) {
+      return false;
+    }
+    for (const auto& member : reply.list_members().members()) {
+      const auto name = copy_bytes(env, member.user().nickname());
+      if (nullptr == name) {
+        return false;
+      }
+      env->CallVoidMethod(output, add, member.user().user_id(), name);
+      env->DeleteLocalRef(name);
+      if (env->ExceptionCheck()) {
+        return false;
+      }
+    }
+  } else if (reply.has_get_history()) {
+    const auto add = env->GetMethodID(type, "addMessage", "(JJI[B)V");
+    if (nullptr == add) {
+      return false;
+    }
+    for (const auto& message : reply.get_history().messages()) {
+      const auto text = copy_bytes(env, message.body().text().text());
+      if (nullptr == text) {
+        return false;
+      }
+      const auto id = static_cast<jlong>(message.key().message_id());
+      env->CallVoidMethod(output, add, id, static_cast<jlong>(message.created_at()), message.sender_id(), text);
+      env->DeleteLocalRef(text);
+      if (env->ExceptionCheck()) {
+        return false;
+      }
+    }
+    const auto next = env->GetMethodID(type, "next", "([B)V");
+    const auto cursor = copy_bytes(env, reply.get_history().page().next_cursor());
+    if (nullptr == next || nullptr == cursor) {
+      return false;
+    }
+    env->CallVoidMethod(output, next, cursor);
+  }
+  return !env->ExceptionCheck();
+}
+
 template<typename operation>
 jint run(jlong handle, operation invoke) {
   if (0 == handle) {
@@ -146,6 +233,98 @@ jint run(jlong handle, operation invoke) {
   }
 }
 
+}
+
+FXN_DEMO_CLIENT(jint, nativeGroup, jlong handle, jint method, jint id, jbyteArray operation, jbyteArray text, jbyteArray cursor, jobject output) {
+  return run(handle, [&](demo_client& instance) {
+    const auto key = read_bytes(env, operation, 16);
+    const auto content = read_bytes(env, text, ripple::message_text::kLimitBytes);
+    const auto position = read_bytes(env, cursor, 128);
+    ripple::v1::Request request;
+    if (nullptr == output || env->ExceptionCheck() || !ripple::group_rpc::prepare(request, method, id, key, content, position)) {
+      return rpc_result::kInvalid;
+    }
+    ripple::v1::Response reply;
+    const auto result = instance.call_authenticated(request, reply);
+    if (rpc_result::kOk != result) {
+      return result;
+    }
+    if (!ripple::group_rpc::valid(reply, id, instance.id_user()) || !fill_group(env, output, reply)) {
+      return rpc_result::kProtocol;
+    }
+    return rpc_result::kOk;
+  });
+}
+
+FXN_DEMO_CLIENT(jint, nativeContacts, jlong handle, jint method, jlong id, jbyteArray operation, jboolean accept, jobject output) {
+  return run(handle, [&](demo_client& instance) {
+    namespace wire = ripple::v1;
+    wire::Request request;
+    const auto key = read_bytes(env, operation, 16);
+    if (nullptr == output || env->ExceptionCheck() || (wire::METHOD_LIST_CONTACTS != method && (!ripple::valid_uuid(key) || 0 >= id))) {
+      return rpc_result::kInvalid;
+    }
+    constexpr int kLimitContacts = 128;
+    if (wire::METHOD_LIST_CONTACTS == method) {
+      request.mutable_list_contacts()->mutable_pagination()->mutable_page()->set_limit(kLimitContacts);
+    } else if (wire::METHOD_REQUEST_CONTACT == method && std::numeric_limits<jint>::max() >= id) {
+      auto* input = request.mutable_request_contact();
+      input->set_operation_id(key);
+      input->set_target_id(static_cast<int>(id));
+    } else if (wire::METHOD_DECIDE_CONTACT == method) {
+      auto* input = request.mutable_decide_contact();
+      input->set_operation_id(key);
+      input->set_application_id(id);
+      input->set_accept(accept);
+    } else {
+      return rpc_result::kInvalid;
+    }
+    wire::Response reply;
+    const auto result = instance.call_authenticated(request, reply);
+    if (rpc_result::kOk != result) {
+      return result;
+    }
+    const int viewer = instance.id_user();
+    if (reply.has_request_contact()) {
+      const auto& contact = reply.request_contact().contact();
+      return viewer == contact.applicant_id() && id == contact.target_id() && 0 < contact.application_id() &&
+        wire::CONTACT_STATE_PENDING == contact.state() ? rpc_result::kOk : rpc_result::kProtocol;
+    }
+    if (reply.has_decide_contact()) {
+      const auto& contact = reply.decide_contact().contact();
+      const auto expected = accept ? wire::CONTACT_STATE_ACCEPTED : wire::CONTACT_STATE_REJECTED;
+      return id == contact.application_id() && viewer == contact.target_id() && expected == contact.state() ? rpc_result::kOk : rpc_result::kProtocol;
+    }
+    const auto& list = reply.list_contacts();
+    if (list.page().has_more() || kLimitContacts < list.contacts_size()) {
+      return rpc_result::kProtocol;
+    }
+    const auto type = env->GetObjectClass(output);
+    const auto add = nullptr == type ? nullptr : env->GetMethodID(type, "add", "(JI[BZZ)V");
+    if (nullptr == add) {
+      return rpc_result::kProtocol;
+    }
+    for (const auto& contact : list.contacts()) {
+      const bool incoming = viewer == contact.target_id();
+      const bool pending = wire::CONTACT_STATE_PENDING == contact.state();
+      const int peer = incoming ? contact.applicant_id() : contact.target_id();
+      if ((!incoming && viewer != contact.applicant_id()) || viewer == peer || 0 >= peer || peer != contact.peer().user_id() ||
+          (!pending && wire::CONTACT_STATE_ACCEPTED != contact.state()) || 0 >= contact.application_id() || 128 < contact.peer().nickname().size()) {
+        return rpc_result::kProtocol;
+      }
+      const auto name = copy_bytes(env, contact.peer().nickname());
+      if (nullptr == name) {
+        return rpc_result::kProtocol;
+      }
+      const auto application = static_cast<jlong>(contact.application_id());
+      env->CallVoidMethod(output, add, application, peer, name, static_cast<jboolean>(incoming), static_cast<jboolean>(pending));
+      env->DeleteLocalRef(name);
+      if (env->ExceptionCheck()) {
+        return rpc_result::kProtocol;
+      }
+    }
+    return rpc_result::kOk;
+  });
 }
 
 FXN_DEMO_CLIENT(jint, nativeOpen, jlongArray connection, jbyteArray ip, jint port, jbyteArray pem_ca, jbyteArray id_device) {
@@ -381,6 +560,10 @@ FXN_DEMO_CLIENT(jobjectArray, nativeUpdates, jlong handle) {
     }
   }
   return array;
+}
+
+FXN_DEMO_CLIENT(jboolean, nativeTakeGroupChange, jlong handle) {
+  return client(handle)->take_group_change();
 }
 
 FXN_DEMO_CLIENT(jboolean, nativeHasMore, jlong handle) {

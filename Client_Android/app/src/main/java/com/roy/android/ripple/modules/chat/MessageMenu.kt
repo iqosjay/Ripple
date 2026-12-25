@@ -22,29 +22,35 @@ internal class MessageMenu(private val context: Context) {
     private const val COPY = 3
   }
 
-  suspend fun choose(anchor: View, row: ChatMessage, mine: Boolean, peer: String): Int {
+  suspend fun choose(anchor: View, row: ChatMessage, mine: Boolean, peer: String, deleteOnly: Boolean): Int {
     val host = context.themeHost()
     if (!anchor.isShown || host.isFinishing || host.isDestroyed) {
       return CANCEL
     }
+    if (!deleteOnly && DELETE != options(anchor, row)) {
+      return CANCEL
+    }
+    if (host.isFinishing || host.isDestroyed) {
+      return CANCEL
+    }
+    return confirmDelete(mine, peer)
+  }
+
+  private suspend fun options(anchor: View, row: ChatMessage): Int {
     val options = PopupMenu(context, anchor)
     if (row.text.isNotEmpty()) {
       options.menu.add(0, COPY, 0, android.R.string.copy)
     }
     options.menu.add(0, DELETE, 1, R.string.chat_delete)
-    when (options.await()) {
-      COPY   -> {
-        val clipboard = context.getSystemService(ClipboardManager::class.java)
-        clipboard?.setPrimaryClip(ClipData.newPlainText(null, row.text))
-        return CANCEL
-      }
-      DELETE -> {
-        if (host.isFinishing || host.isDestroyed) {
-          return CANCEL
-        }
-      }
-      else   -> return CANCEL
+    val result = options.await()
+    if (COPY == result) {
+      val clipboard = context.getSystemService(ClipboardManager::class.java)
+      clipboard?.setPrimaryClip(ClipData.newPlainText(null, row.text))
     }
+    return result
+  }
+
+  private suspend fun confirmDelete(mine: Boolean, peer: String): Int {
     val dialog = MaterialAlertDialogBuilder(context, R.style.DrawerDialog)
       .setTitle(R.string.chat_delete_title)
       .setMessage(R.string.chat_delete_confirmation)

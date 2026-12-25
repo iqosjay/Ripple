@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <string name="login_hosted_intro">Alice 또는 Bob을 선택하세요. 서버 관리자에게 해당 계정의 인증 코드를 확인할 준비를 요청한 후 ‘인증 코드 받기’를 누르세요.</string>
-  <string name="login_hosted_instructions">75초 이내에 관리자가 알려 준 인증 코드를 입력하세요. 최대 3번 시도할 수 있습니다.</string>
+  <string name="login_hosted_intro">Alice 또는 Bob을 선택하고 고정 데모 코드로 로그인하세요. 이메일은 발송되지 않습니다.</string>
+  <string name="login_hosted_instructions">75초 안에 고정 데모 코드를 입력하세요. 최대 3회까지 시도할 수 있습니다.</string>
   <string name="login_title">로그인</string>
   <string name="login_intro">이메일 주소를 입력하면 인증 코드를 받을 수 있습니다. 처음 인증하면 계정이 자동으로 생성됩니다.</string>
   <string name="login_email">이메일 주소</string>
@@ -27,4 +27,5 @@
   <string name="demo_unavailable">일시적으로 서버를 사용할 수 없습니다.</string>
   <string name="demo_invalid_message">메시지는 UTF-8 기준 4096바이트 이내로 입력하세요. 줄 바꿈 외의 제어 문자는 사용할 수 없습니다.</string>
   <string name="demo_storage">세션에 접근할 수 없습니다. 기기 잠금을 해제한 후 다시 시도하세요.</string>
+  <string name="login_enter_code">인증 코드 입력</string>
 </resources>

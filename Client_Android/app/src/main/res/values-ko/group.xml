@@ -1,5 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <string name="group_copied">그룹 ID를 복사했습니다</string>
+  <string name="group_copy_id">그룹 ID %1$s · 자유 참여 · 눌러서 복사</string>
+  <string name="menu_add_contact">연락처 추가</string>
+  <string name="menu_group_chat">그룹 채팅</string>
+  <string name="menu_close">메뉴 닫기</string>
+  <string name="group_create">그룹 만들기</string>
+  <string name="group_join">그룹 ID로 참여</string>
+  <string name="group_name_hint">그룹 이름(1~32자)</string>
+  <string name="group_number_hint">올바른 그룹 ID를 입력하세요</string>
+  <string name="group_create_hint">그룹 ID를 아는 사람은 누구나 참여할 수 있습니다. 생성 후 상단의 프로필 사진을 눌러 ID를 확인하세요.</string>
+  <string name="group_join_hint">그룹에 참여한 기간의 메시지만 볼 수 있습니다.</string>
+  <string name="group_not_found">그룹을 찾을 수 없습니다. ID를 확인하세요.</string>
+  <string name="group_unsupported">이 서버는 아직 그룹 채팅을 지원하지 않습니다.</string>
+  <string name="group_earlier">이전 메시지 불러오기</string>
+  <string name="group_sender_stamp">%1$s · %2$s</string>
   <string name="group_details">그룹 정보</string>
   <string name="group_id">그룹 ID %1$s</string>
   <string name="group_policy_open">그룹 ID %1$s · 누구나 가입 가능</string>

@@ -29,15 +29,19 @@ impl RequestContext {
     }
 
     pub(crate) async fn next_event(&mut self) -> io::Result<pb::Frame> {
-        let Some(client) = &mut self.client else {
+        let payload = if let Some(client) = &mut self.client {
+            client.next_payload().await?
+        } else if let Some(client) = &self.email {
+            client.next_group_event().await?;
+            pb::event::Payload::GroupListChanged(pb::GroupListChanged {})
+        } else {
             return std::future::pending().await;
         };
-        let sync = client.next_event().await?;
         Ok(pb::Frame {
             version: VERSION,
             r#type: PacketType::Event as i32,
             packet: Some(Packet::Event(pb::Event {
-                payload: Some(pb::event::Payload::Sync(sync)),
+                payload: Some(payload),
             })),
             ..Default::default()
         })

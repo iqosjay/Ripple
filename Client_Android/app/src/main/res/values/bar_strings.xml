@@ -5,4 +5,5 @@
   <string name="bar_search_clear">Clear search</string>
   <string name="bar_search_close">Close search</string>
   <string name="bar_search_empty">No matching chats</string>
+  <string name="bar_close_drawer">Close navigation drawer</string>
 </resources>

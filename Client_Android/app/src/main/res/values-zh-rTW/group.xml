@@ -1,5 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <string name="group_copied">已複製群組編號</string>
+  <string name="group_copy_id">群組編號 %1$s · 自由加入 · 點選複製</string>
+  <string name="menu_add_contact">新增聯絡人</string>
+  <string name="menu_group_chat">群組聊天</string>
+  <string name="menu_close">收起選單</string>
+  <string name="group_create">建立群組</string>
+  <string name="group_join">用群組編號加入</string>
+  <string name="group_name_hint">群組名稱（1–32 個字元）</string>
+  <string name="group_number_hint">請輸入有效的群組編號</string>
+  <string name="group_create_hint">知道群組編號的人都可加入。建立後點選上方頭像即可查看編號。</string>
+  <string name="group_join_hint">只能查看自己在群組期間的訊息。</string>
+  <string name="group_not_found">找不到群組，請確認編號。</string>
+  <string name="group_unsupported">目前的伺服器尚未支援群組聊天。</string>
+  <string name="group_earlier">載入較早的訊息</string>
+  <string name="group_sender_stamp">%1$s · %2$s</string>
   <string name="group_details">群組詳情</string>
   <string name="group_id">群組 ID %1$s</string>
   <string name="group_policy_open">群組 ID %1$s · 自由加入</string>

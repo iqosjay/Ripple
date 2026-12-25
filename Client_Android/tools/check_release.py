@@ -11,6 +11,13 @@ from zipfile import ZIP_STORED, ZipFile
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "app/build/outputs"
 CORE = "com/roy/android/ripple/core/"
+GROUP_CALLBACKS = {
+    "addGroup": "(II[BJ)V",
+    "addMember": "(I[B)V",
+    "settings": "(Z[I)V",
+    "addMessage": "(JJI[B)V",
+    "next": "([B)V",
+}
 CONSTRUCTORS = {
     "DemoClient$Profile": "(I[BJ[B[BI)V",
     "DemoClient$Message": "(JJI[B[BIIJJ[B[BZ)V",
@@ -36,7 +43,8 @@ def main():
         for name, renamed in re.findall(r"^(com\.roy\.android\.ripple\.\S+) -> ([^:]+):$", mapping, re.M)
     )
     check(changed, "No obfuscated application classes")
-    natives, constructors = set(), set()
+    natives, constructors, callbacks = set(), set(), set()
+    contact_callback = False
     with ZipFile(OUTPUT / "apk/release/app-release.apk") as apk, tempfile.TemporaryDirectory() as temp:
         check(apk.getinfo("assets/emoji/emoji.pack").compress_type == ZIP_STORED, "Compressed emoji pack")
         ca = (ROOT / "app/src/main/res/raw/demo_ca.crt").read_bytes()
@@ -58,9 +66,15 @@ def main():
                         natives.add("Java_" + (CORE + clazz).replace("/", "_") + "_" + method)
                     if method == "<init>" and CONSTRUCTORS.get(clazz) == signature:
                         constructors.add(clazz)
+                    if clazz == "GroupReply" and GROUP_CALLBACKS.get(method) == signature:
+                        callbacks.add(method)
+                    if clazz == "ContactReply" and method == "add" and signature == "(JI[BZZ)V":
+                        contact_callback = True
     check(natives and natives == exports, f"Java / native mismatch: {natives ^ exports}")
     check(constructors == CONSTRUCTORS.keys(), f"Missing JNI constructors: {CONSTRUCTORS.keys() - constructors}")
-    print(f"R8 renamed {changed} classes, verified {len(natives)} JNI exports and {len(constructors)} constructors.")
+    check(callbacks == GROUP_CALLBACKS.keys(), f"Missing JNI callbacks: {GROUP_CALLBACKS.keys() - callbacks}")
+    check(contact_callback, "Missing contact callback")
+    print(f"R8 renamed {changed} classes, verified {len(natives)} JNI exports, {len(constructors)} constructors and {len(callbacks)} group callbacks.")
 
 
 if __name__ == "__main__":
