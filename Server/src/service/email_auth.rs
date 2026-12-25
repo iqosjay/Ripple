@@ -24,7 +24,9 @@ const HOUR: i64 = 3_600_000;
 pub(crate) struct EmailAuth {
     store: DurableSessions,
     groups: super::Groups,
-    group_events: super::group_events::GroupEvents,
+    group_events: super::change_events::ChangeEvents,
+    inbox_events: super::change_events::ChangeEvents,
+    files: Option<super::file_service::FileService>,
     mailer: Mailer,
 }
 
@@ -33,7 +35,17 @@ pub(crate) struct EmailClient {
     device: pb::Device,
     peer: IpAddr,
     bound: Option<(Identity, pb::Account)>,
-    group_watch: Option<super::group_events::GroupWatch>,
+    group_watch: Option<super::change_events::ChangeWatch>,
+    inbox_watch: Option<super::change_events::ChangeWatch>,
+}
+
+pub(super) fn public_user(user_id: i32) -> pb::User {
+    pb::User {
+        user_id,
+        nickname: format!("Ripple {user_id}"),
+        revision: 1,
+        ..Default::default()
+    }
 }
 
 fn normalize(input: &str) -> Result<String, ErrorCode> {
@@ -106,11 +118,22 @@ impl EmailAuth {
         )
         .map_err(|_| io::Error::other("Apply MySQL email migrations 0003 and 0008"))?;
         let groups = super::Groups::mysql(store.pool.clone(), true);
+        let files = std::env::var_os("RIPPLE_EMAIL_MEDIA_DIR")
+            .map(|path| {
+                let directory = std::path::PathBuf::from(path);
+                if !directory.is_absolute() {
+                    return Err(io::Error::other("Email media directory must be absolute"));
+                }
+                super::file_service::FileService::mysql(store.pool.clone(), directory)
+            })
+            .transpose()?;
         Ok(Arc::new(Self {
+            files,
             store,
             mailer,
             groups,
             group_events: Default::default(),
+            inbox_events: Default::default(),
         }))
     }
 
@@ -305,6 +328,29 @@ impl EmailAuth {
         Ok(Response::Register(pb::RegisterResponse {}))
     }
 
+    fn find_user(&self, viewer: i32, target: i32) -> Result<Response, ErrorCode> {
+        if target <= 0 {
+            return Err(ErrorCode::InvalidArgument);
+        }
+        let mut conn = connection(&self.store.pool)?;
+        let mut tx = conn
+            .start_transaction(TxOpts::default())
+            .map_err(unavailable)?;
+        // Count misses too. Use a separate bucket from mail delivery and sign-in.
+        let key = self.store.keys.tag(b"find-user", &[&viewer.to_be_bytes()]);
+        charge(&mut tx, key, 30, 60_000, unix_millis())?;
+        let found: Option<i32> = tx
+            .exec_first(
+                "SELECT user_id FROM ripple_accounts WHERE user_id=?",
+                (target,),
+            )
+            .map_err(unavailable)?;
+        tx.commit().map_err(unavailable)?;
+        Ok(Response::FindUser(pb::FindUserResponse {
+            user: Some(public_user(found.ok_or(ErrorCode::NotFound)?)),
+        }))
+    }
+
     fn password_login(
         &self,
         device: &pb::Device,
@@ -357,12 +403,7 @@ impl EmailAuth {
         }
         let account = pb::Account {
             email,
-            profile: Some(pb::User {
-                user_id,
-                nickname: format!("Ripple {user_id}"),
-                revision: 1,
-                ..Default::default()
-            }),
+            profile: Some(public_user(user_id)),
         };
         let session = Session::new(device.clone(), account)?;
         let mut conn = connection(&self.store.pool)?;
@@ -404,6 +445,7 @@ impl EmailClient {
             peer,
             bound: None,
             group_watch: None,
+            inbox_watch: None,
         }
     }
 
@@ -449,9 +491,20 @@ impl EmailClient {
                     self.service.store.logout(identity)?;
                     self.bound = None;
                     self.group_watch = None;
+                    self.inbox_watch = None;
                     return Ok(Response::Logout(pb::LogoutResponse {}));
                 }
                 self.service.store.authorize(identity)?;
+                let uid = account.profile.as_ref().ok_or(ErrorCode::Internal)?.user_id;
+                if super::direct_service::handles(&other) {
+                    return super::direct_service::request(
+                        &self.service.store.pool,
+                        uid,
+                        other,
+                        &self.service.inbox_events,
+                        self.service.files.as_ref(),
+                    );
+                }
                 if super::group_service::handles(&other) {
                     let user = account.profile.as_ref().ok_or(ErrorCode::Internal)?;
                     return self.service.groups.request(
@@ -462,11 +515,28 @@ impl EmailClient {
                     );
                 }
                 match other {
-                    Request::ListContacts(_)
-                    | Request::RequestContact(_)
-                    | Request::DecideContact(_) => {
-                        let uid = account.profile.as_ref().ok_or(ErrorCode::Internal)?.user_id;
+                    Request::FindUser(input) => self.service.find_user(uid, input.user_id),
+                    Request::ListContacts(ref input) => {
+                        if !input.watch_changes {
+                            self.inbox_watch = None;
+                        } else if self.inbox_watch.is_none() {
+                            self.inbox_watch = Some(self.service.inbox_events.subscribe(uid));
+                        }
                         super::contact_service::request(&self.service.store.pool, uid, other)
+                    }
+                    Request::RequestContact(_) | Request::DecideContact(_) => {
+                        let reply =
+                            super::contact_service::request(&self.service.store.pool, uid, other)?;
+                        let record = match &reply {
+                            Response::RequestContact(r) => r.contact.as_ref(),
+                            Response::DecideContact(r) => r.contact.as_ref(),
+                            _ => None,
+                        }
+                        .ok_or(ErrorCode::Internal)?;
+                        self.service
+                            .inbox_events
+                            .publish(&[record.applicant_id, record.target_id]);
+                        Ok(reply)
                     }
                     Request::GetProfile(_) => Ok(Response::GetProfile(pb::GetProfileResponse {
                         account: Some(account.clone()),
@@ -481,21 +551,36 @@ impl EmailClient {
         }
     }
 
-    pub(crate) async fn next_group_event(&self) -> io::Result<()> {
-        let (Some(watch), Some((identity, _))) = (&self.group_watch, &self.bound) else {
+    pub(crate) async fn next_event(&self) -> io::Result<pb::event::Payload> {
+        let Some((identity, _)) = &self.bound else {
             return std::future::pending().await;
         };
-        watch.wait().await;
+        async fn wait(
+            watch: &Option<super::change_events::ChangeWatch>,
+        ) -> super::change_events::PendingChange<'_> {
+            match watch {
+                Some(watch) => watch.wait().await,
+                None => std::future::pending().await,
+            }
+        }
+        let (notice, event) = tokio::select! {
+            change = wait(&self.group_watch) => (change, pb::event::Payload::GroupListChanged(pb::GroupListChanged {})),
+            change = wait(&self.inbox_watch) => (change, pb::event::Payload::InboxChanged(pb::InboxChanged {})),
+        };
         let service = self.service.clone();
         let identity = identity.clone();
-        if database::run(move || Ok(service.store.authorize(&identity).is_ok())).await? {
-            return Ok(());
+        let authorized =
+            database::run(move || Ok(service.store.authorize(&identity).is_ok())).await?;
+        notice.consume();
+        if authorized {
+            return Ok(event);
         }
         std::future::pending().await
     }
 
     fn bind(&mut self, session: &Session) -> Result<(), ErrorCode> {
         self.group_watch = None;
+        self.inbox_watch = None;
         let account = session.current.account.clone().ok_or(ErrorCode::Internal)?;
         self.bound = Some((session.identity()?, account));
         Ok(())

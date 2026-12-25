@@ -35,6 +35,7 @@ internal class ChatComposer(
   private val choose: (MediaChoice) -> Unit,
   private val scroll: () -> Unit,
   private val groupId: Int?,
+  private val friendId: Int?,
   private val previewVideo: (ByteArray) -> Unit
 ) {
   private val colors = context.palette()
@@ -45,12 +46,16 @@ internal class ChatComposer(
   val camera = RecordingCamera(context)
   private var state = ChatState(presenter.userId)
   private var draft: String
-    get() = if (null == groupId) { presenter.draft } else { presenter.groups.draft(groupId) }
+    get() = when {
+      null != friendId -> presenter.direct.draft(friendId)
+      null != groupId  -> presenter.groups.draft(groupId)
+      else             -> presenter.draft
+    }
     set(value) {
-      if (null == groupId) {
-        presenter.draft = value
-      } else {
-        presenter.groups.edit(groupId, value)
+      when {
+        null != friendId -> presenter.direct.edit(friendId, value)
+        null != groupId  -> presenter.groups.edit(groupId, value)
+        else             -> presenter.draft = value
       }
     }
 
@@ -74,6 +79,8 @@ internal class ChatComposer(
         record.finish(true)
       } else if (canRecord()) {
         record.switchMode()
+      } else if (null != friendId && null == state.attachment) {
+        presenter.direct.send(friendId)
       } else {
         playback.unbind(label)
         presenter.send()

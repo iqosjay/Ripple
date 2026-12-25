@@ -27,12 +27,7 @@ fn contact(
         target_id,
         state,
         updated_at,
-        peer: Some(pb::User {
-            user_id,
-            nickname: format!("Ripple {user_id}"),
-            revision: 1,
-            ..Default::default()
-        }),
+        peer: Some(super::email_auth::public_user(user_id)),
     }
 }
 

@@ -31,6 +31,13 @@ v1 Ping 示例，版本 1，请求号 1，类型 4，方法为 0，Ping 为空�
 - 新增的 `Event.group_list_changed` 使用字段 4，消息体为空。仅当客户端通过 `ListGroupsRequest.watch_changes`（字段 2）订阅时推送，重新登录、恢复会话和重连后重新订阅。`ListGroupsResponse.watching`（字段 3）确认订阅，`muted_group_ids`（字段 4）列出当前批次的个人静音群号。通知不带账号序号，合并后读取群列表并按版本检查历史。详见[群聊同步](Groups.md)。
 - [错误码](../Protocol/ripple/v1/error.proto) 是机器可读的稳定值。只有可重试错误或连接中断可自动重试，遵守 `retry_after_ms`。客户端将错误码映射至本地化文案。业务权限不足不能触发清空登录态。
 
+### 邮箱私聊
+
+- [ListContactsRequest.watch_changes](../Protocol/ripple/v1/contact.proto) 字段 2 订阅联系人和好友私聊变动。重新绑定会话后重新订阅。`Event.inbox_changed` 字段 5 是不含业务数据的合并通知。收到后刷新联系人和会话，需要时再取历史。
+- [Conversation](../Protocol/ripple/v1/conversation.proto) 字段 9 `revision` 表示本人视角的最新变更序号。字段 10 `last_message` 是最近可见消息的预览，媒体按类型给出图标。会话列表最多 128 项。已读按实际可见消息 ID 单独上报。
+- [GetHistoryRequest](../Protocol/ripple/v1/message.proto) 字段 3 `include_media` 让支持媒体的客户端取得真实的附件描述，默认只返回文字和类型图标。历史按会话内消息 ID 升序返回，每次最多 64 条，向前分页使用与账号和会话绑定的 20 字节游标。
+- 邮箱和演示私聊复用分块上传、下载、回执与删除 RPC。邮箱操作须处于有效好友关系。下载逐块验证消息键、可见副本和文件引用。完整文件 SHA-256 由客户端校验。详见[邮箱服务](Email.md#好友私聊与媒体)。
+
 ### 演示聊天能力协商
 
 | 字段 | 编号 | 含义 |

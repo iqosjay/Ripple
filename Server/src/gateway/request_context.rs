@@ -32,8 +32,7 @@ impl RequestContext {
         let payload = if let Some(client) = &mut self.client {
             client.next_payload().await?
         } else if let Some(client) = &self.email {
-            client.next_group_event().await?;
-            pb::event::Payload::GroupListChanged(pb::GroupListChanged {})
+            client.next_event().await?
         } else {
             return std::future::pending().await;
         };

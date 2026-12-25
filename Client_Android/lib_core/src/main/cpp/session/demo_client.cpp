@@ -6,6 +6,7 @@
 #include <openssl/rand.h>
 
 #include "chat_sync.h"
+#include "direct_rpc.h"
 #include "login_identity.h"
 #include "message_text.h"
 
@@ -218,6 +219,10 @@ rpc_result demo_client::refresh(std::string_view token_refresh, std::string_view
   return rpc_result::kOk == result ? accept(response.refresh_session().session(), {}) : result;
 }
 
+bool demo_client::take_inbox_change() {
+  return rpc_.take_inbox_change();
+}
+
 bool demo_client::take_group_change() {
   return rpc_.take_group_change();
 }
@@ -235,10 +240,18 @@ rpc_result demo_client::send(std::string_view id_message, std::string_view text)
   }
   v1::MessageBody body;
   body.mutable_text()->set_text(text.data(), text.size());
-  return publish(id_message, body);
+  return publish(kIdChat, id_message, body);
+}
+
+std::int64_t demo_client::media_conversation(int peer) const {
+  if (!demo_email(id_user_).empty()) {
+    return 0 == peer ? kIdChat : 0;
+  }
+  return direct_rpc::conversation(id_user_, peer);
 }
 
 rpc_result demo_client::send_media(
+  int peer,
   std::string_view id_message,
   std::string_view data,
   std::string_view type_mime,
@@ -246,7 +259,8 @@ rpc_result demo_client::send_media(
   int height,
   std::int64_t duration_ms
 ) {
-  if (demo_email(id_user_).empty()) {
+  const auto conversation = media_conversation(peer);
+  if (0 == conversation) {
     return rpc_result::kInvalid;
   }
   v1::MessageBody body;
@@ -254,13 +268,13 @@ rpc_result demo_client::send_media(
   if (rpc_result::kOk != result) {
     return result;
   }
-  return media_.cancelled() ? rpc_result::kUnavailable : publish(id_message, body);
+  return media_.cancelled() ? rpc_result::kUnavailable : publish(conversation, id_message, body);
 }
 
-rpc_result demo_client::publish(std::string_view id_message, v1::MessageBody& body) {
+rpc_result demo_client::publish(std::int64_t conversation, std::string_view id_message, v1::MessageBody& body) {
   v1::Request request;
   auto* input = request.mutable_send_message();
-  input->set_conversation_id(kIdChat);
+  input->set_conversation_id(conversation);
   input->set_client_message_id(id_message.data(), id_message.size());
   input->mutable_body()->Swap(&body);
   v1::Response response;
@@ -269,18 +283,19 @@ rpc_result demo_client::publish(std::string_view id_message, v1::MessageBody& bo
     return result;
   }
   const auto& sent = response.send_message();
-  if (kIdChat != sent.key().conversation_id() || 0 >= sent.key().message_id() || 0 >= sent.created_at()) {
+  if (conversation != sent.key().conversation_id() || 0 >= sent.key().message_id() || 0 >= sent.created_at()) {
     return rpc_result::kProtocol;
   }
   return rpc_result::kOk;
 }
 
-rpc_result demo_client::download(std::int64_t id_message, std::string_view id_file, std::string_view digest, int size, std::string& data) {
-  if (demo_email(id_user_).empty()) {
+rpc_result demo_client::download(int peer, std::int64_t id_message, std::string_view id_file, std::string_view digest, int size, std::string& data) {
+  const auto conversation = media_conversation(peer);
+  if (0 == conversation) {
     return rpc_result::kInvalid;
   }
   v1::DownloadChunkRequest source;
-  source.mutable_message()->set_conversation_id(kIdChat);
+  source.mutable_message()->set_conversation_id(conversation);
   source.mutable_message()->set_message_id(id_message);
   return media_.download(source, id_file, digest, size, data);
 }
@@ -316,10 +331,14 @@ rpc_result demo_client::accept_profile(int expected, const v1::User& user) {
 
 rpc_result demo_client::find_user(int id_user) {
   profile_.Clear();
-  if (!supports_profiles()) {
+  // Exact email-account lookup is independent of the demo profile editing capability.
+  if (10000 <= id_user_) {
+    if (10000 > id_user) {
+      return rpc_result::kNotFound;
+    }
+  } else if (!supports_profiles()) {
     return rpc_result::kUnsupported;
-  }
-  if (demo_email(id_user).empty()) {
+  } else if (demo_email(id_user).empty()) {
     return rpc_result::kNotFound;
   }
   v1::Request request;

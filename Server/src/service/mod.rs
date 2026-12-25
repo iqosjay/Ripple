@@ -1,16 +1,17 @@
 //! Per-connection state is private to Client. Services shares no sockets or request IDs.
 
 mod auth_service;
+mod change_events;
 mod client;
 mod contact_service;
 pub(crate) mod conversation_service;
+mod direct_service;
 pub(crate) mod email_auth;
 mod file_service;
-mod group_events;
 mod group_service;
 mod mailer;
-mod password;
 mod message_service;
+mod password;
 mod profile_service;
 mod rate_limiter;
 mod receipt_service;
@@ -48,7 +49,7 @@ struct Backend {
     sessions: RwLock<SessionManager>,
     messages: MessageRepository,
     groups: Groups,
-    group_events: group_events::GroupEvents,
+    group_events: change_events::ChangeEvents,
     files: FileService,
     profiles: RwLock<Profiles>,
 }
@@ -108,5 +109,5 @@ pub(crate) struct Client {
     identity: Option<Identity>,
     push_enabled: bool,
     subscription: Option<Subscription>,
-    group_watch: Option<group_events::GroupWatch>,
+    group_watch: Option<change_events::ChangeWatch>,
 }

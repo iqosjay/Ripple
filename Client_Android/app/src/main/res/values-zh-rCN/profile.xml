@@ -15,5 +15,5 @@
   <string name="profile_invalid_name">昵称需为 1 至 32 个字符，不能包含控制字符或文字方向控制符。</string>
   <string name="profile_update_failed">个人资料保存失败，请重试。</string>
   <string name="profile_server_update">需要更新服务器才能编辑个人资料。</string>
-  <string name="profile_message">发消息</string>
+  <string name="profile_message">发送消息</string>
 </resources>

@@ -30,6 +30,7 @@ fn send(id: i32, text: &str) -> Request {
 
 fn history(id: i32, cursor: Vec<u8>) -> Request {
     Request::GetHistory(pb::GetHistoryRequest {
+        include_media: false,
         conversation_id: id.into(),
         pagination: Some(pb::SnapshotPage {
             page: Some(pb::PageRequest { limit: 2, cursor }),
@@ -303,6 +304,7 @@ fn concurrent(server: &Services) {
     });
     let Response::GetHistory(result) = b
         .request(Request::GetHistory(pb::GetHistoryRequest {
+            include_media: false,
             conversation_id: id.into(),
             pagination: None,
         }))

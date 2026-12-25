@@ -49,7 +49,9 @@ Android 各页面共用一条顶部栏。在「会话」页点左上角三横线
 
 ### 终端快捷键和命令
 
-标准输入和输出都连接终端时，登录后进入[交互界面](../Client_Windows/src/demo/terminal.rs)。建议使用支持 UTF-8 的终端，窗口至少 42 列、16 行。弹窗中 Enter 确认，Esc 取消。字母快捷键使用小写。
+标准输入输出都连接终端时，[邮箱账号](../Client_Windows/README.md#邮箱账号)和演示账号登录后复用[全屏终端](../Client_Windows/src/console.rs)。邮箱版按 F3 查看联系人，A 添加，↑ ↓ 选择收到的申请，Y 同意或 N 拒绝，再按 Enter 确认。F2 和 F4 分别查看群聊与个人资料。
+
+下表适用于[演示账号](../Client_Windows/src/demo/terminal.rs)。建议使用支持 UTF-8 的终端，窗口至少 42 列、16 行。弹窗中 Enter 确认，Esc 取消。字母快捷键使用小写。
 
 | 场景 | 操作 |
 | --- | --- |
@@ -85,7 +87,7 @@ Android 各页面共用一条顶部栏。在「会话」页点左上角三横线
 | `python -B Client_Windows/tests/check_terminal.py` | 需 pywinpty 和 pyte。用伪终端检查导航、未读、逐条回执、撤回、本人删除、昵称和头像、图片收发及退出。 |
 | `python -B Client_Windows/tests/check_media.py --transport-only` | 用合成字节验证分块传输、恢复和保存，不测试媒体播放。 |
 | `python -B tools/check_mysql.py --sessions --bulk` | 按[私聊回归前提](Database.md#本机回归测试)准备迁移。检查会话恢复、并发、重启、事件重放、删除、回执、头像与附件权限。 |
-| `python -B tools/check_email.py --replacement` | 按[邮箱模式](Email.md)另备空库和 0003、0006、0007、0008、0009。模拟发信，验证注册、密码登录、持久会话与同平台替换，不调用实际邮件投递。 |
+| `python -B tools/check_email.py --replacement` | 按[邮箱模式](Email.md)另备空库和 0001、0002、0003、0004、0006、0007、0008、0009、0010。模拟发信，验证注册、密码登录、持久会话与同平台替换，不调用实际邮件投递。 |
 
 2026-12-24 上述五组本机回归通过。共享主机更新后，远程探测返回两项能力均为真。探测不验证账号登录和跨端实聊。
 
@@ -95,7 +97,7 @@ Android 各页面共用一条顶部栏。在「会话」页点左上角三横线
 | --- | --- | --- |
 | Rust 共享库 | [ripple-wire](../Protocol/rust/src/lib.rs) | [Protobuf 绑定入口](../Protocol/rust/build.rs)、[帧编解码](../Protocol/rust/src/codec.rs)、[异步读写](../Protocol/rust/src/frame.rs)、RPC 类型检查、TLS 配置 |
 | Rust 服务端 | [ripple-server](../Server/README.md) | Tokio 连接管理、RPC 网关、会话、路由、推送及可选演示服务 |
-| Windows CLI | [ripple-cli](../Client_Windows/src/main.rs) | `probe` 检查连接与能力，`demo` 登录并收发消息、管理资料与附件，`login` 使用独立邮箱服务注册、登录、恢复会话并查看资料、联系人及群列表 |
+| Windows CLI | [ripple-cli](../Client_Windows/src/main.rs) | `probe` 检查连接与能力，`demo` 登录并收发消息、管理资料与附件，`login` 使用独立邮箱服务注册、登录、恢复会话、管理联系人申请并查看资料和群列表 |
 | Android | [LauncherActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/LauncherActivity.kt) | 演示登录、会话列表、共用资料页、文字、表情、图片、语音和圆形视频私聊、服务器设置、语言和帮助。工作线程经 JNI 调用 C++ 传输层 |
 
 ### 构建前提
@@ -126,4 +128,4 @@ Android 各页面共用一条顶部栏。在「会话」页点左上角三横线
 - 服务端确认支持 v1 后，客户端以请求号 2 发 Ping。只有收到对应的有效 Pong 才显示连接成功。仅 TCP 建连或 TLS 握手完成都不代表探测通过。
 - [协议样例](Protocol.md) 中请求号 1 的 Ping 用于独立验证编码。它不能直接充当新连接的首帧。
 - Hello 只协商协议，不授予账号权限。未实现的 RPC 返回 UNSUPPORTED_METHOD。不能将该错误作为静默登录失败或强制退出依据。
-- 连接探测是一次性操作。[邮箱入口](Email.md)提供独立身份验证、资料查询、联系人申请与[群聊](Groups.md)。邮箱账号之间的私聊待接入。具体进度见 [开发交接](Handoff.md)。
+- 连接探测是一次性操作。[邮箱入口](Email.md)提供独立身份验证、资料查询、联系人申请与[群聊](Groups.md)。按 F3 选已通过的好友，按 Enter 打开私聊。具体进度见 [开发交接](Handoff.md)。

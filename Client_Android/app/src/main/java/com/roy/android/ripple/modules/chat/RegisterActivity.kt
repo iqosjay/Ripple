@@ -1,8 +1,6 @@
 package com.roy.android.ripple.modules.chat
 
 import android.os.SystemClock
-import android.text.InputType
-import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -17,8 +15,6 @@ import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.progressindicator.LinearProgressIndicator
-import com.google.android.material.textfield.TextInputEditText
-import com.google.android.material.textfield.TextInputLayout
 import com.roy.android.ripple.R
 import com.roy.android.ripple.RippleRoutes
 import com.roy.android.ripple.base.BaseActivity
@@ -35,14 +31,12 @@ internal class RegisterActivity(override val presenter: ChatPresenter) : BaseAct
   override val route = RippleRoutes.REGISTER
   override val titleRes = R.string.register_title
 
-  private lateinit var email: TextInputEditText
-  private lateinit var password: PasswordField
-  private lateinit var confirmation: PasswordField
-  private lateinit var code: LoginCodeInput
   private lateinit var request: MaterialButton
   private lateinit var submit: MaterialButton
   private lateinit var progress: LinearProgressIndicator
-  private lateinit var status: TextView
+  lateinit var form: LoginForm
+    private set
+  private val code get() = form.code
   private var countdown: Job? = null
   private var started = false
   private var previous: LoginChallenge? = null
@@ -80,47 +74,30 @@ internal class RegisterActivity(override val presenter: ChatPresenter) : BaseAct
       this.textSize = 16f
       this.setTextColor(colors.text)
     })
-    val field = TextInputLayout(context).apply {
-      this.hint = context.getString(R.string.login_email)
-      this.boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_NONE
-    }
-    email = TextInputEditText(field.context).apply {
-      this.isSaveEnabled = false
-      this.setSingleLine()
-      this.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
-      this.imeOptions = EditorInfo.IME_ACTION_NEXT
-      this.doAfterTextChanged { presenter.editEmail(it.toString()) }
-    }
-    field.addView(email, MATCH_PARENT, WRAP_CONTENT)
-    row(field)
-    password = PasswordField(context, R.string.login_password, true)
-    confirmation = PasswordField(context, R.string.register_repeat, false)
-    row(password.layout)
-    row(confirmation.layout)
-    row(TextView(context).apply {
-      this.setText(R.string.register_rules)
-      this.setTextColor(colors.muted)
-    }, 0)
+    form = LoginForm(context, presenter, registering = true)
+    row(form.email.layout, 16)
+    row(form.password.layout, 12)
+    row(checkNotNull(form.confirmation).layout, 12)
     request = MaterialButton(context, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
       this.isAllCaps = false
       this.setOnClickListener { presenter.requestCode() }
     }
     row(request)
-    code = LoginCodeInput(context).apply {
-      this.isSaveEnabled = false
+    code.run {
       this.doAfterTextChanged { updateSubmit() }
       this.setOnEditorActionListener { _, action, _ ->
         EditorInfo.IME_ACTION_DONE == action && submit.isEnabled && submit.performClick()
       }
     }
     row(code)
+    row(form.codeError, 4)
     submit = MaterialButton(context).apply {
       this.setText(R.string.register_submit)
       this.minHeight = 56.dpi
       this.cornerRadius = 5.dpi
       this.isAllCaps = false
       this.setOnClickListener {
-        presenter.register(code.text.toString(), password.input.text ?: "", confirmation.input.text ?: "")
+        presenter.register(code.text.toString(), form.password.input.text ?: "", form.confirmation?.input?.text ?: "")
       }
     }
     row(submit, 12)
@@ -129,12 +106,7 @@ internal class RegisterActivity(override val presenter: ChatPresenter) : BaseAct
       this.setIndicatorColor(colors.actionIcon)
     }
     row(progress)
-    status = TextView(context).apply {
-      this.setTextColor(colors.muted)
-      this.gravity = Gravity.CENTER
-      this.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-    }
-    row(status)
+    row(form.status)
     return ScrollView(context).apply {
       this.setBackgroundColor(colors.surface)
       this.isFillViewport = true
@@ -143,7 +115,7 @@ internal class RegisterActivity(override val presenter: ChatPresenter) : BaseAct
   }
 
   private fun updateSubmit() {
-    submit.isEnabled = !busy && null != previous && 6 == code.length()
+    submit.isEnabled = !busy && null != previous && code.complete
   }
 
   override fun onStart() {
@@ -160,9 +132,7 @@ internal class RegisterActivity(override val presenter: ChatPresenter) : BaseAct
   }
 
   override fun onDestroy() {
-    password.input.text?.clear()
-    confirmation.input.text?.clear()
-    code.text?.clear()
+    form.clear()
   }
 
   override fun render(state: LoginState) {
@@ -172,15 +142,9 @@ internal class RegisterActivity(override val presenter: ChatPresenter) : BaseAct
       return
     }
     busy = state.busy
-    if (state.email != email.text.toString()) {
-      email.setText(state.email)
-    }
-    email.isEnabled = !busy
-    password.layout.isEnabled = !busy
-    confirmation.layout.isEnabled = !busy
     progress.isVisible = busy
-    code.isEnabled = !busy
     code.isVisible = state.challenge
+    form.render(state)
     if (previous !== state.pending) {
       previous = state.pending
       code.text?.clear()
@@ -189,10 +153,6 @@ internal class RegisterActivity(override val presenter: ChatPresenter) : BaseAct
       }
     }
     updateSubmit()
-    status.isVisible = 0 != state.status
-    if (0 != state.status) {
-      status.setText(state.status)
-    }
     countdown?.cancel()
     countdown = context.themeHost().lifecycleScope.launch {
       while (true) {

@@ -2,17 +2,13 @@ package com.roy.android.ripple.modules.chat
 
 import android.app.AlertDialog
 import android.content.DialogInterface
-import android.text.InputType
-import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.appcompat.widget.AppCompatEditText
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.LinearLayoutManager
-import com.google.android.material.button.MaterialButton
 import com.roy.android.ripple.R
 import com.roy.android.ripple.RippleRoutes
 import com.roy.android.ripple.base.BaseActivity
@@ -30,39 +26,53 @@ import kotlinx.coroutines.launch
 internal class ContactsActivity(
   override val presenter: ChatPresenter,
   private val choose: (MediaChoice) -> Unit,
-  private val adding: Boolean = false
+  private val strangers: Boolean = false,
+  private val initialId: Int? = null
 ) : BaseActivity<ChatPresenter>(), ChatPresenter.View {
-  override val route = if (adding) { RippleRoutes.ADD_CONTACT } else { RippleRoutes.CONTACTS }
-  override val titleRes = if (adding) { R.string.menu_add_contact } else { R.string.chat_contacts }
+  override val route get() = if (strangers) {
+    RippleRoutes.STRANGERS
+  } else {
+    submitted?.takeIf { 0 < it }?.let(RippleRoutes::lookup) ?: RippleRoutes.CONTACTS
+  }
+  override val titleRes = if (strangers) { R.string.contact_strangers } else { R.string.chat_contacts }
   private lateinit var list: RecyclerListView
-  private lateinit var input: AppCompatEditText
-  private lateinit var submit: MaterialButton
+  private var query = ""
+  private var submitted: Int? = null
+  private var latest: ChatState? = null
+  private var lookupPending = null != initialId
   private lateinit var status: TextView
   private val scope = MainScope()
   private var review: Job? = null
   private var online = false
-  private val contacts = DialogListAdapter(contacts = true, openChat = ::select)
+  private val contacts = DialogListAdapter(contacts = true, addContact = if (strangers) { null } else { ::add }, openChat = ::select)
+
+  override fun configureActionbar() {
+    super.configureActionbar()
+    if (strangers) {
+      return
+    }
+    actionbar.let { bar ->
+      bar.searchBackDescription = context.getString(R.string.back)
+      bar.enableSearch(
+        R.id.bar_action,
+        context.getString(R.string.bar_search),
+        context.getString(R.string.contact_id_hint),
+        context.getString(R.string.bar_search_clear),
+        context.getString(R.string.bar_search_close)
+      )
+      bar.onSearchChanged = {
+        query = it.trim()
+        submitted = null
+        presenter.contacts.search(0)
+        latest?.let(::render)
+      }
+      bar.onSearchSubmit = ::search
+      initialId?.let { bar.restoreSearch(it.toString(), focus = false) }
+    }
+  }
 
   override fun createBody(): View {
     val colors = context.palette()
-    input = AppCompatEditText(context).apply {
-      this.setSingleLine()
-      this.inputType = InputType.TYPE_CLASS_NUMBER
-      this.setHint(R.string.contact_id_hint)
-      this.setTextColor(colors.text)
-      this.setHintTextColor(colors.muted)
-    }
-    submit = MaterialButton(context).apply {
-      this.setText(if (null == demoPeer(presenter.userId)) { R.string.contact_request } else { R.string.profile_message })
-      this.setOnClickListener { add() }
-    }
-    val form = LinearLayout(context).apply {
-      this.gravity = Gravity.CENTER_VERTICAL
-      this.setPadding(16.dpi, 12.dpi, 16.dpi, 0)
-      this.addView(input, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-      this.addView(submit, WRAP_CONTENT, WRAP_CONTENT)
-      this.isVisible = adding
-    }
     status = TextView(context).apply {
       this.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
       this.setPadding(16.dpi, 8.dpi, 16.dpi, 8.dpi)
@@ -72,9 +82,6 @@ internal class ContactsActivity(
     list = RecyclerListView(context).apply {
       this.layoutManager = LinearLayoutManager(context)
       this.addItemDecoration(DialogListAdapter.Divider(colors))
-      this.emptyState = RecyclerListView.EmptyState(
-        R.drawable.ic_group_people, context.getText(R.string.chat_no_contacts), context.getText(R.string.list_contacts_hint)
-      )
       this.adapter = contacts
     }
     if (null != demoPeer(presenter.userId)) {
@@ -83,27 +90,32 @@ internal class ContactsActivity(
     return LinearLayout(context).apply {
       this.orientation = LinearLayout.VERTICAL
       this.setBackgroundColor(colors.surface)
-      this.addView(form, MATCH_PARENT, WRAP_CONTENT)
       this.addView(status, MATCH_PARENT, WRAP_CONTENT)
       this.addView(list, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
     }
   }
 
-  private fun add() {
-    val id = input.text.toString().trim().toIntOrNull() ?: 0
-    val peer = demoPeer(presenter.userId)
-    val known = contacts.currentList.firstOrNull { it.peerId == id }
-    when {
-      0 >= id || id == presenter.userId -> input.error = context.getString(R.string.contact_id_hint)
-      null != known                     -> select(known)
-      null != peer                      -> input.error = context.getString(R.string.contact_not_found)
-      online                            -> presenter.contacts.request(id)
+  private fun search(value: String) {
+    query = value.trim()
+    val id = query.toIntOrNull()?.takeIf { 0 < it && it.toString() == query && it != presenter.userId } ?: 0
+    submitted = id
+    if (null == demoPeer(presenter.userId)) {
+      presenter.contacts.search(id)
+    }
+    latest?.let(::render)
+  }
+
+  private fun add(id: Int) {
+    if (online && id == submitted && id != presenter.userId) {
+      presenter.contacts.request(id)
     }
   }
 
   private fun select(row: DialogSummary) {
     val person = row.contact
-    if (null == person) {
+    if (null == person && null == demoPeer(presenter.userId)) {
+      presentActivity(ProfileActivity(row.peerId, presenter, choose = choose))
+    } else if (null == person) {
       presenter.privateChat(context)?.let { presentActivity(ChatActivity(presenter, it, choose)) }
     } else if (person.incoming && person.pending) {
       if (online && !presenter.contacts.busy && null == review) {
@@ -119,7 +131,7 @@ internal class ContactsActivity(
         }
       }
     } else {
-      presentActivity(ProfileActivity(person.id, presenter))
+      presentActivity(ProfileActivity(person.id, presenter, choose = choose))
     }
   }
 
@@ -141,15 +153,32 @@ internal class ContactsActivity(
   }
 
   override fun onStart() {
+    if (null == submitted && !lookupPending) {
+      presenter.contacts.search(0)
+    }
+    presenter.contacts.review(strangers)
     presenter.contacts.show(null == demoPeer(presenter.userId))
     presenter.attach(this)
+    if (lookupPending) {
+      lookupPending = false
+      val id = checkNotNull(initialId)
+      if (presenter.contacts.found?.data?.id == id) {
+        query = id.toString()
+        submitted = id
+        latest?.let(::render)
+      } else {
+        search(id.toString())
+      }
+    }
   }
 
   override fun onStop() {
     review?.cancel()
     review = null
+    presenter.contacts.review(false)
     presenter.contacts.show(false)
     presenter.detach(this)
+    latest = null
   }
 
   override fun onDestroy() {
@@ -159,15 +188,28 @@ internal class ContactsActivity(
   }
 
   override fun render(state: ChatState) {
+    latest = state
     online = state.online
     val id = demoPeer(state.userId)
     val sync = presenter.contacts
-    submit.isEnabled = null != id || (online && !sync.busy)
+    val target = submitted
+    val filtering = query.isNotEmpty() || null != target
     val hint = when {
-      null != id && adding -> R.string.contact_demo
-      null != id           -> 0
-      !online              -> R.string.chat_connecting
-      else                 -> sync.status
+      0 == target                             -> R.string.contact_id_hint
+      filtering && null == target             -> 0
+      filtering && null != id && target != id -> R.string.contact_not_found
+      null != id                              -> 0
+      !online                                 -> R.string.chat_connecting
+      sync.searching                          -> R.string.contact_searching
+      else                                    -> sync.message
+    }
+    list.isEmptyViewEnabled = 0 == hint
+    list.emptyState = if (strangers) {
+      RecyclerListView.EmptyState(R.drawable.ic_contact_new, context.getText(R.string.contact_requests_empty), context.getText(R.string.list_contacts_hint))
+    } else if (null == id || filtering) {
+      RecyclerListView.EmptyState(R.drawable.ic_bar_search, context.getText(R.string.contact_search_title), context.getText(R.string.contact_search_hint))
+    } else {
+      RecyclerListView.EmptyState(R.drawable.ic_group_people, context.getText(R.string.chat_no_contacts), context.getText(R.string.list_contacts_hint))
     }
     status.let {
       it.isVisible = 0 != hint
@@ -175,10 +217,20 @@ internal class ContactsActivity(
         it.setText(hint)
       }
     }
-    contacts.submitList(if (null == id) {
+    val rows = if (null == id) {
       sync.contacts.map { DialogSummary(state.userId, it.id, null, "", 0, null, contact = it) }
     } else {
       listOf(DialogSummary(state.userId, id, null, "", 0, state.profiles.entries[id]))
+    }
+    val match = rows.firstOrNull { it.peerId == target }
+    val profile = sync.found
+    contacts.submitList(when {
+      !filtering                                   -> rows.filter { (it.contact?.pending ?: false) == strangers }
+      null != match                                -> listOf(match)
+      null != profile && profile.data.id == target -> listOf(
+        DialogSummary(state.userId, profile.data.id, null, "", 0, profile, canAdd = online && !sync.busy)
+      )
+      else                                         -> emptyList()
     })
   }
 }

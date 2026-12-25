@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <string name="contact_id_hint">相手のユーザー ID を入力</string>
-  <string name="contact_request">申請する</string>
   <string name="contact_sent">申請しました。承認をお待ちください。</string>
   <string name="contact_not_found">ユーザーが見つかりません。ID を確認してください。</string>
   <string name="contact_unavailable">連絡先を更新できません。後でもう一度お試しください。</string>
@@ -11,4 +10,34 @@
   <string name="contact_waiting">承認待ち</string>
   <string name="contact_review">%1$s（ID %2$s）を連絡先に追加しますか？</string>
   <string name="contact_demo">デモ用の連絡先は登録済みです。相手の ID を入力するか、下の連絡先を選んでください。</string>
+  <string name="contact_search_title">連絡先を検索</string>
+  <string name="contact_search_hint">右上の検索をタップし、ユーザー ID を入力して Enter を押してください。</string>
+  <string name="contact_searching">検索中…</string>
+  <string name="contact_add_person">%1$s を連絡先に追加</string>
+  <string name="qr_scan">スキャン</string>
+  <string name="qr_personal">マイ QR コード</string>
+  <string name="qr_group">グループ QR コード</string>
+  <string name="qr_friend_hint">Ripple でスキャンして連絡先リクエストを送れます。</string>
+  <string name="qr_group_hint">Ripple でスキャンしてグループに参加できます。</string>
+  <string name="qr_scan_hint">Ripple の個人またはグループ QR コードを映してください</string>
+  <string name="qr_permission">スキャンするには設定でカメラへのアクセスを許可してください。</string>
+  <string name="qr_retry">再スキャン</string>
+  <string name="qr_invalid">同じサーバーの Ripple QR コードを使用してください。</string>
+  <string name="qr_self">自分の QR コードです。</string>
+  <string name="qr_unavailable">サーバー設定を確認してください。</string>
+  <string name="qr_camera_error">カメラが使用できません。他のアプリを閉じて再試行してください。</string>
+  <string name="qr_busy">グループ操作が完了してから再スキャンしてください。</string>
+  <string name="qr_scan_title">QR コードをスキャン</string>
+  <string name="qr_gallery">ギャラリーから選択</string>
+  <string name="qr_torch_on">ライトをオン</string>
+  <string name="qr_torch_off">ライトをオフ</string>
+  <string name="qr_torch_error">ライトを切り替えられません</string>
+  <string name="qr_read_error">画像を読み込めません</string>
+  <string name="qr_no_code">画像に QR コードがありません</string>
+  <string name="qr_ambiguous">QR コードが 1 つの画像を選んでください</string>
+  <string name="qr_open_error">ギャラリーを開けません</string>
+  <string name="contact_strangers">友だち申請</string>
+  <string name="contact_requests_empty">申請はありません</string>
+  <string name="contact_badge">新しい友だち申請 %1$d 件</string>
+  <string name="private_failed">チャットを更新できません。再試行してください。</string>
 </resources>

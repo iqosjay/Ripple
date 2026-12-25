@@ -1,0 +1,44 @@
+package com.roy.android.ripple.core;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** Narrow projection of authenticated private chat operations for email accounts. */
+public final class DirectReply {
+  public static final int LIST = 50;
+  public static final int SEND = 60;
+  public static final int HISTORY = 61;
+  public static final int DELETE = 62;
+  public static final int READ = 71;
+
+  public static final class Dialog {
+    public final int peer;
+    public final long revision;
+    public final int unread;
+    public final DemoClient.Message last;
+
+    private Dialog(final int peer, final long revision, final int unread, final DemoClient.Message last) {
+      this.peer = peer;
+      this.revision = revision;
+      this.unread = unread;
+      this.last = last;
+    }
+  }
+
+  public int status = DemoClient.INVALID;
+  public byte[] cursor = new byte[0];
+  public final List<DemoClient.Message> messages = new ArrayList<>();
+  public final List<Dialog> dialogs = new ArrayList<>();
+
+  private void add(final int peer, final long revision, final int unread, final DemoClient.Message message) {
+    if (0 < revision) {
+      dialogs.add(new Dialog(peer, revision, unread, message));
+    } else {
+      messages.add(message);
+    }
+  }
+
+  private void next(final byte[] value) {
+    cursor = value;
+  }
+}

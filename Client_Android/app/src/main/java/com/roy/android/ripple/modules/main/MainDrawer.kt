@@ -29,7 +29,7 @@ internal class MainDrawer(
   content: View,
   private val onSlide: (Float) -> Unit,
   private val profile: () -> Unit,
-  private val contacts: () -> Unit,
+  private val contacts: (Boolean) -> Unit,
   private val settings: () -> Unit,
   private val about: () -> Unit,
   private val licenses: () -> Unit,
@@ -105,6 +105,10 @@ internal class MainDrawer(
     this.itemAnimator = null
     this.setPadding(0, 0, 0, 8.dpi)
     this.setBackgroundColor(colors.surface)
+  }
+
+  fun updateRequests(count: Int) {
+    (menu.adapter as? MainDrawerAdapter)?.updateRequests(count)
   }
 
   fun updateProfile(profile: UserProfile?) {
@@ -202,7 +206,8 @@ internal class MainDrawer(
     when (item) {
       DrawerEntry.HEADER   -> context.toggleMode(source)
       DrawerEntry.THEME    -> theme()
-      DrawerEntry.CONTACTS -> contacts()
+      DrawerEntry.CONTACTS -> contacts(false)
+      DrawerEntry.REQUESTS -> contacts(true)
       DrawerEntry.SETTINGS -> settings()
       DrawerEntry.ABOUT    -> about()
       DrawerEntry.LICENSES -> licenses()

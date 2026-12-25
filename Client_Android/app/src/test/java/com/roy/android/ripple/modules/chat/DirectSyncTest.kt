@@ -1,0 +1,132 @@
+package com.roy.android.ripple.modules.chat
+
+import com.roy.android.ripple.core.DemoClient
+import com.roy.android.ripple.core.DirectReply
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class DirectSyncTest {
+  private val sync = DirectSync({}, { 0L }) {}
+
+  private fun success(vararg rows: ChatMessage) = DirectReply().apply {
+    this.status = DemoClient.OK
+    this.messages.addAll(rows)
+  }
+
+  private fun row(id: Long, sender: Int = 2, read: Boolean = false) =
+    ChatMessage(id, 1L, sender, byteArrayOf(65), null, 0, 0, 0L, 0L, null, null, read)
+
+  @Test
+  fun retryKeepsSendIdAndPreservesLaterDraft() = runBlocking {
+    sync.select(2)
+    sync.edit(2, "a\r\nb")
+    sync.send(2)
+    var operation = byteArrayOf()
+    val result = sync.synchronize(false) {
+      assertEquals(DirectReply.SEND, it.method)
+      assertEquals("a\nb", it.text)
+      operation = it.operation.copyOf()
+      DirectReply().apply { this.status = DemoClient.TIMEOUT }
+    }
+    assertEquals(DemoClient.TIMEOUT, result)
+    assertTrue(sync.sending)
+    assertEquals(16, operation.size)
+    sync.edit(2, "next")
+    sync.synchronize(false) {
+      if (DirectReply.SEND == it.method) {
+        assertArrayEquals(operation, it.operation)
+      }
+      success()
+    }
+    assertFalse(sync.sending)
+    assertEquals("next", sync.draft(2))
+  }
+
+  @Test
+  fun switchingContactsDiscardsLateHistoryAndKeepsSeparateDrafts() = runBlocking {
+    sync.select(2)
+    sync.edit(2, "first")
+    sync.synchronize(false) {
+      if (DirectReply.HISTORY == it.method) {
+        sync.select(3)
+        sync.edit(3, "second")
+        success(row(1))
+      } else {
+        success()
+      }
+    }
+    assertTrue(sync.messages.isEmpty())
+    assertTrue(sync.hasWork)
+    sync.synchronize(false) {
+      if (DirectReply.HISTORY == it.method) {
+        assertEquals(3, it.peer)
+        success(row(1, 3))
+      } else {
+        success()
+      }
+    }
+    assertEquals(3, sync.messages.single().sender)
+    assertEquals("first", sync.draft(2))
+    assertEquals("second", sync.draft(3))
+  }
+
+  @Test
+  fun readReceiptOnlyCoversVisibleNewIncomingMessagesOnce() = runBlocking {
+    sync.select(2)
+    sync.synchronize(false) {
+      if (DirectReply.HISTORY == it.method) {
+        success(row(1, 1), row(2), row(3, read = true), row(4))
+      } else {
+        success()
+      }
+    }
+    repeat(2) {
+      sync.visible(2, listOf(1L, 2L, 3L))
+    }
+    val sent = mutableListOf<Long>()
+    sync.synchronize(false) {
+      if (DirectReply.READ == it.method) {
+        sent.addAll(it.ids.asList())
+      }
+      success()
+    }
+    assertEquals(listOf(2L), sent)
+    assertFalse(sync.hasWork)
+  }
+
+  @Test
+  fun historyIsPrependedInOrderAndRejectsRepeatedCursor() = runBlocking {
+    sync.select(2)
+    sync.synchronize(false) {
+      if (DirectReply.HISTORY == it.method) {
+        success(row(3), row(4)).apply { this.cursor = byteArrayOf(3) }
+      } else {
+        success()
+      }
+    }
+    assertTrue(sync.canLoad)
+    sync.earlier()
+    sync.synchronize(false) {
+      if (DirectReply.HISTORY == it.method) {
+        assertArrayEquals(byteArrayOf(3), it.cursor)
+        success(row(2)).apply { this.cursor = byteArrayOf(2) }
+      } else {
+        success()
+      }
+    }
+    sync.earlier()
+    val result = sync.synchronize(false) {
+      if (DirectReply.HISTORY == it.method) {
+        success(row(1)).apply { this.cursor = byteArrayOf(2) }
+      } else {
+        success()
+      }
+    }
+    assertEquals(DemoClient.PROTOCOL_ERROR, result)
+    assertEquals(listOf(2L, 3L, 4L), sync.messages.map { it.id })
+  }
+}

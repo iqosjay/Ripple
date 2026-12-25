@@ -4,6 +4,18 @@
 
 演示和邮箱分别在各自库执行 [0006_groups.sql](../Server/migrations/mysql/0006_groups.sql) 和 [0009_group_profiles.sql](../Server/migrations/mysql/0009_group_profiles.sql)。当前群头像直接保存在 `ripple_groups.avatar_jpeg`，与 `avatar_id` 同时为空或同时赋值，介绍最多占 1024 字节。群表权限、成员期、消息与重试处理见[群聊](Groups.md)。邮箱库还需应用 [0007_email_contacts.sql](../Server/migrations/mysql/0007_email_contacts.sql) 和 [0008_email_passwords.sql](../Server/migrations/mysql/0008_email_passwords.sql)。后者仅适用于已清空账号与旧挑战的邮箱库，勿应用到演示库。授权见[邮箱联系人](Email.md#联系人与群聊)。
 
+## 邮箱好友私聊
+
+邮箱专用库使用 [0001 私聊](../Server/migrations/mysql/0001_private_chat.sql)、[0002 附件](../Server/migrations/mysql/0002_files.sql)、[0003 身份](../Server/migrations/mysql/0003_email_auth.sql)、[0004 回执与删除](../Server/migrations/mysql/0004_message_events.sql)、0006 至 0009 和 [0010 会话索引](../Server/migrations/mysql/0010_friend_chats.sql)。已执行 0003、0006 至 0009 的库只补齐 0001、0002、0004 和 0010，各脚本仅应用一次。授权在邮箱专用库内按表设置。
+
+| 表 | 应用账号权限 |
+| --- | --- |
+| `ripple_conversations`、`ripple_messages`、`ripple_message_copies` | SELECT、INSERT、UPDATE |
+| `ripple_message_events`、`ripple_delete_operations` | SELECT、INSERT |
+| `ripple_files` | SELECT、INSERT、UPDATE、DELETE |
+
+两名成员按用户 ID 升序锁定联系人记录，在同一事务内验证关系并追加消息或更新回执。会话 ID 由两个用户 ID 组成，消息编号仅在会话内唯一。附件目录与邮箱库一一对应，备份和恢复要同时处理两者。不要将演示文件目录指向邮箱库。详见[邮箱部署](Email.md#好友私聊与媒体)。
+
 ## MySQL 8.4 双账号私聊
 
 当前服务端支持显式开启 MySQL 持久化。只用于隔离联调，本机演示账号通过控制台验证码登录，[共享主机](HostedDemo.md)使用独立的固定码演示入口。默认重启后需要重新登录，可用 `GetUpdates` 分页读取消息、逐条回执和删除事件。私聊支持按账号删除以及作者撤回。演示资料、头像和消息分别保存。可额外启用[设备会话持久化与独立邮箱账号入口](Email.md)。协议沿用 [v1 定义](../Protocol/ripple/v1/)。

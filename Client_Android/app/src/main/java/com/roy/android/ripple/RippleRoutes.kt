@@ -7,7 +7,9 @@ internal object RippleRoutes {
   const val REGISTER = "register"               // Email verification and first password.
   const val DIALOGS = "dialogs"                 // Root for a signed-in account.
   const val CONTACTS = "contacts"               // Available private chat recipients.
-  const val ADD_CONTACT = "contacts/add"        // Contact requests by public user ID.
+  const val STRANGERS = "strangers"             // Incoming and outgoing friend requests.
+  const val SCAN = "scan"                      // Scan a Ripple contact or group code.
+  const val QR_CODE = "qr"                     // The parent owns the displayed identity.
   const val GROUP_CREATE = "group/create"       // Create a group or join by number.
   const val CHAT = "chat"                       // Current private conversation.
   const val DEBUG = "debug"                     // Server settings after local verification.
@@ -20,14 +22,20 @@ internal object RippleRoutes {
   const val THEME = "theme"                     // Theme selection and appearance options.
   const val THEME_EDITOR = "theme_editor"       // Create or edit a color scheme.
 
+  private const val DIRECT = "chat/user/"       // Suffix identifies the friend in a private conversation.
+  private const val LOOKUP = "contacts/find/"  // Only an explicitly submitted public ID is retained.
   private const val PROFILE = "profile/"        // Suffix identifies the user whose profile is open.
   private const val GROUP_CHAT = "chat/group/"  // Suffix identifies the active group conversation.
   private const val GROUP_DETAILS = "group/"    // Suffix must match the group ID in the parent chat.
 
+  fun direct(userId: Int) = build(DIRECT, userId)
+  fun lookup(userId: Int) = build(LOOKUP, userId)
   fun profile(userId: Int) = build(PROFILE, userId)
   fun groupChat(groupId: Int) = build(GROUP_CHAT, groupId)
   fun groupDetails(groupId: Int) = build(GROUP_DETAILS, groupId)
 
+  fun directId(route: String) = parse(DIRECT, route)
+  fun lookupId(route: String) = parse(LOOKUP, route)
   fun profileId(route: String) = parse(PROFILE, route)
   fun groupChatId(route: String) = parse(GROUP_CHAT, route)
   fun groupDetailsId(route: String) = parse(GROUP_DETAILS, route)

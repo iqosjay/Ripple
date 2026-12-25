@@ -14,7 +14,9 @@ powershell.exe -NoProfile -File .\Client_Android\tools\restore_native_deps.ps1
 
 ## Windows CLI 启动入口
 
-使用 Windows x64 包时先完整解压，再运行对应脚本。使用源码时先按[联调说明](Docs/Connection.md#在-windows-上运行-alice-与-bob)构建。旧版本不支持邮箱密码登录。
+独立邮箱版解压后双击 `Ripple.exe`，内置服务器地址和公开 CA。登录后按 F3 选好友，Enter 聊天，Ctrl+O 发送附件，F6 选择附件后按 Enter 确认打开。打包和快捷键见[邮箱版说明](Client_Windows/README.md#邮箱账号)。
+
+使用包含服务端的 Windows x64 包时先完整解压，再运行对应脚本。使用源码时先按[联调说明](Docs/Connection.md#在-windows-上运行-alice-与-bob)构建。旧版本不支持邮箱密码登录。
 
 | 环境 | 启动方式 | 验证方式 |
 | --- | --- | --- |
@@ -58,7 +60,7 @@ powershell.exe -NoProfile -File .\Client_Android\tools\restore_native_deps.ps1
 | [Protocol](Protocol/) | Protobuf v1 契约、Rust 共享帧编解码、TLS 和静态检查 |
 | [Server](Server/) | Rust/Tokio 服务端、连接测试和 MySQL 8.4 私聊存储 |
 | [Client_Android](Client_Android/) | Android 7.0 起，Material Design 2、MVP、Kotlin 布局和 C++17 核心 |
-| [Client_Windows](Client_Windows/) | Rust 命令行客户端，提供 `probe` 连接检查、`demo` 交互式私聊与行命令、`login` 独立邮箱登录检查 |
+| [Client_Windows](Client_Windows/) | Rust 命令行客户端，提供 `probe` 连接检查、`demo` 交互式私聊与行命令、`login` 邮箱好友聊天和 `ripple-email` 独立分发入口 |
 | [Docs](Docs/) | 交接、设计、验收和已确认的产品决策 |
 
 [架构](Docs/Architecture.md) · [通信协议](Docs/Protocol.md) · [消息语义](Docs/Message.md) · [同步](Docs/Synchronization.md) · [安全](Docs/Security.md) · [数据库](Docs/Database.md) · [Android](Docs/Android.md)

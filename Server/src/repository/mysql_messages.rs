@@ -1,4 +1,4 @@
-//! MySQL backing for the two-account private chat. No global history is loaded on startup.
+//! MySQL storage scoped to one pair of private chat participants. No global history is loaded on startup.
 use std::io;
 
 use mysql::{prelude::Queryable, Pool};
@@ -12,9 +12,11 @@ use super::{
 };
 use crate::{push, service::conversation_service::PrivateChat};
 
+mod friends;
 mod mutations;
 
-pub(super) struct MysqlMessages {
+pub(crate) struct MysqlMessages {
+    require_friendship: bool,
     pool: Pool,
     chat: PrivateChat,
 }
@@ -54,7 +56,11 @@ type VisibleMessage = (
 
 impl MysqlMessages {
     pub(super) fn new(pool: Pool, chat: PrivateChat) -> io::Result<Self> {
-        let storage = Self { pool, chat };
+        let storage = Self {
+            pool,
+            chat,
+            require_friendship: false,
+        };
         storage.prepare().map_err(|_| {
             io::Error::other("Check MySQL permissions and apply the private chat migrations")
         })?;
@@ -125,8 +131,16 @@ impl MysqlMessages {
         id: i64,
     ) -> Result<(MessageState, pb::MessageBody), ErrorCode> {
         self.chat.index(viewer)?;
+        // Verify the relationship and the visible copy in the same snapshot for every download chunk.
+        let relationship = if self.require_friendship {
+            " JOIN ripple_conversations c ON c.conversation_id=m.conversation_id
+              JOIN ripple_contacts f ON f.low_user=c.low_user_id AND f.high_user=c.high_user_id
+              AND f.active_pair=1 AND f.state=2"
+        } else {
+            ""
+        };
         let row: VisibleMessage = connection(&self.pool)?.exec_first_opt(
-            format!("SELECT {STATE}, m.body {COPIES}
+            format!("SELECT {STATE}, m.body {COPIES} {relationship}
                 WHERE m.conversation_id = ? AND m.message_id = ? AND NOT m.body_erased
                 AND ((a.user_id = ? AND a.deleted_at_ms IS NULL) OR (r.user_id = ? AND r.deleted_at_ms IS NULL))"),
             (self.chat.id, id, viewer, viewer),

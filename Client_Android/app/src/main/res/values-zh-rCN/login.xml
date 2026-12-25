@@ -10,6 +10,8 @@
   <string name="register_intro">注册时验证邮箱，之后使用密码登录。</string>
   <string name="register_repeat">确认密码</string>
   <string name="register_rules">密码需为 15 至 128 个字符，可以包含空格。</string>
+  <string name="login_password_length">密码需为 15～128 个字符，当前为 %1$d 个。</string>
+  <string name="login_password_characters">密码不能全为空格或包含控制字符。</string>
   <string name="register_request">获取注册验证码</string>
   <string name="register_submit">注册</string>
   <string name="register_mismatch">两次输入的密码不一致。</string>

@@ -16,6 +16,7 @@ import android.widget.Toast
 import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.view.ContextThemeWrapper
@@ -38,17 +39,22 @@ import com.roy.android.ripple.modules.chat.ChatPresenter
 import com.roy.android.ripple.modules.chat.ContactsActivity
 import com.roy.android.ripple.modules.chat.DialogListActivity
 import com.roy.android.ripple.modules.chat.LoginActivity
+import com.roy.android.ripple.modules.chat.LoginDraft
 import com.roy.android.ripple.modules.chat.RegisterActivity
 import com.roy.android.ripple.modules.chat.MediaChoice
 import com.roy.android.ripple.modules.chat.SessionVault
+import com.roy.android.ripple.modules.chat.friendChat
 import com.roy.android.ripple.modules.chat.privateChat
 import com.roy.android.ripple.modules.connection.ServerStore
 import com.roy.android.ripple.modules.debug.DebugAccess
 import com.roy.android.ripple.modules.debug.DebugActivity
 import com.roy.android.ripple.modules.debug.DebugPresenter
 import com.roy.android.ripple.modules.group.GroupCreateActivity
+import com.roy.android.ripple.modules.group.GroupDetailActivity
 import com.roy.android.ripple.modules.profile.ProfileActivity
 import com.roy.android.ripple.modules.profile.ProfilePicker
+import com.roy.android.ripple.modules.scan.ScanActivity
+import com.roy.android.ripple.modules.scan.ScanPermission
 import com.roy.android.ripple.modules.settings.HelpActivity
 import com.roy.android.ripple.modules.settings.LanguageActivity
 import com.roy.android.ripple.modules.settings.SettingsActivity
@@ -61,7 +67,7 @@ import com.roy.android.ripple.utils.dpi
 import lib.roy.android.ktv.base.VirtualActivity
 import lib.roy.android.ktv.widget.ActivityLayout
 
-class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker {
+class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPermission {
   private companion object {
     const val DEBUG_PROMPT_SOURCE = "debug_prompt_source"
   }
@@ -74,6 +80,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker {
   private lateinit var drawer: MainDrawer
   private class Presenters(val servers: ServerStore, val chat: ChatPresenter) {
     var debug: DebugPresenter? = null
+    var draft: LoginDraft? = null
 
     fun clearDebug() {
       debug?.close()
@@ -98,6 +105,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker {
       presenters.debug?.permissionDenied()
     }
   }
+  private var imageActivity: ChatActivity? = null
   private val image = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
     prepareImage(uri)
   }
@@ -109,6 +117,33 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker {
       }
     }
   }
+  private val scanImage = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+    (activityLayout.currentActivity as? ScanActivity)?.receiveImage(uri)
+  }
+
+  override fun chooseCode() {
+    val page = activityLayout.currentActivity as? ScanActivity ?: return
+    try {
+      scanImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    } catch (x: Throwable) {
+      if (x !is ActivityNotFoundException && x !is SecurityException) {
+        throw x
+      }
+      page.receiveImage(null)
+      Toast.makeText(this, R.string.qr_open_error, Toast.LENGTH_SHORT).show()
+    }
+  }
+
+  private val scanPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+    (activityLayout.currentActivity as? ScanActivity)?.permissionResult()
+  }
+
+  override fun requestCamera() {
+    if (activityLayout.currentActivity is ScanActivity) {
+      scanPermission.launch(Manifest.permission.CAMERA)
+    }
+  }
+
   private var recordingActivity: ChatActivity? = null
   private val capturePermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
     val activity = recordingActivity ?: return@registerForActivityResult
@@ -246,7 +281,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker {
       activityLayout,
       onSlide = bars.bar::setDrawerOffset,
       profile = { (activityLayout.currentActivity as? DialogListActivity)?.openProfile() },
-      contacts = { (activityLayout.currentActivity as? DialogListActivity)?.openContacts() },
+      contacts = { strangers -> (activityLayout.currentActivity as? DialogListActivity)?.openContacts(strangers) },
       settings = { (activityLayout.currentActivity as? DialogListActivity)?.openSettings() },
       about = { (activityLayout.currentActivity as? DialogListActivity)?.openAbout() },
       licenses = { (activityLayout.currentActivity as? DialogListActivity)?.openLicenses() },
@@ -341,7 +376,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker {
 
   private fun bindActivities(routes: List<String>) {
     val root = if (chat.signedIn) {
-      DialogListActivity(chat, drawer::toggle, ::updateDrawer, ::chooseMedia, drawer::updateProfile)
+      DialogListActivity(chat, drawer::toggle, ::updateDrawer, ::chooseMedia, drawer::updateProfile, drawer::updateRequests)
     } else {
       LoginActivity(chat, ::requestDebug)
     }
@@ -364,7 +399,13 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker {
       RippleRoutes.DEBUG        -> presenters.debug?.takeIf { it.signedIn == chat.signedIn }?.let(::debugActivity)
       RippleRoutes.CONTACTS     -> if (previous is DialogListActivity) { ContactsActivity(chat, ::chooseMedia) } else { null }
       RippleRoutes.GROUP_CREATE -> (previous as? DialogListActivity)?.takeIf { chat.signedIn }?.groupCreate()
-      RippleRoutes.ADD_CONTACT  -> if (previous is DialogListActivity) { ContactsActivity(chat, ::chooseMedia, true) } else { null }
+      RippleRoutes.STRANGERS    -> if (previous is DialogListActivity) { ContactsActivity(chat, ::chooseMedia, strangers = true) } else { null }
+      RippleRoutes.SCAN         -> (previous as? DialogListActivity)?.scanner()
+      RippleRoutes.QR_CODE      -> when (previous) {
+        is ProfileActivity     -> previous.qrCode()
+        is GroupDetailActivity -> previous.qrCode()
+        else                   -> null
+      }
       RippleRoutes.SETTINGS     -> SettingsActivity()
       RippleRoutes.LANGUAGE     -> LanguageActivity()
       RippleRoutes.HELP         -> HelpActivity()
@@ -383,7 +424,13 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker {
     if (previous is LicensesActivity) {
       return LicenseNotice.fromRoute(route)?.let(::LicenseDetailActivity)
     }
-    RippleRoutes.profileId(route)?.let { return ProfileActivity(it, chat, fromChat = previous is ChatActivity) }
+    RippleRoutes.lookupId(route)?.let {
+      return if (previous is DialogListActivity) { ContactsActivity(chat, ::chooseMedia, initialId = it) } else { null }
+    }
+    RippleRoutes.directId(route)?.let { id ->
+      return chat.friendChat(id)?.let { ChatActivity(chat, it, ::chooseMedia) }
+    }
+    RippleRoutes.profileId(route)?.let { return ProfileActivity(it, chat, fromChat = previous is ChatActivity, choose = ::chooseMedia) }
     RippleRoutes.groupDetailsId(route)?.let { return (previous as? ChatActivity)?.groupDetails(it) }
     val id = RippleRoutes.groupChatId(route) ?: return null
     val group = chat.selectedGroup?.takeIf { it.id == id } ?: return null
@@ -421,7 +468,10 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker {
     }
     try {
       when (choice) {
-        MediaChoice.IMAGE                    -> image.launch(arrayOf("image/*"))
+        MediaChoice.IMAGE                    -> {
+          imageActivity = activityLayout.currentActivity as? ChatActivity
+          image.launch(arrayOf("image/*"))
+        }
         MediaChoice.VOICE, MediaChoice.VIDEO -> {
           recordingActivity = activityLayout.currentActivity as? ChatActivity
           val permissions = if (MediaChoice.VIDEO == choice) {
@@ -441,7 +491,9 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker {
   }
 
   private fun prepareImage(uri: Uri?) {
-    if (null != uri && activityLayout.currentActivity is ChatActivity && chat.signedIn) {
+    val origin = imageActivity
+    imageActivity = null
+    if (null != uri && null != origin && activityLayout.currentActivity === origin && chat.signedIn) {
       val resolver = applicationContext.contentResolver
       chat.prepareAttachment { ChatAttachment.readImage(resolver, uri) }
     }
@@ -472,6 +524,12 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker {
     debug.test({ network.launch(Manifest.permission.ACCESS_LOCAL_NETWORK) }, granted)
   }
 
+  private fun loginForm() = when (val activity = activityLayout.currentActivity) {
+    is LoginActivity    -> activity.form
+    is RegisterActivity -> activity.form
+    else                -> null
+  }
+
   override fun onStart() {
     super.onStart()
     chat.start(::showRoot)
@@ -481,9 +539,14 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker {
       activityLayout.start()
       bars.start()
     }
+    presenters.draft?.let { draft ->
+      presenters.draft = null
+      loginForm()?.restore(draft, chat.login) ?: draft.clear()
+    }
   }
 
   override fun onStop() {
+    imageActivity = null
     recordingActivity = null
     reveal.cancel()
     bars.stop()
@@ -502,7 +565,11 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker {
 
   // Retain the in-flight request, never views or the previous Activity context.
   @Suppress("OVERRIDE_DEPRECATION")
-  override fun onRetainCustomNonConfigurationInstance(): Any = presenters
+  override fun onRetainCustomNonConfigurationInstance(): Any {
+    presenters.draft?.clear()
+    presenters.draft = loginForm()?.capture(chat.login)
+    return presenters
+  }
 
   override fun onDestroy() {
     debugAccess.cancel()
@@ -512,6 +579,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker {
       it.close()
     }
     if (!isChangingConfigurations) {
+      presenters.draft?.clear()
       presenters.clearDebug()
       chat.close()
     }

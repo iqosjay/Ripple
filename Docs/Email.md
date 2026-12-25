@@ -2,7 +2,17 @@
 
 Android 和 Windows CLI 共用独立邮箱服务。用户在注册页输入邮箱、两次密码和邮件中的验证码。注册成功后返回登录页，回填邮箱和密码，点一次登录才创建会话。已有账号只使用邮箱和密码登录。验证码不能登录、重置密码或接管已有账号。注册、登录和续期均经 TLS 传输。演示账号仍走单独的演示服务。
 
+### 按用户 ID 查找与申请
+
+已登录用户可调用 [FindUser](../Protocol/ripple/v1/user.proto)，按单个公开 ID 精确查询，返回公开 User，不返回邮箱。每个发起账号每分钟最多查询 30 次，包含未找到的有效号码，独立于发信和登录计数。Android 手动搜索与个人扫码使用同一接口。此项改动沿用现有协议和表结构。云端邮箱服务已支持该查询。
+
+[Windows 终端](../Client_Windows/README.md#邮箱账号)与 Android 共用联系人申请协议。只有收件人可以决定申请，传输时使用 64 位申请 ID 并显式指定同意或拒绝。申请待处理时无法收发私聊。双方成为好友后可以收发多行文字、图片、语音和视频，按消息上报已读。
+
 ### 2026-12-25 邮箱服务切换
+
+17:38 和 17:52（北京时间）分两次上线好友私聊和媒体存储。[部署记录](HostedDemo.md#服务和维护)包含运行程序摘要及上一版位置。两次更新均保留邮箱账号、会话和既有业务数据。
+
+17:01（北京时间）已核验云端 `ripple-email` 联系人搜索版本，运行程序摘要见[部署记录](HostedDemo.md#服务和维护)。按内置 CA 验证 7444 的 TLS 连接、Hello、Ping 及未登录时查询用户和联系人被拒绝。已登录查询、限流和申请审批在本机隔离库验证。本轮未使用真实账号、发送邮件或修改数据库。
 
 15:33（北京时间）与演示服务分别升级[群资料](HostedDemo.md#服务和维护)，邮箱库追加 0009，未重置用户、会话或发信计数。当前二进制摘要见部署记录。
 
@@ -14,7 +24,14 @@ Android 和 Windows CLI 共用独立邮箱服务。用户在注册页输入邮�
 
 ## 使用范围
 
-邮箱账号支持个人资料、会话恢复、刷新、退出、[群聊](Groups.md)与按 ID 申请联系人。新账号暂无好友。邮箱账号之间的私聊尚未接入，账号和群聊与演示服务完全隔离。
+邮箱账号支持个人资料、会话恢复、刷新、退出、[群聊](Groups.md)与按 ID 申请联系人。初始联系人列表为空。好友私聊、账号和群聊均与演示服务隔离。
+
+## 好友私聊与媒体
+
+- Android 从「+ → 联系人」打开好友资料，点底部「发送消息」。Windows 邮箱版按 F3 选择好友，Enter 打开会话。两端均可发送文字、图片、音频和视频。Windows 用 Ctrl+O 选择文件，F6 选择附件，Enter 在使用默认程序前确认。
+- 建库脚本及权限见[邮箱好友私聊存储](Database.md#邮箱好友私聊)。只允许双方都有已通过的联系人关系时发消息和读历史。每个文件分块下载请求都要提供可见的原消息键，撤回后无法再通过那条消息下载。服务端不清除已经下载到设备的副本。
+- 邮箱服务使用独立的绝对路径 `RIPPLE_EMAIL_MEDIA_DIR`，云端通过 [50-media.conf](../Server/deploy/ripple-email.service.d/50-media.conf) 设置。运行用户必须可读写目录，限制其他用户访问。单个文件上限 16 MiB。当前邮箱库全部账号共用 128 MiB 预留空间，已完成上传的对象尚无自动回收机制。消息正文和附件由服务端保存，适合小范围受邀测试。
+- 本机联调使用测试账号、模拟发信程序和独立附件目录。线上探测只做连接和未登录权限检查。
 
 ## 联系人与群聊
 
@@ -29,7 +46,7 @@ Android 和 Windows CLI 共用独立邮箱服务。用户在注册页输入邮�
 2. 在同一地域完成发信地址配置和纯文本模板审核。可供联调的信息是地域、验证通过的发件地址和数字模板 ID。另选一个自己能收信的测试邮箱，明确允许投递后再测试。无需在聊天里提供服务器密码、云密钥或验证码。
 3. 按[邮件推送接口权限](https://cloud.tencent.com/document/product/598/70009)为发信服务单独授权。管理员在服务器的交互终端录入密钥，见下文。云端保留原演示入口，另起邮箱服务使用独立端口、数据库和应用密钥。
 
-实际验收从申请验证码开始，检查收件箱和垃圾邮件，使用收到的验证码在客户端完成首次注册和再次登录。API 返回消息 ID 只能说明服务已受理。正式用户好友关系和聊天需要单独接入。
+实际验收从申请验证码开始，检查收件箱和垃圾邮件，使用收到的验证码在客户端完成首次注册和再次登录。API 返回消息 ID 只能说明服务已受理。邮箱账号已支持好友申请、审批、好友私聊和群聊。
 
 ### DNSPod 验证排查
 
@@ -129,7 +146,7 @@ sudo -u ripple /usr/bin/python3 -I -B -c 'import sqlite3; print(sqlite3.connect(
 
 ## 服务端
 
-- 新建独立 MySQL 8.4 库，执行 [0003_email_auth.sql](../Server/migrations/mysql/0003_email_auth.sql)。随后按[联系人与群聊](#联系人与群聊)执行 0006 和 0007，在空邮箱库执行 [0008_email_passwords.sql](../Server/migrations/mysql/0008_email_passwords.sql)，最后执行 [0009_group_profiles.sql](../Server/migrations/mysql/0009_group_profiles.sql)。0008 只增加字段和约束，不清理旧数据，也不能为旧账号生成密码。使用本机低权限账号。应用密钥标识表需 SELECT、INSERT、UPDATE，账号表需 SELECT、INSERT，验证码和限流表需 SELECT、INSERT、UPDATE、DELETE，会话表需 SELECT、INSERT、DELETE。
+- 新建独立 MySQL 8.4 库，执行 [0003_email_auth.sql](../Server/migrations/mysql/0003_email_auth.sql)。随后按[联系人与群聊](#联系人与群聊)执行 0006 和 0007，在空邮箱库执行 [0008_email_passwords.sql](../Server/migrations/mysql/0008_email_passwords.sql)，执行 [0009_group_profiles.sql](../Server/migrations/mysql/0009_group_profiles.sql) 后补齐[好友私聊表和附件目录](Database.md#邮箱好友私聊)。0008 只增加字段和约束，不清理旧数据，也不能为旧账号生成密码。使用本机低权限账号。应用密钥标识表需 SELECT、INSERT、UPDATE，账号表需 SELECT、INSERT，验证码和限流表需 SELECT、INSERT、UPDATE、DELETE，会话表需 SELECT、INSERT、DELETE。
 - 按 [数据库说明](Database.md#初始化与启动) 设置 `RIPPLE_MYSQL_URL`。设置 `RIPPLE_AUTH_KEY_FILE` 指向持久的 32 字节随机二进制密钥，单独受控备份。密钥丢失后不能通过重新生成恢复原有数据。首次启动将校验值写入库，后续不匹配则拒绝启动。
 - `RIPPLE_SES_PYTHON` 指向专用 Python 解释器，`RIPPLE_SES_SCRIPT` 指向 [send_code.py](../Server/mail/send_code.py)。两者和配置文件均使用绝对路径。限制服务账号对解释器、脚本和配置的写权限。启动时只调用 `--check`，不会发信。
 - 在常规 TLS 启动参数后追加 `--email`。不能与 `--demo`、`--mysql` 或 `--media-dir` 同用。邮箱入口固定使用 MySQL。双账号聊天继续用 [原启动脚本](../launch_server.cmd)。如需让演示 Android 会话跨服务重启恢复，给演示库也执行 0003，另设专用的 `RIPPLE_AUTH_KEY_FILE`，并使用 MySQL 模式。不要和正式库混用密钥或表。
@@ -145,11 +162,11 @@ Android 全新安装时预选[远程演示账号](HostedDemo.md)。内置邮箱�
 .\target\release\ripple-cli.exe login --server 127.0.0.1:7444 --ca .\ca.pem
 ```
 
-在 Windows 上使用隔离的空白 `*_test` 库，按顺序应用 0003、0006、0007、0008、0009 并只向测试进程注入回环地址的 `RIPPLE_MYSQL_URL`。构建 Release 后，使用可运行 [私聊回归测试](Database.md#本机回归测试) 的 Python 环境执行以下命令。
+在 Windows 上使用隔离的空白 `*_test` 库，按顺序应用 0001、0002、0003、0004、0006、0007、0008、0009、0010 并只向测试进程注入回环地址的 `RIPPLE_MYSQL_URL`。构建 Release 后，使用可运行 [私聊回归测试](Database.md#本机回归测试) 的 Python 环境执行以下命令。
 
 ```powershell
 python -I -B Server/mail/test_send_code.py
 python -B tools/check_email.py --replacement
 ```
 
-第二个脚本使用临时应用密钥和本机收件模拟程序，无需云端凭据。`--replacement` 会等过一次真实冷却期，检查注册重试、已注册账号保护、密码登录、同平台会话替换和 Windows CLI 冷启动恢复。测试只终止自己创建的服务，保留合成数据库记录。另用 `python -B tools/check_email.py --social-only` 验证两账号注册、联系人、含头像和 256 个码点介绍的群聊、群消息通知和历史。每次运行均使用新的空白测试库。真机登录、跨账号聊天和生产负载需另行验证。
+第二个脚本使用临时应用密钥和本机收件模拟程序，无需云端凭据。`--replacement` 会等过一次真实冷却期，检查注册重试、已注册账号保护、密码登录、同平台会话替换和 Windows CLI 冷启动恢复。测试只终止自己创建的服务，保留合成数据库记录。另用 `python -B tools/check_email.py --social-only` 验证两账号注册、精确查询和限流、Windows CLI 发起、拒绝和同意联系人申请、好友文字和三种附件的收发、历史、回执、删除和撤回、含头像和 256 个码点介绍的群聊、群消息通知和历史。每次运行均使用新的空白测试库。真机登录、跨账号聊天和生产负载需另行验证。

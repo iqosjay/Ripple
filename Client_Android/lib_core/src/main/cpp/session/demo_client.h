@@ -29,7 +29,9 @@ class demo_client {
   rpc_result send(std::string_view id_message, std::string_view text);
   rpc_result call_authenticated(v1::Request& request, v1::Response& response);
   bool take_group_change();
+  bool take_inbox_change();
   rpc_result send_media(
+    int peer,
     std::string_view id_message,
     std::string_view data,
     std::string_view type_mime,
@@ -37,7 +39,7 @@ class demo_client {
     int height,
     std::int64_t duration_ms
   );
-  rpc_result download(std::int64_t id_message, std::string_view id_file, std::string_view digest, int size, std::string& data);
+  rpc_result download(int peer, std::int64_t id_message, std::string_view id_file, std::string_view digest, int size, std::string& data);
   void cancel_transfer();
   bool supports_message_events() const;
   rpc_result report_read(const std::vector<std::int64_t>& ids);
@@ -57,7 +59,8 @@ class demo_client {
 
  private:
   rpc_result accept(const v1::Session& session, std::string_view expected);
-  rpc_result publish(std::string_view id_message, v1::MessageBody& body);
+  std::int64_t media_conversation(int peer) const;
+  rpc_result publish(std::int64_t conversation, std::string_view id_message, v1::MessageBody& body);
   rpc_result accept_profile(int expected, const v1::User& user);
 
   rpc_session rpc_;               // Authenticated identities and demo challenges belong to this stream.

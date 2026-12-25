@@ -6,19 +6,23 @@ use ripple_wire::pb::{self, response::Payload as Response, ErrorCode};
 use super::Backend;
 use crate::{common::valid_id, push, repository::message_state::Action, session::SessionManager};
 
+pub(super) fn validate_ids(ids: &[i64]) -> Result<(), ErrorCode> {
+    if !(1..=256).contains(&ids.len()) {
+        return Err(ErrorCode::InvalidArgument);
+    }
+    let mut seen = HashSet::with_capacity(ids.len());
+    if ids.iter().any(|&id| id <= 0 || !seen.insert(id)) {
+        return Err(ErrorCode::InvalidArgument);
+    }
+    Ok(())
+}
+
 impl Backend {
     fn validate_ids(&self, actor: i32, conversation_id: i64, ids: &[i64]) -> Result<(), ErrorCode> {
         if !self.chat.can_read(actor, conversation_id) {
             return Err(ErrorCode::PermissionDenied);
         }
-        if !(1..=256).contains(&ids.len()) {
-            return Err(ErrorCode::InvalidArgument);
-        }
-        let mut seen = HashSet::with_capacity(ids.len());
-        if ids.iter().any(|&id| id <= 0 || !seen.insert(id)) {
-            return Err(ErrorCode::InvalidArgument);
-        }
-        Ok(())
+        validate_ids(ids)
     }
 
     pub(super) fn delete(

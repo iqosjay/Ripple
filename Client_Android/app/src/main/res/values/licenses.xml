@@ -9,6 +9,7 @@
 
   <string name="component_ripple" translatable="false">Ripple</string>
   <string name="component_androidx" translatable="false">AndroidX</string>
+  <string name="component_zxing" translatable="false">ZXing Core</string>
   <string name="component_material" translatable="false">Material Components</string>
   <string name="component_kotlin" translatable="false">Kotlin</string>
   <string name="component_openssl" translatable="false">OpenSSL</string>

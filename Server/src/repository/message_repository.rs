@@ -26,6 +26,10 @@ impl MessageRepository {
         Ok(Self(Storage::Mysql(MysqlMessages::new(pool, chat)?)))
     }
 
+    pub(crate) fn friends(pool: mysql::Pool, chat: PrivateChat) -> Self {
+        Self(Storage::Mysql(MysqlMessages::friends(pool, chat)))
+    }
+
     pub(crate) fn persistent(&self) -> bool {
         matches!(self.0, Storage::Mysql(_))
     }

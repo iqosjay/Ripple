@@ -82,6 +82,8 @@ message SendMessageResponse {
 message GetHistoryRequest {
   int64 conversation_id = 1;
   SnapshotPage pagination = 2;
+  // Email private chats return text previews unless the client can process attachments.
+  bool include_media = 3;
 }
 
 message GetHistoryResponse {

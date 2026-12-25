@@ -10,6 +10,8 @@
   <string name="register_intro">Verify your email to create your account. You will sign in with your password.</string>
   <string name="register_repeat">Confirm password</string>
   <string name="register_rules">Use 15–128 characters. Spaces are allowed.</string>
+  <string name="login_password_length">Use 15–128 characters. You entered %1$d.</string>
+  <string name="login_password_characters">Use more than just spaces and remove any control characters.</string>
   <string name="register_request">Get registration code</string>
   <string name="register_submit">Register</string>
   <string name="register_mismatch">The passwords do not match.</string>

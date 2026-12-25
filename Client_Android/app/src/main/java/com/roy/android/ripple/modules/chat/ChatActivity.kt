@@ -53,6 +53,7 @@ internal class ChatActivity(override val presenter: ChatPresenter, private val t
   private var online = false
   private var displayed = emptyList<ChatMessage>()
   private val groupId = (target as? ChatTarget.Group)?.id
+  private val friendId = (target as? ChatTarget.Private)?.takeIf { it.email }?.id
   private var earlier: MaterialButton? = null
 
   override fun configureActionbar() {
@@ -97,20 +98,32 @@ internal class ChatActivity(override val presenter: ChatPresenter, private val t
     messages = ChatMessageAdapter(context, presenter, playback, groupId, ::showMedia, ::showMenu)
     val history = historyView()
     preview = ChatMediaPreview(context, presenter) { id -> messages.thumbnail(list, id) }
-    composer = ChatComposer(context, presenter, playback, choose, ::scrollToLatest, groupId) { data ->
+    composer = ChatComposer(context, presenter, playback, choose, ::scrollToLatest, groupId, friendId) { data ->
       playback.stop()
       messages.finishSelection()
       preview.openDraft(data)
     }
-    visible = VisibleMessages(list, target.id, ::uncovered) { presenter.reportVisible(this, it) }
+    visible = VisibleMessages(list, target.id, ::uncovered) {
+      if (null != friendId) {
+        presenter.direct.visible(friendId, it)
+      } else {
+        presenter.reportVisible(this, it)
+      }
+    }
     val chat = LinearLayout(context).apply {
       this.orientation = LinearLayout.VERTICAL
       this.addView(notice.root, MATCH_PARENT, WRAP_CONTENT)
-      if (null != groupId) {
+      if (null != groupId || null != friendId) {
         val load = MaterialButton(context, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
           this.setText(R.string.group_earlier)
           this.setTextColor(context.palette().actionText)
-          this.setOnClickListener { presenter.groups.earlier(groupId) }
+          this.setOnClickListener {
+            if (null != groupId) {
+              presenter.groups.earlier(groupId)
+            } else {
+              presenter.direct.earlier()
+            }
+          }
           this.isVisible = false
         }
         earlier = load
@@ -149,7 +162,11 @@ internal class ChatActivity(override val presenter: ChatPresenter, private val t
       try {
         val action = MessageMenu(context).choose(anchor, row, presenter.userId == row.sender, nickname, deleteOnly)
         if (MessageMenu.DELETE == action || MessageMenu.FOR_EVERYONE == action) {
-          presenter.delete(this@ChatActivity, row.id, MessageMenu.FOR_EVERYONE == action)
+          if (null != friendId) {
+            presenter.direct.delete(friendId, row.id, MessageMenu.FOR_EVERYONE == action)
+          } else {
+            presenter.delete(this@ChatActivity, row.id, MessageMenu.FOR_EVERYONE == action)
+          }
         }
       } finally {
         selected = null
@@ -233,6 +250,7 @@ internal class ChatActivity(override val presenter: ChatPresenter, private val t
     started = true
     composer.start()
     presenter.groups.select(groupId ?: 0)
+    presenter.selectDirect(friendId ?: 0)
     presenter.attach(this)
     messages.resume(list)
     if (null == groupId) {
@@ -268,6 +286,29 @@ internal class ChatActivity(override val presenter: ChatPresenter, private val t
   }
 
   override fun render(state: ChatState) {
+    if (null != friendId) {
+      val direct = presenter.direct
+      val contact = presenter.contacts.friend(friendId)
+      val status = when {
+        !state.online || 0 != state.status -> state.status
+        null == contact                    -> R.string.private_failed
+        else                               -> direct.status
+      }
+      earlier?.let {
+        it.isVisible = direct.canLoad
+        it.isEnabled = state.online && null != contact
+      }
+      unread = direct.dialogs[friendId]?.unread ?: 0
+      val conversation = ChatState(
+        state.userId, messages = direct.messages, online = state.online && null != contact,
+        sending = state.sending || direct.sending, unread = unread, status = status,
+        preparing = state.preparing, attachment = state.attachment
+      )
+      notice.render(conversation)
+      composer.render(conversation)
+      showMessages(conversation)
+      return
+    }
     if (null != groupId) {
       val groups = presenter.groups
       val thread = groups.threads[groupId]

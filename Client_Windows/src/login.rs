@@ -14,8 +14,11 @@ use tokio::{
 };
 use uuid::Uuid;
 
-use crate::probe;
+use tokio::io::BufStream;
 use zeroize::Zeroizing;
+mod direct;
+mod home;
+mod terminal;
 mod vault;
 pub(crate) use vault::Vault;
 
@@ -53,12 +56,86 @@ fn read_secret() -> io::Result<String> {
 }
 
 struct Client<'a, S> {
-    stream: &'a mut S,
+    stream: BufStream<&'a mut S>,
+    inbox_dirty: bool,
+    watching: bool,
     heartbeat: Duration,
     next_id: u64,
 }
 
 impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
+    async fn ping(&mut self) -> io::Result<Duration> {
+        let id = self.next_id;
+        self.next_id += 1;
+        let started = std::time::Instant::now();
+        timeout(RPC_TIMEOUT, async {
+            let frame = pb::Frame {
+                version: VERSION,
+                request_id: id,
+                r#type: pb::PacketType::Ping as i32,
+                packet: Some(Packet::Ping(pb::Ping {})),
+                ..Default::default()
+            };
+            write_frame(&mut self.stream, &frame).await?;
+            match self.reply(id, Method::Unspecified).await? {
+                Packet::Pong(pong) if pong.server_time > 0 => Ok(started.elapsed()),
+                _ => Err(unexpected()),
+            }
+        })
+        .await?
+    }
+
+    async fn receive(&mut self) -> io::Result<Option<pb::Frame>> {
+        let frame = ripple_wire::read_frame(&mut self.stream)
+            .await?
+            .ok_or(io::ErrorKind::UnexpectedEof)?;
+        if frame.version != VERSION {
+            return Err(unexpected());
+        }
+        if frame.r#type == pb::PacketType::Event as i32 {
+            if !self.watching
+                || frame.request_id != 0
+                || frame.method != 0
+                || !matches!(
+                    frame.packet,
+                    Some(Packet::Event(pb::Event {
+                        payload: Some(pb::event::Payload::InboxChanged(_))
+                    }))
+                )
+            {
+                return Err(unexpected());
+            }
+            self.inbox_dirty = true;
+            return Ok(None);
+        }
+        Ok(Some(frame))
+    }
+
+    async fn reply(&mut self, id: u64, method: Method) -> io::Result<Packet> {
+        loop {
+            if let Some(frame) = self.receive().await? {
+                if frame.request_id != id || frame.method != method as i32 {
+                    return Err(unexpected());
+                }
+                return frame.packet.ok_or_else(unexpected);
+            }
+        }
+    }
+
+    // Native Windows dialogs may stay open longer than a heartbeat interval.
+    async fn dialog<T: Send + 'static>(
+        &mut self,
+        show: impl FnOnce() -> T + Send + 'static,
+    ) -> io::Result<T> {
+        let mut dialog = tokio::task::spawn_blocking(show);
+        loop {
+            if let Ok(result) = timeout(self.heartbeat, &mut dialog).await {
+                return Ok(result?);
+            }
+            self.ping().await?;
+        }
+    }
+
     async fn prompt(
         &mut self,
         label: &str,
@@ -75,13 +152,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
             if let Ok(result) = timeout(self.heartbeat, &mut input).await {
                 return result.map_err(io::Error::other)?;
             }
-            let id = self.next_id;
-            self.next_id += 1;
-            let ping = timeout(RPC_TIMEOUT, probe::ping(self.stream, id))
-                .await
-                .map_err(io::Error::from)
-                .and_then(|result| result);
-            if let Err(error) = ping {
+            if let Err(error) = self.ping().await {
                 // Let rpassword restore the terminal before exiting. A pipe can be abandoned.
                 if io::stdin().is_terminal() {
                     eprintln!("Connection lost. Press Enter to exit.");
@@ -110,8 +181,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
             RPC_TIMEOUT
         };
         let packet = timeout(deadline, async {
-            write_frame(self.stream, &frame).await?;
-            probe::expect_reply(self.stream, request_id, method).await
+            write_frame(&mut self.stream, &frame).await?;
+            self.reply(request_id, method).await
         })
         .await??;
         let Packet::Response(reply) = packet else {
@@ -312,88 +383,37 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
         }
     }
 
+    async fn authorized(
+        &mut self,
+        vault: &mut Vault,
+        method: Method,
+        payload: Request,
+    ) -> io::Result<Response> {
+        let response = self.call(method, payload.clone()).await?;
+        if matches!(&response, Response::Error(e) if revoked(e)) {
+            if self.recover(vault, true).await?.is_none() {
+                return Err(io::Error::other("Session revoked. Please sign in again."));
+            }
+            // Retry the exact operation, including its idempotency key.
+            return self.call(method, payload).await;
+        }
+        Ok(response)
+    }
+
     async fn home(&mut self, vault: &mut Vault, uid: i32) -> io::Result<()> {
-        println!("\n  Ripple   /   Account #{uid}\n  [P] Profile   [C] Contacts   [G] Groups   [Q] Close   [L] Sign out");
-        let mut initial = true;
-        loop {
-            let line = if initial {
-                initial = false;
-                String::from("p")
+        let mut home = home::Home::new(uid);
+        home.load(self, vault, home::Tab::Me).await?;
+        if io::stdin().is_terminal() && io::stdout().is_terminal() {
+            self.watching = true;
+            terminal::run(self, vault, &mut home).await?;
+            if vault.saved.is_some() {
+                println!("Closed. Session saved.");
             } else {
-                match self.prompt("Ripple > ", read_line).await {
-                    Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(()),
-                    result => result?,
-                }
-            };
-            let (method, payload) = match line.trim().to_ascii_lowercase().as_str() {
-                "q" | "quit" | "/quit" => {
-                    println!("Closed. Session saved.");
-                    return Ok(());
-                }
-                "l" | "logout" | "/logout" => {
-                    (Method::Logout, Request::Logout(pb::LogoutRequest {}))
-                }
-                "p" | "/profile" => (
-                    Method::GetProfile,
-                    Request::GetProfile(pb::GetProfileRequest {}),
-                ),
-                "c" | "/contacts" => (
-                    Method::ListContacts,
-                    Request::ListContacts(Default::default()),
-                ),
-                "g" | "/groups" => (Method::ListGroups, Request::ListGroups(Default::default())),
-                _ => {
-                    println!("Use P, C, G, Q or L.");
-                    continue;
-                }
-            };
-            let mut response = self.call(method, payload.clone()).await?;
-            if matches!(&response,Response::Error(e) if e.code()==pb::ErrorCode::Unauthenticated && !e.retryable)
-            {
-                if self.recover(vault, true).await?.is_none() {
-                    return Ok(());
-                }
-                response = self.call(method, payload).await?;
+                println!("Signed out.");
             }
-            match response {
-                Response::GetProfile(profile) => {
-                    let account = profile.account.ok_or_else(unexpected)?;
-                    if account_id(&account)? != uid {
-                        return Err(unexpected());
-                    }
-                    println!(
-                        "  {}  |  {}",
-                        clean(&account.profile.ok_or_else(unexpected)?.nickname),
-                        clean(&account.email)
-                    );
-                }
-                Response::ListGroups(reply) => {
-                    println!("  Groups ({})", reply.groups.len());
-                    for g in reply.groups {
-                        println!("  #{}  {}", g.group_id, clean(&g.name));
-                    }
-                }
-                Response::ListContacts(reply) => {
-                    println!("  Contacts and requests ({})", reply.contacts.len());
-                    for c in reply.contacts {
-                        let state = c.state();
-                        if let Some(user) = c.peer {
-                            println!(
-                                "  #{}  {}  [{state:?}]",
-                                user.user_id,
-                                clean(&user.nickname)
-                            );
-                        }
-                    }
-                }
-                Response::Logout(_) => {
-                    vault.clear()?;
-                    println!("Signed out.");
-                    return Ok(());
-                }
-                Response::Error(e) => return Err(rejected(&e)),
-                _ => return Err(unexpected()),
-            }
+            Ok(())
+        } else {
+            home.lines(self, vault).await
         }
     }
 }
@@ -434,7 +454,9 @@ pub(crate) async fn run<S: AsyncRead + AsyncWrite + Unpin>(
     vault: &mut Vault,
 ) -> io::Result<()> {
     let mut client = Client {
-        stream,
+        stream: BufStream::new(stream),
+        inbox_dirty: false,
+        watching: false,
         heartbeat: Duration::from_millis(heartbeat_ms.into()),
         next_id: 3,
     };

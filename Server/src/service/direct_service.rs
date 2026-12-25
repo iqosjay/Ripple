@@ -1,0 +1,157 @@
+//! A packed ID identifies a pair, never its permission to exchange messages.
+use super::file_service::FileService;
+use super::{
+    change_events::ChangeEvents, conversation_service::PrivateChat, receipt_service::validate_ids,
+};
+use crate::repository::{
+    database::{connection, unavailable},
+    message_repository::MessageRepository,
+};
+use crate::{
+    common::valid_id,
+    repository::{message_state::Action, mysql_messages::MysqlMessages},
+};
+use mysql::{prelude::Queryable, Pool};
+use pb::{download_chunk_request::Source, message_body::Content};
+use ripple_wire::{
+    demo::MAX_TEXT_BYTES,
+    message_text,
+    pb::{self, request::Payload as Request, response::Payload as Response, ErrorCode},
+};
+
+type Result<T> = std::result::Result<T, ErrorCode>;
+
+pub(super) fn handles(request: &Request) -> bool {
+    match request {
+        Request::SendMessage(r) => r.conversation_id > i64::from(i32::MAX),
+        Request::GetHistory(r) => r.conversation_id > i64::from(i32::MAX),
+        Request::BeginUpload(_)
+        | Request::UploadChunk(_)
+        | Request::GetUpload(_)
+        | Request::FinishUpload(_)
+        | Request::CancelUpload(_)
+        | Request::DownloadChunk(_)
+        | Request::ListConversations(_)
+        | Request::ReportRead(_)
+        | Request::ReportDelivered(_)
+        | Request::DeleteMessages(_) => true,
+        _ => false,
+    }
+}
+
+fn pair(uid: i32, id: i64) -> Result<PrivateChat> {
+    let chat =
+        PrivateChat::new([id as i32, (id >> 32) as i32]).map_err(|_| ErrorCode::InvalidArgument)?;
+    if !chat.can_read(uid, id) {
+        return Err(ErrorCode::PermissionDenied);
+    }
+    Ok(chat)
+}
+
+pub(super) fn request(
+    pool: &Pool,
+    uid: i32,
+    request: Request,
+    events: &ChangeEvents,
+    files: Option<&FileService>,
+) -> Result<Response> {
+    let storage = || files.ok_or(ErrorCode::UnsupportedMethod);
+    let id = match &request {
+        Request::BeginUpload(r) => {
+            if r.purpose != pb::FilePurpose::Chat as i32 {
+                return Err(ErrorCode::InvalidArgument);
+            }
+            let has_friend: Option<u8> = connection(pool)?.exec_first(
+                "SELECT 1 FROM ripple_contacts WHERE (low_user=? OR high_user=?) AND active_pair=1 AND state=2 LIMIT 1",
+                (uid, uid)
+            ).map_err(unavailable)?;
+            if has_friend.is_none() {
+                return Err(ErrorCode::PermissionDenied);
+            }
+            return storage()?.upload(uid, request);
+        }
+        Request::UploadChunk(_)
+        | Request::GetUpload(_)
+        | Request::FinishUpload(_)
+        | Request::CancelUpload(_) => {
+            return storage()?.upload(uid, request);
+        }
+        Request::DownloadChunk(r) => {
+            let Some(Source::Message(key)) = r.source else {
+                return Err(ErrorCode::PermissionDenied);
+            };
+            let chat = pair(uid, key.conversation_id)?;
+            let messages = MessageRepository::friends(pool.clone(), chat);
+            return storage()?.download(&messages, &chat, uid, r.clone());
+        }
+        Request::ListConversations(r) => return MysqlMessages::inbox(pool, uid, r),
+        Request::SendMessage(r) => r.conversation_id,
+        Request::GetHistory(r) => r.conversation_id,
+        Request::ReportRead(r) => r.conversation_id,
+        Request::ReportDelivered(r) => r.conversation_id,
+        Request::DeleteMessages(r) => r.conversation_id,
+        _ => return Err(ErrorCode::UnsupportedMethod),
+    };
+    let chat = pair(uid, id)?;
+    let store = MysqlMessages::friends(pool.clone(), chat);
+    let response = match request {
+        Request::GetHistory(r) => return store.history(uid, r),
+        Request::SendMessage(r) => {
+            if !valid_id(&r.client_message_id) {
+                return Err(ErrorCode::InvalidArgument);
+            }
+            let content = r
+                .body
+                .as_ref()
+                .and_then(|b| b.content.as_ref())
+                .ok_or(ErrorCode::InvalidArgument)?;
+            match content {
+                Content::Text(text) => {
+                    if !text.mentions.is_empty() || !message_text::valid(&text.text, MAX_TEXT_BYTES)
+                    {
+                        return Err(ErrorCode::InvalidArgument);
+                    }
+                }
+                _ => storage()?.validate_media(uid, content)?,
+            }
+            Response::SendMessage(store.append(uid, r)?.0)
+        }
+        Request::ReportRead(r) => {
+            validate_ids(&r.message_ids)?;
+            let (receipts, _) = store.change(uid, &r.message_ids, Action::Read)?;
+            Response::ReportRead(pb::ReportReadResponse { receipts })
+        }
+        Request::ReportDelivered(r) => {
+            validate_ids(&r.message_ids)?;
+            let (receipts, _) = store.change(uid, &r.message_ids, Action::Delivered)?;
+            Response::ReportDelivered(pb::ReportDeliveredResponse { receipts })
+        }
+        Request::DeleteMessages(r) => {
+            validate_ids(&r.message_ids)?;
+            if !valid_id(&r.operation_id) {
+                return Err(ErrorCode::InvalidArgument);
+            }
+            store.change(uid, &r.message_ids, Action::Delete(&r))?;
+            Response::DeleteMessages(pb::DeleteMessagesResponse {
+                deleted_message_ids: r.message_ids,
+            })
+        }
+        _ => return Err(ErrorCode::UnsupportedMethod),
+    };
+    events.publish(&chat.members);
+    Ok(response)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn private_id_requires_canonical_order_and_membership() {
+        let chat = PrivateChat::new([10003, 10001]).unwrap();
+        assert_eq!(pair(10003, chat.id).unwrap().members, [10001, 10003]);
+        assert!(pair(10002, chat.id).is_err());
+        assert!(pair(10001, (10001i64 << 32) | 10003).is_err());
+        assert!(pair(10001, (10001i64 << 32) | 10001).is_err());
+        assert!(pair(10001, -1).is_err());
+    }
+}

@@ -16,6 +16,7 @@ internal enum class LicenseNotice(
   TELEGRAM("telegram", R.string.component_telegram, R.string.license_gpl_telegram, "emoji/NOTICE.txt", "emoji/LICENSE"),
   ANDROIDX("androidx", R.string.component_androidx, R.string.license_apache, APACHE),
   MATERIAL("material", R.string.component_material, R.string.license_apache, APACHE),
+  ZXING("zxing", R.string.component_zxing, R.string.license_apache, APACHE),
   KOTLIN("kotlin", R.string.component_kotlin, R.string.license_apache, APACHE),
   OPENSSL("openssl", R.string.component_openssl, R.string.license_apache, APACHE),
   SQLITE("sqlite", R.string.component_sqlite, R.string.license_sqlite, "licenses/sqlite.txt"),

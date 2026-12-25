@@ -3,7 +3,6 @@ package com.roy.android.ripple.modules.chat
 import android.os.SystemClock
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -24,8 +23,6 @@ import androidx.lifecycle.lifecycleScope
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.google.android.material.radiobutton.MaterialRadioButton
-import com.google.android.material.textfield.TextInputEditText
-import com.google.android.material.textfield.TextInputLayout
 import com.roy.android.ripple.R
 import com.roy.android.ripple.RippleRoutes
 import com.roy.android.ripple.base.BaseActivity
@@ -54,9 +51,7 @@ internal class LoginActivity(override val presenter: ChatPresenter, private val 
   private var verifying = false
 
   private lateinit var intro: TextView
-  private lateinit var emailField: TextInputLayout
-  private lateinit var email: TextInputEditText
-  private lateinit var password: PasswordField
+  private val password get() = form.password
   private lateinit var register: MaterialButton
   private lateinit var mode: MaterialButton
   private lateinit var accounts: RadioGroup
@@ -65,11 +60,12 @@ internal class LoginActivity(override val presenter: ChatPresenter, private val 
   private lateinit var server: TextView
   private lateinit var version: DebugVersion
   private lateinit var hint: TextView
-  private lateinit var code: LoginCodeInput
   private lateinit var submit: MaterialButton
   private lateinit var resend: MaterialButton
   private lateinit var progress: LinearProgressIndicator
-  private lateinit var status: TextView
+  lateinit var form: LoginForm
+    private set
+  private val code get() = form.code
   private var countdown: Job? = null
 
   override fun configureActionbar() {
@@ -137,26 +133,11 @@ internal class LoginActivity(override val presenter: ChatPresenter, private val 
       this.setTextColor(colors.muted)
     }
     row(intro, 12)
-    emailField = TextInputLayout(context).apply {
-      this.hint = context.getString(R.string.login_email)
-      this.boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_NONE
+    form = LoginForm(context, presenter, registering = false)
+    form.email.input.setOnEditorActionListener { _, action, _ ->
+      EditorInfo.IME_ACTION_NEXT == action && password.input.requestFocus()
     }
-    email = TextInputEditText(emailField.context).apply {
-      this.isSaveEnabled = false
-      this.setSingleLine()
-      this.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
-      this.imeOptions = EditorInfo.IME_ACTION_NEXT
-      this.doAfterTextChanged {
-        password.input.text?.clear()
-        presenter.editEmail(it.toString())
-      }
-      this.setOnEditorActionListener { _, action, _ ->
-        EditorInfo.IME_ACTION_NEXT == action && password.input.requestFocus()
-      }
-    }
-    emailField.addView(email, MATCH_PARENT, WRAP_CONTENT)
-    row(emailField, 24)
-    password = PasswordField(context, R.string.login_password, false)
+    row(form.email.layout, 24)
     password.input.setOnEditorActionListener { _, action, _ ->
       if (EditorInfo.IME_ACTION_DONE == action && submit.isEnabled) {
         submit.performClick()
@@ -164,7 +145,7 @@ internal class LoginActivity(override val presenter: ChatPresenter, private val 
         false
       }
     }
-    row(password.layout, 8)
+    row(password.layout, 12)
 
     accounts = RadioGroup(context).apply { this.orientation = RadioGroup.HORIZONTAL }
     fun choice(account: DemoAccount) = MaterialRadioButton(context).apply {
@@ -189,11 +170,11 @@ internal class LoginActivity(override val presenter: ChatPresenter, private val 
       this.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
     row(hint, 8)
-    code = LoginCodeInput(context).apply {
+    code.run {
       this.isVisible = false
       this.doAfterTextChanged {
         if (verifying) {
-          submit.isEnabled = this.isEnabled && 6 == it?.length
+          submit.isEnabled = this.isEnabled && this.complete
         }
       }
       this.setOnEditorActionListener { _, action, _ ->
@@ -206,6 +187,7 @@ internal class LoginActivity(override val presenter: ChatPresenter, private val 
       }
     }
     row(code, 24)
+    row(form.codeError, 4)
     submit = MaterialButton(context).apply {
       this.minHeight = 58.dpi
       this.cornerRadius = 5.dpi
@@ -241,12 +223,7 @@ internal class LoginActivity(override val presenter: ChatPresenter, private val 
       this.setIndicatorColor(colors.actionIcon)
     }
     row(progress, 8)
-    status = TextView(context).apply {
-      this.gravity = Gravity.CENTER
-      this.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-      this.setTextColor(colors.muted)
-    }
-    row(status, 8)
+    row(form.status, 8)
     mode = MaterialButton(context, null, androidx.appcompat.R.attr.borderlessButtonStyle)
     row(mode, 4)
     version = DebugVersion(context, requestDebug)
@@ -270,8 +247,11 @@ internal class LoginActivity(override val presenter: ChatPresenter, private val 
       // TextView.setText(char[]) can retain its buffer. Copy into the editable before wiping it.
       password.input.setText(value.concatToString())
       value.fill('\u0000')
-      status.setText(R.string.registration_done)
-      status.isVisible = true
+      form.status.let {
+        it.setTextColor(context.palette().muted)
+        it.setText(R.string.registration_done)
+        it.isVisible = true
+      }
     }
   }
 
@@ -279,10 +259,15 @@ internal class LoginActivity(override val presenter: ChatPresenter, private val 
     started = false
     countdown?.cancel()
     countdown = null
-    code.text?.clear()
-    password.input.text?.clear()
+    if (!context.themeHost().isChangingConfigurations) {
+      form.clear()
+    }
     version.reset()
     presenter.detachLogin(this)
+  }
+
+  override fun onDestroy() {
+    form.clear()
   }
 
   override fun render(state: LoginState) {
@@ -322,23 +307,19 @@ internal class LoginActivity(override val presenter: ChatPresenter, private val 
       it.setText(if (demo) { R.string.login_use_email } else { R.string.login_use_demo })
       it.setOnClickListener { presenter.select(if (demo) { null } else { DemoAccount.ALICE }) }
     }
-    emailField.isVisible = !demo
+    form.email.layout.isVisible = !demo
     password.layout.isVisible = !demo
     register.isVisible = !demo
     register.isEnabled = !state.busy
-    password.layout.isEnabled = !state.busy
-    if (demo) {
-      password.input.text?.clear()
-    }
-    if (email.text.toString() != state.email) {
-      email.setText(state.email)
+    if (demo && !password.input.text.isNullOrEmpty()) {
+      form.clear()
     }
     accounts.isVisible = demo && !verifying
     if (demo) {
       accounts.check(if (DemoAccount.ALICE == state.selected) { alice.id } else { bob.id })
     }
     actionbar.actionEnabled = !state.busy
-    listOf(version.label, alice, bob, mode, email, code).forEach { it.isEnabled = !state.busy }
+    listOf(version.label, alice, bob, mode).forEach { it.isEnabled = !state.busy }
     server.isVisible = !verifying && !state.hostedDemo && HostedServer.EMAIL_ADDRESS != state.server
     server.text = state.server?.let { context.getString(R.string.login_endpoint, it) } ?: context.getString(R.string.login_setup)
     hint.setText(when {
@@ -348,16 +329,17 @@ internal class LoginActivity(override val presenter: ChatPresenter, private val 
     })
     hint.isVisible = verifying
     code.isVisible = verifying
+    form.render(state)
     if (!verifying) {
       code.text?.clear()
     } else if (focusCode) {
       code.doOnLayout { field ->
-        if (started && verifying && field.isAttachedToWindow && field.requestFocus()) {
+        if (started && verifying && !code.complete && field.isAttachedToWindow && field.requestFocus()) {
           WindowCompat.getInsetsController(context.themeHost().window, field).show(WindowInsetsCompat.Type.ime())
         }
       }
     }
-    submit.isEnabled = !state.busy && null != state.server && (!verifying || 6 == code.length())
+    submit.isEnabled = !state.busy && null != state.server && (!verifying || code.complete)
     submit.setText(if (verifying || !demo) { R.string.login_confirm } else { R.string.login_request })
     resend.isVisible = challenge
     countdown?.cancel()
@@ -378,11 +360,5 @@ internal class LoginActivity(override val presenter: ChatPresenter, private val 
       }
     }
     progress.isVisible = state.busy
-    status.let {
-      it.isVisible = 0 != state.status
-      if (0 != state.status) {
-        it.setText(state.status)
-      }
-    }
   }
 }

@@ -193,8 +193,12 @@ message Event {
     SessionRevoked revoked = 2;
     CallEvent call = 3;
     GroupListChanged group_list_changed = 4;
+    InboxChanged inbox_changed = 5;
   }
 }
+
+// Coalesced hint only. Fetch contacts and private conversations under current authorization.
+message InboxChanged {}
 
 message Ping {}
 

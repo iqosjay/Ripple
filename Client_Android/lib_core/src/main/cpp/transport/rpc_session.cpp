@@ -93,6 +93,10 @@ rpc_result rpc_session::receive(v1::Frame& frame, connection::deadline until, bo
 }
 
 bool rpc_session::enqueue(v1::Frame& frame) {
+  if (authenticated_ && v1::PACKET_TYPE_EVENT == frame.type() && frame.event().has_inbox_changed()) {
+    inbox_changed_ = true;
+    return true;
+  }
   if (authenticated_ && v1::PACKET_TYPE_EVENT == frame.type() && frame.event().has_group_list_changed()) {
     groups_changed_ = true;
     return true;
@@ -154,7 +158,7 @@ rpc_result rpc_session::await_event(std::int64_t after, int timeout_ms, v1::Sync
   }
   const auto until = connection::clock::now() + std::chrono::milliseconds(timeout_ms);
   for (;;) {
-    if (connection_.take_wake() || groups_changed_) {
+    if (connection_.take_wake() || groups_changed_ || inbox_changed_) {
       return rpc_result::kOk;
     }
     if (overflow_) {
@@ -241,6 +245,12 @@ rpc_result rpc_session::open(std::string_view ip, std::uint16_t port, std::strin
   }
   ready_ = true;
   return rpc_result::kOk;
+}
+
+bool rpc_session::take_inbox_change() {
+  const bool pending = inbox_changed_;
+  inbox_changed_ = false;
+  return pending;
 }
 
 bool rpc_session::take_group_change() {

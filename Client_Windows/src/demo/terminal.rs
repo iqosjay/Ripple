@@ -1,37 +1,10 @@
 //! Keyboard UI for interactive Windows consoles. Redirected sessions keep a line protocol.
 use super::*;
-use crossterm::{
-    cursor::{Hide, Show},
-    event::{
-        self, DisableBracketedPaste, DisableFocusChange, EnableBracketedPaste, EnableFocusChange,
-        Event, KeyCode as Key, KeyEvent, KeyEventKind, KeyModifiers as Mods,
-    },
-    execute,
-    style::ResetColor,
-    terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen},
-};
+use crate::console::{Console, Editor};
+use crossterm::event::{Event, KeyCode as Key, KeyEvent, KeyEventKind, KeyModifiers as Mods};
 use image::RgbImage;
-use unicode_segmentation::UnicodeSegmentation;
 
 mod draw;
-mod editor;
-use editor::Editor;
-
-struct Console;
-
-impl Drop for Console {
-    fn drop(&mut self) {
-        let _ = execute!(
-            io::stdout(),
-            ResetColor,
-            Show,
-            DisableFocusChange,
-            DisableBracketedPaste,
-            LeaveAlternateScreen
-        );
-        let _ = disable_raw_mode();
-    }
-}
 
 #[derive(Clone, Copy, PartialEq, Default)]
 enum View {
@@ -124,6 +97,18 @@ impl Screen {
             Key::F(3) => self.switch(View::Contacts),
             Key::F(4) => self.switch(View::Me),
             Key::F(5) => return Some("/refresh".into()),
+            Key::F(6) if self.view == View::Chat && self.form.is_none() => {
+                self.selected = chat
+                    .entries
+                    .iter()
+                    .rev()
+                    .find(|(_, r)| r.file.is_some())
+                    .map(|(id, _)| *id);
+                self.scroll = 0;
+                if self.selected.is_none() {
+                    chat.inform("已加载的消息中没有附件");
+                }
+            }
             Key::F(10) => self.popup = Some(Popup::Confirm("/quit".into())),
             Key::Esc if self.form.is_some() => self.form = None,
             Key::Esc if self.selected.is_some() => {
@@ -236,6 +221,34 @@ impl Screen {
         if key.kind == KeyEventKind::Repeat && key.code == Key::Enter {
             return Ok(false);
         }
+        if key.code == Key::Enter && self.popup.is_none() {
+            if let Some((id, file)) = self.selected.and_then(|id| {
+                client
+                    .chat
+                    .entries
+                    .get(&id)?
+                    .file
+                    .clone()
+                    .map(|file| (id, file))
+            }) {
+                let info = file.clone();
+                if tokio::task::spawn_blocking(move || crate::viewer::confirm(&info)).await? {
+                    let source = pb::download_chunk_request::Source::Message(pb::MessageKey {
+                        conversation_id: CHAT_ID,
+                        message_id: id,
+                    });
+                    if let Some(bytes) = client.download(&file, source).await? {
+                        if client.chat.entries.contains_key(&id) {
+                            let status = crate::viewer::show(file.mime_type, bytes).await;
+                            if !status.is_empty() {
+                                client.chat.inform(status);
+                            }
+                        }
+                    }
+                }
+                return Ok(false);
+            }
+        }
         if key.code == Key::Enter && matches!(self.popup, Some(Popup::Avatar(..))) {
             if let Some(Popup::Avatar(item, _)) = self.popup.take() {
                 client.publish(item).await?;
@@ -298,32 +311,7 @@ impl Screen {
 }
 
 pub(super) async fn run<W: AsyncWrite + Unpin>(client: &mut Client<W>) -> io::Result<()> {
-    enable_raw_mode()?;
-    let _guard = Console;
-    execute!(
-        io::stdout(),
-        EnterAlternateScreen,
-        EnableBracketedPaste,
-        EnableFocusChange,
-        Hide
-    )?;
-    let (tx, mut rx) = mpsc::channel(64);
-    std::thread::spawn(move || {
-        while !tx.is_closed() {
-            match event::poll(Duration::from_millis(150)) {
-                Ok(false) => continue,
-                Ok(true) => {
-                    if tx.blocking_send(event::read()).is_err() {
-                        break;
-                    }
-                }
-                Err(e) => {
-                    let _ = tx.blocking_send(Err(e));
-                    break;
-                }
-            }
-        }
-    });
+    let (_guard, mut rx) = Console::open()?;
     let mut screen = Screen::default();
     let mut timer = interval_at(Instant::now() + RESYNC_INTERVAL, RESYNC_INTERVAL);
     timer.set_missed_tick_behavior(MissedTickBehavior::Skip);

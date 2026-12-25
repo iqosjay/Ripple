@@ -8,7 +8,7 @@ pub(crate) struct PrivateChat {
 }
 
 impl PrivateChat {
-    pub(super) fn new(mut members: [i32; 2]) -> io::Result<Self> {
+    pub(crate) fn new(mut members: [i32; 2]) -> io::Result<Self> {
         members.sort_unstable();
         let [low, high] = members;
         if low <= 0 || low == high {

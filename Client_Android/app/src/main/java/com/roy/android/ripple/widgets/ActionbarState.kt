@@ -41,6 +41,13 @@ internal class ActionbarState(@param:IdRes internal val menuButtonId: Int) {
   internal var searchText = ""
   internal var requestKeyboard = false
 
+  var requests = 0
+    set(value) {
+      if (field != value) {
+        field = value
+        changed?.invoke()
+      }
+    }
   var animated = true
   var title: CharSequence? = null
     set(value) {
@@ -62,6 +69,7 @@ internal class ActionbarState(@param:IdRes internal val menuButtonId: Int) {
   var searchBackDescription: String? = null
   var searchOpen = false
     internal set
+  var onSearchSubmit: (String) -> Unit = {}
   var onSearchChanged: (String) -> Unit = {}
   var onSearchMode: (Boolean) -> Unit = {}
 

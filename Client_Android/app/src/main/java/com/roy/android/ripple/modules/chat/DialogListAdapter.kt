@@ -1,10 +1,12 @@
 package com.roy.android.ripple.modules.chat
 
+import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Bitmap
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.text.TextUtils
 import android.text.format.DateFormat
 import android.text.format.DateUtils
@@ -13,6 +15,8 @@ import android.view.Gravity
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
@@ -39,13 +43,18 @@ internal data class DialogSummary(
   val profile: UserProfile?,
   val groupName: String? = null,
   val contact: ContactReply.Contact? = null,
-  val groupPhoto: Bitmap? = null
+  val groupPhoto: Bitmap? = null,
+  val canAdd: Boolean = false
 ) {
   // A group and a user may have the same public number.
   val key get() = if (null == groupName) { peerId } else { -peerId }
 }
 
-internal class DialogListAdapter(private val contacts: Boolean = false, private val openChat: (DialogSummary) -> Unit) :
+internal class DialogListAdapter(
+  private val contacts: Boolean = false,
+  private val addContact: ((Int) -> Unit)? = null,
+  private val openChat: (DialogSummary) -> Unit
+) :
   BaseListAdapter<DialogSummary, DialogListAdapter.Holder>({ it.key }) {
 
   class Divider(colors: RipplePalette) : RecyclerView.ItemDecoration() {
@@ -69,7 +78,8 @@ internal class DialogListAdapter(private val contacts: Boolean = false, private 
     val name: TextView,
     val time: TextView,
     val summary: TextView,
-    val badge: TextView
+    val badge: TextView,
+    val add: ImageButton?
   ) : RecyclerView.ViewHolder(root)
 
   override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
@@ -133,7 +143,25 @@ internal class DialogListAdapter(private val contacts: Boolean = false, private 
       this.addView(avatar, 48.dpi, 48.dpi)
       this.addView(details, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
     }
-    val holder = Holder(root, avatar, name, time, summary, badge)
+    val add = addContact?.let {
+      val colors = context.palette()
+      ImageButton(context).apply {
+        this.scaleType = ImageView.ScaleType.CENTER
+        this.setPadding(0, 0, 0, 0)
+        this.setImageResource(R.drawable.ic_contact_new)
+        this.setColorFilter(colors.onAction)
+        val circle = GradientDrawable().apply {
+          this.shape = GradientDrawable.OVAL
+          this.setColor(colors.action)
+        }
+        this.background = RippleDrawable(ColorStateList.valueOf(0x44FFFFFF), circle, null)
+        root.addView(this, LinearLayout.LayoutParams(48.dpi, 48.dpi).apply { this.marginStart = 8.dpi })
+      }
+    }
+    val holder = Holder(root, avatar, name, time, summary, badge, add)
+    add?.setOnClickListener {
+      currentList.getOrNull(holder.bindingAdapterPosition)?.takeIf { it.canAdd }?.let { addContact?.invoke(it.peerId) }
+    }
     root.setOnClickListener { currentList.getOrNull(holder.bindingAdapterPosition)?.let(openChat) }
     return holder
   }
@@ -148,6 +176,10 @@ internal class DialogListAdapter(private val contacts: Boolean = false, private 
     holder.run {
       avatar.bind(row.key, peer, row.groupPhoto ?: row.profile?.photo)
       name.text = peer
+      add?.let {
+        it.isVisible = row.canAdd
+        it.contentDescription = context.getString(R.string.contact_add_person, peer)
+      }
       time.isVisible = null != last
       if (null != last) {
         val format = if (DateUtils.isToday(last.time)) {

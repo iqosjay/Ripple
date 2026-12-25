@@ -5,7 +5,7 @@ pub(crate) mod group_repository;
 mod memory_messages;
 pub(crate) mod message_repository;
 pub(crate) mod message_state;
-mod mysql_messages;
+pub(crate) mod mysql_messages;
 pub(crate) mod profile_repository;
 pub(crate) mod session_repository;
 pub(crate) mod user_repository;

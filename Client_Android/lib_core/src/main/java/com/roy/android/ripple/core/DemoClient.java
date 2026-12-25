@@ -115,6 +115,10 @@ public final class DemoClient implements AutoCloseable {
       return read ? this : new Message(this);
     }
 
+    public boolean sameAttachment(final Message other) {
+      return null != other && id == other.id && 0 < idFile.length && java.util.Arrays.equals(idFile, other.idFile);
+    }
+
     public boolean isImage() {
       return "image/jpeg".equals(mimeType);
     }
@@ -191,6 +195,18 @@ public final class DemoClient implements AutoCloseable {
       close();
     }
     return result;
+  }
+
+  public synchronized boolean takeInboxChange() {
+    return 0 != handle && nativeTakeInboxChange(handle);
+  }
+
+  public synchronized DirectReply direct(
+    final int method, final int peer, final byte[] operation, final String text, final byte[] cursor, final long[] ids, final boolean everyone
+  ) {
+    final DirectReply reply = new DirectReply();
+    reply.status = check(nativeDirect(handle, method, peer, operation, text.getBytes(StandardCharsets.UTF_8), cursor, ids, everyone, reply));
+    return reply;
   }
 
   public synchronized ContactReply contacts(final int method, final long id, final byte[] operation, final boolean accept) {
@@ -304,11 +320,12 @@ public final class DemoClient implements AutoCloseable {
       return null;
     }
     final byte[] data = new byte[profile.sizeBytes];
-    statusDownload = check(nativeDownload(handle, 0, profile.id, profile.idAvatar, profile.sha256, data));
+    statusDownload = check(nativeDownload(handle, 0, 0, profile.id, profile.idAvatar, profile.sha256, data));
     return OK == statusDownload ? data : null;
   }
 
   public synchronized int sendMedia(
+    final int peer,
     final byte[] idClientMessage,
     final byte[] data,
     final String mimeType,
@@ -319,18 +336,18 @@ public final class DemoClient implements AutoCloseable {
     if (null == data || 0 == data.length || MAX_MEDIA_BYTES < data.length || null == mimeType || 32 < mimeType.length()) {
       return INVALID;
     }
-    return check(nativeSendMedia(handle, idClientMessage, data, mimeType.getBytes(StandardCharsets.UTF_8), width, height, durationMs));
+    return check(nativeSendMedia(handle, peer, idClientMessage, data, mimeType.getBytes(StandardCharsets.UTF_8), width, height, durationMs));
   }
 
   // Download uses the original message key on every chunk. Publish only bytes verified against the full digest.
-  public synchronized byte[] download(final Message message) {
+  public synchronized byte[] download(final int peer, final Message message) {
     if (null == message || (!message.isImage() && !message.isAudio() && !message.isVideo()) ||
       0 >= message.sizeBytes || MAX_MEDIA_BYTES < message.sizeBytes) {
       statusDownload = INVALID;
       return null;
     }
     final byte[] data = new byte[(int) message.sizeBytes];
-    statusDownload = check(nativeDownload(handle, message.id, 0, message.idFile, message.sha256, data));
+    statusDownload = check(nativeDownload(handle, peer, message.id, 0, message.idFile, message.sha256, data));
     return OK == statusDownload ? data : null;
   }
 
@@ -425,6 +442,11 @@ public final class DemoClient implements AutoCloseable {
 
   private static native int nativeOpen(final long[] connection, final byte[] ip, final int port, final byte[] pemCA, final byte[] idDevice);
   private static native boolean nativeValidEmail(final byte[] address);
+  private static native boolean nativeTakeInboxChange(final long handle);
+  private static native int nativeDirect(
+    final long handle, final int method, final int peer, final byte[] operation, final byte[] text,
+    final byte[] cursor, final long[] ids, final boolean everyone, final DirectReply reply
+  );
   private static native int nativeContacts(final long handle, final int method, final long id, final byte[] operation, final boolean accept, final ContactReply reply);
   private static native int nativeGroup(
     final long handle,
@@ -452,6 +474,7 @@ public final class DemoClient implements AutoCloseable {
   private static native Profile nativeProfile(final long handle);
   private static native int nativeSendMedia(
     final long handle,
+    final int peer,
     final byte[] idClientMessage,
     final byte[] data,
     final byte[] mimeType,
@@ -461,6 +484,7 @@ public final class DemoClient implements AutoCloseable {
   );
   private static native int nativeDownload(
     final long handle,
+    final int peer,
     final long idMessage,
     final int idUser,
     final byte[] idFile,

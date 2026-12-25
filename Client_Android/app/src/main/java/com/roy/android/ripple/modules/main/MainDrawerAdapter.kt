@@ -19,6 +19,8 @@ import androidx.core.graphics.ColorUtils
 import androidx.recyclerview.widget.RecyclerView
 import com.roy.android.ripple.R
 import com.roy.android.ripple.common.BaseListAdapter
+import com.roy.android.ripple.modules.chat.demoPeer
+import com.roy.android.ripple.widgets.RequestBadge
 import com.roy.android.ripple.modules.profile.ProfilePresenter
 import com.roy.android.ripple.modules.profile.UserProfile
 import com.roy.android.ripple.modules.theme.DayNightDrawable
@@ -29,7 +31,8 @@ import com.roy.android.ripple.widgets.AvatarView
 internal enum class DrawerEntry(val label: Int = 0, val icon: Int = 0, val divider: Boolean = false) {
   HEADER,
   THEME(R.string.drawer_theme, R.drawable.ic_drawer_theme),
-  CONTACTS(R.string.chat_contacts, R.drawable.ic_group_people),
+  CONTACTS(R.string.chat_contacts, R.drawable.ic_contacts),
+  REQUESTS(R.string.contact_strangers, R.drawable.ic_contact_new),
   SETTINGS(R.string.settings_title, R.drawable.ic_settings),
   ABOUT(R.string.drawer_about, R.drawable.ic_drawer_about, true),
   LICENSES(R.string.drawer_licenses, R.drawable.ic_drawer_licenses),
@@ -46,6 +49,7 @@ internal class MainDrawerAdapter(
   class Holder(
     root: View,
     val button: View,
+    val badge: RequestBadge? = null,
     val bindProfile: ((UserProfile?) -> Unit)? = null
   ) : RecyclerView.ViewHolder(root)
 
@@ -56,8 +60,20 @@ internal class MainDrawerAdapter(
     }
   }
 
+  private var requests = 0
+
+  fun updateRequests(count: Int) {
+    if (requests != count) {
+      requests = count
+      val index = currentList.indexOf(DrawerEntry.REQUESTS)
+      if (0 <= index) {
+        notifyItemChanged(index)
+      }
+    }
+  }
+
   init {
-    submitList(DrawerEntry.entries)
+    submitList(DrawerEntry.entries.filter { DrawerEntry.REQUESTS != it || null == demoPeer(account) })
   }
 
   // Each entry has fixed artwork and spacing for the lifetime of this account and palette.
@@ -73,6 +89,7 @@ internal class MainDrawerAdapter(
   override fun onBindViewHolder(holder: Holder, position: Int) {
     val item = getItem(position)
     holder.bindProfile?.invoke(current)
+    holder.badge?.show(requests)
     holder.button.setOnClickListener { select(item, it) }
   }
 
@@ -148,6 +165,16 @@ internal class MainDrawerAdapter(
       this.gravity = Gravity.CENTER_VERTICAL
       this.isFocusable = true
       this.setBackgroundResource(ripple(context, android.R.attr.selectableItemBackground))
+    }
+    if (DrawerEntry.REQUESTS == item) {
+      val badge = RequestBadge(context)
+      val frame = FrameLayout(context).apply {
+        this.addView(button, MATCH_PARENT, WRAP_CONTENT)
+        this.addView(badge, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER_VERTICAL or Gravity.END).apply {
+          this.marginEnd = 20.dpi
+        })
+      }
+      return Holder(frame, button, badge)
     }
     val row = LinearLayout(context).apply {
       this.orientation = LinearLayout.VERTICAL

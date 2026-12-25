@@ -3,6 +3,7 @@ syntax = "proto3";
 package ripple.v1;
 
 import "ripple/v1/common.proto";
+import "ripple/v1/message.proto";
 
 // Private IDs pack max(a,b) in the high 32 bits and min(a,b) in the low bits. Groups use group_id.
 message Conversation {
@@ -17,6 +18,9 @@ message Conversation {
   uint64 unread_count = 6;
   int64 last_visible_message_id = 7;
   int64 updated_at = 8;
+  // Last private message, receipt or deletion event visible to this viewer.
+  int64 revision = 9;
+  ChatMessage last_message = 10;
 }
 
 message ListConversationsRequest {

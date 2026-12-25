@@ -20,6 +20,7 @@ class rpc_session {
   bool supports_message_events() const;
   bool supports_profiles() const;
   bool take_group_change();
+  bool take_inbox_change();
   rpc_result await_event(std::int64_t after, int timeout_ms, v1::SyncEvent& event, bool& synchronize);
   void wake() const;
 
@@ -37,6 +38,7 @@ class rpc_session {
   bool message_events_ = false;            // Never downgrade an unsend to a local deletion.
   bool profiles_ = false;                  // Legacy servers cannot authorize avatar downloads.
   bool group_profiles_ = false;            // Require explicit support before sending a description or photo.
+  bool inbox_changed_ = false;             // Wake the authenticated contacts and private chat owner.
   bool groups_changed_ = false;            // Coalesce hints separately from the private sync cursor.
   std::deque<v1::SyncEvent> events_;       // Queue pushes while waiting for a matching RPC reply.
   bool overflow_ = false;                  // Repair dropped pushes using the committed cursor.

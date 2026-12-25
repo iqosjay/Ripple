@@ -22,6 +22,9 @@
 
 ## 服务和维护
 
+- 2026-12-25 17:52（北京时间）上线邮箱附件功能。仅在邮箱库应用 [0002](../Server/migrations/mysql/0002_files.sql)。[服务配置](../Server/deploy/ripple-email.service.d/50-media.conf) 指定 `/var/lib/ripple/email-media`，已验证目录权限 0700 和独占锁。运行程序 SHA-256 为 `94cfdb0b3df91fa8e133e9feadcdf2508c703de9ddbe58298871d95dc08aec87`，上一版保留于 `/opt/ripple/ripple-server.previous-5bbce5be40eb`。账号、会话、联系人、消息及发信计数不变。两端口通过 TLS、Hello、Ping，未登录请求会话列表、订阅、上传及下载均被拒绝。演示服务、MySQL 和 Nginx 未重启。
+- 2026-12-25 17:38（北京时间）只在邮箱库应用 0001、0004 和 0010，新增五张私聊表并按表授权。邮箱服务 Linux Release SHA-256 为 `5bbce5be40eb734f1814e1fec264763872052d361d2c89466acb82169c379f86`，上版保留于 `/opt/ripple/ripple-server.previous-cdfc760536ee`。账号、会话、联系人数量及发信计数一致。7443、7444 各自通过 TLS 1.3、Hello 和 Ping。未登录访问会话列表、订阅联系人均被拒绝。演示服务、Nginx 和 MySQL 未重启。
+- 2026-12-25 17:01（北京时间）已核验[邮箱服务](Email.md#按用户-id-查找与申请)的联系人查询版本。仅原子替换并重启 `ripple-email`。运行中的 Linux x86-64 程序与本机验证的 Release 一致，SHA-256 为 `cdfc760536eee2b820504f01b80b07744101c2bcef0f0c4b0ad06eec58688a3c`。上一版程序保留于 `/opt/ripple/ripple-server.previous-1ba3b2cde5ea`。未执行数据库变更。7443 和 7444 分别使用配套 CA 通过 TLS 1.3、Hello 和 Ping。邮箱服务拒绝未登录的 FindUser、ListContacts。发信计数仍为 7，演示服务、MySQL 与 Nginx 的进程均未更换。
 - 2026-12-25 15:33（北京时间）分别给演示库和邮箱库应用 [0009](../Server/migrations/mysql/0009_group_profiles.sql)，逐个重启两套 Ripple 服务。均已核验运行中的 Linux x86-64 Release，SHA-256 为 `1ba3b2cde5ea7cfacec4ac2cfa3dcbb06bc8ac0b7bd1213515fc8989deed548d`。7443、7444 通过 TLS 1.3、Hello 群资料能力、Ping 与未登录读取群资料拒绝检查。共享 MySQL、Nginx 未重启，发信计数未变化。此次按要求未备份，没有删表或清理数据，未在公网创建群、发消息或发信。
 - 下列备份对应各自的旧版本，不能作为本次升级的快照。回退群资料功能时可保留新增列，邮箱服务必须继续使用支持 0008 的密码登录版本。
 - 2026-12-25 11:59（北京时间）部署群聊版 Linux x86-64 Release。邮箱服务随后单独[升级并重置邮箱账号](Email.md)。群聊版程序 SHA-256 为 `4d48c3b046ed99bdce252df82a624417b9c6fe255990d508b396dabb91bb4e16`。演示库新增 5 张群表，[邮箱库](Email.md)另增 2 张联系人表。已核对 12 张表及运行账号权限，原消息、附件、邮箱账号和会话数量不变。两个端口已通过 TLS 1.3、Hello 和 Ping 检查。未登录时群列表和邮箱联系人列表均返回鉴权错误。此次未在公网创建测试群或发送邮件。

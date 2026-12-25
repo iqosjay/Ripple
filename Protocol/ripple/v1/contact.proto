@@ -24,6 +24,8 @@ message Contact {
 
 message ListContactsRequest {
   SnapshotPage pagination = 1;
+  // Subscribe before taking the snapshot. A later request can disable this connection's watch.
+  bool watch_changes = 2;
 }
 
 message ListContactsResponse {

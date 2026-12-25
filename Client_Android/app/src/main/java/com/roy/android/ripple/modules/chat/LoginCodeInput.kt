@@ -8,8 +8,13 @@ import android.text.InputType
 import android.util.AttributeSet
 import android.view.inputmethod.EditorInfo
 import androidx.appcompat.widget.AppCompatEditText
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.widget.doOnTextChanged
+import com.google.android.material.color.MaterialColors
 import com.roy.android.ripple.R
 import com.roy.android.ripple.modules.theme.palette
+import com.roy.android.ripple.modules.theme.themeHost
 import com.roy.android.ripple.utils.dpf
 import com.roy.android.ripple.utils.dpi
 
@@ -18,9 +23,23 @@ internal class LoginCodeInput(context: Context, attrs: AttributeSet?, style: Int
   constructor(context: Context, attrs: AttributeSet?) : this(context, attrs, androidx.appcompat.R.attr.editTextStyle)
   constructor(context: Context) : this(context, null)
 
+  private companion object {
+    const val DIGITS = 6
+  }
+
+  val complete get() = DIGITS == length()
   private val colors = context.palette()
+  private val errorColor = MaterialColors.getColor(this, androidx.appcompat.R.attr.colorError)
+  var invalid = false
+    set(value) {
+      if (value != field) {
+        field = value
+        invalidate()
+      }
+    }
   private val cell = Paint(Paint.ANTI_ALIAS_FLAG)
   private val gap = 8.dpf
+  private val inset = 2.dpf
   private val radius = 5.dpf
   private val dot = 4.dpf
 
@@ -30,27 +49,38 @@ internal class LoginCodeInput(context: Context, attrs: AttributeSet?, style: Int
     setSingleLine()
     inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
     imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI
-    filters = arrayOf(InputFilter.LengthFilter(6))
+    filters = arrayOf(InputFilter.LengthFilter(DIGITS))
     contentDescription = context.getString(R.string.login_code)
     isCursorVisible = false
     minimumHeight = 52.dpi
     setPadding(0, 0, 0, 0)
+    doOnTextChanged { _, _, removed, added ->
+      if (added > removed && complete && isFocused && isAttachedToWindow) {
+        WindowCompat.getInsetsController(context.themeHost().window, this).hide(WindowInsetsCompat.Type.ime())
+      }
+    }
   }
 
   override fun onDraw(canvas: Canvas) {
     val count = length()
-    val size = minOf(48.dpf, (width - gap * 5f) / 6f, height - 4.dpf)
+    // Strokes straddle the path. Reserve the same space for every cell, including the focused one.
+    val gaps = gap * (DIGITS - 1)
+    val size = minOf(48.dpf, (width - 2f * inset - gaps) / DIGITS, height - 2f * inset)
     if (0f >= size) {
       return
     }
     val top = (height - size) / 2f
-    val first = (width - size * 6f - gap * 5f) / 2f
-    for (index in 0 until 6) {
+    val first = (width - size * DIGITS - gaps) / 2f
+    for (index in 0 until DIGITS) {
       val active = hasFocus() && isEnabled && index == count
       val left = first + index * (size + gap)
       cell.style = Paint.Style.STROKE
       cell.strokeWidth = if (active) { 2.dpf } else { 1.dpf }
-      cell.color = if (active) { colors.actionIcon } else { colors.muted }
+      cell.color = when {
+        invalid -> errorColor
+        active  -> colors.actionIcon
+        else    -> colors.muted
+      }
       canvas.drawRoundRect(left, top, left + size, top + size, radius, radius, cell)
       if (index < count) {
         cell.style = Paint.Style.FILL

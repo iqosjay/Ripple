@@ -1,7 +1,9 @@
-use super::*;
+use crossterm::event::{KeyCode as Key, KeyEvent, KeyModifiers as Mods};
+use ripple_wire::demo::MAX_TEXT_BYTES;
+use unicode_segmentation::UnicodeSegmentation;
 
 #[derive(Default)]
-pub(super) struct Editor {
+pub(crate) struct Editor {
     pub text: String,
     pub cursor: usize,
 }

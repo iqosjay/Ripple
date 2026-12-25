@@ -30,7 +30,8 @@ internal class FloatingMenu(
   private val list: RecyclerView,
   private val changed: () -> Unit,
   contact: () -> Unit,
-  group: () -> Unit
+  group: () -> Unit,
+  scan: () -> Unit
 ) {
   private val context = root.context
   private val colors = context.palette()
@@ -43,13 +44,12 @@ internal class FloatingMenu(
     this.orientation = LinearLayout.VERTICAL
     this.gravity = Gravity.BOTTOM or Gravity.END
     // The travel path under the FAB must stay inside this container during hardware clipping.
-    this.setPaddingRelative(0, 0, 0, 84.dpi)
+    this.setPaddingRelative(0, 0, 0, 78.dpi)
     this.clipChildren = false
     this.clipToPadding = false
-    this.addView(button(R.drawable.ic_contact_new, R.string.menu_add_contact, contact), 88.dpi, WRAP_CONTENT)
-    this.addView(button(R.drawable.ic_group_people, R.string.menu_group_chat, group), LinearLayout.LayoutParams(88.dpi, WRAP_CONTENT).apply {
-      this.topMargin = 12.dpi
-    })
+    this.addView(button(R.drawable.ic_qr_scan, R.string.qr_scan, scan), 88.dpi, WRAP_CONTENT)
+    this.addView(button(R.drawable.ic_contacts, R.string.chat_contacts, contact), 88.dpi, WRAP_CONTENT)
+    this.addView(button(R.drawable.ic_group_people, R.string.menu_group_chat, group), 88.dpi, WRAP_CONTENT)
   }
   private val fab = FloatingActionButton(context).apply {
     this.customSize = 56.dpi
@@ -72,12 +72,25 @@ internal class FloatingMenu(
         this.bottomMargin = 16.dpi
       })
     }
+    root.addOnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
+      val horizontal = 344.dpi > bottom - top && 288.dpi <= right - left
+      val direction = if (horizontal) { LinearLayout.HORIZONTAL } else { LinearLayout.VERTICAL }
+      if (actions.orientation != direction) {
+        actions.orientation = direction
+      }
+    }
+    actions.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+      if (expanded) {
+        position(fraction, actions.getChildAt(0).scaleX)
+      }
+    }
     reset()
   }
 
   private fun button(icon: Int, label: Int, execute: () -> Unit) = LinearLayout(context).apply {
     this.orientation = LinearLayout.VERTICAL
     this.gravity = Gravity.CENTER
+    this.setPadding(0, 6.dpi, 0, 6.dpi)
     this.isFocusable = true
     this.contentDescription = context.getString(label)
     this.setOnClickListener {
@@ -173,9 +186,11 @@ internal class FloatingMenu(
     scrim.alpha = progress
     val centerX = fab.left + fab.width / 2f - actions.left
     val centerY = fab.top + fab.height / 2f - actions.top
+    val horizontal = LinearLayout.HORIZONTAL == actions.orientation
     for (index in 0 until actions.childCount) {
       actions.getChildAt(index).let {
-        it.translationX = centerX - it.left - it.width / 2f
+        val offset = centerX - it.left - it.width / 2f
+        it.translationX = if (horizontal) { offset * (1f - progress) } else { offset }
         it.translationY = (centerY - it.top - it.height / 2f) * (1f - progress)
         it.scaleX = scale
         it.scaleY = scale

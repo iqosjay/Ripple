@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <string name="contact_id_hint">Enter another user’s ID</string>
-  <string name="contact_request">Send request</string>
   <string name="contact_sent">Request sent. Waiting for a response.</string>
   <string name="contact_not_found">No matching user. Check the ID.</string>
   <string name="contact_unavailable">Could not refresh contacts. Try again later.</string>
@@ -11,4 +10,34 @@
   <string name="contact_waiting">Awaiting approval</string>
   <string name="contact_review">Add %1$s (ID %2$s) to your contacts?</string>
   <string name="contact_demo">The two demo accounts are already contacts. Enter the other ID or tap the contact below.</string>
+  <string name="contact_search_title">Find a contact</string>
+  <string name="contact_search_hint">Tap Search, enter a user ID and press Enter.</string>
+  <string name="contact_searching">Searching…</string>
+  <string name="contact_add_person">Add %1$s to contacts</string>
+  <string name="qr_scan">Scan</string>
+  <string name="qr_personal">My QR code</string>
+  <string name="qr_group">Group QR code</string>
+  <string name="qr_friend_hint">Scan in Ripple to send me a contact request.</string>
+  <string name="qr_group_hint">Scan in Ripple to join this group.</string>
+  <string name="qr_scan_hint">Point your camera at a Ripple contact or group QR code.</string>
+  <string name="qr_permission">Allow camera access to scan a code. You can enable it in Settings.</string>
+  <string name="qr_retry">Try again</string>
+  <string name="qr_invalid">Use a Ripple QR code from the same server.</string>
+  <string name="qr_self">This is your own QR code.</string>
+  <string name="qr_unavailable">This code is unavailable. Check your server settings.</string>
+  <string name="qr_camera_error">Camera unavailable. Close other camera apps and try again.</string>
+  <string name="qr_busy">A group operation is in progress. Please scan again when it finishes.</string>
+  <string name="qr_scan_title">Scan QR code</string>
+  <string name="qr_gallery">Choose from gallery</string>
+  <string name="qr_torch_on">Turn on flashlight</string>
+  <string name="qr_torch_off">Turn off flashlight</string>
+  <string name="qr_torch_error">Could not switch flashlight</string>
+  <string name="qr_read_error">Could not read this image.</string>
+  <string name="qr_no_code">No QR code found in this image.</string>
+  <string name="qr_ambiguous">Choose a picture with one QR code.</string>
+  <string name="qr_open_error">Could not open the gallery.</string>
+  <string name="contact_strangers">Strangers</string>
+  <string name="contact_requests_empty">No pending requests</string>
+  <string name="contact_badge">%1$d new friend requests</string>
+  <string name="private_failed">Could not update this chat. Try again.</string>
 </resources>

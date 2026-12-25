@@ -1,6 +1,8 @@
 """Offline Windows login test. Use an empty, migrated loopback *_test schema only."""
 
 import argparse
+import hashlib
+import wave
 from contextlib import closing, contextmanager
 import os
 from pathlib import Path
@@ -37,7 +39,10 @@ def receive(listener):
         return value
 
 
-def social(first, second, listener):
+def social(first, second, listener, binaries, folder, port, tls):
+    from ripple.v1 import error_pb2 as error
+
+    expect_error(first, "find_user", error.ERROR_CODE_UNAUTHENTICATED, user_id=10001)
     def register(client):
         email = f"{uuid.uuid4().hex}@example.test"
         password = secrets.token_urlsafe(20).encode()
@@ -45,15 +50,116 @@ def social(first, second, listener):
         client.call("register", email=email, password=password, challenge_id=challenge.challenge_id,
                     operation_id=uuid.uuid4().bytes, code=receive(listener))
         reply = client.call("password_login", email=email, password=password)
-        return reply.session.account.profile.user_id
+        return reply.session.account.profile.user_id, email.encode(), password
 
-    owner, member = register(first), register(second)
-    application = first.call("request_contact", target_id=member, operation_id=uuid.uuid4().bytes).contact
+    left, right = register(first), register(second)
+    owner, member = left[0], right[0]
+    expect_error(first, "find_user", error.ERROR_CODE_NOT_FOUND, user_id=2147483647)
+    expect_error(first, "find_user", error.ERROR_CODE_INVALID_ARGUMENT, user_id=0)
+    found = first.call("find_user", user_id=member).user
+    assert found.user_id == member and found.nickname == f"Ripple {member}"
+    assert right[1] not in found.SerializeToString() and not first.call("list_contacts").contacts
+    assert second.call("find_user", user_id=owner).user.user_id == owner
+
+    def cli(person, commands, *expected, login=False):
+        uid, address, secret = person
+        args = [binaries / "ripple-cli.exe", "login", "--server", f"127.0.0.1:{port}", "--ca", tls / "ca.pem"]
+        prefix = b"\n" + address + b"\n" + secret + b"\n" if login else b""
+        env = dict(os.environ, LOCALAPPDATA=str(folder / f"windows-{uid}"))
+        proc = subprocess.run(args, input=prefix + commands.encode() + b"\nq\n", env=env, capture_output=True, timeout=20)
+        assert secret not in proc.stdout + proc.stderr
+        assert proc.returncode == 0 and all(value in proc.stdout for value in expected)
+        assert (b"Signed in." if login else b"Session restored.") in proc.stdout
+        return proc.stdout
+
+    direct = (max(owner, member) << 32) | min(owner, member)
+    message = dict(conversation_id=direct, client_message_id=uuid.uuid4().bytes, body={"text": {"text": "fixture\n🌊"}})
+    expect_error(first, "send_message", error.ERROR_CODE_PERMISSION_DENIED, **message)
+    second.call("list_contacts", watch_changes=True)
+    cli(left, f"/add {member}\n/accept {member}", b"[Outgoing]", login=True)
+    assert second.read_packet().event.HasField("inbox_changed")
+    expect_error(first, "send_message", error.ERROR_CODE_PERMISSION_DENIED, **message)
+    expect_error(second, "get_history", error.ERROR_CODE_PERMISSION_DENIED, conversation_id=direct)
     pending, = second.call("list_contacts").contacts
-    assert pending.application_id == application.application_id and pending.peer.user_id == owner
-    second.call("decide_contact", application_id=pending.application_id, operation_id=uuid.uuid4().bytes, accept=True)
+    assert pending.applicant_id == owner and pending.target_id == member and pending.state == 1
+    cli(right, f"c\n/decline {owner}", b"[Incoming]", b"Contacts and requests (0)", login=True)
+    assert not first.call("list_contacts").contacts
+    cli(right, f"add {owner}", b"[Outgoing]")
+    again, = first.call("list_contacts").contacts
+    assert again.application_id != pending.application_id
+    cli(left, f"/contacts\naccept {member}", b"[Incoming]", b"[Friend]")
+    cli(right, "c", b"[Friend]")
     accepted, = first.call("list_contacts").contacts
     assert accepted.state == 2 and accepted.peer.user_id == member
+    assert accepted.peer == found
+    assert not first.call("get_history", conversation_id=direct).messages
+    second.call("list_contacts", watch_changes=True)
+    sent = first.call("send_message", **message)
+    assert second.read_packet().event.HasField("inbox_changed")
+    second.call("list_contacts")
+    assert first.call("send_message", **message) == sent
+    expect_error(first, "send_message", error.ERROR_CODE_IDEMPOTENCY_MISMATCH,
+                 **dict(message, body={"text": {"text": "different"}}))
+    item, = second.call("list_conversations").conversations
+    assert item.user_id == owner and item.last_message.key == sent.key and item.unread_count == 1
+    private = dict(conversation_id=direct)
+    keys = dict(**private, message_ids=[sent.key.message_id])
+    second.call("report_read", **keys)
+    assert second.call("list_conversations").conversations[0].unread_count == 0
+    assert first.call("get_history", **private).messages[0].author_summary.read == 1
+    expect_error(second, "delete_messages", error.ERROR_CODE_PERMISSION_DENIED,
+                 **keys, for_everyone=True, operation_id=uuid.uuid4().bytes)
+    cli(right, f"/chat {owner}\n/send CLI-Text-Case\n/back", b"CLI-Text-Case")
+    cli(left, f"/chat {member}", b"CLI-Text-Case")
+    latest = first.call("get_history", **private, pagination={"page": {"limit": 1}})
+    assert latest.messages[0].body.text.text == "CLI-Text-Case" and latest.page.has_more
+    older = {"page": {"cursor": latest.page.next_cursor}}
+    assert first.call("get_history", **private, pagination=older).messages[0].key == sent.key
+    expect_error(second, "get_history", error.ERROR_CODE_INVALID_ARGUMENT, **private, pagination=older)
+    first.call("delete_messages", **keys, for_everyone=True, operation_id=uuid.uuid4().bytes)
+    assert len(second.call("get_history", **private).messages) == 1
+    last = latest.messages[0].key.message_id
+    first.call("delete_messages", **private, message_ids=[last], operation_id=uuid.uuid4().bytes)
+    assert not first.call("list_conversations").conversations
+    assert second.call("get_history", **private).messages[0].key.message_id == last
+    print("Friends-only chat, push, read receipts, CLI round trip, history, scoped deletion and retries passed.")
+    # Exercise the same CLI uploader and download verifier as interactive preview.
+    image, audio, movie = (folder / name for name in ("local photo.jpg", "local audio.wav", "local video.mp4"))
+    image.write_bytes(single_pixel_jpeg())
+    with wave.open(str(audio), "wb") as fixture:
+        fixture.setparams((1, 2, 44100, 0, "NONE", "not compressed"))
+        fixture.writeframes(bytes(88200))
+    # Synthetic ftyp/mdat boxes exercise transport framing, not video playback.
+    movie.write_bytes(bytes.fromhex("000000186674797069736f6d0000020069736f6d6d703432000000086d646174"))
+    cli(left, f"/chat {member}\n/file {image}\n/file {audio}\n/file {movie}", b"KiB")
+    media = first.call("get_history", **private, include_media=True).messages
+    assert len(media) == 3
+    files = [media[0].body.image.image, media[1].body.audio.file, media[2].body.file]
+    assert [item.mime_type for item in files] == ["image/jpeg", "audio/wav", "video/mp4"]
+    assert all(m.body.HasField("text") for m in second.call("get_history", **private).messages)
+    assert second.call("list_conversations").conversations[0].last_message.body.HasField("text")
+    paths = [folder / ("download " + str(index)) for index in range(3)]
+    saves = [f"/save {m.key.message_id} {dest}" for m, dest in zip(media, paths)]
+    cli(right, f"/chat {owner}\n" + "\n".join(saves), b"KiB")
+    for item, dest in zip(files, paths):
+        assert item.size_bytes == dest.stat().st_size and hashlib.sha256(dest.read_bytes()).digest() == item.sha256
+    assert paths[1].read_bytes() == audio.read_bytes() and paths[2].read_bytes() == movie.read_bytes()
+    expect_error(second, "download_chunk", error.ERROR_CODE_PERMISSION_DENIED,
+                 file_id=files[1].file_id, message=media[0].key, length=1024)
+    expect_error(second, "send_message", error.ERROR_CODE_PERMISSION_DENIED,
+                 **private, client_message_id=uuid.uuid4().bytes, body=media[0].body)
+    first.call("delete_messages", **private, message_ids=[m.key.message_id for m in media],
+               operation_id=uuid.uuid4().bytes, for_everyone=True)
+    for item, m in zip(files, media):
+        expect_error(second, "download_chunk", error.ERROR_CODE_NOT_FOUND,
+                     file_id=item.file_id, message=m.key, length=1024)
+    print("Email photo, multi-chunk audio, MP4, download integrity, ownership and recall passed.")
+    # Two valid-format searches above, including one miss, used the same per-viewer bucket.
+    for _ in range(28):
+        assert first.call("find_user", user_id=member).user == found
+    expect_error(first, "find_user", error.ERROR_CODE_RATE_LIMITED, user_id=member)
+    assert second.call("find_user", user_id=owner).user.user_id == owner
+    print("Public user lookup, two Windows sessions, outgoing guard, decline, reverse request and acceptance passed.")
     room = first.call("create_group", name="Email test", join_policy="JOIN_POLICY_OPEN", operation_id=uuid.uuid4().bytes,
                       description="🌊" * 256, avatar_jpeg=single_pixel_jpeg()).group
     second.call("join_group", group_id=room.group_id, operation_id=uuid.uuid4().bytes)
@@ -77,7 +183,7 @@ def run(folder, binaries, url, listener, replacement, social_only=False):
     config.write_text(str(listener.getsockname()[1]), encoding="ascii")
     env = dict(os.environ, RIPPLE_MYSQL_URL=url, RIPPLE_AUTH_KEY_FILE=str(key),
                RIPPLE_SES_SCRIPT=str(helper), RIPPLE_SES_CONFIG=str(config),
-               RIPPLE_SES_PYTHON=sys.executable)
+               RIPPLE_SES_PYTHON=sys.executable, RIPPLE_EMAIL_MEDIA_DIR=str(folder / "email-media"))
 
     @contextmanager
     def server():
@@ -105,7 +211,7 @@ def run(folder, binaries, url, listener, replacement, social_only=False):
 
     if social_only:
         with server() as port, connect(port) as first, connect(port) as second:
-            social(first, second, listener)
+            social(first, second, listener, binaries, folder, port, tls)
         return
 
     address = f"{uuid.uuid4().hex}@example.test"
@@ -238,7 +344,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binaries", type=Path, default=ROOT / "target/release")
     parser.add_argument("--replacement", action="store_true", help="wait for a fresh code and check duplicate registration and replacement")
-    parser.add_argument("--social-only", action="store_true", help="use two offline email accounts with migrations 0003, 0006, 0007, 0008 and 0009")
+    parser.add_argument("--social-only", action="store_true", help="use isolated email accounts with migrations 0001, 0003, 0004, 0006 through 0010")
     args = parser.parse_args()
     url = os.environ.pop("RIPPLE_MYSQL_URL", "")
     if not __debug__ or not re.fullmatch(r"mysql://[^@\s/?#\\]+@127\.0\.0\.1:[1-9][0-9]{0,4}/[A-Za-z0-9_]+_test", url):

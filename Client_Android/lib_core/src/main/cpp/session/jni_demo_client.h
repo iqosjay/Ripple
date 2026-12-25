@@ -7,6 +7,20 @@
   Java_com_roy_android_ripple_core_DemoClient_##FXN_NAME        \
   (JNIEnv* env, jclass, __VA_ARGS__)
 
+FXN_DEMO_CLIENT(jboolean, nativeTakeInboxChange, jlong handle);
+FXN_DEMO_CLIENT(
+  jint,
+  nativeDirect,
+  jlong handle,
+  jint method,
+  jint peer,
+  jbyteArray operation,
+  jbyteArray text,
+  jbyteArray cursor,
+  jlongArray ids,
+  jboolean everyone,
+  jobject output
+);
 FXN_DEMO_CLIENT(jint, nativeOpen, jlongArray connection, jbyteArray ip, jint port, jbyteArray pem_ca, jbyteArray id_device);
 FXN_DEMO_CLIENT(jboolean, nativeValidEmail, jbyteArray address);
 FXN_DEMO_CLIENT(jint, nativeContacts, jlong handle, jint method, jlong id, jbyteArray operation, jboolean accept, jobject output);
@@ -32,12 +46,23 @@ FXN_DEMO_CLIENT(jint, nativePasswordLogin, jlong handle, jbyteArray address, jby
 FXN_DEMO_CLIENT(jint, nativeResume, jlong handle, jbyteArray token_access);
 FXN_DEMO_CLIENT(jint, nativeRefresh, jlong handle, jbyteArray token_refresh, jbyteArray id_operation);
 FXN_DEMO_CLIENT(jint, nativeSend, jlong handle, jbyteArray id_message, jbyteArray text);
-FXN_DEMO_CLIENT(jint, nativeSendMedia, jlong handle, jbyteArray id_message, jbyteArray data, jbyteArray type_mime, jint width, jint height, jlong duration_ms);
+FXN_DEMO_CLIENT(
+  jint,
+  nativeSendMedia,
+  jlong handle,
+  jint peer,
+  jbyteArray id_message,
+  jbyteArray data,
+  jbyteArray type_mime,
+  jint width,
+  jint height,
+  jlong duration_ms
+);
 FXN_DEMO_CLIENT(jboolean, nativeSupportsProfiles, jlong handle);
 FXN_DEMO_CLIENT(jint, nativeFindUser, jlong handle, jint id_user);
 FXN_DEMO_CLIENT(jint, nativeUpdateProfile, jlong handle, jbyteArray id_operation, jbyteArray nickname, jbyteArray avatar);
 FXN_DEMO_CLIENT(jobject, nativeProfile, jlong handle);
-FXN_DEMO_CLIENT(jint, nativeDownload, jlong handle, jlong id_message, jint id_user, jbyteArray id_file, jbyteArray digest, jbyteArray data);
+FXN_DEMO_CLIENT(jint, nativeDownload, jlong handle, jint peer, jlong id_message, jint id_user, jbyteArray id_file, jbyteArray digest, jbyteArray data);
 FXN_DEMO_CLIENT(void, nativeCancelTransfer, jlong handle);
 FXN_DEMO_CLIENT(jint, nativePoll, jlong handle, jlong after);
 FXN_DEMO_CLIENT(jint, nativeAwaitUpdates, jlong handle, jlong after, jint timeout_ms);

@@ -12,6 +12,8 @@ import com.roy.android.ripple.RippleRoutes
 import com.roy.android.ripple.base.BaseActivity
 import com.roy.android.ripple.modules.chat.ChatPresenter
 import com.roy.android.ripple.modules.profile.ProfileActivity
+import com.roy.android.ripple.modules.scan.QRCodeActivity
+import com.roy.android.ripple.modules.scan.RippleCode
 import com.roy.android.ripple.modules.theme.palette
 import com.roy.android.ripple.modules.theme.themeHost
 import com.roy.android.ripple.utils.dpi
@@ -38,6 +40,15 @@ internal class GroupDetailActivity(
   }
   private lateinit var list: RecyclerListView
   private var dialog: AlertDialog? = null
+
+  fun qrCode() = QRCodeActivity(RippleCode(RippleCode.Kind.GROUP, presenter.groupId), chat.activeAddress())
+
+  override fun configureActionbar() {
+    super.configureActionbar()
+    actionbar.action(R.id.bar_action, R.drawable.ic_qr_code, context.getString(R.string.qr_group)) {
+      presentActivity(qrCode())
+    }
+  }
 
   override fun createBody(): View {
     list = RecyclerListView(context).apply {

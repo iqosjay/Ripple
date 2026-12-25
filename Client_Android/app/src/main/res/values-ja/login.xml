@@ -10,6 +10,8 @@
   <string name="register_intro">登録時にメールアドレスを確認します。次回からはパスワードでログインできます。</string>
   <string name="register_repeat">パスワードを再入力</string>
   <string name="register_rules">空白を含めて 15～128 文字で入力してください。</string>
+  <string name="login_password_length">パスワードは 15～128 文字で入力してください（現在 %1$d 文字）。</string>
+  <string name="login_password_characters">空白だけのパスワードや制御文字は使用できません。</string>
   <string name="register_request">登録用の確認コードを取得</string>
   <string name="register_submit">登録</string>
   <string name="register_mismatch">パスワードが一致しません。</string>

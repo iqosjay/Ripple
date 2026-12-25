@@ -133,6 +133,7 @@ add_library(ripple SHARED
   src/main/cpp/session/chat_sync.cpp
   src/main/cpp/session/demo_client.cpp
   src/main/cpp/session/group_rpc.cpp
+  src/main/cpp/session/direct_rpc.cpp
   src/main/cpp/session/jni_demo_client.cpp
   src/main/cpp/session/jni_session_controller.cpp
   src/main/cpp/session/login_identity.cpp

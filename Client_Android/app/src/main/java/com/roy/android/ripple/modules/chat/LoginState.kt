@@ -92,8 +92,10 @@ internal data class LoginState(
   fun remainingMs(now: Long): Long = (resendAtMs - now).coerceAtLeast(0L)
 }
 
+internal val passwordLength = 15..128
+
 internal fun validPassword(value: CharSequence): Boolean {
-  return Character.codePointCount(value, 0, value.length) in 15..128 && value.isNotBlank() && value.none { it.isISOControl() }
+  return Character.codePointCount(value, 0, value.length) in passwordLength && value.isNotBlank() && value.none { it.isISOControl() }
 }
 
 // A one-use handoff belongs to one address and endpoint. Never put it in a route, bundle or login state.

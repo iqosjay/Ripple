@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <string name="contact_id_hint">請輸入對方的使用者 ID</string>
-  <string name="contact_request">送出申請</string>
   <string name="contact_sent">申請已送出，等待對方確認。</string>
   <string name="contact_not_found">找不到使用者，請確認 ID。</string>
   <string name="contact_unavailable">暫時無法更新聯絡人，請稍後再試。</string>
@@ -11,4 +10,34 @@
   <string name="contact_waiting">等待對方同意</string>
   <string name="contact_review">要將 %1$s（ID %2$s）加入聯絡人嗎？</string>
   <string name="contact_demo">示範帳號已互為聯絡人，輸入對方 ID 或點選下方聯絡人即可聊天。</string>
+  <string name="contact_search_title">尋找聯絡人</string>
+  <string name="contact_search_hint">點選右上角搜尋，輸入使用者 ID 後按下 Enter。</string>
+  <string name="contact_searching">正在尋找…</string>
+  <string name="contact_add_person">新增 %1$s 為聯絡人</string>
+  <string name="qr_scan">掃一掃</string>
+  <string name="qr_personal">我的 QR Code</string>
+  <string name="qr_group">群組 QR Code</string>
+  <string name="qr_friend_hint">用 Ripple 掃描，新增我為聯絡人。</string>
+  <string name="qr_group_hint">用 Ripple 掃描，加入群組。</string>
+  <string name="qr_scan_hint">將鏡頭對準 Ripple 個人或群組 QR Code</string>
+  <string name="qr_permission">掃描需要相機權限，請允許存取相機或在系統設定中開啟。</string>
+  <string name="qr_retry">重新掃描</string>
+  <string name="qr_invalid">請使用同一伺服器的 Ripple QR Code。</string>
+  <string name="qr_self">這是你自己的 QR Code。</string>
+  <string name="qr_unavailable">無法產生 QR Code，請檢查伺服器設定。</string>
+  <string name="qr_camera_error">相機暫時無法使用，請關閉其他使用相機的應用程式後重試。</string>
+  <string name="qr_busy">正在處理其他群組操作，完成後請重新掃描。</string>
+  <string name="qr_scan_title">掃描 QR 碼</string>
+  <string name="qr_gallery">從相簿選擇</string>
+  <string name="qr_torch_on">開啟手電筒</string>
+  <string name="qr_torch_off">關閉手電筒</string>
+  <string name="qr_torch_error">無法切換手電筒</string>
+  <string name="qr_read_error">無法讀取圖片，請重新選擇</string>
+  <string name="qr_no_code">圖片中找不到 QR 碼</string>
+  <string name="qr_ambiguous">請選擇只有一個 QR 碼的圖片</string>
+  <string name="qr_open_error">無法開啟相簿</string>
+  <string name="contact_strangers">陌生人</string>
+  <string name="contact_requests_empty">暫無好友申請</string>
+  <string name="contact_badge">%1$d 則新好友申請</string>
+  <string name="private_failed">暫時無法更新私聊，請重試。</string>
 </resources>

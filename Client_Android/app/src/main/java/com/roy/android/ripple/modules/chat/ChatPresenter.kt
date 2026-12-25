@@ -57,15 +57,16 @@ internal class ChatPresenter(
     fun render(state: LoginState)
   }
 
-  private class Pending(val text: String, val media: ChatAttachment?, val id: ByteArray = newOperationId())
-  private class Download(val message: ChatMessage, val result: CompletableDeferred<ByteArray?> = CompletableDeferred())
+  private class Pending(val peer: Int, val text: String, val media: ChatAttachment?, val id: ByteArray = newOperationId())
+  private class Download(val peer: Int, val message: ChatMessage, val result: CompletableDeferred<ByteArray?> = CompletableDeferred())
 
   private val scope = MainScope()
   private val wake = Channel<Unit>(Channel.CONFLATED)
   private var view: View? = null
   private var loginView: LoginView? = null
   private var switchRoot: (() -> Unit)? = null
-  private var login = LoginState()
+  var login = LoginState()
+    private set
   private val handoff = RegistrationHandoff()
   private var state = ChatState(vault.account)
   private var client = DemoClient()
@@ -80,8 +81,12 @@ internal class ChatPresenter(
   private var profiles = ProfileSync()
   var groups = GroupSync(::retry) { view?.render(state) }
     private set
-  var contacts = ContactSync(::retry) { view?.render(state) }
+  var direct = DirectSync(::retry) { view?.render(state) }
     private set
+  var contacts = newContacts()
+    private set
+  private fun newContacts() = ContactSync(::retry, vault::seenRequests, vault::markRequests) { view?.render(state) }
+
   private var pendingDeletes = emptyList<PendingDelete>()
   private var historyRevision = 0L
   private val deleteJobs = mutableSetOf<Job>()
@@ -90,6 +95,7 @@ internal class ChatPresenter(
   var selectedGroup: ChatTarget.Group? = null
   val signedIn get() = SessionController.DIALOGS == controller.currentScreen()
   val userId get() = state.userId
+  fun activeAddress() = servers.endpoint()?.let { "${it.ip}:${it.port}" }
   fun profile(id: Int) = state.profiles.entries[id]
 
   fun refreshProfile(id: Int) {
@@ -190,6 +196,12 @@ internal class ChatPresenter(
     }
   }
 
+  fun dismissLoginError(status: Int) {
+    if (!login.busy && 0 != status && status == login.status) {
+      updateLogin(login.copy(status = 0))
+    }
+  }
+
   fun returnToAccounts() {
     updateLogin(login.cancelEntry())
   }
@@ -243,7 +255,7 @@ internal class ChatPresenter(
       return updateLogin(login.copy(status = R.string.login_invalid_email))
     }
     if (!validPassword(password)) {
-      return updateLogin(login.copy(status = R.string.login_credentials))
+      return updateLogin(login.copy(status = R.string.register_rules))
     }
     authenticate(null, CharArray(password.length) { password[it] })
   }
@@ -363,8 +375,24 @@ internal class ChatPresenter(
     vault.save(id, envelope)
   }
 
+  fun selectDirect(peer: Int) {
+    if (peer == direct.peer) {
+      return
+    }
+    // A pending upload retains its own recipient. Never carry an unsent preview into another chat.
+    if (state.preparing || null != state.attachment) {
+      preparation?.cancel()
+      preparation = null
+      validation = 0
+      state = state.copy(preparing = false, attachment = null, status = 0)
+    }
+    clearDownloads()
+    direct.select(peer)
+  }
+
   fun prepareAttachment(sendWhenReady: Boolean = false, load: () -> ChatAttachment) {
-    if (!signedIn || null != pending || state.preparing) {
+    val peer = direct.peer
+    if (!signedIn || null != pending || state.preparing || direct.sending || (null == demoPeer(userId) && null == contacts.friend(peer))) {
       return
     }
     validation = 0
@@ -376,6 +404,9 @@ internal class ChatPresenter(
         currentCoroutineContext().ensureActive()
         validation = if (x is MediaTooLarge) { R.string.media_too_large } else { R.string.media_invalid }
         null
+      }
+      if (peer != direct.peer) {
+        return@launch
       }
       publish(state.copy(preparing = false, attachment = attachment, status = validation))
       if (sendWhenReady && null != attachment && state.online) {
@@ -395,10 +426,12 @@ internal class ChatPresenter(
 
   // The presenter owns the connection. Recycled rows can withdraw a queued request without closing it.
   suspend fun download(message: ChatMessage): ByteArray? {
-    if (!signedIn || !state.online || null == state.messages.message(message.id)) {
+    val peer = direct.peer
+    val messages = if (0 == peer) { state.messages } else { direct.messages }
+    if (!signedIn || !state.online || !message.sameAttachment(messages.message(message.id))) {
       return null
     }
-    val request = Download(message)
+    val request = Download(peer, message)
     downloads.addLast(request)
     retry()
     try {
@@ -450,6 +483,10 @@ internal class ChatPresenter(
       return
     }
     val media = state.attachment
+    val peer = direct.peer
+    if (null == demoPeer(userId) && (null == media || null == contacts.friend(peer) || direct.sending)) {
+      return
+    }
     val text = if (null == media) { MessageText.normalize(draft) } else { "" }
     if (null == media && !MessageText.valid(text)) {
       validation = R.string.demo_invalid_message
@@ -457,7 +494,7 @@ internal class ChatPresenter(
       return
     }
     validation = 0
-    pending = Pending(text, media)
+    pending = Pending(peer, text, media)
     publish(state.copy(sending = true, status = 0))
     retry()
   }
@@ -606,10 +643,10 @@ internal class ChatPresenter(
         if (null == media) {
           link.send(message.id, message.text)
         } else {
-          link.sendMedia(message.id, media.data, media.mimeType, media.width, media.height, media.durationMs)
+          link.sendMedia(message.peer, message.id, media.data, media.mimeType, media.width, media.height, media.durationMs)
         }
       }
-      if (DemoClient.OK != result && DemoClient.INVALID != result && DemoClient.UNAVAILABLE != result && DemoClient.UNSUPPORTED != result) {
+      if (DemoClient.OK != result && DemoClient.UNAVAILABLE != result && !terminalActionError(result)) {
         return result
       }
       pending = null
@@ -621,12 +658,16 @@ internal class ChatPresenter(
         null != media && DemoClient.INVALID == result -> R.string.media_invalid
         else                                          -> error(result)
       }
-      publish(state.copy(sending = false, attachment = if (DemoClient.OK == result) { null } else { media }, status = validation))
+      if (message.peer != direct.peer) {
+        validation = 0
+      }
+      val retained = media?.takeIf { DemoClient.OK != result && message.peer == direct.peer }
+      publish(state.copy(sending = false, attachment = retained, status = validation))
     }
     // Give new messages a turn between downloads, even with an entire screen of images to fetch.
     val request = downloads.firstOrNull()
     if (null != request && !catchUp && !more && !act && null == message) {
-      val (data, status) = withContext(Dispatchers.IO) { link.download(request.message) to link.downloadStatus }
+      val (data, status) = withContext(Dispatchers.IO) { link.download(request.peer, request.message) to link.downloadStatus }
       if (DemoClient.OK != status && DemoClient.UNAVAILABLE != status && !terminalActionError(status)) {
         return status
       }
@@ -634,7 +675,7 @@ internal class ChatPresenter(
       request.result.complete(data)
     }
     val after = state.sequence
-    val groupWork = groups.hasWork || contacts.busy
+    val groupWork = groups.hasWork || contacts.hasWork || direct.hasWork
     val timeoutMs = groups.timeoutMs
     val (result, batch) = withContext(Dispatchers.IO) {
       val status = if (catchUp || more || act || null != message || null != request || groupWork) {
@@ -663,7 +704,14 @@ internal class ChatPresenter(
         return groupResult
       }
       if (null == demoPeer(state.userId)) {
-        return contacts.synchronize(link)
+        val refresh = catchUp || link.takeInboxChange()
+        val status = contacts.synchronize(link, refresh)
+        if (DemoClient.OK != status) {
+          return status
+        }
+        return direct.synchronize(refresh || null != message) { call ->
+          withContext(Dispatchers.IO) { link.direct(call.method, call.peer, call.operation, call.text, call.cursor, call.ids, call.everyone) }
+        }
       }
       val status = profiles.synchronize(link, state.userId, catchUp)
       if (profiles.state != state.profiles) {
@@ -757,7 +805,8 @@ internal class ChatPresenter(
     actions.clear()
     groups.close()
     groups = GroupSync(::retry) { view?.render(state) }
-    contacts = ContactSync(::retry) { view?.render(state) }
+    contacts = newContacts()
+    direct = DirectSync(::retry) { view?.render(state) }
     profiles = ProfileSync()
     pendingDeletes = emptyList()
     historyRevision = 0L

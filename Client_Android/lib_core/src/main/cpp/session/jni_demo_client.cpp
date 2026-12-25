@@ -13,6 +13,7 @@
 
 #include "chat_sync.h"
 #include "demo_client.h"
+#include "direct_rpc.h"
 #include "group_rpc.h"
 #include "login_identity.h"
 #include "message_text.h"
@@ -283,6 +284,100 @@ FXN_DEMO_CLIENT(
   });
 }
 
+FXN_DEMO_CLIENT(jboolean, nativeTakeInboxChange, jlong handle) {
+  return client(handle)->take_inbox_change();
+}
+
+FXN_DEMO_CLIENT(
+  jint,
+  nativeDirect,
+  jlong handle,
+  jint method,
+  jint peer,
+  jbyteArray operation,
+  jbyteArray text,
+  jbyteArray cursor,
+  jlongArray ids,
+  jboolean everyone,
+  jobject output
+) {
+  return run(handle, [&](demo_client& instance) {
+    namespace wire = ripple::v1;
+    const auto key = read_bytes(env, operation, 16);
+    const auto content = read_bytes(env, text, ripple::message_text::kLimitBytes);
+    const auto position = read_bytes(env, cursor, 20);
+    const auto messages = read_ids(env, ids);
+    const int viewer = instance.id_user();
+    wire::Request request;
+    if (nullptr == output || nullptr == cursor || env->ExceptionCheck() || 20 < env->GetArrayLength(cursor) ||
+        !ripple::direct_rpc::prepare(request, viewer, peer, method, key, content, position, messages, JNI_TRUE == everyone)) {
+      return rpc_result::kInvalid;
+    }
+    wire::Response reply;
+    const auto result = instance.call_authenticated(request, reply);
+    if (rpc_result::kOk != result) {
+      return result;
+    }
+    if (!ripple::direct_rpc::valid(reply, viewer, peer, messages)) {
+      return rpc_result::kProtocol;
+    }
+    if (!reply.has_get_history() && !reply.has_list_conversations()) {
+      return rpc_result::kOk;
+    }
+    const auto type = env->GetObjectClass(output);
+    if (nullptr == type) {
+      return rpc_result::kIo;
+    }
+    const auto add = env->GetMethodID(type, "add", "(IJILcom/roy/android/ripple/core/DemoClient$Message;)V");
+    if (nullptr == add) {
+      return rpc_result::kIo;
+    }
+    const auto type_message = env->FindClass("com/roy/android/ripple/core/DemoClient$Message");
+    if (nullptr == type_message) {
+      return rpc_result::kIo;
+    }
+    const auto constructor = env->GetMethodID(type_message, "<init>", "(JJI[B[BIIJJ[B[BZ)V");
+    if (nullptr == constructor) {
+      return rpc_result::kIo;
+    }
+    const auto append = [&](int id, jlong revision, int unread, const wire::ChatMessage& message) {
+      // Bound JNI locals even for a full page of multimedia messages.
+      if (0 > env->PushLocalFrame(8)) {
+        return false;
+      }
+      const auto item = make_message(env, type_message, constructor, message);
+      if (nullptr != item) {
+        env->CallVoidMethod(output, add, id, revision, unread, item);
+      }
+      const bool success = nullptr != item && !env->ExceptionCheck();
+      env->PopLocalFrame(nullptr);
+      return success;
+    };
+    for (const auto& row : reply.list_conversations().conversations()) {
+      if (!append(row.user_id(), static_cast<jlong>(row.revision()), static_cast<int>(row.unread_count()), row.last_message())) {
+        return rpc_result::kIo;
+      }
+    }
+    if (reply.has_get_history()) {
+      for (const auto& message : reply.get_history().messages()) {
+        if (!append(peer, 0, 0, message)) {
+          return rpc_result::kIo;
+        }
+      }
+      const auto next = env->GetMethodID(type, "next", "([B)V");
+      if (nullptr == next) {
+        return rpc_result::kIo;
+      }
+      const auto token = copy_bytes(env, reply.get_history().page().next_cursor());
+      if (nullptr == token) {
+        return rpc_result::kIo;
+      }
+      env->CallVoidMethod(output, next, token);
+    }
+    return env->ExceptionCheck() ? rpc_result::kIo : rpc_result::kOk;
+  });
+}
+
 FXN_DEMO_CLIENT(jint, nativeContacts, jlong handle, jint method, jlong id, jbyteArray operation, jboolean accept, jobject output) {
   return run(handle, [&](demo_client& instance) {
     namespace wire = ripple::v1;
@@ -293,6 +388,7 @@ FXN_DEMO_CLIENT(jint, nativeContacts, jlong handle, jint method, jlong id, jbyte
     }
     constexpr int kLimitContacts = 128;
     if (wire::METHOD_LIST_CONTACTS == method) {
+      request.mutable_list_contacts()->set_watch_changes(true);
       request.mutable_list_contacts()->mutable_pagination()->mutable_page()->set_limit(kLimitContacts);
     } else if (wire::METHOD_REQUEST_CONTACT == method && std::numeric_limits<jint>::max() >= id) {
       auto* input = request.mutable_request_contact();
@@ -438,12 +534,23 @@ FXN_DEMO_CLIENT(jint, nativeSend, jlong handle, jbyteArray id_message, jbyteArra
   });
 }
 
-FXN_DEMO_CLIENT(jint, nativeSendMedia, jlong handle, jbyteArray id_message, jbyteArray data, jbyteArray type_mime, jint width, jint height, jlong duration_ms) {
+FXN_DEMO_CLIENT(
+  jint,
+  nativeSendMedia,
+  jlong handle,
+  jint peer,
+  jbyteArray id_message,
+  jbyteArray data,
+  jbyteArray type_mime,
+  jint width,
+  jint height,
+  jlong duration_ms
+) {
   return run(handle, [&](demo_client& instance) {
     const auto id = read_bytes(env, id_message, 16);
     const auto mime = read_bytes(env, type_mime, 32);
     const auto bytes = read_bytes(env, data, media_transfer::kLimitBytes);
-    return instance.send_media(id, bytes, mime, width, height, duration_ms);
+    return instance.send_media(peer, id, bytes, mime, width, height, duration_ms);
   });
 }
 
@@ -495,7 +602,7 @@ FXN_DEMO_CLIENT(jobject, nativeProfile, jlong handle) {
   return env->ExceptionCheck() ? nullptr : env->NewObjectA(type, constructor, fields);
 }
 
-FXN_DEMO_CLIENT(jint, nativeDownload, jlong handle, jlong id_message, jint id_user, jbyteArray id_file, jbyteArray digest, jbyteArray data) {
+FXN_DEMO_CLIENT(jint, nativeDownload, jlong handle, jint peer, jlong id_message, jint id_user, jbyteArray id_file, jbyteArray digest, jbyteArray data) {
   return run(handle, [&](demo_client& instance) {
     if (nullptr == data || (0 == id_user) == (0 == id_message)) {
       return rpc_result::kInvalid;
@@ -504,7 +611,9 @@ FXN_DEMO_CLIENT(jint, nativeDownload, jlong handle, jlong id_message, jint id_us
     const auto id = read_bytes(env, id_file, 16);
     const auto sha256 = read_bytes(env, digest, media_transfer::kSizeDigest);
     std::string bytes;
-    const auto result = 0 == id_user ? instance.download(id_message, id, sha256, size, bytes) : instance.download_avatar(id_user, id, sha256, size, bytes);
+    const auto result = 0 == id_user
+      ? instance.download(peer, id_message, id, sha256, size, bytes)
+      : instance.download_avatar(id_user, id, sha256, size, bytes);
     if (rpc_result::kOk == result) {
       env->SetByteArrayRegion(data, 0, size, reinterpret_cast<const jbyte*>(bytes.data()));
     }

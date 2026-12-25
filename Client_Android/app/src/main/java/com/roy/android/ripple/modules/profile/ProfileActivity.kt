@@ -28,10 +28,15 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.roy.android.ripple.R
 import com.roy.android.ripple.RippleRoutes
 import com.roy.android.ripple.base.BaseActivity
+import com.roy.android.ripple.modules.chat.ChatActivity
+import com.roy.android.ripple.modules.chat.MediaChoice
+import com.roy.android.ripple.modules.chat.friendChat
 import com.roy.android.ripple.modules.chat.ChatAttachment
 import com.roy.android.ripple.modules.chat.ChatPresenter
 import com.roy.android.ripple.modules.chat.ChatState
 import com.roy.android.ripple.modules.chat.demoPeer
+import com.roy.android.ripple.modules.scan.QRCodeActivity
+import com.roy.android.ripple.modules.scan.RippleCode
 import com.roy.android.ripple.modules.theme.palette
 import com.roy.android.ripple.modules.theme.themeHost
 import com.roy.android.ripple.utils.dpi
@@ -54,7 +59,8 @@ internal interface ProfilePicker {
 internal class ProfileActivity(
   userId: Int,
   private val chat: ChatPresenter,
-  private val fromChat: Boolean = false
+  private val fromChat: Boolean = false,
+  private val choose: ((MediaChoice) -> Unit)? = null
 ) : BaseActivity<ProfilePresenter>(), ChatPresenter.View {
   override val route = RippleRoutes.profile(userId)
   override val presenter = ProfilePresenter(userId)
@@ -74,7 +80,14 @@ internal class ProfileActivity(
   private lateinit var camera: FrameLayout
   private lateinit var nicknameButton: MaterialButton
   private lateinit var photoButton: MaterialButton
+  private var sendButton: MaterialButton? = null
   private lateinit var removeButton: MaterialButton
+
+  fun qrCode() = if (self && presenter.userId == chat.userId) {
+    QRCodeActivity(RippleCode(RippleCode.Kind.USER, presenter.userId), chat.activeAddress())
+  } else {
+    null
+  }
 
   override fun createBody(): View {
     val colors = context.palette()
@@ -162,6 +175,10 @@ internal class ProfileActivity(
       })
       this.addView(divider(), MATCH_PARENT, 1)
       this.addView(row, MATCH_PARENT, WRAP_CONTENT)
+      if (self) {
+        this.addView(divider(), MATCH_PARENT, 1)
+        this.addView(button(R.string.qr_personal, R.drawable.ic_qr_code) { qrCode()?.let(::presentActivity) }, MATCH_PARENT, WRAP_CONTENT)
+      }
       if (editable) {
         this.addView(divider(), MATCH_PARENT, 1)
         nicknameButton = button(R.string.profile_edit_name, R.drawable.ic_profile_edit) { edit { editNickname() } }
@@ -170,34 +187,48 @@ internal class ProfileActivity(
         this.addView(nicknameButton, MATCH_PARENT, WRAP_CONTENT)
         this.addView(photoButton, MATCH_PARENT, WRAP_CONTENT)
         this.addView(removeButton, MATCH_PARENT, WRAP_CONTENT)
-      } else if (fromChat && presenter.userId == demoPeer(chat.userId)) {
-        // Reuse the existing conversation and its draft, scroll position and avatar transition.
+      }
+      this.addView(status, MATCH_PARENT, WRAP_CONTENT)
+    }
+    val scroll = ScrollView(context).apply {
+      this.addView(details, MATCH_PARENT, WRAP_CONTENT)
+      if (fromChat) {
+        actionbar.profileAvatar = ProfileAvatar(presenter.userId, this, avatar)
+      }
+    }
+    return LinearLayout(context).apply {
+      this.orientation = LinearLayout.VERTICAL
+      this.setBackgroundColor(colors.surface)
+      this.addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+      if (!self) {
         val send = MaterialButton(context).apply {
           this.setText(R.string.profile_message)
           this.backgroundTintList = ColorStateList.valueOf(colors.action)
           this.setTextColor(colors.onAction)
           this.cornerRadius = 5.dpi
           this.minHeight = 56.dpi
-          this.setOnClickListener { finish() }
+          this.isVisible = false
+          this.setOnClickListener {
+            // A chat-origin profile must not push a duplicate conversation onto the stack.
+            if (fromChat) {
+              finish()
+            } else if (null != choose) {
+              chat.friendChat(presenter.userId)?.let { target -> presentActivity(ChatActivity(chat, target, choose)) }
+            }
+          }
         }
+        sendButton = send
         this.addView(send, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
-          this.setMargins(24.dpi, 24.dpi, 24.dpi, 0)
+          this.setMargins(20.dpi, 8.dpi, 20.dpi, 16.dpi)
         })
-      }
-      this.addView(status, MATCH_PARENT, WRAP_CONTENT)
-    }
-    return ScrollView(context).apply {
-      this.setBackgroundColor(colors.surface)
-      this.addView(details, MATCH_PARENT, WRAP_CONTENT)
-      if (fromChat) {
-        actionbar.profileAvatar = ProfileAvatar(presenter.userId, this, avatar)
       }
     }
   }
 
   private fun publicName(): String? {
     val id = presenter.userId
-    return presenter.nickname(context, self) ?: chat.contacts.contacts.firstOrNull { it.id == id }?.nickname
+    return presenter.nickname(context, self) ?: chat.contacts.found?.takeIf { it.data.id == id }?.name
+      ?: chat.contacts.contacts.firstOrNull { it.id == id }?.nickname
       ?: chat.groups.threads.values.firstNotNullOfOrNull { it.members[id] }
   }
 
@@ -248,7 +279,8 @@ internal class ProfileActivity(
   override fun render(state: ChatState) {
     val profiles = state.profiles
     val user = profiles.entries[presenter.userId]
-    if (current !== user) {
+    sendButton?.isVisible = fromChat || (null != choose && null != chat.contacts.friend(presenter.userId))
+    if (current !== user || (null == user && name.text != publicName())) {
       current = user
       val display = user?.name ?: publicName()
       name.text = display ?: context.getString(R.string.profile_name_unavailable)

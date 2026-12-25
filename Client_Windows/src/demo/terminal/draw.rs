@@ -1,185 +1,26 @@
 //! Terminal coordinates are display cells, not bytes or scalar values.
 use super::*;
-use crossterm::{
-    cursor::MoveTo,
-    queue,
-    style::{Color, Print, SetBackgroundColor as Bg, SetForegroundColor as Fg},
-    terminal::{self, Clear, ClearType},
-};
-use time::{OffsetDateTime, UtcOffset};
-use unicode_width::UnicodeWidthStr;
-
-const BG: Color = Color::Rgb {
-    r: 18,
-    g: 24,
-    b: 36,
-};
-const PANEL: Color = Color::Rgb {
-    r: 30,
-    g: 40,
-    b: 57,
-};
-const PICK: Color = Color::Rgb {
-    r: 40,
-    g: 65,
-    b: 86,
-};
-const MINT: Color = Color::Rgb {
-    r: 97,
-    g: 225,
-    b: 204,
-};
-const SKY: Color = Color::Rgb {
-    r: 134,
-    g: 193,
-    b: 255,
-};
-const INK: Color = Color::Rgb {
-    r: 231,
-    g: 237,
-    b: 248,
-};
-const MUTED: Color = Color::Rgb {
-    r: 157,
-    g: 176,
-    b: 204,
-};
-const WARN: Color = Color::Rgb {
-    r: 255,
-    g: 184,
-    b: 117,
-};
-
-fn fit(s: &str, width: usize) -> &str {
-    let mut count = 0;
-    for (i, g) in s.grapheme_indices(true) {
-        count += g.width();
-        if count > width {
-            return &s[..i];
-        }
-    }
-    s
-}
-
-fn wrap(text: &str, width: usize) -> Vec<&str> {
-    let mut lines = Vec::new();
-    for mut row in text.split('\n') {
-        while row.width() > width {
-            let part = fit(row, width);
-            if part.is_empty() {
-                break;
-            }
-            lines.push(part);
-            row = &row[part.len()..];
-        }
-        lines.push(row);
-    }
-    lines
-}
-
-fn clock(ms: i64, zone: UtcOffset) -> String {
-    let Ok(t) = OffsetDateTime::from_unix_timestamp_nanos(ms as i128 * 1_000_000) else {
-        return "--:--".into();
-    };
-    let t = t.to_offset(zone);
-    format!(
-        "{:02}/{:02} {:02}:{:02}",
-        t.month() as u8,
-        t.day(),
-        t.hour(),
-        t.minute()
-    )
-}
-
-struct Canvas {
-    out: Vec<u8>,
-    width: u16,
-    height: u16,
-    cursor: Option<(u16, u16)>,
-}
-
-impl Canvas {
-    fn new(w: u16, h: u16) -> Self {
-        Self {
-            out: Vec::new(),
-            width: w.saturating_sub(1),
-            height: h,
-            cursor: None,
-        }
-    }
-    fn label(&mut self, x: u16, y: u16, fg: Color, bg: Color, text: &str) -> io::Result<()> {
-        if x >= self.width || y >= self.height {
-            return Ok(());
-        }
-        let safe = text.replace(['\r', '\n'], " ");
-        let s = fit(&safe, (self.width - x) as usize);
-        queue!(self.out, MoveTo(x, y), Bg(bg), Fg(fg), Print(s))
-    }
-    fn line(&mut self, y: u16, fg: Color, bg: Color, text: &str) -> io::Result<()> {
-        let s = fit(text, self.width.saturating_sub(4) as usize);
-        let pad = " ".repeat((self.width as usize).saturating_sub(s.width() + 2));
-        self.label(0, y, fg, bg, &format!("  {s}{pad}"))
-    }
-    fn image(&mut self, photo: &RgbImage, y: u16) -> io::Result<()> {
-        let color = |p: &image::Rgb<u8>| Color::Rgb {
-            r: p[0],
-            g: p[1],
-            b: p[2],
-        };
-        for r in 0..8 {
-            for c in 0..16 {
-                self.label(
-                    3 + c as u16,
-                    y + r as u16,
-                    color(photo.get_pixel(c, r * 2)),
-                    color(photo.get_pixel(c, r * 2 + 1)),
-                    "▀",
-                )?;
-            }
-        }
-        Ok(())
-    }
-    fn input(&mut self, edit: &Editor) -> io::Result<()> {
-        let row = self.height - 3;
-        let shown = edit.text.replace('\n', "↵");
-        let left = edit.text[..edit.cursor].replace('\n', "↵");
-        let mut start = 0;
-        let mut cells = left.width();
-        for (i, g) in left.grapheme_indices(true) {
-            if cells < self.width.saturating_sub(6) as usize {
-                break;
-            }
-            start = i + g.len();
-            cells -= g.width();
-        }
-        self.line(row, MINT, PANEL, "›")?;
-        self.label(4, row, INK, PANEL, &shown[start..])?;
-        self.cursor = Some((4 + cells as u16, row));
-        Ok(())
-    }
-}
+#[cfg(test)]
+use crate::console::fit;
+use crate::console::{clock, wrap};
+use crate::console::{Canvas, BG, INK, MINT, MUTED, PANEL, PICK, SKY, WARN};
+use crossterm::terminal;
+use time::UtcOffset;
 
 impl Screen {
     pub(super) fn draw(&mut self, chat: &Chat) -> io::Result<Vec<i64>> {
         let (w, h) = terminal::size()?;
         let mut page = Canvas::new(w, h);
         let visible = self.compose(&mut page, chat)?;
-        if let Some((x, y)) = page.cursor {
-            queue!(page.out, MoveTo(x, y), Show)?;
-        }
-        let mut stream = io::stdout().lock();
-        stream.write_all(&page.out)?;
-        stream.flush()?;
+        page.flush()?;
         Ok(visible)
     }
 
     fn compose(&mut self, p: &mut Canvas, chat: &Chat) -> io::Result<Vec<i64>> {
-        queue!(p.out, Hide, Bg(BG), Clear(ClearType::All))?;
-        let h = p.height;
-        if p.width < 40 || h < 16 {
-            p.label(0, 0, WARN, BG, "请把窗口调至 42 × 16 以上")?;
+        if !p.begin()? {
             return Ok(vec![]);
         }
+        let h = p.height;
         let own = &chat.profiles[chat.me];
         let peer = chat.peer();
         let mut visible = vec![];
@@ -209,7 +50,7 @@ impl Screen {
                     for (index, row) in [
                         "快捷操作",
                         "Tab 切换列表   Enter 打开   Esc 返回",
-                        "↑ ↓ 选择消息   PgUp / PgDn 查看长消息",
+                        "↑ ↓ 选择消息   F6 最近附件   Enter 打开",
                         "Del 仅为我删除   U 双方撤回   S 保存",
                         "Ctrl+J 换行   Ctrl+O 附件   Ctrl+P 资料",
                         "/send 路径    图片、音频或 MP4 圆形视频",
@@ -329,9 +170,9 @@ impl Screen {
                 )?;
                 visible = self.messages(p, chat)?;
                 if self.selected.is_some() {
-                    "↑↓ 选择   Del 删除   U 撤回   S 保存   Esc 返回输入"
+                    "↑↓ 选择   Enter 打开   Del 删除   U 撤回   S 保存   Esc 返回输入"
                 } else {
-                    "Enter 发送   ↑ 选消息   Ctrl+O 附件   Ctrl+J 换行   Esc 返回"
+                    "Enter 发送   ↑ 选消息   F6 附件   Ctrl+O 发送文件   Ctrl+J 换行   Esc 返回"
                 }
             }
         };

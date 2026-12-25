@@ -9,5 +9,6 @@ fn main() -> io::Result<()> {
     prost_build::Config::new()
         // Keep every event and frame from reserving inline space for a complete message.
         .boxed(".ripple.v1.SyncEvent.update.message")
+        .boxed(".ripple.v1.SyncEvent.update.conversation")
         .compile_protos(&[contracts.join("frame.proto")], &[root])
 }

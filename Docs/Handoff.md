@@ -1,21 +1,25 @@
 # 涟音 Ripple · 开发交接
 
-**更新于 2026-12-25 15:44 · 独立建群页已上线，四架构 Release 已覆盖安装至 PJX110。** 分支 `dev`，邮箱注册和密码登录从 `37e726c` 起可用。
+**更新于 2026-12-25 18:05 · 云端邮箱好友私聊已支持文字、图片、视频和语音。** 云端保留原账号、会话和业务数据。Windows 独立邮箱版分发包已通过干净目录启动检查。Android 媒体版四架构 Release 已在 PJX110 保留数据覆盖安装。[项目约定](../AGENTS.md#项目特例)默认无迁移要求。
 
-- **[同一邮箱跨端登录](Email.md#客户端与本地验证)**　Android 登录页选择「使用邮箱登录」，Windows 运行 `launch_client_email.cmd`。任选一端完成注册，另一端直接用邮箱和密码登录。按平台保留各自会话。已复核 Release 包内的邮箱 CA、CLI 注册与登录菜单及 7444 的 TLS 1.3、Hello、Ping。本次未投递真实邮件或用真实账号登录。
+- **[Android](Android.md)**　主页「+ → 联系人」合并列表和按 ID 搜索，已通过的联系人可从资料页底部「发送消息」进入私聊。收到新申请时，菜单和侧栏「陌生人」显示未查看数量。打开该页即清除角标，申请仍需同意或拒绝。扫码页按 MFA 的取景框、提示、相册和手电筒实现，个人码与群码分流并由用户确认。
+- **[Windows](../Client_Windows/README.md#邮箱账号)**　独立分发用 `dist/Ripple-Email-Windows-x64.zip`，仅含客户端、使用说明和许可证。工程内可运行 `launch_client_email.cmd`。F3 进入联系人，↑↓ 选好友，Enter 打开聊天并发送，Ctrl+J 换行，Esc 返回。A 申请，Y 同意、N 拒绝，Enter 确认。Ctrl+O 选文件并发送，F6 选择附件，↑↓ 切换，Enter 确认交给默认程序。
+- **[私聊](Protocol.md)**　邮箱账号双方成为好友后才允许发送文字和媒体、读历史、上报已读、本人删除或发送者撤回。邮箱服务增加收件箱变更通知。隔离 MySQL 8.4 测试已验证权限、双向收发、已读、历史、删除、重试和会话恢复。CLI 已在本机验证图片、音频、视频分块收发、完整性校验和撤回后的访问限制。
+- **[登录与注册](Android.md)**　验证码边框、六位收键盘和旋转草稿修复已于 16:12 安装到 PJX110，用户已完成注册。17:00 安装的版本已包含 MD2 描边、红色提示、密码长度校验与错误聚焦，交互在模拟器验证。
+- **[同一邮箱跨端登录](Email.md#客户端与本地验证)**　Android 登录页选择「使用邮箱登录」，Windows 独立分发用 `dist/Ripple-Email-Windows-x64.zip`，仅含客户端、使用说明和许可证。工程内可运行 `launch_client_email.cmd`。任选一端完成注册，另一端直接用邮箱和密码登录。按平台保留各自会话。已复核 Release 包内的邮箱 CA、CLI 注册与登录菜单及 7444 的 TLS 1.3、Hello、Ping。本次未投递真实邮件或用真实账号登录。
 
 - **[建群](Groups.md)**　主页「+ → 群聊」进入 [GroupCreateActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/group/GroupCreateActivity.kt)。群名必填，头像和多行介绍选填。可切换到按群号加入，成功后进入聊天。会话列表、顶部栏及群资料页显示头像。失去成员资格后清理本地头像和介绍。
-- **[云端](HostedDemo.md#服务和维护)**　演示库和邮箱库各执行 [0009](../Server/migrations/mysql/0009_group_profiles.sql)，分别更新 7443 和 7444 的服务程序。按要求本次未备份，保留原数据。已核对运行程序摘要、TLS、Hello 群资料能力、Ping、未登录访问拒绝和发信计数。未重启共享 MySQL 或 Nginx，未在公网建群、发消息或发信。
-- **本机验证**　Windows 服务端含隔离 MySQL 8.4 共 47 项、CLI 12 项、协议 12 项通过。Linux 服务端 46 项和协议 12 项通过。Clippy、C++ 4 组和协议检查通过。两账号回环 TLS 验证成员权限、重试、重启后头像和介绍及 45 条可见历史。邮箱替身验证两账号注册、联系人与群聊。已解压 Windows 包验证入口。
-- **[Android](Android.md)**　87 项宿主测试通过，无跳过。Release 包含四种 ABI，每种 3 个 ELF 库、62 个 JNI 导出，R8 重命名 355 个类。签名、混淆后回调及 16 KiB ZIP 对齐通过。15:39 已保留数据覆盖安装，设备包摘要与归档一致，应用 ID、首次安装时间未变。未启动应用或操作其他设备。
-- **下一步**　真机检查选图和移除、切换加入模式、键盘与返回、建群进入聊天、列表与群资料显示。群资料暂限建群时设置。群媒体、回执、未读、入群审批和邮箱好友私聊尚未接入。加号动画、气泡阴影、邮箱注册恢复和非 ARM64 设备仍需实测。
+- **[云端](HostedDemo.md#服务和维护)**　17:38 和 17:52 仅更新邮箱服务，新增私聊、附件表和独立附件目录。两次均核对账号、会话、联系人和发信数量，第二次还核对了原消息数量。两端口 TLS、Hello、Ping 与 7444 未登录拒绝检查通过。18:04 在 PJX110 保留数据覆盖安装，应用 ID、首次安装时间与 APK 摘要已核对。真机交互由用户验证。
+- **本轮验证**　Windows CLI 16 项、服务端 47 项及隔离 MySQL 2 项、Rust 协议 12 项通过。Linux 服务端 48 项、协议 12 项通过。Clippy、协议静态检查和 Windows 控制台按键通过，已验证原生打开提示及取消，未拉起用户的默认播放器。Android 宿主 97 项通过。Android 15 模拟器已验证好友角标、同意申请、资料页发消息、图片和视频预览、三类媒体的收发与扫码界面。使用合成文件，没有在手机录制或发送私人内容。
+- **分发**　邮箱版压缩包可由 `python -B tools/package_email.py` 打包，先按 [Windows 说明](../Client_Windows/README.md#邮箱账号) 构建。当前本机归档位于 `dist/`，Android 包和映射表以 `Ripple-20261225-1804` 开头。附件共享容量暂为 128 MiB，已完成上传的文件还没有自动清理，扩大使用范围前要处理配额和回收。
+- **下一步**　在两台真机间互扫个人码和群码，检查相机权限、对焦、横竖屏及登录恢复。真机复核建群选图和移除、进入聊天、群资料显示。群资料暂限建群时设置。群媒体、群已读回执、群未读及入群审批尚未接入。
 - **换机**　执行 `powershell.exe -NoProfile -File .\Client_Android\tools\restore_native_deps.ps1`。旧开发机也需重跑[恢复脚本](../Client_Android/tools/restore_native_deps.ps1)。已在独立目录验证首次和重复恢复。
 - **[邮箱与演示](Email.md)**　邮箱注册后回填，密码登录，旧邮箱账号需重新注册。腾讯云已审核的正文仍含旧登录措辞，注册模板需另行审核。`ripple-email` 未启用开机自启。仅 `ripple-demo` 启用 `--demo --demo-direct`。保持分库、独立 CA 与发信上限。勿在交接和日志记录凭据、验证码、令牌或真实消息。
 
 - 工程使用 AGP `9.3.3` 和 Gradle `9.5.0`。若 IDE 提示最高支持 AGP `9.2.1`，按[官方兼容表](https://developer.android.com/build/releases/about-agp)升级 Android Studio。个人电脑已在原目录安装 Rabbit 3 Patch 1（2026.2.3.7），已核对快捷方式和运行版本，`Client_Android` 已通过 Gradle 同步。
 
 - [消息与同步](Synchronization.md) 已在双账号演示中实现。长按消息可删除本人服务器副本，发送者还可选双方撤回。按可见消息逐条上报已读，聊天页显示单勾和双勾，会话列表显示未读数。旧客户端不能消费新事件，需同步换新。
-- [Android](Android.md) 和 [Windows CLI](Connection.md) 均可编辑本人昵称、上传或移除头像。CLI 新增会话、联系人、资料、消息操作和媒体收发。CLI 的私聊仅支持双账号演示。Android 主界面保持单行标题，断网提示可展开和收起，调试密码框已恢复取消按钮。
+- [Android](Android.md) 和 [Windows CLI](Connection.md) 均可编辑本人昵称、上传或移除头像。CLI 新增会话、联系人、资料、消息操作和媒体收发。演示账号支持媒体私聊，邮箱账号支持好友文字私聊。Android 主界面保持单行标题，断网提示可展开和收起，调试密码框已恢复取消按钮。
 - [腾讯云](HostedDemo.md) 演示服务已应用 MySQL 0004、0005，原有 8 条消息保留，原网站、魔塔、共享 MySQL 运行正常。演示数据在服务端未加密落盘，只供受邀测试。
 - 此前公司电脑按用户确认清除手机旧 Debug 数据，全新安装工程公开测试签名的 R8 Release。已实测冷启动、云端登录及主列表。未在真机点进会话、发送消息、更改资料或验证删除。未操作电子秤。
 - Android 离线删除任务保存在加密缓存，未提交的已读和资料更新仅在内存中。无可见副本的消息清除正文，已发布的附件仍需另做无引用文件回收。服务端未做千人在线压测。
@@ -47,9 +51,9 @@
 
 | 本次构建机上的文件 | 用法 |
 | --- | --- |
-| `dist/Ripple-20261225-1538-Android-universal-release.apk` | 38.37 MiB，四架构单 APK，同前缀的 `-mapping.txt` 为 R8 映射 |
-| `dist/Ripple-20261225-1532-Windows-x64.zip` | 解压运行 `launch_client_email.cmd`，另含本地服务端及两个演示入口 |
-| `dist/Ripple-20261225-1538-SHA256SUMS.txt` | 本轮 APK、映射和 Windows 压缩包摘要 |
+| `dist/Ripple-20261225-1655-Android-universal-release.apk` | 38.42 MiB，四架构单 APK，同前缀的 `-mapping.txt` 为 R8 映射 |
+| `dist/Ripple-20261225-1655-Windows-x64.zip` | 解压运行 `launch_client_email.cmd`，另含本地服务端及两个演示入口 |
+| `dist/Ripple-20261225-1655-SHA256SUMS.txt` | 本轮 APK、R8 映射和 Windows 包摘要 |
 
 ## 新会话从这里开始
 
@@ -82,7 +86,7 @@
 | 协议 | [13 份契约](../Protocol/ripple/v1/)，[Frame 与 41 对 RPC](../Protocol/ripple/v1/frame.proto)，[静态检查](../Protocol/tests/check_protocol.py)，[Rust 共享帧和 TLS](../Protocol/rust/src/lib.rs)，Android 与 Rust 已通过 Hello 和 Ping 联调 | 正式业务 RPC 联调 |
 | 服务端 | [Tokio 服务入口](../Server/src/main.rs)、[网关与分派](../Server/src/gateway/gateway.rs)、[双账号演示](../Server/src/demo.rs)、[MySQL 迁移](../Server/migrations/mysql/)、[持久化回归](../tools/check_mysql.py)、[邮箱登录](../Server/src/service/email_auth.rs)、[持久会话](../Server/src/session/durable.rs) | 新注册模板审核及真实邮件验证、真实用户私聊、无引用媒体回收与服务端存储加密 |
 | Android | `app`、`lib_ktv`、`lib_common`、`lib_core` 四个模块，[调试页](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/debug/DebugActivity.kt)、[C++ 探测](../Client_Android/lib_core/src/main/cpp/transport/probe.cpp)、[静默登录控制器](../Client_Android/lib_core/src/main/cpp/session/session_controller.cpp)、[演示私聊与媒体](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/)、独立注册页、密码登录与加密消息缓存 | 真机登录与冷启动验证、真实用户私聊、附件本地持久化 |
-| Windows CLI | [Rust 命令行入口](../Client_Windows/src/main.rs)、[probe](../Client_Windows/src/probe.rs)、[demo](../Client_Windows/src/demo.rs) 支持会话和联系人导航、个人资料、删除、回执、收发和保存附件，[login](../Client_Windows/src/login.rs) 支持邮箱注册、密码登录、加密会话恢复及查看联系人和群列表 | 真实用户聊天、消息持久化和同步 |
+| Windows CLI | [Rust 命令行入口](../Client_Windows/src/main.rs)、[probe](../Client_Windows/src/probe.rs)、[demo](../Client_Windows/src/demo.rs) 支持会话和联系人导航、个人资料、删除、回执、收发和保存附件，[login](../Client_Windows/src/login.rs) 支持邮箱注册、密码登录、加密会话恢复、好友申请与审批及查看群列表 | 真实用户聊天、消息持久化和同步 |
 
 ### 开发时查哪里
 
@@ -94,7 +98,7 @@
 
 ## 建议的下一个可验收步骤
 
-1. 核对主页加号收放、抽屉拖动、主题切换、头像转场、联系人、空列表及群内收发。
+1. 两台真机互扫个人码和群码，检查确认后才发送申请或加入，复测主页加号、顶栏搜索、横屏菜单、联系人和群内收发。
 2. 参照 [Android 真机联调](Email.md#android-真机联调) 验证邮件注册、返回登录页后一次点击登录、冷启动和同平台替换。真实发信消耗共享额度，测试应事先获得授权。
 3. 复测调试页地址切换、资料编辑后手动展开侧栏、快速返回、旋转恢复、离线许可阅读、录制、取消、预览和续传。仅操作指定手机，禁止操作公司电子秤。
 4. 接入真实账号私聊、移除联系人与群审批，验证多设备离线补拉、逐条跳读、本账号删除及存储加密。群媒体、群已读、附件容量扩展及通话仍待开发。

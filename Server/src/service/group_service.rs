@@ -1,5 +1,5 @@
 //! Each write and its retry record share the transaction that checked membership.
-use super::group_events::{GroupEvents, GroupWatch};
+use super::change_events::{ChangeEvents, ChangeWatch};
 use crate::{
     common::{clock::unix_millis, valid_id},
     repository::group_repository::{Groups, Member, Room, Store},
@@ -49,8 +49,8 @@ impl Groups {
         &self,
         user: &pb::User,
         request: Request,
-        events: &GroupEvents,
-        watch: &mut Option<GroupWatch>,
+        events: &ChangeEvents,
+        watch: &mut Option<ChangeWatch>,
     ) -> Result<Response> {
         let uid = user.user_id;
         if let Request::ListGroups(input) = &request {

@@ -78,10 +78,15 @@ internal class ActionbarContent(private val context: Context, navigation: ImageV
     this.addView(labels, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
     this.addView(trailing, BUTTON_TOUCH_DP.dpi, BUTTON_TOUCH_DP.dpi)
   }
+  val badge = RequestBadge(context)
   val toolbar = FrameLayout(context).apply {
     this.addView(contents, MATCH_PARENT, MATCH_PARENT)
     this.addView(navigation, FrameLayout.LayoutParams(BUTTON_TOUCH_DP.dpi, BUTTON_TOUCH_DP.dpi, Gravity.START or Gravity.CENTER_VERTICAL).apply {
       this.marginStart = 4.dpi
+    })
+    this.addView(badge, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.START or Gravity.TOP).apply {
+      this.marginStart = 32.dpi
+      this.topMargin = 3.dpi
     })
   }
 
@@ -262,8 +267,12 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
         }
       }
       field.setOnEditorActionListener { _, action, event ->
-        if (EditorInfo.IME_ACTION_SEARCH == action || KeyEvent.KEYCODE_ENTER == event?.keyCode) {
-          hideKeyboard()
+        if (EditorInfo.IME_ACTION_SEARCH == action || EditorInfo.IME_ACTION_DONE == action ||
+          KeyEvent.KEYCODE_ENTER == event?.keyCode || KeyEvent.KEYCODE_NUMPAD_ENTER == event?.keyCode) {
+          if (null == event || (KeyEvent.ACTION_DOWN == event.action && 0 == event.repeatCount)) {
+            hideKeyboard()
+            activityState?.takeIf { it.searchOpen }?.onSearchSubmit?.invoke(field.text.toString())
+          }
           true
         } else {
           false
@@ -333,6 +342,7 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
   private fun updateNavigation(animate: Boolean, revealing: Boolean = searchTransitionActive) {
     val owner = activityState ?: return
     val nav = owner.navigation
+    normal.badge.show(if (drawerMenu && 0f == drawerOffset && !searchOpen) { owner.requests } else { 0 })
     navigation.let {
       it.id = if (MenuDrawable.Icon.MENU == nav?.icon) { owner.menuButtonId } else { View.NO_ID }
       it.contentDescription = when {
@@ -393,6 +403,7 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
       searchTint = ColorUtils.compositeColors(ColorUtils.setAlphaComponent(accent, 51), primary)
     }
     setBackgroundColor(primary)
+    onHeaderColor?.invoke(primary)
     normal.bind(owner, owner.subtitle, onPrimary)
     updateNavigation(interactive && owner.animated)
     arrow.iconColor = onPrimary
@@ -584,7 +595,6 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
 
   private fun paintSearch(background: Int) {
     searchLayer.setBackgroundColor(background)
-    onHeaderColor?.invoke(background)
     // Blending the text colors could make them disappear against the moving background.
     val opaque = ColorUtils.setAlphaComponent(background, 255)
     val foreground = when (background) {

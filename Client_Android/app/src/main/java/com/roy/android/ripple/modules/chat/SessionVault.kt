@@ -54,6 +54,13 @@ internal class SessionVault(context: Context) {
     preferences.edit().putInt(ACCOUNT, id).putString(ENVELOPE, encoded).apply()
   }
 
+  // Only pending application identifiers are retained. Sign-out clears the entire account namespace.
+  fun seenRequests(): Set<Long> = preferences.getStringSet("seenRequests", null).orEmpty().mapNotNull { it.toLongOrNull() }.toSet()
+
+  fun markRequests(ids: Set<Long>) {
+    preferences.edit().putStringSet("seenRequests", ids.map { it.toString() }.toSet()).apply()
+  }
+
   fun clear() {
     preferences.edit().clear().apply()
   }

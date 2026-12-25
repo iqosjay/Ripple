@@ -10,6 +10,8 @@
   <string name="register_intro">註冊時驗證電子郵件，之後使用密碼登入。</string>
   <string name="register_repeat">確認密碼</string>
   <string name="register_rules">密碼需為 15 至 128 個字元，可以包含空格。</string>
+  <string name="login_password_length">密碼須為 15～128 個字元，目前為 %1$d 個。</string>
+  <string name="login_password_characters">密碼不能全為空格或包含控制字元。</string>
   <string name="register_request">取得註冊驗證碼</string>
   <string name="register_submit">註冊</string>
   <string name="register_mismatch">兩次輸入的密碼不一致。</string>
