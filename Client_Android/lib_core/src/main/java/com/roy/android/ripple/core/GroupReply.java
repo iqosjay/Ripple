@@ -10,7 +10,9 @@ import java.util.Set;
 
 /** One bounded RPC response. The native layer never retains a Java reference. */
 public final class GroupReply {
+  public static final int MAX_AVATAR_BYTES = 256 * 1024;
   public static final int CREATE = 40;
+  public static final int GET = 41;
   public static final int LIST = 42;
   public static final int MEMBERS = 43;
   public static final int JOIN = 44;
@@ -25,12 +27,22 @@ public final class GroupReply {
     public final int owner;
     public final String name;
     public final long revision;
+    public final String description;
+    public final byte[] avatarId;
+    public final byte[] avatar;
 
     public Group(final int id, final int owner, final String name, final long revision) {
+      this(id, owner, name, revision, "", new byte[0], new byte[0]);
+    }
+
+    public Group(final int id, final int owner, final String name, final long revision, final String description, final byte[] avatarId, final byte[] avatar) {
       this.id = id;
       this.owner = owner;
       this.name = name;
       this.revision = revision;
+      this.description = description;
+      this.avatarId = avatarId;
+      this.avatar = avatar;
     }
   }
 
@@ -43,8 +55,8 @@ public final class GroupReply {
   public int status = DemoClient.INVALID;
   public int groupId;
 
-  private void addGroup(final int id, final int owner, final byte[] name, final long revision) {
-    groups.add(new Group(id, owner, new String(name, StandardCharsets.UTF_8), revision));
+  private void addGroup(final int id, final int owner, final byte[] name, final long revision, final byte[] description, final byte[] avatarId, final byte[] avatar) {
+    groups.add(new Group(id, owner, new String(name, StandardCharsets.UTF_8), revision, new String(description, StandardCharsets.UTF_8), avatarId, avatar));
     groupId = id;
   }
 

@@ -7,6 +7,14 @@
   <string name="menu_close">收起選單</string>
   <string name="group_create">建立群組</string>
   <string name="group_join">用群組編號加入</string>
+  <string name="group_avatar">群組頭像</string>
+  <string name="group_name">群組名稱</string>
+  <string name="group_description">群組介紹（選填）</string>
+  <string name="group_description_error">群組介紹最多 256 個字元，不能包含隱藏格式控制字元。</string>
+  <string name="group_number">群組號碼</string>
+  <string name="group_creating">正在建立群組…</string>
+  <string name="group_joining">正在加入群組…</string>
+  <string name="group_profile_unsupported">請先更新伺服器，才能儲存群組頭像和介紹。</string>
   <string name="group_name_hint">群組名稱（1–32 個字元）</string>
   <string name="group_number_hint">請輸入有效的群組編號</string>
   <string name="group_create_hint">知道群組編號的人都可加入。建立後點選上方頭像即可查看編號。</string>

@@ -2,7 +2,7 @@
 
 ## MySQL 8.4 群聊
 
-支持群聊的服务需另行执行 [0006_groups.sql](../Server/migrations/mysql/0006_groups.sql)。演示和邮箱分别应用到对应的独立库。群表权限、成员期、消息与重试处理见[群聊](Groups.md)。邮箱库还需应用 [0007_email_contacts.sql](../Server/migrations/mysql/0007_email_contacts.sql) 和 [0008_email_passwords.sql](../Server/migrations/mysql/0008_email_passwords.sql)。后者仅适用于已清空账号与旧挑战的邮箱库，勿应用到演示库。授权见[邮箱联系人](Email.md#联系人与群聊)。
+演示和邮箱分别在各自库执行 [0006_groups.sql](../Server/migrations/mysql/0006_groups.sql) 和 [0009_group_profiles.sql](../Server/migrations/mysql/0009_group_profiles.sql)。当前群头像直接保存在 `ripple_groups.avatar_jpeg`，与 `avatar_id` 同时为空或同时赋值，介绍最多占 1024 字节。群表权限、成员期、消息与重试处理见[群聊](Groups.md)。邮箱库还需应用 [0007_email_contacts.sql](../Server/migrations/mysql/0007_email_contacts.sql) 和 [0008_email_passwords.sql](../Server/migrations/mysql/0008_email_passwords.sql)。后者仅适用于已清空账号与旧挑战的邮箱库，勿应用到演示库。授权见[邮箱联系人](Email.md#联系人与群聊)。
 
 ## MySQL 8.4 双账号私聊
 
@@ -10,7 +10,7 @@
 
 ### 初始化与启动
 
-1. 在本机 MySQL 8.4 上新建独立空库，使用迁移账号依次执行 [0001_private_chat.sql](../Server/migrations/mysql/0001_private_chat.sql)、[0002_files.sql](../Server/migrations/mysql/0002_files.sql)、[0004_message_events.sql](../Server/migrations/mysql/0004_message_events.sql)、[0005_demo_profiles.sql](../Server/migrations/mysql/0005_demo_profiles.sql)。需要持久化会话时另加 0003。每份迁移只执行一次。MySQL DDL 可能逐条提交，遇错先核对已创建的表和已迁移的数据。服务端不自动建库、建表或清空数据。
+1. 在本机 MySQL 8.4 上新建独立空库，使用迁移账号依次执行 [0001_private_chat.sql](../Server/migrations/mysql/0001_private_chat.sql)、[0002_files.sql](../Server/migrations/mysql/0002_files.sql)、[0004_message_events.sql](../Server/migrations/mysql/0004_message_events.sql)、[0005_demo_profiles.sql](../Server/migrations/mysql/0005_demo_profiles.sql)。需要持久化会话时另加 0003。使用群聊时再执行 0006 和 0009。每份迁移只执行一次。MySQL DDL 可能逐条提交，遇错先核对已创建的表和已迁移的数据。服务端不自动建库、建表或清空数据。
 2. 单独创建本机运行账号，按下表授予所需权限。运行账号无需 DDL 权限。不要复用其他业务账号。
 3. 由本机凭据管理工具向服务进程注入环境变量 `RIPPLE_MYSQL_URL`。使用 MySQL 连接串，提供用户名、经过百分号编码的凭据、地址 `127.0.0.1`、端口及数据库名，不接受附加参数。此阶段只支持数据库与服务端同机。切勿在脚本、启动参数或日志中写入连接凭据。
 4. 在上述服务端环境中另设 `RIPPLE_STORAGE=mysql`，运行 [launch_server.cmd](../launch_server.cmd)。附件默认目录为 `.local/mysql-media/`，可用 `RIPPLE_MEDIA_DIR` 指向专用私有目录。直接启动二进制时，在原有 TLS 参数后加 `--demo --mysql --media-dir <私有目录>`。确认启动提示包含 `MySQL Alice/Bob chat`。缺少配置、数据库不可用或已发布附件缺失时启动失败。

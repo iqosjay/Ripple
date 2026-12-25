@@ -16,12 +16,25 @@ constexpr int kLimitHistory = 40;
 
 bool valid_group(const v1::Group& group) {
   return 0 < group.group_id() && 0 < group.owner_id() && 0 < group.revision() && !group.dissolved() &&
-    v1::JOIN_POLICY_OPEN == group.join_policy() && message_text::valid_nickname(group.name());
+    v1::JOIN_POLICY_OPEN == group.join_policy() && message_text::valid_nickname(group.name()) && message_text::valid_group_description(group.description()) &&
+    (group.avatar_file_id().empty() || valid_uuid(group.avatar_file_id()));
 }
 
 }
 
-bool prepare(v1::Request& request, int method, int id, std::string_view operation, std::string_view text, std::string_view cursor) {
+bool prepare(
+  v1::Request& request,
+  int method,
+  int id,
+  std::string_view operation,
+  std::string_view text,
+  std::string_view cursor,
+  std::string_view description,
+  std::string_view avatar
+) {
+  if (v1::METHOD_CREATE_GROUP != method && (!description.empty() || !avatar.empty())) {
+    return false;
+  }
   if (v1::METHOD_LIST_GROUPS == method) {
     request.mutable_list_groups()->set_watch_changes(true);
     request.mutable_list_groups()->mutable_pagination()->mutable_page()->set_limit(kLimitGroups);
@@ -29,6 +42,12 @@ bool prepare(v1::Request& request, int method, int id, std::string_view operatio
   }
   if (v1::METHOD_CREATE_GROUP != method && 0 >= id) {
     return false;
+  }
+  if (v1::METHOD_GET_GROUP == method) {
+    auto* input = request.mutable_get_group();
+    input->set_group_id(id);
+    input->set_include_avatar(true);
+    return true;
   }
   if (v1::METHOD_LIST_MEMBERS == method) {
     auto* members = request.mutable_list_members();
@@ -49,7 +68,16 @@ bool prepare(v1::Request& request, int method, int id, std::string_view operatio
   }
   switch (method) {
     case v1::METHOD_CREATE_GROUP: {
+      if (0 != id || !message_text::valid_group_description(description) || kLimitAvatar < avatar.size()) {
+        return false;
+      }
       auto* input = request.mutable_create_group();
+      if (!description.empty()) {
+        input->set_description(description.data(), description.size());
+      }
+      if (!avatar.empty()) {
+        input->set_avatar_jpeg(avatar.data(), avatar.size());
+      }
       input->set_operation_id(operation.data(), operation.size());
       input->set_name(text.data(), text.size());
       input->set_join_policy(v1::JOIN_POLICY_OPEN);
@@ -94,6 +122,11 @@ bool prepare(v1::Request& request, int method, int id, std::string_view operatio
 
 bool valid(const v1::Response& response, int id, int viewer) {
   std::unordered_set<int> seen;
+  if (response.has_get_group()) {
+    const auto& output = response.get_group();
+    return id == output.group().group_id() && valid_group(output.group()) && kLimitAvatar >= output.avatar_jpeg().size() &&
+      output.group().avatar_file_id().empty() == output.avatar_jpeg().empty();
+  }
   if (response.has_list_groups()) {
     const auto& list = response.list_groups();
     if (kLimitGroups < list.groups_size() || list.page().has_more()) {

@@ -1,10 +1,12 @@
 package com.roy.android.ripple.modules.chat
 
+import android.graphics.Bitmap
 import android.os.SystemClock
 import com.roy.android.ripple.R
 import com.roy.android.ripple.core.DemoClient
 import com.roy.android.ripple.core.GroupReply
 import com.roy.android.ripple.modules.group.GroupAction
+import com.roy.android.ripple.modules.group.GroupCreatePresenter
 import com.roy.android.ripple.modules.group.GroupDetails
 import com.roy.android.ripple.modules.group.GroupJoinPolicy
 import com.roy.android.ripple.modules.group.GroupMember
@@ -13,9 +15,13 @@ import com.roy.android.ripple.modules.group.GroupRole
 import java.nio.ByteBuffer
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.withContext
 
 internal data class GroupThread(
   val id: Int,
@@ -25,12 +31,15 @@ internal data class GroupThread(
   val messages: List<ChatMessage> = emptyList(),
   val earlier: ByteArray = byteArrayOf(),
   val members: Map<Int, String> = emptyMap(),
-  val muted: Boolean = false
+  val muted: Boolean = false,
+  val description: String = "",
+  val avatarId: ByteArray = byteArrayOf(),
+  val photo: Bitmap? = null
 ) {
   fun details(viewer: Int): GroupDetails {
     fun role(id: Int) = if (owner == id) { GroupRole.OWNER } else { GroupRole.MEMBER }
     val roster = members.map { GroupMember(it.key, it.value, role(it.key)) }.sortedBy { it.userId != owner }
-    return GroupDetails(id, name, viewer, owner, role(viewer), GroupJoinPolicy.OPEN, muted, roster)
+    return GroupDetails(id, name, viewer, owner, role(viewer), GroupJoinPolicy.OPEN, muted, roster, description = description, photo = photo)
   }
 
   // If a burst spans more than one batch, restart at the newest window. The cursor
@@ -54,7 +63,9 @@ internal class GroupCall(
   val id: Int = 0,
   val text: String = "",
   val operation: ByteArray = byteArrayOf(),
-  val cursor: ByteArray = byteArrayOf()
+  val cursor: ByteArray = byteArrayOf(),
+  val description: String = "",
+  val avatar: ByteArray = byteArrayOf()
 ) {
   val result = CompletableDeferred<GroupReply>()
 }
@@ -118,12 +129,7 @@ internal class GroupSync(
     wake()
   }
 
-  suspend fun enter(name: String, id: Int): GroupReply {
-    val method = if (0 == id) { GroupReply.CREATE } else { GroupReply.JOIN }
-    val call = GroupCall(method, id, name, newOperationId())
-    enqueue(call)
-    return call.result.await()
-  }
+  val creation = GroupCreatePresenter(::enqueue)
 
   fun send(id: Int) {
     if (sending(id) || id !in threads) {
@@ -181,7 +187,10 @@ internal class GroupSync(
     threads = next
     val details = snapshots.value.toMutableMap()
     for (id in removed) {
-      details[id]?.let { details[id] = it.copy(dissolved = true, members = emptyList()) }
+      details[id]?.let {
+        // Keep the access-loss signal without retaining images or group text after leaving.
+        details[id] = it.copy(dissolved = true, members = emptyList(), description = "", photo = null)
+      }
     }
     for (thread in next.values) {
       if (thread.members.isNotEmpty()) {
@@ -200,7 +209,7 @@ internal class GroupSync(
       when (call.method) {
         GroupReply.CREATE                         -> {
           val group = reply.groups.single()
-          update(threads + (group.id to GroupThread(group.id, group.owner, group.name)))
+          update(threads + (group.id to GroupThread(group.id, group.owner, group.name, description = group.description)))
         }
         GroupReply.HISTORY                        -> if (null != room && call.cursor.contentEquals(room.earlier)) {
           update(threads + (id to room.prepend(reply.messages, reply.cursor)))
@@ -216,6 +225,7 @@ internal class GroupSync(
     } else if (GroupReply.SEND == call.method || GroupReply.HISTORY == call.method) {
       errors[id] = R.string.group_action_failed
     }
+    creation.complete(call, reply)
     changed()
     call.result.complete(reply)
   }
@@ -257,8 +267,15 @@ internal class GroupSync(
     watching = listing.watching
     val next = listing.groups.associate { group ->
       val room = threads[group.id] ?: GroupThread(group.id, group.owner, group.name)
-      group.id to room.copy(name = group.name, owner = group.owner, muted = group.id in listing.muted)
+      val same = group.avatarId.contentEquals(room.avatarId)
+      group.id to room.copy(
+        name = group.name, owner = group.owner, muted = group.id in listing.muted, description = group.description,
+        avatarId = if (same) { room.avatarId } else { byteArrayOf() }, photo = if (same) { room.photo } else { null }
+      )
     }.toMutableMap()
+    if (creation.listed(next.keys)) {
+      changed()
+    }
     update(next.toMap())
     val current = selection
     // Yield to private sends and incoming events between batches on accounts with many groups.
@@ -267,13 +284,40 @@ internal class GroupSync(
     for (group in listing.groups.sortedBy { it.id != active }) {
       val id = group.id
       var room = next.getValue(id)
+      // Avoid downloading every image on every list invalidation. Limit catch-up to two rooms at a time.
+      val needsAvatar = !group.avatarId.contentEquals(room.avatarId)
       val stale = group.revision != room.revision
-      if (stale) {
+      if (stale || needsAvatar) {
         if (2 <= loaded) {
           backlog = !failed
           break
         }
         ++loaded
+      }
+      if (needsAvatar) {
+        val reply = request(GroupCall(GroupReply.GET, id))
+        if (retryable(reply.status)) {
+          return reply.status
+        }
+        if (DemoClient.PERMISSION_DENIED == reply.status || DemoClient.NOT_FOUND == reply.status) {
+          next.remove(id)
+          continue
+        }
+        val data = reply.groups.singleOrNull()
+        if (DemoClient.OK == reply.status && null != data && data.id == id && data.avatarId.contentEquals(group.avatarId)) {
+          val image = try {
+            withContext(Dispatchers.Default) { ChatAttachment.decode(data.avatar, 192) }
+          } catch (x: Throwable) {
+            currentCoroutineContext().ensureActive()
+            null
+          }
+          room = room.copy(avatarId = data.avatarId, photo = image)
+          next[id] = room
+        } else {
+          failed = true
+        }
+      }
+      if (stale) {
         val history = request(GroupCall(GroupReply.HISTORY, id))
         if (retryable(history.status)) {
           return history.status

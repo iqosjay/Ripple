@@ -2,7 +2,6 @@ package com.roy.android.ripple.modules.group
 
 import android.content.Context
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -10,7 +9,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.content.res.AppCompatResources
@@ -37,7 +35,8 @@ internal class GroupDetailAdapter(private val select: (GroupRow) -> Unit) :
     val title: TextView,
     val subtitle: TextView,
     val avatar: AvatarView?,
-    val toggle: SwitchMaterial?
+    val toggle: SwitchMaterial?,
+    val description: TextView?
   ) : RecyclerView.ViewHolder(root)
 
   override fun getItemViewType(position: Int) = when (getItem(position)) {
@@ -65,7 +64,17 @@ internal class GroupDetailAdapter(private val select: (GroupRow) -> Unit) :
       this.setTextColor(colors.muted)
       this.setPadding(0, 4.dpi, 0, 0)
     }
-    val avatar = if (Kind.PERSON == kind) { AvatarView(context) } else { null }
+    val avatar = if (header || Kind.PERSON == kind) { AvatarView(context) } else { null }
+    val description = if (header) {
+      TextView(context).apply {
+        this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Body1)
+        this.setTextColor(colors.text)
+        this.setPadding(0, 16.dpi, 0, 0)
+        this.gravity = Gravity.START
+      }
+    } else {
+      null
+    }
     val toggle = if (Kind.MUTE == kind) {
       SwitchMaterial(context).apply {
         this.isClickable = false
@@ -79,7 +88,7 @@ internal class GroupDetailAdapter(private val select: (GroupRow) -> Unit) :
       this.orientation = LinearLayout.VERTICAL
       this.addView(title, MATCH_PARENT, WRAP_CONTENT)
       this.addView(subtitle, MATCH_PARENT, WRAP_CONTENT)
-      if (null != avatar) {
+      if (!header && null != avatar) {
         this.setPaddingRelative(14.dpi, 0, 0, 0)
       }
     }
@@ -97,8 +106,9 @@ internal class GroupDetailAdapter(private val select: (GroupRow) -> Unit) :
         this.orientation = LinearLayout.VERTICAL
         this.gravity = Gravity.CENTER_HORIZONTAL
         this.setPadding(20.dpi, 24.dpi, 20.dpi, 20.dpi)
-        this.addView(groupIcon(context), 76.dpi, 76.dpi)
+        this.addView(avatar, 76.dpi, 76.dpi)
         this.addView(text, MATCH_PARENT, WRAP_CONTENT)
+        this.addView(description, MATCH_PARENT, WRAP_CONTENT)
       } else {
         avatar?.let { this.addView(it, 44.dpi, 44.dpi) }
         this.addView(text, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
@@ -129,19 +139,7 @@ internal class GroupDetailAdapter(private val select: (GroupRow) -> Unit) :
       }
       else         -> Unit
     }
-    return Holder(root, title, subtitle, avatar, toggle)
-  }
-
-  private fun groupIcon(context: Context) = ImageView(context).apply {
-    val colors = context.palette()
-    this.setImageResource(R.drawable.ic_group_people)
-    this.setColorFilter(colors.onAction)
-    this.setPadding(16.dpi, 16.dpi, 16.dpi, 16.dpi)
-    this.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-    this.background = GradientDrawable().apply {
-      this.shape = GradientDrawable.OVAL
-      this.setColor(colors.action)
-    }
+    return Holder(root, title, subtitle, avatar, toggle, description)
   }
 
   override fun onBindViewHolder(holder: Holder, position: Int) {
@@ -151,6 +149,11 @@ internal class GroupDetailAdapter(private val select: (GroupRow) -> Unit) :
       val clickable = when (row) {
         is GroupRow.Header    -> {
           EmojiText.show(title, row.name.ifBlank { context.getString(R.string.group_details) })
+          avatar?.bind(-row.groupId, row.name, row.photo)
+          description?.let {
+            it.isVisible = row.description.isNotBlank()
+            EmojiText.show(it, row.description)
+          }
           val id = row.groupId.toString()
           subtitle.text = when (row.policy) {
             GroupJoinPolicy.OPEN     -> context.getString(R.string.group_copy_id, id)

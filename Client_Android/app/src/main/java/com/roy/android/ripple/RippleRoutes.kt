@@ -8,6 +8,7 @@ internal object RippleRoutes {
   const val DIALOGS = "dialogs"                 // Root for a signed-in account.
   const val CONTACTS = "contacts"               // Available private chat recipients.
   const val ADD_CONTACT = "contacts/add"        // Contact requests by public user ID.
+  const val GROUP_CREATE = "group/create"       // Create a group or join by number.
   const val CHAT = "chat"                       // Current private conversation.
   const val DEBUG = "debug"                     // Server settings after local verification.
   const val SETTINGS = "settings"               // Language and help entry points.

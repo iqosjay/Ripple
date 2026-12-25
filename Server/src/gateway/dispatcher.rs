@@ -42,6 +42,7 @@ pub(super) fn request(
                 heartbeat_interval_ms: heartbeat::INTERVAL_MS,
                 supports_message_events,
                 supports_profiles: gateway.services.is_some(),
+                supports_group_profiles: gateway.services.is_some() || gateway.email.is_some(),
             }))
         }
         (false, _) | (true, Some(Request::Hello(_))) => Err(ErrorCode::Protocol),

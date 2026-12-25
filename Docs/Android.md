@@ -81,7 +81,7 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 ## 会话资料入口
 
-聊天页点击顶部栏头像进入详情。私聊按对方 ID 打开 ProfileActivity。群聊通过 [ChatTarget.Group](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/ChatTarget.kt) 传递群 ID、名称及当前账号的 [GroupRepository](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/group/GroupRepository.kt)，打开 [GroupDetailActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/group/GroupDetailActivity.kt)。[GroupSync](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/GroupSync.kt) 按登录账号管理群与群内草稿。点击群头像查看群号和成员，成员可设置个人免打扰或退出，群主可解散群，退出和解散需弹窗确认。首版仅支持自由加入。群消息复用多行输入、表情和文本选择，隐藏附件、录制、回执与删除入口。点「加载更早的消息」按 40 条向前读取。详见[群聊](Groups.md)。
+聊天页点击顶部栏头像进入详情。私聊按对方 ID 打开 ProfileActivity。群聊通过 [ChatTarget.Group](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/ChatTarget.kt) 传递群 ID、名称及当前账号的 [GroupRepository](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/group/GroupRepository.kt)，打开 [GroupDetailActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/group/GroupDetailActivity.kt)。[GroupSync](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/GroupSync.kt) 按登录账号管理群与群内草稿。点击群头像查看群介绍、群号和成员，成员可设置个人免打扰或退出，群主可解散群，退出和解散需弹窗确认。首版仅支持自由加入。群消息复用多行输入、表情和文本选择，隐藏附件、录制、回执与删除入口。点「加载更早的消息」按 40 条向前读取。详见[群聊](Groups.md)。
 
 ## 聊天输入与附件
 
@@ -132,7 +132,9 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 会话列表未连接且没有错误提示时，顶部栏单行标题显示本地化的「正在连接…」，列表上方不留提示行。其余状态和主题预览显示「Ripple」，不显示登录账号副标题。应用图标下的名称仍按语言本地化。会话列表左上角的三横菜单开关侧栏。箭头形变和右侧搜索按钮淡出跟随抽屉实际滑动比例，搜索展开时锁定抽屉。搜索按昵称、群名称和对应 ID 过滤会话。主会话列表按会话类型与 ID 定位选中行，打开聊天和返回时头像在列表与顶部栏间双向移动 280 毫秒。目标行不可用时回退到普通转场。联系人列表进入私聊仍可共享头像。用户头像按圆形展示，没有照片时显示昵称首字符。
 
-主页右下角的 [FloatingMenu](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/FloatingMenu.kt) 参考 Reader。点击加号旋转 135 度，遮罩上展开「添加联系人」「群聊」两项。动作容器覆盖整个列表，底部 84 dp 用内边距留给主按钮。子按钮沿主按钮中心展开，放大到 1.2 倍后回到原尺寸，收起时直接缩至加号下方，反向操作从当前尺寸和位置继续。点遮罩、按返回键收起，搜索时隐藏。群聊入口可建群或按群号加入。
+主页右下角的 [FloatingMenu](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/FloatingMenu.kt) 参考 Reader。点击加号旋转 135 度，遮罩上展开「添加联系人」「群聊」两项。动作容器覆盖整个列表，底部 84 dp 用内边距留给主按钮。子按钮沿主按钮中心展开，放大到 1.2 倍后回到原尺寸，收起时直接缩至加号下方，反向操作从当前尺寸和位置继续。点遮罩、按返回键收起，搜索时隐藏。
+
+「群聊」进入 [GroupCreateActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/group/GroupCreateActivity.kt)，沿用全局 Actionbar，路由为 `dialogs → group/create`。页面包含带相机入口的圆形头像、群名称、多行选填介绍、长度提示及创建按钮。可切换到按号加入，返回时恢复输入。[GroupCreatePresenter](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/group/GroupCreatePresenter.kt) 跟随当前账号，保留尚未提交的草稿和待确认操作。选图复用系统文档选择器，后台处理图像，页面停止时取消解码。建群成功后关闭表单并打开目标群。
 
 会话列表、群聊和私聊页共用 [ChatNotice](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/ChatNotice.kt)。私聊仍在提示行显示连接进度。主界面进入无错误的连接中状态时立即收起旧的错误行，不改变已有的网络重试策略。布局完成后，断网提示在 220 ms 内从顶部展开并淡入，恢复连接时收起淡出。外层高度随动画逐帧变化，列表同步让出或收回空间。内部文字和重试按钮按完整高度测量。网络状态快速反转时从当前高度和透明度继续，页面停止时结束动画。
 
@@ -182,6 +184,8 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 本地使用 SQLite 官方源码，沿用 Reader 的 [Java 数据库接口](https://github.com/iqosjay/Reader/tree/0bd63052d9a71c695546ddfce57eac286648c827/lib_common/src/main/java/com/roy/android/reader/common/sqlite) 和 [JNI 实现](https://github.com/iqosjay/Reader/blob/0bd63052d9a71c695546ddfce57eac286648c827/lib_common/src/main/cpp/jni_sqlite.cpp)。连接和语句仅由所属数据库线程操作。适配包名时同步更新 JNI 导出符号与异常类路径。敏感内容用 AES-GCM 加密后再绑定 BLOB，读取时校验并解密。这只保护已加密的字段。不得保留明文备份或把消息原文写入搜索索引、日志和未加密缓存。
 
 ## 2026-12-24 至 25 日构建与验证
+
+2026-12-25 15:39 独立建群版四架构 Release 已保留数据覆盖安装至 PJX110，设备包 SHA-256 与归档一致。87 项宿主测试通过，包含路由、输入边界、断线重试、按需取图和失去群权限后的清理。已检查签名、R8、JNI 和 16 KiB ZIP 对齐。未在手机操作表单或选择照片，云端验证范围见[部署记录](HostedDemo.md#服务和维护)。
 
 2026-12-25 15:08 构建四架构 Release 并保留数据覆盖安装至 PJX110，核对安装前后签名、首次安装时间和安装后 APK 摘要。80 项宿主测试通过，无跳过。三种原生库均包含四种架构，每种架构的 62 个 JNI 导出都与混淆后的 DEX 匹配。此轮未启动应用检查登录和加号动画。
 

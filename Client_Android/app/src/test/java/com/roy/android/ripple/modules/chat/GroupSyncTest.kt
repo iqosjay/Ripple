@@ -2,6 +2,7 @@ package com.roy.android.ripple.modules.chat
 
 import com.roy.android.ripple.core.DemoClient
 import com.roy.android.ripple.core.GroupReply
+import com.roy.android.ripple.modules.group.validGroupName
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
@@ -49,6 +50,66 @@ class GroupSyncTest {
     val gap = overlap.latest(listOf(message(53), message(54)), byteArrayOf(53), 3)
     assertEquals(listOf(53L, 54L), gap.messages.map { it.id })
     assertArrayEquals(byteArrayOf(53), gap.earlier)
+  }
+
+  @Test
+  fun unchangedAvatarIsNotFetchedAgainWhenMessagesArrive() = runBlocking {
+    val sync = GroupSync({}, { 1L }) {}
+    var downloads = 0
+    suspend fun refresh(revision: Long, image: Int) {
+      val key = ByteArray(16) { image.toByte() }
+      sync.synchronize(1, true) { call ->
+        val response = result()
+        when (call.method) {
+          GroupReply.LIST    -> response.groups.add(GroupReply.Group(7, 1, "Room", revision, "Intro", key, byteArrayOf()))
+          GroupReply.GET     -> {
+            ++downloads
+            assertEquals(7, call.id)
+            // A corrupt image must fall back to initials without a download on every notification.
+            response.groups.add(GroupReply.Group(7, 1, "Room", revision, "Intro", key.copyOf(), byteArrayOf(1)))
+          }
+          GroupReply.HISTORY -> response.messages.add(message(revision))
+          else               -> error("Unexpected method")
+        }
+        response
+      }
+      assertArrayEquals(key, sync.threads.getValue(7).avatarId)
+    }
+    refresh(1, 1)
+    refresh(2, 1)
+    assertEquals(1, downloads)
+    refresh(2, 2)
+    assertEquals(2, downloads)
+    assertEquals(2L, sync.threads.getValue(7).messages.last().id)
+  }
+
+  @Test
+  fun accessLostBetweenGroupListingAndAvatarReadClearsDetails() = runBlocking {
+    val sync = GroupSync({}, { 1L }) {}
+    sync.select(7)
+    fun listing(key: ByteArray) = result().apply {
+      this.groups.add(GroupReply.Group(7, 1, "Room", 1, "Intro", key, byteArrayOf()))
+    }
+    sync.synchronize(1, true) { call ->
+      when (call.method) {
+        GroupReply.LIST    -> listing(byteArrayOf())
+        GroupReply.HISTORY -> result()
+        GroupReply.MEMBERS -> result().apply { this.members[1] = "Owner" }
+        else               -> error("Unexpected method")
+      }
+    }
+    assertEquals("Intro", sync.observe(7).first().description)
+    sync.synchronize(1, true) { call ->
+      when (call.method) {
+        GroupReply.LIST -> listing(ByteArray(16) { 1 })
+        GroupReply.GET  -> result().apply { this.status = DemoClient.PERMISSION_DENIED }
+        else            -> error("Access lost during refresh")
+      }
+    }
+    assertTrue(sync.threads.isEmpty())
+    val details = sync.observe(7).first()
+    assertFalse(details.hasAccess())
+    assertTrue(details.description.isEmpty() && null == details.photo)
   }
 
   @Test

@@ -10,7 +10,7 @@
     private void add(long, int, byte[], boolean, boolean);
 }
 -keep class com.roy.android.ripple.core.GroupReply {
-    private void addGroup(int, int, byte[], long);
+    private void addGroup(int, int, byte[], long, byte[], byte[], byte[]);
     private void addMember(int, byte[]);
     private void settings(boolean, int[]);
     private void addMessage(long, long, int, byte[]);

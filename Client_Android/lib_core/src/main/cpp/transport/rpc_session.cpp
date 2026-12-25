@@ -219,6 +219,7 @@ rpc_result rpc_session::open(std::string_view ip, std::uint16_t port, std::strin
   const auto& settings = response.hello();
   message_events_ = settings.supports_message_events();
   profiles_ = settings.supports_profiles();
+  group_profiles_ = settings.supports_group_profiles();
   if (codec::kVersionProtocol != settings.selected_version() || 0 >= settings.server_time() || 0 == settings.heartbeat_interval_ms() ||
       !codec_.set_limit(settings.max_frame_bytes())) {
     return rpc_result::kProtocol;
@@ -259,6 +260,9 @@ bool rpc_session::supports_profiles() const {
 rpc_result rpc_session::call(v1::Request& request, v1::Response& response) {
   if (!ready_) {
     return rpc_result::kIo;
+  }
+  if (!group_profiles_ && request.has_create_group() && (!request.create_group().description().empty() || !request.create_group().avatar_jpeg().empty())) {
+    return rpc_result::kUnsupported;
   }
   ready_ = false;
   v1::Frame outgoing;

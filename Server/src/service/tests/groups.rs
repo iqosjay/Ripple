@@ -66,6 +66,77 @@ fn ids(client: &mut Client, id: i32, cursor: Vec<u8>) -> (Vec<i64>, Vec<u8>) {
     )
 }
 
+fn profile(group_id: i32, include_avatar: bool) -> Request {
+    Request::GetGroup(pb::GetGroupRequest {
+        group_id,
+        include_avatar,
+    })
+}
+
+#[test]
+fn group_profiles_are_bounded_and_only_current_members_can_read_images() {
+    let server = crate::demo::server();
+    let mut a = logged_in(server.clone(), 0);
+    let mut b = logged_in(server, 1);
+    let Request::CreateGroup(mut input) = create() else {
+        unreachable!()
+    };
+    for text in ["a\u{202e}b", "a\u{0}b", &"🌊".repeat(257)] {
+        input.description = text.into();
+        assert_eq!(
+            Err(ErrorCode::InvalidArgument),
+            a.request(Request::CreateGroup(input.clone()))
+        );
+    }
+    input.description = "  Hello 🌊\nNext  ".into();
+    input.avatar_jpeg = vec![0; 256 * 1024 + 1];
+    assert_eq!(
+        Err(ErrorCode::FileTooLarge),
+        a.request(Request::CreateGroup(input.clone()))
+    );
+    input.avatar_jpeg = vec![1, 2, 3];
+    assert_eq!(
+        Err(ErrorCode::InvalidArgument),
+        a.request(Request::CreateGroup(input.clone()))
+    );
+    let jpeg = super::transfer::single_pixel_jpeg();
+    input.avatar_jpeg = jpeg.clone();
+    let reply = a.request(Request::CreateGroup(input.clone())).unwrap();
+    assert_eq!(
+        Ok(reply.clone()),
+        a.request(Request::CreateGroup(input.clone()))
+    );
+    input.description.clear();
+    assert_eq!(
+        Err(ErrorCode::IdempotencyMismatch),
+        a.request(Request::CreateGroup(input))
+    );
+    let Response::CreateGroup(created) = reply else {
+        unreachable!()
+    };
+    let meta = created.group.unwrap();
+    assert_eq!("Hello 🌊\nNext", meta.description);
+    assert_eq!(16, meta.avatar_file_id.len());
+    let id = meta.group_id;
+    assert_eq!(Err(ErrorCode::NotMember), b.request(profile(id, true)));
+    b.request(join(id)).unwrap();
+    let Response::GetGroup(summary) = b.request(profile(id, false)).unwrap() else {
+        unreachable!()
+    };
+    assert!(summary.avatar_jpeg.is_empty());
+    let Response::GetGroup(details) = b.request(profile(id, true)).unwrap() else {
+        unreachable!()
+    };
+    assert_eq!(jpeg, details.avatar_jpeg);
+    assert_eq!(meta.avatar_file_id, details.group.unwrap().avatar_file_id);
+    b.request(Request::LeaveGroup(pb::LeaveGroupRequest {
+        group_id: id,
+        operation_id: key(),
+    }))
+    .unwrap();
+    assert_eq!(Err(ErrorCode::NotMember), b.request(profile(id, true)));
+}
+
 fn membership_scenario(mut a: Client, mut b: Client) -> i32 {
     let id = start(&mut a);
     a.request(send(id, "before")).unwrap();
@@ -255,7 +326,7 @@ fn duplicate_group_send_is_serialized() {
 }
 
 #[test]
-#[ignore = "requires an isolated local MySQL database with migration 0006"]
+#[ignore = "requires an isolated local MySQL database with migrations 0006 and 0009"]
 fn mysql_groups_survive_pool_replacement() {
     let url = std::env::var("RIPPLE_MYSQL_URL").unwrap();
     assert!(url.ends_with("/ripple_group_test"));

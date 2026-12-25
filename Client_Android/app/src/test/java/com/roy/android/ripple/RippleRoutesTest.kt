@@ -7,6 +7,13 @@ import org.junit.Test
 
 class RippleRoutesTest {
   @Test
+  fun groupCreationNeverResolvesToAnExistingRoom() {
+    assertEquals("group/create", RippleRoutes.GROUP_CREATE)
+    assertNull(RippleRoutes.groupChatId(RippleRoutes.GROUP_CREATE))
+    assertNull(RippleRoutes.groupDetailsId(RippleRoutes.GROUP_CREATE))
+  }
+
+  @Test
   fun preservesExistingSavedState() {
     assertEquals("routes", RippleRoutes.STATE_KEY)
     val routes = listOf(

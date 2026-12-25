@@ -20,6 +20,8 @@ message HelloResponse {
   // Only issue read and delete requests when the server also advertises support.
   bool supports_message_events = 5;
   bool supports_profiles = 6;
+  // Older servers silently ignore optional group metadata on create.
+  bool supports_group_profiles = 7;
 }
 
 message SendEmailCodeRequest {

@@ -657,7 +657,7 @@ internal class ChatPresenter(
       }
       val groupChanged = link.takeGroupChange()
       val groupResult = groups.synchronize(state.userId, catchUp || groupChanged) { call ->
-        withContext(Dispatchers.IO) { link.group(call.method, call.id, call.operation, call.text, call.cursor) }
+        withContext(Dispatchers.IO) { link.group(call.method, call.id, call.operation, call.text, call.cursor, call.description, call.avatar) }
       }
       if (DemoClient.OK != groupResult) {
         return groupResult

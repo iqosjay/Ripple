@@ -63,7 +63,7 @@ internal class ChatActivity(override val presenter: ChatPresenter, private val t
     }
     actionbar.let {
       it.title = target.name
-      val photo = if (target is ChatTarget.Private) { presenter.profile(target.id)?.photo } else { null }
+      val photo = if (target is ChatTarget.Private) { presenter.profile(target.id)?.photo } else { presenter.groups.threads[target.id]?.photo }
       it.avatar = ActionbarState.Avatar(groupId?.let { id -> -id } ?: target.id, nickname, ::openDetails, photo)
     }
   }
@@ -271,6 +271,13 @@ internal class ChatActivity(override val presenter: ChatPresenter, private val t
     if (null != groupId) {
       val groups = presenter.groups
       val thread = groups.threads[groupId]
+      if (null != thread && (nickname != thread.name || actionbar.avatar?.photo !== thread.photo)) {
+        nickname = thread.name
+        actionbar.let {
+          it.avatar = ActionbarState.Avatar(-groupId, nickname, ::openDetails, thread.photo)
+          it.title = nickname
+        }
+      }
       val status = when {
         !state.online  -> state.status
         null == thread -> R.string.group_no_access

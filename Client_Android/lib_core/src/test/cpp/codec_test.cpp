@@ -194,6 +194,12 @@ void check_group_rpc() {
   require(!group_rpc::prepare(request, v1::METHOD_CREATE_GROUP, 0, key, " ", {}), "blank group name");
   require(group_rpc::prepare(request, v1::METHOD_CREATE_GROUP, 0, key, "Test", {}), "group create");
   require(v1::JOIN_POLICY_OPEN == request.create_group().join_policy(), "open groups only");
+  require(group_rpc::prepare(request, v1::METHOD_CREATE_GROUP, 0, key, "Test", {}, "Two\nlines", "jpeg"), "group profile");
+  require("jpeg" == request.create_group().avatar_jpeg() && "Two\nlines" == request.create_group().description(), "group fields");
+  require(!group_rpc::prepare(request, v1::METHOD_CREATE_GROUP, 0, key, "Test", {}, std::string(257, 'x')), "description scalar limit");
+  require(!group_rpc::prepare(request, v1::METHOD_CREATE_GROUP, 0, key, "Test", {}, "a\u202eb"), "group direction control");
+  require(!group_rpc::prepare(request, v1::METHOD_JOIN_GROUP, kRoom, key, {}, {}, "extra"), "no metadata on join");
+  require(group_rpc::prepare(request, v1::METHOD_GET_GROUP, kRoom, {}, {}, {}) && request.get_group().include_avatar(), "avatar request");
   require(group_rpc::prepare(request, v1::METHOD_SEND_MESSAGE, kRoom, key, "line\n🌊", {}), "multiline group send");
   require(request.send_message().client_message_id() == key && kRoom == request.send_message().conversation_id(), "group key");
   require(group_rpc::prepare(request, v1::METHOD_GET_HISTORY, kRoom, {}, {}, "test"), "group history");

@@ -191,6 +191,14 @@ def check_chat_capabilities(messages, enums):
     check(messages["HelloResponse"]["supports_message_events"] == Field(5, "bool")
           and messages["HelloResponse"]["supports_profiles"] == Field(6, "bool"),
           "Server capability fields changed")
+    check(messages["HelloResponse"]["supports_group_profiles"] == Field(7, "bool"),
+          "Group profile negotiation changed")
+    check(messages["Group"]["description"] == Field(8, "string")
+          and messages["CreateGroupRequest"]["description"] == Field(5, "string")
+          and messages["CreateGroupRequest"]["avatar_jpeg"] == Field(6, "bytes")
+          and messages["GetGroupRequest"]["include_avatar"] == Field(2, "bool")
+          and messages["GetGroupResponse"]["avatar_jpeg"] == Field(3, "bytes")
+          and "avatar_jpeg" not in messages["Group"], "Group lists must not carry full JPEGs")
     deletion = messages["DeleteMessagesRequest"]
     check(deletion["operation_id"] == Field(1, "bytes")
           and deletion["conversation_id"] == Field(2, "int64")

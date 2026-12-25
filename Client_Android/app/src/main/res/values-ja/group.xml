@@ -7,6 +7,14 @@
   <string name="menu_close">メニューを閉じる</string>
   <string name="group_create">グループを作成</string>
   <string name="group_join">グループ ID で参加</string>
+  <string name="group_avatar">グループ画像</string>
+  <string name="group_name">グループ名</string>
+  <string name="group_description">グループの紹介（任意）</string>
+  <string name="group_description_error">紹介文は 256 文字以内で、非表示の書式制御文字は使用できません。</string>
+  <string name="group_number">グループ番号</string>
+  <string name="group_creating">グループを作成中…</string>
+  <string name="group_joining">グループに参加中…</string>
+  <string name="group_profile_unsupported">画像と紹介文を保存するにはサーバーの更新が必要です。</string>
   <string name="group_name_hint">グループ名（1～32 文字）</string>
   <string name="group_number_hint">グループ ID を入力してください</string>
   <string name="group_create_hint">グループ ID を知っている人は誰でも参加できます。作成後、上部のアイコンで ID を確認できます。</string>

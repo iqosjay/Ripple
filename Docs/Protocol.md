@@ -27,6 +27,7 @@ v1 Ping 示例，版本 1，请求号 1，类型 4，方法为 0，Ping 为空�
 - `type` 与 `packet` 必须匹配。REQUEST 与 RESPONSE 共用非零 `request_id` 和相同 `method`。请求号在同一连接内不复用，断线清理未完成请求。业务重试使用新请求号。
 - `method` 必须等于请求或成功响应的 `payload` 字段编号。失败仅设 `Response.error`，保留原请求号和方法。类型不符返回 PROTOCOL，不调用业务处理器。未知方法返回 UNSUPPORTED_METHOD，未知的可选字段按 Protobuf 兼容规则跳过。
 - EVENT 为服务端推送，`request_id=0`。PING 与 PONG 共用同一个非零请求号。三者方法号均为 0。可补发的账号事件走 SyncEvent，设备会话失效与通话信令独立推送。
+- `HelloResponse.supports_group_profiles`（字段 7）声明支持[群资料](Groups.md)。[CreateGroupRequest](../Protocol/ripple/v1/group.proto) 增加 `description`（5）和 `avatar_jpeg`（6）。`Group.description`（8）随列表返回，`Group.avatar_file_id`（4）由服务端分配。创建请求中的 `avatar_file_id` 必须留空。群头像最多 256 KiB，成员按需设置 `GetGroupRequest.include_avatar`（2）读取 `GetGroupResponse.avatar_jpeg`（3）。
 - 新增的 `Event.group_list_changed` 使用字段 4，消息体为空。仅当客户端通过 `ListGroupsRequest.watch_changes`（字段 2）订阅时推送，重新登录、恢复会话和重连后重新订阅。`ListGroupsResponse.watching`（字段 3）确认订阅，`muted_group_ids`（字段 4）列出当前批次的个人静音群号。通知不带账号序号，合并后读取群列表并按版本检查历史。详见[群聊同步](Groups.md)。
 - [错误码](../Protocol/ripple/v1/error.proto) 是机器可读的稳定值。只有可重试错误或连接中断可自动重试，遵守 `retry_after_ms`。客户端将错误码映射至本地化文案。业务权限不足不能触发清空登录态。
 

@@ -36,6 +36,7 @@ class rpc_session {
   bool authenticated_ = false;             // A probe must never receive a push.
   bool message_events_ = false;            // Never downgrade an unsend to a local deletion.
   bool profiles_ = false;                  // Legacy servers cannot authorize avatar downloads.
+  bool group_profiles_ = false;            // Require explicit support before sending a description or photo.
   bool groups_changed_ = false;            // Coalesce hints separately from the private sync cursor.
   std::deque<v1::SyncEvent> events_;       // Queue pushes while waiting for a matching RPC reply.
   bool overflow_ = false;                  // Repair dropped pushes using the committed cursor.

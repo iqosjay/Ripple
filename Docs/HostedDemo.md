@@ -22,11 +22,13 @@
 
 ## 服务和维护
 
-- 2026-12-25 11:59（北京时间）部署群聊版 Linux x86-64 Release。演示服务保留该版本，邮箱服务已单独[升级并重置邮箱账号](Email.md)。群聊版程序 SHA-256 为 `4d48c3b046ed99bdce252df82a624417b9c6fe255990d508b396dabb91bb4e16`。演示库新增 5 张群表，[邮箱库](Email.md)另增 2 张联系人表。已核对 12 张表及运行账号权限，原消息、附件、邮箱账号和会话数量不变。两个端口已通过 TLS 1.3、Hello 和 Ping 检查。未登录时群列表和邮箱联系人列表均返回鉴权错误。此次未在公网创建测试群或发送邮件。
-- 升级前备份位于服务器的 `/var/backups/ripple/groups-20261225T035953Z/`，目录仅 root 可访问。回滚前核对运行版本并执行 `sha256sum -c SHA256SUMS`。按服务将 `ripple-demo.previous` 或 `ripple-email.previous` 保留权限原子替换回原路径，只重启对应单元并复测。此次为新增表，回退程序时保留新表和数据，不覆盖现库。仅灾难恢复时才考虑配对还原库与附件，并先保存升级后的写入。
+- 2026-12-25 15:33（北京时间）分别给演示库和邮箱库应用 [0009](../Server/migrations/mysql/0009_group_profiles.sql)，逐个重启两套 Ripple 服务。均已核验运行中的 Linux x86-64 Release，SHA-256 为 `1ba3b2cde5ea7cfacec4ac2cfa3dcbb06bc8ac0b7bd1213515fc8989deed548d`。7443、7444 通过 TLS 1.3、Hello 群资料能力、Ping 与未登录读取群资料拒绝检查。共享 MySQL、Nginx 未重启，发信计数未变化。此次按要求未备份，没有删表或清理数据，未在公网创建群、发消息或发信。
+- 下列备份对应各自的旧版本，不能作为本次升级的快照。回退群资料功能时可保留新增列，邮箱服务必须继续使用支持 0008 的密码登录版本。
+- 2026-12-25 11:59（北京时间）部署群聊版 Linux x86-64 Release。邮箱服务随后单独[升级并重置邮箱账号](Email.md)。群聊版程序 SHA-256 为 `4d48c3b046ed99bdce252df82a624417b9c6fe255990d508b396dabb91bb4e16`。演示库新增 5 张群表，[邮箱库](Email.md)另增 2 张联系人表。已核对 12 张表及运行账号权限，原消息、附件、邮箱账号和会话数量不变。两个端口已通过 TLS 1.3、Hello 和 Ping 检查。未登录时群列表和邮箱联系人列表均返回鉴权错误。此次未在公网创建测试群或发送邮件。
+- 11:59 版本升级前的备份位于服务器的 `/var/backups/ripple/groups-20261225T035953Z/`，目录仅 root 可访问。回滚前核对运行版本并执行 `sha256sum -c SHA256SUMS`。按服务将 `ripple-demo.previous` 或 `ripple-email.previous` 保留权限原子替换回原路径，只重启对应单元并复测。此次为新增表，回退程序时保留新表和数据，不覆盖现库。仅灾难恢复时才考虑配对还原库与附件，并先保存升级后的写入。
 - 此前固定码版 Linux x86-64 Release SHA-256 为 `cce4e49e9134ea55e9f6694dc64ef75973588a30a49ac14e3cdddcfa78607eaf`。部署前核实旧版程序及单元，备份为 `/opt/ripple-demo/ripple-server.pre-direct-20261225` 和 `/etc/systemd/system/ripple-demo.service.pre-direct-20261225`。回滚前确认仍为本版，保留权限将两份备份原子替换回各自的原路径，执行 `sudo systemctl daemon-reload` 与 `sudo systemctl restart ripple-demo`，复测 TLS、Hello、Ping 和登录。上版程序要求开启接收窗口。
 - [systemd 单元](../Server/deploy/ripple-demo.service)使用独立非交互账号 `ripple-demo`。程序路径为 `/opt/ripple-demo/ripple-server`。服务开机启动，异常退出后重试。通过 `systemctl is-active ripple-demo` 和 `systemctl is-enabled ripple-demo` 检查状态。维护时只操作本单元，不重启共享的 MySQL、Nginx 或其他站点。
 - 可选的人工确认模式需移除 `--demo-direct` 并设置 `RIPPLE_DEMO_CODE_DIR=/run/ripple-demo`，两项同时存在时拒绝启动。仅该模式使用[接收脚本](../Server/deploy/ripple-code.py)在服务器本机按账号接收一次请求。直接登录模式不发送或记录演示码。
-- 演示库已应用 [0001 到 0006](../Server/migrations/mysql/)，包含逐条回执、本账号删除、作者撤回、昵称、头像和群聊，仅授予本机运行账户所需的表权限。数据库环境文件只允许 root 读取。签发密钥只允许 root 读取，服务只读取叶证书及其私钥、独立的会话密钥。备份或恢复时停用演示单元，将演示数据库与 `/var/lib/ripple-demo/media` 配对保存，密钥单独保管。
+- 演示库已应用 [0001 到 0006、0009](../Server/migrations/mysql/)，包含逐条回执、本账号删除、作者撤回、昵称、头像和群聊，仅授予本机运行账户所需的表权限。数据库环境文件只允许 root 读取。签发密钥只允许 root 读取，服务只读取叶证书及其私钥、独立的会话密钥。备份或恢复时停用演示单元，将演示数据库与 `/var/lib/ripple-demo/media` 配对保存，密钥单独保管。
 - 首次部署的叶证书到期日为 2027-12-24（UTC）。提前用同一 CA 续签，核对 IP SAN、用途及私钥匹配后只重启演示服务。更换根 CA 或地址时同步更新客户端。TLS 探测必须验证证书，不要关闭校验。
 - 停止测试可执行 `sudo systemctl disable --now ripple-demo`，并撤销专用入站规则。保留独立数据库、密钥和附件供后续恢复。正式邮箱服务有单独的账户和配置，不能复用演示库。

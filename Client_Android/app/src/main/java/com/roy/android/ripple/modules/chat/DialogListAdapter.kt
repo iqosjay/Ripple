@@ -1,6 +1,7 @@
 package com.roy.android.ripple.modules.chat
 
 import android.graphics.Canvas
+import android.graphics.Bitmap
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -37,7 +38,8 @@ internal data class DialogSummary(
   val unread: Int,
   val profile: UserProfile?,
   val groupName: String? = null,
-  val contact: ContactReply.Contact? = null
+  val contact: ContactReply.Contact? = null,
+  val groupPhoto: Bitmap? = null
 ) {
   // A group and a user may have the same public number.
   val key get() = if (null == groupName) { peerId } else { -peerId }
@@ -144,7 +146,7 @@ internal class DialogListAdapter(private val contacts: Boolean = false, private 
     val peer = row.groupName ?: row.contact?.nickname ?: row.profile?.name ?: context.getString(demoName(row.peerId))
     val last = row.last
     holder.run {
-      avatar.bind(row.key, peer, row.profile?.photo)
+      avatar.bind(row.key, peer, row.groupPhoto ?: row.profile?.photo)
       name.text = peer
       time.isVisible = null != last
       if (null != last) {

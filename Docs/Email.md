@@ -4,9 +4,11 @@ Android 和 Windows CLI 共用独立邮箱服务。用户在注册页输入邮�
 
 ### 2026-12-25 邮箱服务切换
 
+15:33（北京时间）与演示服务分别升级[群资料](HostedDemo.md#服务和维护)，邮箱库追加 0009，未重置用户、会话或发信计数。当前二进制摘要见部署记录。
+
 14:51（北京时间）仅更新了云端 `ripple-email` 及发信脚本。旧邮箱测试账号及关联会话、联系人和群数据已按要求清理，原 ID 序列、密钥、限流记录和发信额度保留。旧用户需要用新版客户端重新注册。演示库与独立的 7443 服务不受影响。
 
-- 当前 Linux x86-64 服务程序 SHA-256 为 `50465dba200b5c6fbc378b332229e3b21f4518af7eb4165599c381be0e9f6547`。服务端仅在 7444 启用新邮箱认证，已核对旧接口拒绝、TLS、Hello、Ping、未登录权限和 CLI 入口。本轮未发真实邮件，发信次数在切换前后均为 4/100。实时用量以[计数文件](#累计发送上限)为准。
+- 14:51 部署的 Linux x86-64 服务程序 SHA-256 为 `50465dba200b5c6fbc378b332229e3b21f4518af7eb4165599c381be0e9f6547`。服务端仅在 7444 启用新邮箱认证，已核对旧接口拒绝、TLS、Hello、Ping、未登录权限和 CLI 入口。本轮未发真实邮件，发信次数在切换前后均为 4/100。实时用量以[计数文件](#累计发送上限)为准。
 - 旧邮箱库、服务程序及发信脚本的已校验备份在服务器 `/var/backups/ripple/email-password-20261225T065133Z/`，仅 root 可读。若需回滚，先停邮箱服务，另存新写入并核验备份摘要。旧版程序和脚本须搭配旧版邮箱库，先在隔离库验证，再切回。恢复旧备份将恢复已清理的账号，且不含切换后的新注册记录。不要覆盖累计用量文件或演示库。
 - 发信主题已标明注册用途。腾讯云已审核的旧正文仍含登录措辞。[注册模板](../Server/mail/template.txt)需另行提交审核，通过后再更新服务器上的模板配置。
 
@@ -16,7 +18,7 @@ Android 和 Windows CLI 共用独立邮箱服务。用户在注册页输入邮�
 
 ## 联系人与群聊
 
-在邮箱专用库完成 0003 后，另行应用 [0006 群聊](../Server/migrations/mysql/0006_groups.sql) 和 [0007 联系人](../Server/migrations/mysql/0007_email_contacts.sql)。运行账号需对 `ripple_contact_locks`、`ripple_contacts` 拥有 SELECT、INSERT、UPDATE，群表授权见[群聊](Groups.md)。2026-12-25 云端已应用两项迁移并核对权限，升级未重置发信计数。详见[部署与回滚](HostedDemo.md#服务和维护)。
+在邮箱专用库完成 0003 后，另行应用 [0006 群聊](../Server/migrations/mysql/0006_groups.sql) 和 [0007 联系人](../Server/migrations/mysql/0007_email_contacts.sql)。运行账号需对 `ripple_contact_locks`、`ripple_contacts` 拥有 SELECT、INSERT、UPDATE，群表授权见[群聊](Groups.md)。云端还已应用 0008 及 [0009 群资料](../Server/migrations/mysql/0009_group_profiles.sql)。授权沿用原群表权限。详见[部署与回滚](HostedDemo.md#服务和维护)。
 
 - 添加联系人使用 `RequestContact` 提交对方用户 ID。`ListContacts` 只返回本人相关的待处理和已接受关系，合计上限 128 条。联系人公开资料只含 ID 和默认公开昵称。每对账号同时只允许一条有效关系，接收人才能通过 `DecideContact` 作出决定。拒绝后允许再次申请。暂不支持删除联系人。
 - 本机隔离库可以用 `python -B tools/check_email.py --binaries target/debug --social-only` 验证两账号注册、联系人申请与审批、建群加群、在线通知与历史。沿用下文的本机测试环境和邮件替身，测试不调用真实发信接口。
@@ -127,7 +129,7 @@ sudo -u ripple /usr/bin/python3 -I -B -c 'import sqlite3; print(sqlite3.connect(
 
 ## 服务端
 
-- 新建独立 MySQL 8.4 库，执行 [0003_email_auth.sql](../Server/migrations/mysql/0003_email_auth.sql)。随后按[联系人与群聊](#联系人与群聊)执行 0006 和 0007，最后在空邮箱库执行 [0008_email_passwords.sql](../Server/migrations/mysql/0008_email_passwords.sql)。0008 只增加字段和约束，不清理旧数据，也不能为旧账号生成密码。使用本机低权限账号。应用密钥标识表需 SELECT、INSERT、UPDATE，账号表需 SELECT、INSERT，验证码和限流表需 SELECT、INSERT、UPDATE、DELETE，会话表需 SELECT、INSERT、DELETE。
+- 新建独立 MySQL 8.4 库，执行 [0003_email_auth.sql](../Server/migrations/mysql/0003_email_auth.sql)。随后按[联系人与群聊](#联系人与群聊)执行 0006 和 0007，在空邮箱库执行 [0008_email_passwords.sql](../Server/migrations/mysql/0008_email_passwords.sql)，最后执行 [0009_group_profiles.sql](../Server/migrations/mysql/0009_group_profiles.sql)。0008 只增加字段和约束，不清理旧数据，也不能为旧账号生成密码。使用本机低权限账号。应用密钥标识表需 SELECT、INSERT、UPDATE，账号表需 SELECT、INSERT，验证码和限流表需 SELECT、INSERT、UPDATE、DELETE，会话表需 SELECT、INSERT、DELETE。
 - 按 [数据库说明](Database.md#初始化与启动) 设置 `RIPPLE_MYSQL_URL`。设置 `RIPPLE_AUTH_KEY_FILE` 指向持久的 32 字节随机二进制密钥，单独受控备份。密钥丢失后不能通过重新生成恢复原有数据。首次启动将校验值写入库，后续不匹配则拒绝启动。
 - `RIPPLE_SES_PYTHON` 指向专用 Python 解释器，`RIPPLE_SES_SCRIPT` 指向 [send_code.py](../Server/mail/send_code.py)。两者和配置文件均使用绝对路径。限制服务账号对解释器、脚本和配置的写权限。启动时只调用 `--check`，不会发信。
 - 在常规 TLS 启动参数后追加 `--email`。不能与 `--demo`、`--mysql` 或 `--media-dir` 同用。邮箱入口固定使用 MySQL。双账号聊天继续用 [原启动脚本](../launch_server.cmd)。如需让演示 Android 会话跨服务重启恢复，给演示库也执行 0003，另设专用的 `RIPPLE_AUTH_KEY_FILE`，并使用 MySQL 模式。不要和正式库混用密钥或表。
@@ -143,11 +145,11 @@ Android 全新安装时预选[远程演示账号](HostedDemo.md)。内置邮箱�
 .\target\release\ripple-cli.exe login --server 127.0.0.1:7444 --ca .\ca.pem
 ```
 
-在 Windows 上使用隔离的空白 `*_test` 库，按顺序应用 0003、0006、0007、0008 并只向测试进程注入回环地址的 `RIPPLE_MYSQL_URL`。构建 Release 后，使用可运行 [私聊回归测试](Database.md#本机回归测试) 的 Python 环境执行以下命令。
+在 Windows 上使用隔离的空白 `*_test` 库，按顺序应用 0003、0006、0007、0008、0009 并只向测试进程注入回环地址的 `RIPPLE_MYSQL_URL`。构建 Release 后，使用可运行 [私聊回归测试](Database.md#本机回归测试) 的 Python 环境执行以下命令。
 
 ```powershell
 python -I -B Server/mail/test_send_code.py
 python -B tools/check_email.py --replacement
 ```
 
-第二个脚本使用临时应用密钥和本机收件模拟程序，无需云端凭据。`--replacement` 会等过一次真实冷却期，检查注册重试、已注册账号保护、密码登录、同平台会话替换和 Windows CLI 冷启动恢复。测试只终止自己创建的服务，保留合成数据库记录。再次运行需用新的空白测试库。真机登录、跨账号聊天和生产负载需另行验证。
+第二个脚本使用临时应用密钥和本机收件模拟程序，无需云端凭据。`--replacement` 会等过一次真实冷却期，检查注册重试、已注册账号保护、密码登录、同平台会话替换和 Windows CLI 冷启动恢复。测试只终止自己创建的服务，保留合成数据库记录。另用 `python -B tools/check_email.py --social-only` 验证两账号注册、联系人、含头像和 256 个码点介绍的群聊、群消息通知和历史。每次运行均使用新的空白测试库。真机登录、跨账号聊天和生产负载需另行验证。

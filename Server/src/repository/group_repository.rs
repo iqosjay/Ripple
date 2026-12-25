@@ -35,6 +35,7 @@ struct Period {
 #[derive(Default)]
 pub(crate) struct Memory {
     rooms: BTreeMap<i32, Room>,
+    avatars: HashMap<i32, Vec<u8>>,
     periods: HashMap<i32, Vec<Period>>,
     messages: BTreeMap<(i32, i64), pb::ChatMessage>,
     operations: HashMap<(i32, Vec<u8>), Replay>,
@@ -95,14 +96,16 @@ impl Groups {
     }
 }
 
-type RoomRow = (i32, i32, String, i64, i64);
-fn room((group_id, owner_id, name, revision, last): RoomRow) -> Room {
+type RoomRow = (i32, i32, String, i64, i64, String, Option<Vec<u8>>);
+fn room((group_id, owner_id, name, revision, last, description, avatar_id): RoomRow) -> Room {
     Room {
         meta: pb::Group {
             group_id,
             owner_id,
             name,
             revision,
+            description,
+            avatar_file_id: avatar_id.unwrap_or_default(),
             join_policy: pb::JoinPolicy::Open as i32,
             ..Default::default()
         },
@@ -156,7 +159,17 @@ impl Store<'_> {
         }
     }
 
-    pub(crate) fn create(&mut self, uid: i32, name: String) -> Result<Room> {
+    pub(crate) fn create(
+        &mut self,
+        uid: i32,
+        name: String,
+        description: String,
+        jpeg: Vec<u8>,
+    ) -> Result<Room> {
+        let image = (!jpeg.is_empty()).then_some(jpeg);
+        let avatar_id = image
+            .as_ref()
+            .map(|_| uuid::Uuid::new_v4().as_bytes().to_vec());
         match self {
             Self::Memory(data) => {
                 let id = data
@@ -165,23 +178,41 @@ impl Store<'_> {
                     .map_or(100000, |(&id, _)| id)
                     .checked_add(1)
                     .ok_or(ErrorCode::Unavailable)?;
-                let entry = room((id, uid, name, 1, 0));
+                let entry = room((id, uid, name, 1, 0, description, avatar_id));
+                if let Some(bytes) = image {
+                    data.avatars.insert(id, bytes);
+                }
                 data.rooms.insert(id, entry.clone());
                 Ok(entry)
             }
             Self::Mysql(tx, realm) => {
                 tx.exec_drop(
-                    "INSERT INTO ripple_groups (realm,owner_id,name) VALUES (?,?,?)",
-                    (*realm, uid, &name),
+                    "INSERT INTO ripple_groups (realm,owner_id,name,description,avatar_id,avatar_jpeg) VALUES (?,?,?,?,?,?)",
+                    (*realm, uid, &name, &description, avatar_id.as_deref(), image.as_deref()),
                 )
                 .map_err(unavailable)?;
                 let id = tx
                     .last_insert_id()
                     .and_then(|n| i32::try_from(n).ok())
                     .ok_or(ErrorCode::Internal)?;
-                Ok(room((id, uid, name, 1, 0)))
+                Ok(room((id, uid, name, 1, 0, description, avatar_id)))
             }
         }
+    }
+
+    // Load large blobs only for a member-authorized GetGroup, never for list or message writes.
+    pub(crate) fn avatar(&mut self, room: &Room) -> Result<Vec<u8>> {
+        let id = room.meta.group_id;
+        if room.meta.avatar_file_id.is_empty() {
+            return Ok(Vec::new());
+        }
+        match self {
+            Self::Memory(data) => data.avatars.get(&id).cloned(),
+            Self::Mysql(tx, realm) => tx.exec_first(
+                "SELECT avatar_jpeg FROM ripple_groups WHERE realm=? AND group_id=? AND avatar_id=? AND NOT dissolved",
+                (*realm, id, &room.meta.avatar_file_id),
+            ).map_err(unavailable)?,
+        }.ok_or(ErrorCode::Internal)
     }
 
     pub(crate) fn list(&mut self, uid: i32) -> Result<Vec<(pb::Group, bool)>> {
@@ -203,13 +234,13 @@ impl Store<'_> {
                 .collect()),
             Self::Mysql(tx, realm) => tx
                 .exec_map(
-                    "SELECT g.group_id,g.owner_id,g.name,g.revision,g.last_id,p.muted
+                    "SELECT g.group_id,g.owner_id,g.name,g.revision,g.last_id,g.description,g.avatar_id,p.muted
                  FROM ripple_groups g JOIN ripple_group_periods p ON p.group_id=g.group_id
                  WHERE g.realm=? AND p.user_id=? AND p.until_id IS NULL AND NOT g.dissolved
                  ORDER BY g.group_id",
                     (*realm, uid),
-                    |(id, owner, name, revision, last, muted)| {
-                        (room((id, owner, name, revision, last)).meta, muted)
+                    |(id, owner, name, revision, last, description, avatar_id, muted)| {
+                        (room((id, owner, name, revision, last, description, avatar_id)).meta, muted)
                     },
                 )
                 .map_err(unavailable),
@@ -226,7 +257,7 @@ impl Store<'_> {
                 let lock = if write { "FOR UPDATE" } else { "" };
                 tx.exec_first(
                     format!(
-                        "SELECT group_id,owner_id,name,revision,last_id FROM ripple_groups
+                        "SELECT group_id,owner_id,name,revision,last_id,description,avatar_id FROM ripple_groups
                          WHERE realm=? AND group_id=? AND NOT dissolved {lock}"
                     ),
                     (*realm, id),

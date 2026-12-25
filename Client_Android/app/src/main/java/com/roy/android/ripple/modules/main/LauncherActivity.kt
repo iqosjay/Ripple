@@ -46,6 +46,7 @@ import com.roy.android.ripple.modules.connection.ServerStore
 import com.roy.android.ripple.modules.debug.DebugAccess
 import com.roy.android.ripple.modules.debug.DebugActivity
 import com.roy.android.ripple.modules.debug.DebugPresenter
+import com.roy.android.ripple.modules.group.GroupCreateActivity
 import com.roy.android.ripple.modules.profile.ProfileActivity
 import com.roy.android.ripple.modules.profile.ProfilePicker
 import com.roy.android.ripple.modules.settings.HelpActivity
@@ -102,7 +103,10 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker {
   }
   private val avatar = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
     if (null != uri && chat.signedIn) {
-      (activityLayout.currentActivity as? ProfileActivity)?.receiveAvatar(uri)
+      when (val activity = activityLayout.currentActivity) {
+        is ProfileActivity     -> activity.receiveAvatar(uri)
+        is GroupCreateActivity -> activity.receiveAvatar(uri)
+      }
     }
   }
   private var recordingActivity: ChatActivity? = null
@@ -163,6 +167,11 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker {
           return
         }
         if ((activityLayout.currentActivity as? RegisterActivity)?.busy ?: false) {
+          return
+        }
+        val group = activityLayout.currentActivity as? GroupCreateActivity
+        if (null != group) {
+          group.back()
           return
         }
         val login = activityLayout.currentActivity as? LoginActivity
@@ -354,6 +363,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker {
       // Only a retained, verified presenter can reopen the debug activity.
       RippleRoutes.DEBUG        -> presenters.debug?.takeIf { it.signedIn == chat.signedIn }?.let(::debugActivity)
       RippleRoutes.CONTACTS     -> if (previous is DialogListActivity) { ContactsActivity(chat, ::chooseMedia) } else { null }
+      RippleRoutes.GROUP_CREATE -> (previous as? DialogListActivity)?.takeIf { chat.signedIn }?.groupCreate()
       RippleRoutes.ADD_CONTACT  -> if (previous is DialogListActivity) { ContactsActivity(chat, ::chooseMedia, true) } else { null }
       RippleRoutes.SETTINGS     -> SettingsActivity()
       RippleRoutes.LANGUAGE     -> LanguageActivity()
@@ -391,7 +401,8 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker {
   }
 
   override fun chooseAvatar() {
-    if (activityLayout.currentActivity !is ProfileActivity || !chat.signedIn) {
+    val activity = activityLayout.currentActivity
+    if (!chat.signedIn || (activity !is ProfileActivity && activity !is GroupCreateActivity)) {
       return
     }
     try {

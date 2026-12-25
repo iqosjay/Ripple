@@ -32,6 +32,7 @@ message Group {
   JoinPolicy join_policy = 5;
   bool dissolved = 6;
   int64 revision = 7;
+  string description = 8;
 }
 
 message GroupMember {
@@ -53,6 +54,9 @@ message CreateGroupRequest {
   string name = 2;
   JoinPolicy join_policy = 3;
   bytes avatar_file_id = 4;
+  string description = 5;
+  // Optional JPEG up to 256 KiB. The server assigns a new avatar_file_id.
+  bytes avatar_jpeg = 6;
 }
 
 message CreateGroupResponse {
@@ -61,11 +65,14 @@ message CreateGroupResponse {
 
 message GetGroupRequest {
   int32 group_id = 1;
+  bool include_avatar = 2;
 }
 
 message GetGroupResponse {
   Group group = 1;
   GroupRole my_role = 2;
+  // Returned only to active members that requested the image. Never in ListGroups.
+  bytes avatar_jpeg = 3;
 }
 
 message ListGroupsRequest {

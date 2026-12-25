@@ -38,7 +38,7 @@ Windows CLI 登录仅对当前连接有效。Android 登录额外签发两个独
 
 ### 可选 MySQL 模式
 
-先按 [初始化与启动](../Docs/Database.md#初始化与启动) 在本机独立库依次执行 0001、0002、[0004](migrations/mysql/0004_message_events.sql) 和 [0005](migrations/mysql/0005_demo_profiles.sql)。演示库和邮箱库还需执行 [0006](migrations/mysql/0006_groups.sql) 并配置[群表权限](../Docs/Groups.md)。仅邮箱库再执行 [0007](migrations/mysql/0007_email_contacts.sql) 并配置[联系人权限](../Docs/Email.md#联系人与群聊)。已有私聊库先停服，配对备份数据库及附件目录，只执行尚未应用的迁移。0004 以原副本序号初始化账号事件流，不推断旧消息已读。运行账号需要对原消息和副本表追加 UPDATE 权限，对事件表、删除及资料操作表授予 SELECT、INSERT，对公开资料表授予 SELECT、INSERT、UPDATE。之后不得直接换回忽略删除标记的旧服务端。
+先按 [初始化与启动](../Docs/Database.md#初始化与启动) 在本机独立库依次执行 0001、0002、[0004](migrations/mysql/0004_message_events.sql) 和 [0005](migrations/mysql/0005_demo_profiles.sql)。演示库和邮箱库还需执行 [0006](migrations/mysql/0006_groups.sql) 并配置[群表权限](../Docs/Groups.md)。仅邮箱库再执行 [0007](migrations/mysql/0007_email_contacts.sql) 并配置[联系人权限](../Docs/Email.md#联系人与群聊)，在空邮箱库应用 [0008](migrations/mysql/0008_email_passwords.sql)。最后在两个库分别应用 [0009 群资料](migrations/mysql/0009_group_profiles.sql)。已有私聊库先停服，配对备份数据库及附件目录，只执行尚未应用的迁移。0004 以原副本序号初始化账号事件流，不推断旧消息已读。运行账号需要对原消息和副本表追加 UPDATE 权限，对事件表、删除及资料操作表授予 SELECT、INSERT，对公开资料表授予 SELECT、INSERT、UPDATE。之后不得直接换回忽略删除标记的旧服务端。
 
 由运行环境提供 `RIPPLE_MYSQL_URL`，避免将凭据放进命令行。设置 `RIPPLE_STORAGE=mysql` 后运行 [launch_server.cmd](../launch_server.cmd)，或在 TLS 启动命令后加 `--demo --mysql --media-dir <私有目录>`。如需恢复 Android 演示登录，按[会话说明](../Docs/Email.md) 另行配置 0003 与专用应用密钥。
 

@@ -15,7 +15,7 @@ CORE = "com/roy/android/ripple/core/"
 # (ELF class, machine) per Android ABI.
 ABI_HEADERS = {"armeabi-v7a": (1, 40), "arm64-v8a": (2, 183), "x86": (1, 3), "x86_64": (2, 62)}
 GROUP_CALLBACKS = {
-    "addGroup": "(II[BJ)V",
+    "addGroup": "(II[BJ[B[B[B)V",
     "addMember": "(I[B)V",
     "settings": "(Z[I)V",
     "addMessage": "(JJI[B)V",

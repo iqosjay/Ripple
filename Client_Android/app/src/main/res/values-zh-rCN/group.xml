@@ -7,6 +7,14 @@
   <string name="menu_close">收起菜单</string>
   <string name="group_create">创建群聊</string>
   <string name="group_join">按群号加入</string>
+  <string name="group_avatar">群头像</string>
+  <string name="group_name">群名称</string>
+  <string name="group_description">群介绍（选填）</string>
+  <string name="group_description_error">群介绍最多 256 个字符，不能含有隐藏格式控制符。</string>
+  <string name="group_number">群号</string>
+  <string name="group_creating">正在创建群聊…</string>
+  <string name="group_joining">正在加入群聊…</string>
+  <string name="group_profile_unsupported">当前服务端需要升级后才能保存群头像和群介绍。</string>
   <string name="group_name_hint">群名称（1–32 个字符）</string>
   <string name="group_number_hint">请输入有效的群号</string>
   <string name="group_create_hint">知道群号的人都能加入。建群后点顶部头像即可查看群号。</string>

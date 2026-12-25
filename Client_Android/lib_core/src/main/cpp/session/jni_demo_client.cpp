@@ -141,21 +141,30 @@ bool fill_group(JNIEnv* env, jobject output, const ripple::v1::Response& reply) 
   if (nullptr == type) {
     return false;
   }
-  if (reply.has_create_group() || reply.has_list_groups()) {
-    const auto add = env->GetMethodID(type, "addGroup", "(II[BJ)V");
+  if (reply.has_create_group() || reply.has_list_groups() || reply.has_get_group()) {
+    const auto add = env->GetMethodID(type, "addGroup", "(II[BJ[B[B[B)V");
     if (nullptr == add) {
       return false;
     }
-    const auto append = [&](const ripple::v1::Group& group) {
-      const auto name = copy_bytes(env, group.name());
-      if (nullptr != name) {
-        env->CallVoidMethod(output, add, group.group_id(), group.owner_id(), name, static_cast<jlong>(group.revision()));
-        env->DeleteLocalRef(name);
+    const auto append = [&](const ripple::v1::Group& group, std::string_view jpeg = {}) {
+      if (0 > env->PushLocalFrame(4)) {
+        return false;
       }
+      const auto name = copy_bytes(env, group.name());
+      const auto description = copy_bytes(env, group.description());
+      const auto id_avatar = copy_bytes(env, group.avatar_file_id());
+      const auto avatar = copy_bytes(env, jpeg);
+      if (!env->ExceptionCheck()) {
+        env->CallVoidMethod(output, add, group.group_id(), group.owner_id(), name, static_cast<jlong>(group.revision()), description, id_avatar, avatar);
+      }
+      env->PopLocalFrame(nullptr);
       return !env->ExceptionCheck();
     };
     if (reply.has_create_group()) {
       return append(reply.create_group().group());
+    }
+    if (reply.has_get_group()) {
+      return append(reply.get_group().group(), reply.get_group().avatar_jpeg());
     }
     const auto settings = env->GetMethodID(type, "settings", "(Z[I)V");
     const auto& list = reply.list_groups();
@@ -235,13 +244,31 @@ jint run(jlong handle, operation invoke) {
 
 }
 
-FXN_DEMO_CLIENT(jint, nativeGroup, jlong handle, jint method, jint id, jbyteArray operation, jbyteArray text, jbyteArray cursor, jobject output) {
+FXN_DEMO_CLIENT(
+  jint,
+  nativeGroup,
+  jlong handle,
+  jint method,
+  jint id,
+  jbyteArray operation,
+  jbyteArray text,
+  jbyteArray cursor,
+  jbyteArray description,
+  jbyteArray avatar,
+  jobject output
+) {
   return run(handle, [&](demo_client& instance) {
     const auto key = read_bytes(env, operation, 16);
     const auto content = read_bytes(env, text, ripple::message_text::kLimitBytes);
     const auto position = read_bytes(env, cursor, 128);
+    if (nullptr == output || nullptr == description || nullptr == avatar || env->ExceptionCheck() ||
+        1024 < env->GetArrayLength(description) || ripple::group_rpc::kLimitAvatar < env->GetArrayLength(avatar)) {
+      return rpc_result::kInvalid;
+    }
+    const auto details = read_bytes(env, description, 1024);
+    const auto jpeg = read_bytes(env, avatar, ripple::group_rpc::kLimitAvatar);
     ripple::v1::Request request;
-    if (nullptr == output || env->ExceptionCheck() || !ripple::group_rpc::prepare(request, method, id, key, content, position)) {
+    if (env->ExceptionCheck() || !ripple::group_rpc::prepare(request, method, id, key, content, position, details, jpeg)) {
       return rpc_result::kInvalid;
     }
     ripple::v1::Response reply;

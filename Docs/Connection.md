@@ -38,7 +38,7 @@ Android 各页面共用一条顶部栏。在「会话」页点左上角三横线
 
 以下步骤使用 [launch_client_local.cmd](../launch_client_local.cmd)。本地服务启动后可以先运行 `.\launch_client_local.cmd probe`。两种探测均只进行 TLS、Hello、Ping，不申请验证码。新版演示服务应显示 `Message events true | Profiles true`。
 
-如已有 `dist/Ripple-20261224-Windows-x64.zip`，完整解压并保留 `tools` 子目录，直接运行脚本。使用源码时，安装 Rust 的 MSVC 工具链、Visual Studio C++ 生成工具、Windows SDK、CMake 和 protoc，在工程根目录执行 `cargo build --release --locked`，两个程序会生成在 `target/release/`。默认工具链为 GNU 时，可用 `cargo +stable-x86_64-pc-windows-msvc build --release --locked` 指定已安装的 MSVC 工具链。Android 使用独立的 protoc，详见 [Android Release](Android.md)。
+如已有[最新 Windows 压缩包](Handoff.md)，完整解压并保留 `tools` 子目录，直接运行脚本。使用源码时，安装 Rust 的 MSVC 工具链、Visual Studio C++ 生成工具、Windows SDK、CMake 和 protoc，在工程根目录执行 `cargo build --release --locked`，两个程序会生成在 `target/release/`。默认工具链为 GNU 时，可用 `cargo +stable-x86_64-pc-windows-msvc build --release --locked` 指定已安装的 MSVC 工具链。Android 使用独立的 protoc，详见 [Android Release](Android.md)。
 
 1. 双击 `launch_server.cmd`，保留服务端控制台。脚本优先选择带网关的私有局域网 IPv4，未找到时使用 127.0.0.1。端口默认为 7443。
 2. 双击两次 `launch_client_local.cmd`，分别选 1 和 2。也可在两个终端分别执行 `.\launch_client_local.cmd Alice` 与 `.\launch_client_local.cmd Bob`。Alice 为 1001（alice@example.test），Bob 为 1002（bob@example.test）。
@@ -85,7 +85,7 @@ Android 各页面共用一条顶部栏。在「会话」页点左上角三横线
 | `python -B Client_Windows/tests/check_terminal.py` | 需 pywinpty 和 pyte。用伪终端检查导航、未读、逐条回执、撤回、本人删除、昵称和头像、图片收发及退出。 |
 | `python -B Client_Windows/tests/check_media.py --transport-only` | 用合成字节验证分块传输、恢复和保存，不测试媒体播放。 |
 | `python -B tools/check_mysql.py --sessions --bulk` | 按[私聊回归前提](Database.md#本机回归测试)准备迁移。检查会话恢复、并发、重启、事件重放、删除、回执、头像与附件权限。 |
-| `python -B tools/check_email.py --replacement` | 按[邮箱模式](Email.md)另备空库和 0003、0006、0007、0008。模拟发信，验证注册、密码登录、持久会话与同平台替换，不调用实际邮件投递。 |
+| `python -B tools/check_email.py --replacement` | 按[邮箱模式](Email.md)另备空库和 0003、0006、0007、0008、0009。模拟发信，验证注册、密码登录、持久会话与同平台替换，不调用实际邮件投递。 |
 
 2026-12-24 上述五组本机回归通过。共享主机更新后，远程探测返回两项能力均为真。探测不验证账号登录和跨端实聊。
 

@@ -5,15 +5,14 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.Toast
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.roy.android.ripple.R
 import com.roy.android.ripple.RippleRoutes
 import com.roy.android.ripple.base.BaseActivity
-import com.roy.android.ripple.core.DemoClient
 import com.roy.android.ripple.modules.about.AboutActivity
 import com.roy.android.ripple.modules.about.LicensesActivity
 import com.roy.android.ripple.modules.debug.DebugActivity
+import com.roy.android.ripple.modules.group.GroupCreateActivity
 import com.roy.android.ripple.modules.profile.ProfileActivity
 import com.roy.android.ripple.modules.profile.UserProfile
 import com.roy.android.ripple.modules.settings.SettingsActivity
@@ -22,10 +21,6 @@ import com.roy.android.ripple.modules.theme.palette
 import com.roy.android.ripple.utils.dpi
 import com.roy.android.ripple.widgets.MenuDrawable
 import com.roy.android.ripple.widgets.RecyclerListView
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.MainScope
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
 
 internal class DialogListActivity(
   override val presenter: ChatPresenter,
@@ -39,8 +34,6 @@ internal class DialogListActivity(
   override val titleRes = R.string.app_brand
 
   private lateinit var menu: FloatingMenu
-  private val scope = MainScope()
-  private var prompt: Job? = null
   private var selectedKey = 0
   private var entering = 0
   private lateinit var list: RecyclerListView
@@ -66,40 +59,16 @@ internal class DialogListActivity(
   }
 
   private fun startGroup() {
-    if (null != prompt || !presenter.signedIn) {
-      return
+    if (presenter.signedIn) {
+      presenter.groups.creation.reset()
+      presentActivity(groupCreate())
     }
-    prompt = scope.launch {
-      try {
-        val input = GroupEntry(context)
-        if (GroupEntry.OK != input.await()) {
-          return@launch
-        }
-        val existing = presenter.groups.threads[input.id]
-        if (null != existing) {
-          openGroup(existing)
-          return@launch
-        }
-        if (!(latest?.online ?: false)) {
-          Toast.makeText(context, R.string.server_network_error, Toast.LENGTH_SHORT).show()
-          return@launch
-        }
-        val result = presenter.groups.enter(input.name, input.id)
-        if (DemoClient.OK == result.status) {
-          entering = result.groupId
-          latest?.let(::filter)
-        } else {
-          val message = when (result.status) {
-            DemoClient.NOT_FOUND   -> R.string.group_not_found
-            DemoClient.UNSUPPORTED -> R.string.group_unsupported
-            else                   -> R.string.group_action_failed
-          }
-          Toast.makeText(context, message, Toast.LENGTH_LONG).show()
-        }
-      } finally {
-        prompt = null
-      }
-    }
+  }
+
+  fun groupCreate() = GroupCreateActivity(presenter) { id ->
+    // Let the row bind before starting the existing avatar transition.
+    entering = id
+    latest?.let(::filter)
   }
 
   fun openChat(target: ChatTarget) {
@@ -188,15 +157,12 @@ internal class DialogListActivity(
 
   override fun onStop() {
     entering = 0
-    prompt?.cancel()
-    prompt = null
     menu.reset()
     presenter.detach(this)
     notice.finishAnimation()
   }
 
   override fun onDestroy() {
-    scope.cancel()
     actionbar.rowAvatar = null
     list.adapter = null
   }
@@ -227,7 +193,7 @@ internal class DialogListActivity(
     }
     for (group in presenter.groups.threads.values) {
       if (group.name.contains(query, ignoreCase = true) || group.id.toString().contains(query)) {
-        items.add(DialogSummary(state.userId, group.id, group.messages.lastOrNull(), presenter.groups.draft(group.id), 0, null, group.name))
+        items.add(DialogSummary(state.userId, group.id, group.messages.lastOrNull(), presenter.groups.draft(group.id), 0, null, group.name, groupPhoto = group.photo))
       }
     }
     items.sortByDescending { it.last?.time ?: 0 }

@@ -1,5 +1,6 @@
 package com.roy.android.ripple.modules.group
 
+import android.graphics.Bitmap
 import kotlinx.coroutines.flow.Flow
 import java.util.UUID
 
@@ -42,7 +43,9 @@ internal data class GroupDetails(
   val muted: Boolean,
   val members: List<GroupMember>,
   val pending: List<GroupJoinRequest> = emptyList(),
-  val dissolved: Boolean = false
+  val dissolved: Boolean = false,
+  val description: String = "",
+  val photo: Bitmap? = null
 ) {
   // Never infer ownership from a route, a display name, or the first member in the list.
   fun hasAccess(): Boolean {

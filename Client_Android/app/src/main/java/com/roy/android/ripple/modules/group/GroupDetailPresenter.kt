@@ -1,5 +1,6 @@
 package com.roy.android.ripple.modules.group
 
+import android.graphics.Bitmap
 import com.roy.android.ripple.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -15,7 +16,13 @@ import kotlinx.coroutines.launch
 import java.util.UUID
 
 internal sealed class GroupRow(val key: String) {
-  data class Header(val groupId: Int, val name: String, val policy: GroupJoinPolicy) : GroupRow("header")
+  data class Header(
+    val groupId: Int,
+    val name: String,
+    val policy: GroupJoinPolicy,
+    val description: String = "",
+    val photo: Bitmap? = null
+  ) : GroupRow("header")
   data class Status(val message: Int, val retry: Boolean = false) : GroupRow("status")
   data class Mute(val muted: Boolean, val busy: Boolean) : GroupRow("mute")
   data class Section(val title: Int, val count: Int) : GroupRow("section/$title")
@@ -107,7 +114,7 @@ internal class GroupDetailPresenter(
 
   private fun render(view: View, details: GroupDetails) {
     val rows = mutableListOf<GroupRow>()
-    rows.add(GroupRow.Header(groupId, details.name.ifBlank { groupName }, details.joinPolicy))
+    rows.add(GroupRow.Header(groupId, details.name.ifBlank { groupName }, details.joinPolicy, details.description, details.photo))
     rows.add(GroupRow.Mute(details.muted, busy))
     if (details.canReview()) {
       val requests = details.reviewable()

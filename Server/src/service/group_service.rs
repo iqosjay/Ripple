@@ -159,16 +159,26 @@ fn write(store: &mut Store<'_>, user: &pb::User, request: Request) -> Result<Res
     match request {
         Request::CreateGroup(input) => {
             let name = input.name.trim();
+            let description = input.description.trim();
             if !super::profile_service::valid_display_name(name)
                 || input.join_policy != pb::JoinPolicy::Open as i32
                 || !input.avatar_file_id.is_empty()
+                || description.chars().count() > 256
+                || description.chars().any(|c| (c.is_control() && c != '\n')
+                    || matches!(c, '\u{061c}' | '\u{200e}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{206f}'))
             {
                 return Err(ErrorCode::InvalidArgument);
             }
             if store.list(uid)?.len() >= MAX_GROUPS {
                 return Err(ErrorCode::Conflict);
             }
-            let room = store.create(uid, name.into())?;
+            if !input.avatar_jpeg.is_empty() {
+                if input.avatar_jpeg.len() > 256 * 1024 {
+                    return Err(ErrorCode::FileTooLarge);
+                }
+                crate::repository::file_repository::avatar::validate(&input.avatar_jpeg)?;
+            }
+            let room = store.create(uid, name.into(), description.into(), input.avatar_jpeg)?;
             store.join(&room, member)?;
             Ok(Response::CreateGroup(pb::CreateGroupResponse {
                 group: Some(room.meta),
@@ -374,6 +384,11 @@ fn read(store: &mut Store<'_>, uid: i32, request: Request) -> Result<Response> {
             let room = check(store, input.group_id, uid, false)?;
             Ok(Response::GetGroup(pb::GetGroupResponse {
                 my_role: role(&room, uid),
+                avatar_jpeg: if input.include_avatar {
+                    store.avatar(&room)?
+                } else {
+                    vec![]
+                },
                 group: Some(room.meta),
             }))
         }

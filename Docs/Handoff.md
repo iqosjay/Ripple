@@ -1,14 +1,16 @@
 # 涟音 Ripple · 开发交接
 
-**更新于 2026-12-25 15:12 · 邮箱注册与密码登录已上线，四架构 Release 已覆盖安装到 PJX110。** 开发分支 `dev`。换机先执行 `powershell.exe -NoProfile -File .\Client_Android\tools\restore_native_deps.ps1`。
+**更新于 2026-12-25 15:44 · 独立建群页已上线，四架构 Release 已覆盖安装至 PJX110。** 分支 `dev`，邮箱注册和密码登录从 `37e726c` 起可用。
 
-- **[邮箱](Email.md)。** Android 独立注册页与 [Windows CLI](../Client_Windows/README.md) 的 `launch_client_email.cmd` 支持两次输入密码、邮箱验证注册、回填登录、会话恢复。验证码只用于注册。所有旧邮箱用户需要重新注册，演示账号维持原流程。
-- **云端切换。** 已校验备份并重置邮箱库 1 个账号及关联数据，保留 ID 序列、发信计数和限流。仅邮箱库执行 [0008](../Server/migrations/mysql/0008_email_passwords.sql)，仅更新 7444 的服务程序及发信脚本。验证 TLS、Hello、Ping、旧登录接口拒绝、CLI 入口和未登录权限，发信计数保持 4/100。演示、MySQL、Nginx 未重启。未发真实邮件，未用真实账号登录。腾讯云已审核的正文仍有旧登录措辞，注册正文待另行审核。
-- **本机验证。** Windows Rust 服务端含两项隔离 MySQL 8.4 测试共 46 项、CLI 12 项、协议 12 项、邮件脚本 9 项通过。Linux 服务端 45 项和协议 12 项通过。邮件替身验证注册、重复请求、密码登录、重启恢复、CLI 加密会话、联系人与群聊。Clippy、C++ 4 组、Android 80 项宿主测试全部通过。协议检查通过，覆盖 131 条消息、13 个枚举和 44 对 RPC。Windows x64 压缩包已解压并打开云端邮箱菜单。
-- **Android。** 主页加号参考 Reader 将底部留白改为容器内边距，展开保留回弹，收起缩至加号中心。默认合包 `armeabi-v7a`、`arm64-v8a`、`x86`、`x86_64`。检查各 ABI 的 3 个 ELF 库、62 个 JNI 导出、R8 重命名 348 个类、4 个构造函数、6 个回调、签名及 16 KiB ZIP 对齐。已对比新旧签名，保留数据覆盖安装，设备包摘要与归档一致，应用 ID、首次安装时间未变。未启动应用或操作其他设备。
-- **换机与下一步。** 旧开发机也需重跑[依赖恢复脚本](../Client_Android/tools/restore_native_deps.ps1)。已在独立目录验证首次和重复恢复，576 个 OpenSSL 文件与构建输入一致。已静态核对 612 组加号布局轨迹、五种语言各 39 条登录资源及归档摘要。待真机检查加号展开、收起与快速反向、气泡阴影、邮箱注册、登录及恢复。另需验证非 ARM64 设备运行表现。
-- **当前功能。** [群聊](Groups.md) 已支持建群、按号加入、收发文字、历史、成员、静音、退出和解散。主列表恢复头像转场。群媒体、回执、未读、入群审批和邮箱好友私聊尚未接入。此前部署与回滚见 [HostedDemo](HostedDemo.md#服务和维护)。
-- **[公网服务](Email.md#公网监听与停用)。** `ripple-email` 未启用开机自启。独立 `ripple-demo` 监听 7443，仅演示服务启用 `--demo --demo-direct`。保持分库、独立 CA 与发信上限。勿在交接或日志记录凭据、验证码、令牌和真实消息。
+- **[同一邮箱跨端登录](Email.md#客户端与本地验证)**　Android 登录页选择「使用邮箱登录」，Windows 运行 `launch_client_email.cmd`。任选一端完成注册，另一端直接用邮箱和密码登录。按平台保留各自会话。已复核 Release 包内的邮箱 CA、CLI 注册与登录菜单及 7444 的 TLS 1.3、Hello、Ping。本次未投递真实邮件或用真实账号登录。
+
+- **[建群](Groups.md)**　主页「+ → 群聊」进入 [GroupCreateActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/group/GroupCreateActivity.kt)。群名必填，头像和多行介绍选填。可切换到按群号加入，成功后进入聊天。会话列表、顶部栏及群资料页显示头像。失去成员资格后清理本地头像和介绍。
+- **[云端](HostedDemo.md#服务和维护)**　演示库和邮箱库各执行 [0009](../Server/migrations/mysql/0009_group_profiles.sql)，分别更新 7443 和 7444 的服务程序。按要求本次未备份，保留原数据。已核对运行程序摘要、TLS、Hello 群资料能力、Ping、未登录访问拒绝和发信计数。未重启共享 MySQL 或 Nginx，未在公网建群、发消息或发信。
+- **本机验证**　Windows 服务端含隔离 MySQL 8.4 共 47 项、CLI 12 项、协议 12 项通过。Linux 服务端 46 项和协议 12 项通过。Clippy、C++ 4 组和协议检查通过。两账号回环 TLS 验证成员权限、重试、重启后头像和介绍及 45 条可见历史。邮箱替身验证两账号注册、联系人与群聊。已解压 Windows 包验证入口。
+- **[Android](Android.md)**　87 项宿主测试通过，无跳过。Release 包含四种 ABI，每种 3 个 ELF 库、62 个 JNI 导出，R8 重命名 355 个类。签名、混淆后回调及 16 KiB ZIP 对齐通过。15:39 已保留数据覆盖安装，设备包摘要与归档一致，应用 ID、首次安装时间未变。未启动应用或操作其他设备。
+- **下一步**　真机检查选图和移除、切换加入模式、键盘与返回、建群进入聊天、列表与群资料显示。群资料暂限建群时设置。群媒体、回执、未读、入群审批和邮箱好友私聊尚未接入。加号动画、气泡阴影、邮箱注册恢复和非 ARM64 设备仍需实测。
+- **换机**　执行 `powershell.exe -NoProfile -File .\Client_Android\tools\restore_native_deps.ps1`。旧开发机也需重跑[恢复脚本](../Client_Android/tools/restore_native_deps.ps1)。已在独立目录验证首次和重复恢复。
+- **[邮箱与演示](Email.md)**　邮箱注册后回填，密码登录，旧邮箱账号需重新注册。腾讯云已审核的正文仍含旧登录措辞，注册模板需另行审核。`ripple-email` 未启用开机自启。仅 `ripple-demo` 启用 `--demo --demo-direct`。保持分库、独立 CA 与发信上限。勿在交接和日志记录凭据、验证码、令牌或真实消息。
 
 - 工程使用 AGP `9.3.3` 和 Gradle `9.5.0`。若 IDE 提示最高支持 AGP `9.2.1`，按[官方兼容表](https://developer.android.com/build/releases/about-agp)升级 Android Studio。个人电脑已在原目录安装 Rabbit 3 Patch 1（2026.2.3.7），已核对快捷方式和运行版本，`Client_Android` 已通过 Gradle 同步。
 
@@ -45,9 +47,9 @@
 
 | 本次构建机上的文件 | 用法 |
 | --- | --- |
-| `dist/Ripple-20261225-1508-Android-universal-release.apk` | 38.35 MiB，四架构单 APK，同前缀的 `-mapping.txt` 为 R8 映射 |
-| `dist/Ripple-20261225-Windows-x64.zip` | 解压运行 `launch_client_email.cmd`，另含本地服务端及两个演示入口 |
-| `dist/Ripple-20261225-1508-SHA256SUMS.txt` | 本轮 APK、映射和 Windows 压缩包摘要 |
+| `dist/Ripple-20261225-1538-Android-universal-release.apk` | 38.37 MiB，四架构单 APK，同前缀的 `-mapping.txt` 为 R8 映射 |
+| `dist/Ripple-20261225-1532-Windows-x64.zip` | 解压运行 `launch_client_email.cmd`，另含本地服务端及两个演示入口 |
+| `dist/Ripple-20261225-1538-SHA256SUMS.txt` | 本轮 APK、映射和 Windows 压缩包摘要 |
 
 ## 新会话从这里开始
 

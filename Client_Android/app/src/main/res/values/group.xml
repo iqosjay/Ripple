@@ -7,6 +7,15 @@
   <string name="menu_close">Close menu</string>
   <string name="group_create">Create group</string>
   <string name="group_join">Join by group ID</string>
+  <string name="group_character_count" translatable="false">%1$d / %2$d</string>
+  <string name="group_avatar">Group avatar</string>
+  <string name="group_name">Group name</string>
+  <string name="group_description">Group description (optional)</string>
+  <string name="group_description_error">Use up to 256 characters without hidden formatting controls.</string>
+  <string name="group_number">Group number</string>
+  <string name="group_creating">Creating group…</string>
+  <string name="group_joining">Joining group…</string>
+  <string name="group_profile_unsupported">Your server needs an update to save group photos and descriptions.</string>
   <string name="group_name_hint">Group name (1–32 characters)</string>
   <string name="group_number_hint">Enter a valid group ID</string>
   <string name="group_create_hint">Anyone with the group ID can join. Tap the group avatar to find the ID.</string>

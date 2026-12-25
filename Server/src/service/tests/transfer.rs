@@ -343,7 +343,7 @@ fn deletion_revokes_only_the_matching_attachment_reference_on_every_chunk() {
     assert_eq!(alice.request(download(2, 2)), Err(ErrorCode::NotFound));
 }
 
-fn single_pixel_jpeg() -> Vec<u8> {
+pub(super) fn single_pixel_jpeg() -> Vec<u8> {
     // A grayscale baseline frame with one DC code and one end-of-block code.
     let mut bytes = vec![0xff, 0xd8, 0xff, 0xdb, 0, 67, 0];
     bytes.extend([1; 64]);

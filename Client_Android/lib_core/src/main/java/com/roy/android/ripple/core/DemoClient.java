@@ -199,10 +199,20 @@ public final class DemoClient implements AutoCloseable {
     return reply;
   }
 
-  public synchronized GroupReply group(final int method, final int id, final byte[] operation, final String text, final byte[] cursor) {
+  public synchronized GroupReply group(
+    final int method,
+    final int id,
+    final byte[] operation,
+    final String text,
+    final byte[] cursor,
+    final String description,
+    final byte[] avatar
+  ) {
     final GroupReply reply = new GroupReply();
     reply.groupId = id;
-    reply.status = check(nativeGroup(handle, method, id, operation, text.getBytes(StandardCharsets.UTF_8), cursor, reply));
+    reply.status = check(nativeGroup(
+      handle, method, id, operation, text.getBytes(StandardCharsets.UTF_8), cursor, description.getBytes(StandardCharsets.UTF_8), avatar, reply
+    ));
     return reply;
   }
 
@@ -416,7 +426,17 @@ public final class DemoClient implements AutoCloseable {
   private static native int nativeOpen(final long[] connection, final byte[] ip, final int port, final byte[] pemCA, final byte[] idDevice);
   private static native boolean nativeValidEmail(final byte[] address);
   private static native int nativeContacts(final long handle, final int method, final long id, final byte[] operation, final boolean accept, final ContactReply reply);
-  private static native int nativeGroup(final long handle, final int method, final int id, final byte[] operation, final byte[] text, final byte[] cursor, final GroupReply reply);
+  private static native int nativeGroup(
+    final long handle,
+    final int method,
+    final int id,
+    final byte[] operation,
+    final byte[] text,
+    final byte[] cursor,
+    final byte[] description,
+    final byte[] avatar,
+    final GroupReply reply
+  );
   private static native int nativeRequestCode(final long handle, final int idDemo, final byte[] address, final byte[] idOperation);
   private static native byte[] nativeChallengeId(final long handle);
   private static native long nativeResendAfterMs(final long handle);
