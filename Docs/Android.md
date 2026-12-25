@@ -4,18 +4,18 @@
 
 ## Release 构建和签名
 
-从工程根目录按 [原生依赖说明](../Client_Android/lib_core/README.md) 准备 ARM64 依赖。Android Studio 与命令行默认读取仓库根目录的 `.local/native-deps/`，该目录不随 Git 同步。本轮使用 JDK 17，JDK 21 也已用于此前的构建。请配置 `ANDROID_HOME` 或本机 `local.properties` 中的 SDK 路径。SDK 37、NDK 28.2.13676358 和 CMake 3.22.1 均须已安装。
+从工程根目录按 [原生依赖说明](../Client_Android/lib_core/README.md) 恢复四种 ABI 的依赖。已恢复过 ARM64 的开发机也需要再执行一次恢复脚本。Android Studio 与命令行默认读取仓库根目录的 `.local/native-deps/`，该目录不随 Git 同步。本轮使用 JDK 17，JDK 21 也已用于此前的构建。请配置 `ANDROID_HOME` 或本机 `local.properties` 中的 SDK 路径。SDK 37、NDK 28.2.13676358 和 CMake 3.22.1 均须已安装。
 
 ```powershell
 Set-Location -LiteralPath Client_Android
 .\gradlew.bat --console=plain --max-workers=4 :app:assembleRelease
 ```
 
-默认 Release 产物位于 `Client_Android/app/build/outputs/apk/release/app-release.apk`。Debug 和 Release 在 [app/build.gradle.kts](../Client_Android/app/build.gradle.kts) 中共用 `publicSigning`，指向 [Reader 的公开测试签名](https://github.com/iqosjay/Reader/blob/0bd63052d9a71c695546ddfce57eac286648c827/signing/roy_pub.jks) 文件 `Client_Android/signing/roy_pub.jks`。两个构建类型的应用 ID 相同。更改签名配置后需重新生成 APK，旧的默认 Debug 签名包不会自动更新。该身份可以由任何人复用，不能单独证明安装包来源。切勿用它签发私有版本或服务端证书。
+[gradle.properties](../Client_Android/gradle.properties) 为 app 和 lib_core 统一指定 `armeabi-v7a,arm64-v8a,x86,x86_64`，默认合成一个兼容包。命令行只调试单架构时可指定 `-PrippleAbi=arm64-v8a`，正式归档时使用默认值。默认 Release 产物位于 `Client_Android/app/build/outputs/apk/release/app-release.apk`。Debug 和 Release 在 [app/build.gradle.kts](../Client_Android/app/build.gradle.kts) 中共用 `publicSigning`，指向 [Reader 的公开测试签名](https://github.com/iqosjay/Reader/blob/0bd63052d9a71c695546ddfce57eac286648c827/signing/roy_pub.jks) 文件 `Client_Android/signing/roy_pub.jks`。两个构建类型的应用 ID 相同。更改签名配置后需重新生成 APK，旧的默认 Debug 签名包不会自动更新。该身份可以由任何人复用，不能单独证明安装包来源。切勿用它签发私有版本或服务端证书。
 
 Release 启用 R8 混淆、代码优化和资源压缩。应用 [proguard-rules.pro](../Client_Android/app/proguard-rules.pro) 保留堆栈位置，[lib_core 的消费规则](../Client_Android/lib_core/consumer-rules.pro) 保留 JNI 导出名和由 C++ 查找的构造函数。虚拟 Activity 通过代码创建，允许混淆。每次构建后将 `app/build/outputs/mapping/release/mapping.txt` 与对应 APK 摘要配对保管，后续堆栈还原必须使用同一构建的映射。不要将映射打入分发包。
 
-[Release 检查脚本](../Client_Android/tools/check_release.py) 读取构建好的 ARM64 APK 和映射，校验混淆是否实际生效、DEX 与原生导出能否匹配、C++ 构造函数签名、公开 CA 和表情包存储方式。上述构建完成后在同一个 PowerShell 目录下执行。
+[Release 检查脚本](../Client_Android/tools/check_release.py) 读取构建好的 APK 和映射，默认核对每个原生库的四种 ELF 架构、各 ABI 的 JNI 导出与 DEX 是否一致，以及 R8 混淆、构造函数、回调、两个公开 CA 和表情包的存储方式。单架构调试包可给检查脚本加 `--abi arm64-v8a`。上述构建完成后在同一个 PowerShell 目录下执行。
 
 ```powershell
 $buildTools = Join-Path $env:ANDROID_HOME 'build-tools/37.0.0'
@@ -37,7 +37,7 @@ python -I -B tools/check_release.py --dexdump "$buildTools/dexdump.exe" --nm $nm
 
 Android 应用的 namespace 和 applicationId 均为 `com.roy.android.ripple`。当前 [LauncherActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/LauncherActivity.kt) 承载 VirtualActivity 页面栈。全新安装时自动生成设备 UUID，登录页默认选择演示账号 Alice，也可选择 Bob。点「使用邮箱登录」切到独立邮箱服务，点「使用演示账号」切回演示服务。两个[内置入口](#调试入口与会话边界)均无需手动导入证书。已有会话时沿用原连接配置，直接进入会话列表。
 
-使用默认演示服务器时，选 Alice 或 Bob，点「获取验证码」后在 75 秒内输入固定演示码，无需管理员开接收窗口。见 [跨端联调](Connection.md)。演示和邮箱登录共用两步表单。申请成功后展示收件地址或演示账号，单一原生数字输入框绘制六格掩码，保留粘贴和删除。返回取消本次验证并保留当前账号的冷却时间。页面停止时清空输入，验证码不写入视图状态。
+使用默认演示服务器时，选 Alice 或 Bob，点「获取验证码」后在 75 秒内输入固定演示码，无需管理员开接收窗口。见 [跨端联调](Connection.md)。演示登录采用两步表单。申请成功后展示演示账号，单一原生数字输入框绘制六格掩码，保留粘贴和删除。返回取消本次验证并保留当前账号的冷却时间。页面停止时清空输入，验证码不写入视图状态。
 
 [ActivityLayout](../Client_Android/lib_ktv/src/main/java/lib/roy/android/ktv/widget/ActivityLayout.kt) 的 `activities` 按顺序持有 VirtualActivity 和对应 View，`currentActivity` 指向栈顶。通用尺寸换算由 [utils/Dimensions.kt](../Client_Android/app/src/main/java/com/roy/android/ripple/utils/Dimensions.kt) 提供。`routes` 从栈底到栈顶提取标识，供宿主保存状态、系统重建和主题切换使用。所有标识、参数生成和解析集中在 [RippleRoutes](../Client_Android/app/src/main/java/com/roy/android/ripple/RippleRoutes.kt)。`LauncherActivity` 依次恢复，遇到无法重建的 Activity 时停止，防止子界面脱离所依赖的上一级。例如 `dialogs → chat → profile/1002` 表示由会话列表进入私聊，再查看用户资料。恢复时检查登录状态和目标数据。单独的调试或群资料标识不能恢复调试权限或群成员身份。
 
@@ -112,7 +112,7 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 ## 启动与重新登录
 
-演示登录使用服务端验证码。自建服务器默认显示邮箱登录，点击「使用演示账号」可切换到 Alice 和 Bob。登录方式需要与服务端模式匹配。连接启用[邮箱登录](Email.md)的服务器后，首次验证自动注册。重发倒计时采用服务端返回的等待时间；获取或验证邮箱验证码遇到传输故障时，沿用同一操作 ID 重连重试一次。同一账号可同时登录一台 Android 设备和一个 Windows CLI，同平台新登录替换旧会话。
+演示登录使用服务端验证码。自建服务器默认显示邮箱登录，点击「使用演示账号」可切换到 Alice 和 Bob。登录方式需要与服务端模式匹配。连接启用[邮箱登录](Email.md)的服务器后，登录页使用邮箱和密码。[RegisterActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/RegisterActivity.kt) 是独立的 VirtualActivity，要求确认两次密码，邮箱验证码只用于注册。成功后返回登录页一次性回填邮箱和密码，由用户点击登录。密码不写入页面栈或持久存储。重发倒计时采用服务端返回的等待时间；获取或验证邮箱验证码遇到传输故障时，沿用同一操作 ID 重连重试一次。同一账号可同时登录一台 Android 设备和一个 Windows CLI，同平台新登录替换旧会话。
 
 已登录用户再次启动时，根据本机账号标记，直接显示 `DialogListActivity`。不等待网络确认，不先闪现登录页。后台按 [账号协议](../Protocol/ripple/v1/auth.proto) 恢复会话。
 
@@ -132,7 +132,7 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 会话列表未连接且没有错误提示时，顶部栏单行标题显示本地化的「正在连接…」，列表上方不留提示行。其余状态和主题预览显示「Ripple」，不显示登录账号副标题。应用图标下的名称仍按语言本地化。会话列表左上角的三横菜单开关侧栏。箭头形变和右侧搜索按钮淡出跟随抽屉实际滑动比例，搜索展开时锁定抽屉。搜索按昵称、群名称和对应 ID 过滤会话。主会话列表按会话类型与 ID 定位选中行，打开聊天和返回时头像在列表与顶部栏间双向移动 280 毫秒。目标行不可用时回退到普通转场。联系人列表进入私聊仍可共享头像。用户头像按圆形展示，没有照片时显示昵称首字符。
 
-主页右下角的 [FloatingMenu](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/FloatingMenu.kt) 参考 Reader。点击加号旋转 135 度，遮罩上展开「添加联系人」「群聊」两项。点遮罩、按返回键收起，搜索时隐藏。群聊入口可建群或按群号加入。
+主页右下角的 [FloatingMenu](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/FloatingMenu.kt) 参考 Reader。点击加号旋转 135 度，遮罩上展开「添加联系人」「群聊」两项。动作容器覆盖整个列表，底部 84 dp 用内边距留给主按钮。子按钮沿主按钮中心展开，放大到 1.2 倍后回到原尺寸，收起时直接缩至加号下方，反向操作从当前尺寸和位置继续。点遮罩、按返回键收起，搜索时隐藏。群聊入口可建群或按群号加入。
 
 会话列表、群聊和私聊页共用 [ChatNotice](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/ChatNotice.kt)。私聊仍在提示行显示连接进度。主界面进入无错误的连接中状态时立即收起旧的错误行，不改变已有的网络重试策略。布局完成后，断网提示在 220 ms 内从顶部展开并淡入，恢复连接时收起淡出。外层高度随动画逐帧变化，列表同步让出或收回空间。内部文字和重试按钮按完整高度测量。网络状态快速反转时从当前高度和透明度继续，页面停止时结束动画。
 
@@ -183,7 +183,9 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 ## 2026-12-24 至 25 日构建与验证
 
-ARM64 的 `:app:assembleDebug` 与 `:app:testDebugUnitTest` 通过，生成 `Client_Android/app/build/outputs/apk/debug/app-debug.apk`。该次构建包括单行「Ripple」标题、断网提示动画、私聊删除和回执以及个人资料编辑。62 项本机测试全部通过，无跳过，包含 10 项 SQLite JNI 用例、5 项[消息操作与可见区域用例](../Client_Android/app/src/test/java/com/roy/android/ripple/modules/chat/MessageActionsTest.kt)和 2 项[资料编辑校验](../Client_Android/app/src/test/java/com/roy/android/ripple/modules/profile/ProfileSyncTest.kt)。五种语言的聊天和资料资源键一致。
+2026-12-25 15:08 构建四架构 Release 并保留数据覆盖安装至 PJX110，核对安装前后签名、首次安装时间和安装后 APK 摘要。80 项宿主测试通过，无跳过。三种原生库均包含四种架构，每种架构的 62 个 JNI 导出都与混淆后的 DEX 匹配。此轮未启动应用检查登录和加号动画。
+
+此前 ARM64 的 `:app:assembleDebug` 与 `:app:testDebugUnitTest` 通过，生成 `Client_Android/app/build/outputs/apk/debug/app-debug.apk`。该次构建包括单行「Ripple」标题、断网提示动画、私聊删除和回执以及个人资料编辑。62 项本机测试全部通过，无跳过，包含 10 项 SQLite JNI 用例、5 项[消息操作与可见区域用例](../Client_Android/app/src/test/java/com/roy/android/ripple/modules/chat/MessageActionsTest.kt)和 2 项[资料编辑校验](../Client_Android/app/src/test/java/com/roy/android/ripple/modules/profile/ProfileSyncTest.kt)。五种语言的聊天和资料资源键一致。
 
 2026-12-25 群聊版 Release 已覆盖安装到 PJX110 并核对归档哈希。尚未在此版本真机验证系统图片选择、软键盘、弹窗、手势、动画及实际滚动中的回执时机。
 

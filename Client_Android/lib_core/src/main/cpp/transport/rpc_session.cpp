@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <chrono>
 
+#include <openssl/crypto.h>
+
 namespace ripple {
 namespace {
 
@@ -113,11 +115,14 @@ bool rpc_session::enqueue(v1::Frame& frame) {
 
 rpc_result rpc_session::exchange(const v1::Frame& request, v1::Frame& response) {
   const auto until = connection::clock::now() + kTimeoutRpc;
-  const auto buffer = codec_.encode(request);
+  auto buffer = codec_.encode(request);
   if (buffer.empty()) {
     return rpc_result::kProtocol;
   }
   const auto sent = connection_.write_all(buffer.data(), static_cast<int>(buffer.size()), until);
+  if (request.request().has_register_() || request.request().has_password_login()) {
+    OPENSSL_cleanse(buffer.data(), buffer.size());
+  }
   if (rpc_result::kOk != sent) {
     return sent;
   }
@@ -265,6 +270,11 @@ rpc_result rpc_session::call(v1::Request& request, v1::Response& response) {
   outgoing.mutable_request()->Swap(&request);
   v1::Frame incoming;
   const auto status = exchange(outgoing, incoming);
+  auto* payload = outgoing.mutable_request();
+  if (payload->has_register_() || payload->has_password_login()) {
+    auto* password = payload->has_register_() ? payload->mutable_register_()->mutable_password() : payload->mutable_password_login()->mutable_password();
+    OPENSSL_cleanse(password->data(), password->size());
+  }
   if (rpc_result::kOk != status) {
     return status;
   }
@@ -279,7 +289,7 @@ rpc_result rpc_session::call(v1::Request& request, v1::Response& response) {
     return result;
   }
   response.Swap(incoming.mutable_response());
-  if (response.has_login() || response.has_resume_session() || response.has_refresh_session()) {
+  if (response.has_login() || response.has_password_login() || response.has_resume_session() || response.has_refresh_session()) {
     authenticated_ = true;
   } else if (response.has_logout()) {
     authenticated_ = false;

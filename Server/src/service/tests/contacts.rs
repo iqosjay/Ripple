@@ -2,7 +2,7 @@ use super::*;
 use mysql::prelude::Queryable;
 
 #[test]
-#[ignore = "requires an isolated local MySQL database with migrations 0003 and 0007"]
+#[ignore = "requires an isolated local MySQL database with migrations 0003, 0007 and 0008"]
 fn mysql_contacts_require_an_explicit_recipient_decision() {
     assert!(std::env::var("RIPPLE_MYSQL_URL")
         .unwrap()
@@ -16,8 +16,13 @@ fn mysql_contacts_require_an_explicit_recipient_decision() {
         ]
         .concat();
         conn.exec_drop(
-            "INSERT INTO ripple_accounts(email_key,email_sealed,created_ms) VALUES (?,?,?)",
-            (&key, &key, unix_millis()),
+            "INSERT INTO ripple_accounts(email_key,email_sealed,created_ms,password_hash) VALUES (?,?,?,?)",
+            (
+                &key,
+                &key,
+                unix_millis(),
+                super::super::password::hash(&key).unwrap(),
+            ),
         )
         .unwrap();
         i32::try_from(conn.last_insert_id()).unwrap()

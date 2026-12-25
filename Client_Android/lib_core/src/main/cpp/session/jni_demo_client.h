@@ -14,7 +14,9 @@ FXN_DEMO_CLIENT(jint, nativeGroup, jlong handle, jint method, jint id, jbyteArra
 FXN_DEMO_CLIENT(jint, nativeRequestCode, jlong handle, jint id_demo, jbyteArray address, jbyteArray id_operation);
 FXN_DEMO_CLIENT(jbyteArray, nativeChallengeId, jlong handle);
 FXN_DEMO_CLIENT(jlong, nativeResendAfterMs, jlong handle);
-FXN_DEMO_CLIENT(jint, nativeLogin, jlong handle, jbyteArray code, jbyteArray address, jbyteArray id_challenge, jbyteArray id_operation);
+FXN_DEMO_CLIENT(jint, nativeLogin, jlong handle, jbyteArray code);
+FXN_DEMO_CLIENT(jint, nativeRegister, jlong handle, jbyteArray address, jbyteArray code, jbyteArray id_challenge, jbyteArray id_operation, jbyteArray password);
+FXN_DEMO_CLIENT(jint, nativePasswordLogin, jlong handle, jbyteArray address, jbyteArray password);
 FXN_DEMO_CLIENT(jint, nativeResume, jlong handle, jbyteArray token_access);
 FXN_DEMO_CLIENT(jint, nativeRefresh, jlong handle, jbyteArray token_refresh, jbyteArray id_operation);
 FXN_DEMO_CLIENT(jint, nativeSend, jlong handle, jbyteArray id_message, jbyteArray text);

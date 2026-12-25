@@ -6,6 +6,8 @@ license = "GPL-3.0-only"
 publish = false
 
 [dependencies]
+prost = "0.14"
+zeroize = "1"
 aws-lc-rs = { version = "1.20", default-features = false, features = ["non-fips"] }
 clap = { version = "4", features = ["derive"] }
 ripple-wire = { path = "../Protocol/rust" }
@@ -19,3 +21,6 @@ unicode-segmentation = "1"
 time = { version = "0.3", features = ["local-offset"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 lofty = { version = "0.22", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_Foundation"] }

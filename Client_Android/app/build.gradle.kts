@@ -2,7 +2,7 @@ plugins {
   id("com.android.application")
 }
 
-val rippleAbi = providers.gradleProperty("rippleAbi").orElse("arm64-v8a")
+val rippleAbis = providers.gradleProperty("rippleAbi").get().split(',').map { it.trim() }.toSet()
 
 // The optional host bridge must invalidate cached JVM test results when it changes.
 val sqliteBridge = providers.environmentVariable("RIPPLE_TEST_SQLITE_LIBRARY")
@@ -31,9 +31,8 @@ android {
     targetSdk = 37
     versionCode = 1
     versionName = "0.1.0"
-    // CameraX ships additional ABIs for which this build has no libripple.so.
     ndk {
-      abiFilters += rippleAbi.get()
+      abiFilters += rippleAbis
     }
   }
 

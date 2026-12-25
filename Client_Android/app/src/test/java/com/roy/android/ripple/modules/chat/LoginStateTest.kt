@@ -139,4 +139,30 @@ class LoginStateTest {
     assertEquals(DemoClient.TLS_ERROR, result)
     assertEquals(1, sent)
   }
+  @Test
+  fun passwordRulesCountCodePointsAndKeepSpaces() {
+    assertTrue(validPassword("🌊".repeat(15)))
+    assertTrue(validPassword("  leading and trailing spaces  "))
+    assertFalse(validPassword("a".repeat(14)))
+    assertFalse(validPassword("a".repeat(129)))
+    assertFalse(validPassword(" ".repeat(20)))
+    assertFalse(validPassword("line\nbreaks are forbidden"))
+  }
+
+  @Test
+  fun registrationHandoffIsOneUseAndNeverCrossesServersOrMailboxes() {
+    val state = LoginState(email = "a@example.test", server = HostedServer.EMAIL_ADDRESS)
+    val handoff = RegistrationHandoff()
+    val password = "a single-use passphrase".toCharArray()
+    handoff.set(state, password)
+    assertTrue(password.contentEquals(handoff.take(state)))
+    assertNull(handoff.take(state))
+    handoff.set(state, password)
+    assertNull(handoff.take(state.edit("b@example.test")))
+    assertNull(handoff.take(state))
+    handoff.set(state, password)
+    assertNull(handoff.take(state.copy(server = "127.0.0.1:7444")))
+    handoff.set(state, password)
+    assertNull(handoff.take(state.copy(selected = DemoAccount.ALICE)))
+  }
 }

@@ -39,9 +39,12 @@ def receive(listener):
 
 def social(first, second, listener):
     def register(client):
-        challenge = client.call("send_email_code", email=f"{uuid.uuid4().hex}@example.test", operation_id=uuid.uuid4().bytes)
-        reply = client.call("login", challenge_id=challenge.challenge_id, operation_id=uuid.uuid4().bytes, code=receive(listener))
-        assert reply.registered
+        email = f"{uuid.uuid4().hex}@example.test"
+        password = secrets.token_urlsafe(20).encode()
+        challenge = client.call("registration_code", email=email, operation_id=uuid.uuid4().bytes)
+        client.call("register", email=email, password=password, challenge_id=challenge.challenge_id,
+                    operation_id=uuid.uuid4().bytes, code=receive(listener))
+        reply = client.call("password_login", email=email, password=password)
         return reply.session.account.profile.user_id
 
     owner, member = register(first), register(second)
@@ -106,26 +109,38 @@ def run(folder, binaries, url, listener, replacement, social_only=False):
     with server() as port, connect(port) as client:
         device = client.device
         expect_error(client, "get_profile", error.ERROR_CODE_UNAUTHENTICATED)
-        expect_error(client, "send_email_code", error.ERROR_CODE_INVALID_ARGUMENT,
+        expect_error(client, "send_email_code", error.ERROR_CODE_UNSUPPORTED_METHOD,
+                     operation_id=uuid.uuid4().bytes, email=address)
+        expect_error(client, "registration_code", error.ERROR_CODE_INVALID_ARGUMENT,
                      operation_id=uuid.uuid4().bytes, email="bad\nheader@example.test")
-        expect_error(client, "send_email_code", error.ERROR_CODE_UNAVAILABLE,
+        expect_error(client, "registration_code", error.ERROR_CODE_UNAVAILABLE,
                      operation_id=uuid.uuid4().bytes, email="reject@example.test")
         request = dict(email=address.upper(), operation_id=uuid.uuid4().bytes)
-        challenge = client.call("send_email_code", **request)
-        resend_at = time.monotonic() + challenge.resend_after_ms / 1000
+        challenge = client.call("registration_code", **request)
         code = receive(listener)
+        cooldown = time.monotonic() + challenge.resend_after_ms / 1000
         assert 0 < challenge.resend_after_ms <= 60000
-        assert client.call("send_email_code", **request).challenge_id == challenge.challenge_id
-        expect_error(client, "send_email_code", error.ERROR_CODE_RATE_LIMITED,
-                     operation_id=uuid.uuid4().bytes, email=address)
+        assert client.call("registration_code", **request).challenge_id == challenge.challenge_id
+        expect_error(client, "registration_code", error.ERROR_CODE_RATE_LIMITED,
+                     email=address, operation_id=uuid.uuid4().bytes)
         login = dict(challenge_id=challenge.challenge_id, operation_id=uuid.uuid4().bytes, code=code)
+        expect_error(client, "login", error.ERROR_CODE_UNSUPPORTED_METHOD, **login)
+        password = secrets.token_urlsafe(25).encode()
+        register = dict(login, email=address, password=password)
         with connect(port) as other:
-            expect_error(other, "login", error.ERROR_CODE_INVALID_CODE, **login)
+            expect_error(other, "register", error.ERROR_CODE_INVALID_CODE, **register)
         wrong = f"{(int(code)+1)%1000000:06d}"
-        expect_error(client, "login", error.ERROR_CODE_INVALID_CODE, **dict(login, code=wrong))
-        reply = client.call("login", **login)
-        auth = reply.session
-        assert reply.registered and auth.account.email == address
+        expect_error(client, "register", error.ERROR_CODE_INVALID_CODE, **dict(register, code=wrong))
+        expect_error(client, "register", error.ERROR_CODE_INVALID_ARGUMENT, **dict(register, password=b"short"))
+        expect_error(client, "register", error.ERROR_CODE_INVALID_CODE, **dict(register, email="other@example.test"))
+        reply = client.call("register", **register)
+        assert not reply.ListFields()
+        expect_error(client, "get_profile", error.ERROR_CODE_UNAUTHENTICATED)
+        expect_error(client, "register", error.ERROR_CODE_IDEMPOTENCY_MISMATCH, **dict(register, password=password+b"!"))
+        expect_error(client, "password_login", error.ERROR_CODE_UNAUTHENTICATED, email=address, password=password+b"!")
+        expect_error(client, "password_login", error.ERROR_CODE_UNAUTHENTICATED, email="unknown@example.test", password=password)
+        auth = client.call("password_login", email=address.upper(), password=password).session
+        assert auth.account.email == address
         assert auth.account.profile.user_id >= 10000 and len(auth.access_token) == 32
         assert client.call("get_profile").account == auth.account
         assert not client.call("get_updates", after_seq=0).events
@@ -133,10 +148,11 @@ def run(folder, binaries, url, listener, replacement, social_only=False):
     print("Offline delivery, validation, resend limit, registration and demo isolation passed.")
     with server() as port, connect(port, device) as client:
         with connect(port, device) as retry:
-            assert retry.call("login", **login) == reply
+            assert retry.call("register", **register) == reply
+            expect_error(retry, "get_profile", error.ERROR_CODE_UNAUTHENTICATED)
         with connect(port, device) as consumed:
-            expect_error(consumed, "login", error.ERROR_CODE_INVALID_CODE,
-                         **dict(login, operation_id=uuid.uuid4().bytes))
+            expect_error(consumed, "register", error.ERROR_CODE_INVALID_CODE,
+                         **dict(register, operation_id=uuid.uuid4().bytes))
         with connect(port) as wrong_device:
             expect_error(wrong_device, "resume_session", error.ERROR_CODE_UNAUTHENTICATED,
                          access_token=auth.access_token)
@@ -152,13 +168,16 @@ def run(folder, binaries, url, listener, replacement, social_only=False):
             expect_error(other, "refresh_session", error.ERROR_CODE_UNAUTHENTICATED,
                          **dict(rotate, operation_id=uuid.uuid4().bytes))
         if replacement:
-            # Wait out the real cooldown. Keep the old session bound while replacing it.
-            time.sleep(max(0, resend_at - time.monotonic() + 1))
+            # A second valid registration challenge must never turn into a password reset.
+            time.sleep(max(0, cooldown - time.monotonic() + 0.1))
             with connect(port) as newer:
-                challenge = newer.call("send_email_code", email=address, operation_id=uuid.uuid4().bytes)
-                issued = newer.call("login", code=receive(listener), challenge_id=challenge.challenge_id,
-                                    operation_id=uuid.uuid4().bytes)
-                assert not issued.registered and issued.session.account == auth.account
+                duplicate = newer.call("registration_code", email=address, operation_id=uuid.uuid4().bytes)
+                expect_error(newer, "register", error.ERROR_CODE_CONFLICT, email=address,
+                             password=secrets.token_urlsafe(24).encode(), challenge_id=duplicate.challenge_id,
+                             code=receive(listener), operation_id=uuid.uuid4().bytes)
+                expect_error(newer, "get_profile", error.ERROR_CODE_UNAUTHENTICATED)
+                issued = newer.call("password_login", email=address, password=password)
+                assert issued.session.account == auth.account
                 expect_error(client, "get_profile", error.ERROR_CODE_SESSION_REPLACED)
                 device, fresh = newer.device, issued.session
                 newer.call("logout")
@@ -170,34 +189,53 @@ def run(folder, binaries, url, listener, replacement, social_only=False):
                      access_token=fresh.access_token)
         expect_error(client, "refresh_session", error.ERROR_CODE_UNAUTHENTICATED,
                      operation_id=uuid.uuid4().bytes, refresh_token=fresh.refresh_token)
-        exhausted = client.call("send_email_code", email="attempts@example.test", operation_id=uuid.uuid4().bytes)
+        exhausted = client.call("registration_code", email="attempts@example.test", operation_id=uuid.uuid4().bytes)
         value = receive(listener)
         for attempt in range(6):
-            expect_error(client, "login", error.ERROR_CODE_INVALID_CODE,
-                         challenge_id=exhausted.challenge_id, operation_id=uuid.uuid4().bytes,
+            expect_error(client, "register", error.ERROR_CODE_INVALID_CODE, email="attempts@example.test",
+                         password=password, challenge_id=exhausted.challenge_id, operation_id=uuid.uuid4().bytes,
                          code=value if attempt == 5 else f"{(int(value)+1)%1000000:06d}")
-        print("Restart, login replay, device binding, refresh replay, logout and attempt limits passed.")
-        proc = subprocess.Popen([binaries / "ripple-cli.exe", "login", "--server",
-                                 f"127.0.0.1:{port}", "--ca", tls / "ca.pem"],
-                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        try:
-            proc.stdin.write(b"cli@example.test\n")
+        for attempt in range(11):
+            expected = error.ERROR_CODE_UNAUTHENTICATED if attempt < 10 else error.ERROR_CODE_RATE_LIMITED
+            expect_error(client, "password_login", expected, email="limit@example.test", password=password)
+        print("Registration replay, password login, restart, device binding, rotation, logout and limits passed.")
+        cli = [binaries / "ripple-cli.exe", "login", "--server", f"127.0.0.1:{port}", "--ca", tls / "ca.pem"]
+        cli_env = dict(os.environ, LOCALAPPDATA=str(folder / "windows"))
+        secret = secrets.token_urlsafe(24).encode()
+        recipient = f"{uuid.uuid4().hex}@example.test".encode()
+        with subprocess.Popen(cli, env=cli_env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+            proc.stdin.write(b"r\n"+recipient+b"\n"+secret+b"\nwrong\n"+secret+b"\n"+secret+b"\n")
             proc.stdin.flush()
-            code = receive(listener)
-            out, err = proc.communicate((code + "\n").encode(), timeout=12)
-            assert proc.returncode == 0 and b"Profile verified" in out and b"Signed out" in out
-            assert code.encode() not in out + err
-        finally:
-            proc.kill()
-            proc.wait(timeout=5)
-        print("Windows CLI login, profile and logout passed.")
+            try:
+                value = receive(listener).encode()
+                out, err = proc.communicate(value+b"\n\nc\ng\nq\n", timeout=18)
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+            assert proc.returncode == 0 and b"Registered" in out and b"Signed in." in out
+            assert b"do not match" in err and b"Groups (" in out and b"Contacts and requests (" in out
+            assert secret not in out+err and value not in out+err
+        saved, = (folder / "windows").rglob("*.session")
+        assert secret not in saved.read_bytes() and recipient not in saved.read_bytes()
+
+        def check_cli(lines, phrase):
+            result = subprocess.run(cli, input=lines, env=cli_env, capture_output=True, timeout=16)
+            assert secret not in result.stdout + result.stderr
+            assert result.returncode == 0 and phrase in result.stdout
+
+        check_cli(b"l\n", b"Session restored.")
+        assert not saved.exists()
+        check_cli(b"\n"+recipient+b"\n"+secret+b"\nq\n", b"Signed in.")
+        check_cli(b"l\n", b"Signed out.")
+        assert not saved.exists()
+        print("CLI registration, confirmation, encrypted restart, password sign-in and explicit logout passed.")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binaries", type=Path, default=ROOT / "target/release")
-    parser.add_argument("--replacement", action="store_true", help="wait 60 seconds for same-account login")
-    parser.add_argument("--social-only", action="store_true", help="use two offline email accounts with migrations 0003, 0006 and 0007")
+    parser.add_argument("--replacement", action="store_true", help="wait for a fresh code and check duplicate registration and replacement")
+    parser.add_argument("--social-only", action="store_true", help="use two offline email accounts with migrations 0003, 0006, 0007 and 0008")
     args = parser.parse_args()
     url = os.environ.pop("RIPPLE_MYSQL_URL", "")
     if not __debug__ or not re.fullmatch(r"mysql://[^@\s/?#\\]+@127\.0\.0\.1:[1-9][0-9]{0,4}/[A-Za-z0-9_]+_test", url):

@@ -34,8 +34,7 @@ impl Session {
     }
 
     pub(super) fn access_expired(&self) -> bool {
-        self.device.platform() == pb::Platform::Android
-            && self.current.access_expires_at <= unix_millis()
+        self.current.access_expires_at != 0 && self.current.access_expires_at <= unix_millis()
     }
 
     pub(super) fn refresh(&mut self, input: &pb::RefreshSessionRequest) -> Result<(), ErrorCode> {

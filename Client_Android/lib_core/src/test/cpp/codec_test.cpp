@@ -216,6 +216,37 @@ void check_group_rpc() {
   require(!group_rpc::valid(reply, kRoom, kViewer), "duplicate group key");
 }
 
+void check_email_auth() {
+  codec stream;
+  v1::Frame frame;
+  frame.set_version(codec::kVersionProtocol);
+  frame.set_request_id(1);
+  frame.set_type(v1::PACKET_TYPE_REQUEST);
+  frame.set_method(v1::METHOD_REGISTRATION_CODE);
+  frame.mutable_request()->mutable_registration_code();
+  require(!stream.encode(frame).empty(), "registration code request");
+  frame.set_method(v1::METHOD_SEND_EMAIL_CODE);
+  require(stream.encode(frame).empty(), "registration and demo code requests must remain distinct");
+  frame.set_method(v1::METHOD_REGISTER);
+  frame.mutable_request()->mutable_register_();
+  require(!stream.encode(frame).empty(), "registration request");
+  frame.set_method(v1::METHOD_PASSWORD_LOGIN);
+  require(stream.encode(frame).empty(), "registration cannot serve as login");
+  frame.mutable_request()->mutable_password_login();
+  require(!stream.encode(frame).empty(), "password login request");
+
+  frame.set_type(v1::PACKET_TYPE_RESPONSE);
+  frame.mutable_response()->mutable_password_login();
+  require(!stream.encode(frame).empty(), "password login response");
+  frame.set_method(v1::METHOD_REGISTER);
+  require(stream.encode(frame).empty(), "registration must not return a login response");
+  frame.mutable_response()->mutable_register_();
+  require(!stream.encode(frame).empty(), "empty registration response");
+  frame.set_method(v1::METHOD_REGISTRATION_CODE);
+  frame.mutable_response()->mutable_registration_code();
+  require(!stream.encode(frame).empty(), "registration code response");
+}
+
 void check_envelopes() {
   reject("\x00\x00\x00\x00"sv);
   reject("\x00\x10\x00\x01"sv);
@@ -256,6 +287,7 @@ void check_codec() {
   check_stream();
   check_limits();
   check_envelopes();
+  check_email_auth();
   check_chat_sync();
   check_group_rpc();
 }

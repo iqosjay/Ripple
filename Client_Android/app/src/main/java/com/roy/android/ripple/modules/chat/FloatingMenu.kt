@@ -1,6 +1,7 @@
 // Adapted from iqosjay/Reader (0bd63052), modules/main/FloatingMenu.kt.
 package com.roy.android.ripple.modules.chat
 
+import android.animation.PropertyValuesHolder
 import android.animation.ValueAnimator
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -40,11 +41,13 @@ internal class FloatingMenu(
   }
   private val actions = LinearLayout(context).apply {
     this.orientation = LinearLayout.VERTICAL
-    this.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+    this.gravity = Gravity.BOTTOM or Gravity.END
+    // The travel path under the FAB must stay inside this container during hardware clipping.
+    this.setPaddingRelative(0, 0, 0, 84.dpi)
     this.clipChildren = false
     this.clipToPadding = false
-    this.addView(button(R.drawable.ic_contact_new, R.string.menu_add_contact, contact), MATCH_PARENT, WRAP_CONTENT)
-    this.addView(button(R.drawable.ic_group_people, R.string.menu_group_chat, group), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+    this.addView(button(R.drawable.ic_contact_new, R.string.menu_add_contact, contact), 88.dpi, WRAP_CONTENT)
+    this.addView(button(R.drawable.ic_group_people, R.string.menu_group_chat, group), LinearLayout.LayoutParams(88.dpi, WRAP_CONTENT).apply {
       this.topMargin = 12.dpi
     })
   }
@@ -63,9 +66,7 @@ internal class FloatingMenu(
   init {
     root.run {
       addView(scrim, MATCH_PARENT, MATCH_PARENT)
-      addView(actions, FrameLayout.LayoutParams(88.dpi, WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply {
-        this.bottomMargin = 84.dpi
-      })
+      addView(actions, MATCH_PARENT, MATCH_PARENT)
       addView(fab, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply {
         this.marginEnd = 16.dpi
         this.bottomMargin = 16.dpi
@@ -131,15 +132,29 @@ internal class FloatingMenu(
     changed()
     fab.contentDescription = context.getString(if (open) { R.string.menu_close } else { R.string.chat_new })
     scrim.isVisible = true
+    val scale = actions.getChildAt(0).scaleX
+    position(fraction, scale)
     actions.isVisible = true
+    actions.importantForAccessibility = if (open) {
+      View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+    } else {
+      View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+    }
     list.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
     val target = if (open) { 1f } else { 0f }
-    val animator = ValueAnimator.ofFloat(fraction, target)
+    val sizes = if (open) {
+      PropertyValuesHolder.ofFloat("scale", scale, 1.2f, 1f)
+    } else {
+      PropertyValuesHolder.ofFloat("scale", scale, 0f)
+    }
+    val animator = ValueAnimator.ofPropertyValuesHolder(PropertyValuesHolder.ofFloat("progress", fraction, target), sizes)
     motion = animator
     animator.run {
       duration = (240 * abs(target - fraction)).toLong()
       interpolator = FastOutSlowInInterpolator()
-      addUpdateListener { position(it.animatedValue as Float) }
+      addUpdateListener {
+        position(it.getAnimatedValue("progress") as Float, it.getAnimatedValue("scale") as Float)
+      }
       doOnEnd {
         if (motion === animator) {
           motion = null
@@ -152,15 +167,16 @@ internal class FloatingMenu(
     }
   }
 
-  private fun position(progress: Float) {
+  private fun position(progress: Float, scale: Float) {
     fraction = progress
     fab.rotation = 135f * progress
     scrim.alpha = progress
-    val scale = if (progress <= .5f) { progress * 2.4f } else { 1f + (1f - progress) * .4f }
+    val centerX = fab.left + fab.width / 2f - actions.left
+    val centerY = fab.top + fab.height / 2f - actions.top
     for (index in 0 until actions.childCount) {
       actions.getChildAt(index).let {
-        val offset = fab.top + fab.height / 2f - actions.top - it.top - it.height / 2f
-        it.translationY = offset * (1f - progress)
+        it.translationX = centerX - it.left - it.width / 2f
+        it.translationY = (centerY - it.top - it.height / 2f) * (1f - progress)
         it.scaleX = scale
         it.scaleY = scale
         it.alpha = progress
@@ -178,7 +194,7 @@ internal class FloatingMenu(
     cancelMotion()
     val notify = expanded
     expanded = false
-    position(0f)
+    position(0f, 0f)
     fab.contentDescription = context.getString(R.string.chat_new)
     actions.visibility = View.INVISIBLE
     scrim.isVisible = false

@@ -1,5 +1,13 @@
 # Ripple Windows CLI
 
+## 邮箱账号
+
+在 Windows Terminal 运行 `launch_client_email.cmd`，也可以在 `launch_client_remote.cmd` 选择 3。首次使用按 R 注册，输入自己的邮箱、两次相同密码和收到的注册验证码。密码为 15 至 128 个字符，不能全为空白或包含控制字符。注册后回到登录界面，核对邮箱，按 Enter 登录。已有账号直接按 Enter 输入邮箱和密码。
+
+按 P 查看本人资料，C 查看联系人，G 查看群列表，Q 关闭并保留会话，L 退出登录。下次启动会自动尝试恢复。Windows 使用当前用户的 DPAPI 在 `%LOCALAPPDATA%\Ripple\CLI` 保护设备和会话数据，按服务器与 CA 隔离。密码只在登录过程中使用，不写入文件。邮箱服务的联系人和群列表目前仅支持查看。
+
+## 演示私聊
+
 在 Windows Terminal 中运行。远程演示使用 `launch_client_remote.cmd`，选择 Alice 或 Bob。申请成功后直接输入固定演示码。测试公网连接可以运行 `launch_client_remote.cmd probe`，不需要登录。
 
 本地演示需要 OpenSSL 3 或 Git for Windows。解压到可写目录，打开 `launch_server.cmd`，再分别打开两个 `launch_client_local.cmd`。从本地服务窗口获取各自的登录验证码。默认内存服务关闭后不保留消息。两个入口的登录身份固定，修改昵称不会改变账号。不要发送私人内容。

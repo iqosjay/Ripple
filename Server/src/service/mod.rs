@@ -9,6 +9,7 @@ mod file_service;
 mod group_events;
 mod group_service;
 mod mailer;
+mod password;
 mod message_service;
 mod profile_service;
 mod rate_limiter;

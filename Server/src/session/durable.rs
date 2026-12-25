@@ -165,7 +165,7 @@ impl DurableSessions {
         bound: Option<&Identity>,
         request: &Request,
     ) -> Result<Session, ErrorCode> {
-        if device.platform() != pb::Platform::Android {
+        if self.demo && device.platform() != pb::Platform::Android {
             return Err(ErrorCode::UnsupportedMethod);
         }
         let mut conn = connection(&self.pool)?;
@@ -227,7 +227,7 @@ impl DurableSessions {
             "SELECT expires_ms FROM ripple_sessions WHERE user_id = ? AND platform = ? AND session_id = ?",
             (identity.key.user_id, identity.key.platform, &identity.session_id),
         ).map_err(unavailable)?.ok_or(ErrorCode::SessionReplaced)?;
-        if identity.key.platform == pb::Platform::Android as i32 && expires <= unix_millis() {
+        if (!self.demo || identity.key.platform == pb::Platform::Android as i32) && expires <= unix_millis() {
             return Err(ErrorCode::Unauthenticated);
         }
         Ok(())

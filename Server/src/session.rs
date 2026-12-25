@@ -30,10 +30,6 @@ pub(crate) struct Session {
 }
 
 impl Session {
-    pub(crate) fn was_refreshed(&self) -> bool {
-        self.previous_refresh.is_some()
-    }
-
     pub(crate) fn new(device: pb::Device, account: pb::Account) -> Result<Self, ErrorCode> {
         let mut session = Self {
             device,
@@ -44,7 +40,9 @@ impl Session {
             },
             previous_refresh: None,
         };
-        if session.device.platform() == pb::Platform::Android {
+        // Demo CLI sessions remain connection-only. Email accounts use durable tokens on both platforms.
+        let email_account = session.identity()?.key.user_id >= 10_000;
+        if session.device.platform() == pb::Platform::Android || email_account {
             session.rotate()?;
         }
         Ok(session)

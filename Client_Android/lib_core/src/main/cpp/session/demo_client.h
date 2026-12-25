@@ -21,7 +21,9 @@ class demo_client {
   rpc_result request_code(int id_demo, std::string_view address, std::string_view id_operation);
   std::string_view id_challenge() const;
   std::uint32_t resend_after_ms() const;
-  rpc_result login(std::string_view code, std::string_view address, std::string_view id_challenge, std::string_view id_operation);
+  rpc_result login(std::string_view code);
+  rpc_result register_account(std::string_view address, std::string_view code, std::string_view id_challenge, std::string_view id_operation, std::string password);
+  rpc_result password_login(std::string_view address, std::string password);
   rpc_result resume(std::string_view token_access);
   rpc_result refresh(std::string_view token_refresh, std::string_view id_operation);
   rpc_result send(std::string_view id_message, std::string_view text);

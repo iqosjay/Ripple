@@ -33,15 +33,14 @@ pub(crate) async fn expect_reply<S: AsyncRead + Unpin>(
     reply.packet.ok_or_else(|| invalid("missing reply"))
 }
 
-pub async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(stream: &mut S) -> io::Result<Report> {
+pub async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(stream: &mut S, device: Uuid) -> io::Result<Report> {
     use pb::frame::Packet;
     use pb::response::Payload;
 
-    // All CLI commands use a new ephemeral device ID for each process.
     let hello = pb::HelloRequest {
         supported_versions: vec![VERSION],
         device: Some(pb::Device {
-            device_id: Uuid::new_v4().as_bytes().to_vec(),
+            device_id: device.as_bytes().to_vec(),
             platform: pb::Platform::WindowsCli as i32,
         }),
         // Opt into interleaved demo SyncEvents only on clients equipped to consume them.

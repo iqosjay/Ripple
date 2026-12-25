@@ -15,6 +15,9 @@ use tokio::{
 use uuid::Uuid;
 
 use crate::probe;
+use zeroize::Zeroizing;
+mod vault;
+pub(crate) use vault::Vault;
 
 #[cfg(test)]
 mod tests;
@@ -41,11 +44,11 @@ fn read_line() -> io::Result<String> {
     Ok(line)
 }
 
-fn read_code() -> io::Result<String> {
+fn read_secret() -> io::Result<String> {
     if io::stdin().is_terminal() {
         rpassword::read_password()
     } else {
-        read_line()
+        read_line().map(|line| line.trim_end_matches(['\r', '\n']).to_owned())
     }
 }
 
@@ -67,7 +70,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
         std::thread::Builder::new().spawn(move || {
             let _ = tx.send(read());
         })?;
-        // The challenge belongs to this connection. Keep it alive while the email arrives.
+        // Keep the TLS connection alive while the user types or checks the inbox.
         loop {
             if let Ok(result) = timeout(self.heartbeat, &mut input).await {
                 return result.map_err(io::Error::other)?;
@@ -101,7 +104,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
                 payload: Some(payload),
             })),
         };
-        let deadline = if method == Method::SendEmailCode {
+        let deadline = if method == Method::RegistrationCode {
             Duration::from_secs(45)
         } else {
             RPC_TIMEOUT
@@ -117,114 +120,332 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
         reply.payload.ok_or_else(unexpected)
     }
 
-    async fn sign_in(
-        &mut self,
-        email: &str,
-        read: fn() -> io::Result<String>,
-    ) -> io::Result<pb::LoginResponse> {
+    async fn register(&mut self, email: &str) -> io::Result<Option<Zeroizing<String>>> {
+        println!("\n  Create account   /   Verify your email");
+        let password = loop {
+            let first = Zeroizing::new(
+                self.prompt("New password (15-128 characters): ", read_secret)
+                    .await?,
+            );
+            if !valid_password(&first) {
+                eprintln!("Use 15-128 characters, without control characters.");
+                continue;
+            }
+            let second = Zeroizing::new(self.prompt("Confirm password: ", read_secret).await?);
+            if first == second {
+                break first;
+            }
+            eprintln!("Passwords do not match. No email sent.");
+        };
         let request = pb::SendEmailCodeRequest {
-            operation_id: Uuid::new_v4().into_bytes().to_vec(),
+            operation_id: operation(),
             email: email.to_owned(),
         };
         let challenge = match self
-            .call(Method::SendEmailCode, Request::SendEmailCode(request))
+            .call(Method::RegistrationCode, Request::RegistrationCode(request))
             .await?
         {
-            Response::SendEmailCode(reply) if reply.challenge_id.len() == 16 => reply,
+            Response::RegistrationCode(reply) if reply.challenge_id.len() == 16 => reply,
             Response::Error(error) => return Err(rejected(&error)),
             _ => return Err(unexpected()),
         };
-        println!("Check your email for a six-digit code.");
+        println!("Check your inbox for the registration code.");
         for _ in 0..MAX_ATTEMPTS {
             let code = loop {
-                let line = self.prompt("Verification code: ", read).await?;
-                let code = line.trim();
-                if code.len() == 6 && code.bytes().all(|b| b.is_ascii_digit()) {
-                    break code.to_owned();
+                let value = self.prompt("Verification code: ", read_secret).await?;
+                if value.len() == 6 && value.bytes().all(|c| c.is_ascii_digit()) {
+                    break value;
                 }
                 eprintln!("Enter exactly six digits.");
             };
-            let request = pb::LoginRequest {
-                operation_id: Uuid::new_v4().into_bytes().to_vec(),
+            let input = pb::RegisterRequest {
+                operation_id: operation(),
                 challenge_id: challenge.challenge_id.clone(),
+                email: email.to_owned(),
                 code,
+                password: password.as_bytes().to_vec(),
             };
-            match self.call(Method::Login, Request::Login(request)).await? {
-                Response::Login(login) => return Ok(login),
+            match self
+                .call(Method::Register, Request::Register(input))
+                .await?
+            {
+                Response::Register(_) => return Ok(Some(password)),
                 Response::Error(error) if error.code() == pb::ErrorCode::InvalidCode => {
-                    eprintln!("Invalid or expired code.");
+                    eprintln!("Invalid or expired registration code.")
+                }
+                Response::Error(error) if error.code() == pb::ErrorCode::Conflict => {
+                    eprintln!("This account already exists. Sign in with its password.");
+                    return Ok(None);
                 }
                 Response::Error(error) => return Err(rejected(&error)),
                 _ => return Err(unexpected()),
             }
         }
-        Err(io::Error::other("verification attempts exhausted"))
+        Err(io::Error::other("Verification attempts exhausted"))
     }
 
-    async fn verify_and_logout(&mut self, email: &str, login: pb::LoginResponse) -> io::Result<()> {
-        let profile = self
-            .call(
-                Method::GetProfile,
-                Request::GetProfile(pb::GetProfileRequest {}),
-            )
-            .await?;
-        // A complete application-level error still leaves the connection usable for Logout.
-        let verified = verify_profile(email, login, profile);
+    async fn sign_in(&mut self, vault: &mut Vault) -> io::Result<Option<i32>> {
+        loop {
+            println!(
+                "\n  Ripple   /   Email account\n  [Enter] Sign in    [R] Register    [Q] Quit"
+            );
+            let choice = self
+                .prompt("> ", read_line)
+                .await?
+                .trim()
+                .to_ascii_lowercase();
+            let register = match choice.as_str() {
+                "" | "l" | "login" => false,
+                "r" | "register" => true,
+                "q" | "quit" => return Ok(None),
+                _ => continue,
+            };
+            let email = self
+                .prompt("Email: ", read_line)
+                .await?
+                .trim()
+                .to_ascii_lowercase();
+            if !email.contains('@')
+                || !email.bytes().all(|c| c.is_ascii_graphic())
+                || email.len() > 254
+            {
+                eprintln!("Enter a valid email address.");
+                continue;
+            }
+            let password = if register {
+                let Some(password) = self.register(&email).await? else {
+                    continue;
+                };
+                println!(
+                    "\n  Registered   /   Sign in\n  Email      {email}\n  Password   ********"
+                );
+                let choice = self
+                    .prompt("[Enter] Sign in    [B] Back > ", read_line)
+                    .await?;
+                if !choice.trim().is_empty() {
+                    continue;
+                }
+                password
+            } else {
+                Zeroizing::new(self.prompt("Password: ", read_secret).await?)
+            };
+            let login = pb::PasswordLoginRequest {
+                email: email.clone(),
+                password: password.as_bytes().to_vec(),
+            };
+            drop(password);
+            match self
+                .call(Method::PasswordLogin, Request::PasswordLogin(login))
+                .await?
+            {
+                Response::PasswordLogin(reply) => {
+                    let session = reply.session.ok_or_else(unexpected)?;
+                    let account = session.account.as_ref().ok_or_else(unexpected)?;
+                    let uid = account_id(account)?;
+                    if account.email != email {
+                        return Err(unexpected());
+                    }
+                    vault.save(session, uid)?;
+                    println!("Signed in.");
+                    return Ok(Some(uid));
+                }
+                Response::Error(e) if e.code() == pb::ErrorCode::Unauthenticated => {
+                    eprintln!("Incorrect email or password.")
+                }
+                Response::Error(e) => return Err(rejected(&e)),
+                _ => return Err(unexpected()),
+            }
+        }
+    }
+
+    async fn recover(&mut self, vault: &mut Vault, refresh: bool) -> io::Result<Option<i32>> {
+        let Some(saved) = vault.saved.as_ref() else {
+            return Ok(None);
+        };
+        let uid = saved.user_id;
+        if !refresh {
+            let req = pb::ResumeSessionRequest {
+                access_token: saved.access.clone(),
+            };
+            match self
+                .call(Method::ResumeSession, Request::ResumeSession(req))
+                .await?
+            {
+                Response::ResumeSession(reply) => {
+                    if reply.session_id != saved.id
+                        || account_id(reply.account.as_ref().ok_or_else(unexpected)?)? != uid
+                    {
+                        return Err(unexpected());
+                    }
+                    return Ok(Some(uid));
+                }
+                Response::Error(e) if revoked(&e) => {}
+                Response::Error(e) => return Err(rejected(&e)),
+                _ => return Err(unexpected()),
+            }
+        }
+        let req = pb::RefreshSessionRequest {
+            refresh_token: saved.refresh.clone(),
+            operation_id: saved.operation.clone(),
+        };
         match self
-            .call(Method::Logout, Request::Logout(pb::LogoutRequest {}))
+            .call(Method::RefreshSession, Request::RefreshSession(req))
             .await?
         {
-            Response::Logout(_) => println!("Signed out."),
-            Response::Error(error) => return Err(rejected(&error)),
-            _ => return Err(unexpected()),
+            Response::RefreshSession(reply) => {
+                let session = reply.session.ok_or_else(unexpected)?;
+                if session.session_id != saved.id
+                    || account_id(session.account.as_ref().ok_or_else(unexpected)?)? != uid
+                {
+                    return Err(unexpected());
+                }
+                vault.save(session, uid)?;
+                Ok(Some(uid))
+            }
+            Response::Error(e) if revoked(&e) => {
+                vault.clear()?;
+                eprintln!("This session has expired. Please sign in again.");
+                Ok(None)
+            }
+            Response::Error(e) => Err(rejected(&e)),
+            _ => Err(unexpected()),
         }
-        verified
+    }
+
+    async fn home(&mut self, vault: &mut Vault, uid: i32) -> io::Result<()> {
+        println!("\n  Ripple   /   Account #{uid}\n  [P] Profile   [C] Contacts   [G] Groups   [Q] Close   [L] Sign out");
+        let mut initial = true;
+        loop {
+            let line = if initial {
+                initial = false;
+                String::from("p")
+            } else {
+                match self.prompt("Ripple > ", read_line).await {
+                    Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(()),
+                    result => result?,
+                }
+            };
+            let (method, payload) = match line.trim().to_ascii_lowercase().as_str() {
+                "q" | "quit" | "/quit" => {
+                    println!("Closed. Session saved.");
+                    return Ok(());
+                }
+                "l" | "logout" | "/logout" => {
+                    (Method::Logout, Request::Logout(pb::LogoutRequest {}))
+                }
+                "p" | "/profile" => (
+                    Method::GetProfile,
+                    Request::GetProfile(pb::GetProfileRequest {}),
+                ),
+                "c" | "/contacts" => (
+                    Method::ListContacts,
+                    Request::ListContacts(Default::default()),
+                ),
+                "g" | "/groups" => (Method::ListGroups, Request::ListGroups(Default::default())),
+                _ => {
+                    println!("Use P, C, G, Q or L.");
+                    continue;
+                }
+            };
+            let mut response = self.call(method, payload.clone()).await?;
+            if matches!(&response,Response::Error(e) if e.code()==pb::ErrorCode::Unauthenticated && !e.retryable)
+            {
+                if self.recover(vault, true).await?.is_none() {
+                    return Ok(());
+                }
+                response = self.call(method, payload).await?;
+            }
+            match response {
+                Response::GetProfile(profile) => {
+                    let account = profile.account.ok_or_else(unexpected)?;
+                    if account_id(&account)? != uid {
+                        return Err(unexpected());
+                    }
+                    println!(
+                        "  {}  |  {}",
+                        clean(&account.profile.ok_or_else(unexpected)?.nickname),
+                        clean(&account.email)
+                    );
+                }
+                Response::ListGroups(reply) => {
+                    println!("  Groups ({})", reply.groups.len());
+                    for g in reply.groups {
+                        println!("  #{}  {}", g.group_id, clean(&g.name));
+                    }
+                }
+                Response::ListContacts(reply) => {
+                    println!("  Contacts and requests ({})", reply.contacts.len());
+                    for c in reply.contacts {
+                        let state = c.state();
+                        if let Some(user) = c.peer {
+                            println!(
+                                "  #{}  {}  [{state:?}]",
+                                user.user_id,
+                                clean(&user.nickname)
+                            );
+                        }
+                    }
+                }
+                Response::Logout(_) => {
+                    vault.clear()?;
+                    println!("Signed out.");
+                    return Ok(());
+                }
+                Response::Error(e) => return Err(rejected(&e)),
+                _ => return Err(unexpected()),
+            }
+        }
     }
 }
 
-fn verify_profile(email: &str, login: pb::LoginResponse, profile: Response) -> io::Result<()> {
-    let account = login
-        .session
-        .and_then(|s| s.account)
-        .ok_or_else(unexpected)?;
-    let user_id = account.profile.ok_or_else(unexpected)?.user_id;
-    if user_id < 10_000 || !account.email.eq_ignore_ascii_case(email) {
-        return Err(unexpected());
-    }
-    println!(
-        "Logged in. User ID: {user_id} | Registered: {}",
-        login.registered
-    );
-    let current = match profile {
-        Response::GetProfile(reply) => reply.account.ok_or_else(unexpected)?,
-        Response::Error(error) => return Err(rejected(&error)),
-        _ => return Err(unexpected()),
-    };
-    if current.email != account.email || current.profile.ok_or_else(unexpected)?.user_id != user_id
-    {
-        return Err(unexpected());
-    }
-    println!("Profile verified.");
-    Ok(())
+fn operation() -> Vec<u8> {
+    Uuid::new_v4().as_bytes().to_vec()
+}
+
+fn clean(value: &str) -> String {
+    value.chars().filter(|c| !c.is_control()).collect()
+}
+
+fn valid_password(password: &str) -> bool {
+    (15..=128).contains(&password.chars().count())
+        && !password.trim().is_empty()
+        && !password.chars().any(char::is_control)
+}
+
+fn account_id(account: &pb::Account) -> io::Result<i32> {
+    account
+        .profile
+        .as_ref()
+        .map(|p| p.user_id)
+        .filter(|&uid| uid >= 10_000)
+        .ok_or_else(unexpected)
+}
+fn revoked(error: &pb::Error) -> bool {
+    !error.retryable
+        && matches!(
+            error.code(),
+            pb::ErrorCode::Unauthenticated | pb::ErrorCode::SessionReplaced
+        )
 }
 
 pub(crate) async fn run<S: AsyncRead + AsyncWrite + Unpin>(
     stream: &mut S,
     heartbeat_ms: u32,
+    vault: &mut Vault,
 ) -> io::Result<()> {
     let mut client = Client {
         stream,
         heartbeat: Duration::from_millis(heartbeat_ms.into()),
-        next_id: 3, // Hello and Ping used IDs 1 and 2.
+        next_id: 3,
     };
-    let line = client.prompt("Email: ", read_line).await?;
-    let email = line.trim();
-    if email.is_empty() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "email required",
-        ));
-    }
-    let login = client.sign_in(email, read_code).await?;
-    client.verify_and_logout(email, login).await
+    let uid = if let Some(uid) = client.recover(vault, false).await? {
+        println!("Session restored.");
+        uid
+    } else {
+        let Some(uid) = client.sign_in(vault).await? else {
+            return Ok(());
+        };
+        uid
+    };
+    client.home(vault, uid).await
 }

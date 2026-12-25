@@ -123,7 +123,9 @@ def check_frame(messages, enums):
         response = responses[name]
         check(request.oneof == response.oneof == "payload" and request.number == response.number,
               f"{name}: mismatched request/response payload or tag")
-        operation = "".join(part.capitalize() for part in name.split("_"))
+        # The two code endpoints share a wire format, but are dispatched by distinct tags.
+        payload = "send_email_code" if name == "registration_code" else name
+        operation = "".join(part.capitalize() for part in payload.split("_"))
         check(request.type == operation + "Request" and response.type == operation + "Response",
               f"{name}: check the RPC payload types {request.type} and {response.type}")
         methods["METHOD_" + name.upper()] = request.number
@@ -135,6 +137,20 @@ def check_frame(messages, enums):
                   frame["ping"].number << 3 | 2, 0])
     check(struct.pack(">I", len(ping)) + ping == bytes.fromhex("00000008 0801 1001 1804 6a00"),
           "Ping wire example changed")
+
+
+def check_auth(messages):
+    for tag, method in [(11, "send_email_code"), (12, "login"), (16, "register"),
+                        (17, "password_login"), (18, "registration_code")]:
+        check(messages["Request"][method].number == tag, f"Changed authentication tag for {method}")
+    check(messages["RegisterRequest"] == {
+        "operation_id": Field(1, "bytes"), "challenge_id": Field(2, "bytes"), "code": Field(3, "string"),
+        "email": Field(4, "string"), "password": Field(5, "bytes"),
+    }, "Registration challenge or credential fields changed")
+    check(not messages["RegisterResponse"], "Registration must not issue a session")
+    check(messages["PasswordLoginRequest"] == {"email": Field(1, "string"), "password": Field(2, "bytes")},
+          "Password login must be independent of the registration challenge")
+    check(messages["PasswordLoginResponse"] == {"session": Field(1, "Session")}, "Missing password session")
 
 
 def check_messages(messages):
@@ -209,7 +225,7 @@ def check_rust_dispatch(messages):
     pairs = re.search(r"rpc_pairs!\s*\{([^}]*)\}", source)
     check(pairs, "Could not locate the Rust RPC dispatch table")
     variants = [v.strip() for v in pairs[1].split(",") if v.strip()]
-    expected = {field.type.removesuffix("Request") for field in messages["Request"].values()}
+    expected = {"".join(part.capitalize() for part in name.split("_")) for name in messages["Request"]}
     check(len(variants) == len(set(variants)), "Duplicate Rust RPC variant")
     check(set(variants) == expected, f"Rust RPC drift: {sorted(set(variants) ^ expected)}")
 
@@ -220,6 +236,7 @@ if __name__ == "__main__":
         check_messages(messages)
         check_chat_capabilities(messages, enums)
         check_frame(messages, enums)
+        check_auth(messages)
         check_rust_dispatch(messages)
         print(f"Checked {len(messages)} messages, {len(enums)} enums and {len(messages['Request'])} RPC pairs.")
     except KeyError as error:

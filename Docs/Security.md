@@ -6,7 +6,7 @@
 
 只有显式使用 `--demo` 时，服务端才接受 Alice 和 Bob 登录。两者共用[固定测试码](../Server/src/demo.rs)，仅供可信网络内的合成数据联调。固定码公开，不能证明用户身份。每次申请仍生成独立的挑战 ID，绑定账号和原连接，成功后失效。[真实邮箱登录](Email.md)继续使用随机码。
 
-本机交互终端显示演示验证码。[共享主机](HostedDemo.md)显式启用固定码直接登录。任何能访问演示端口且知道测试码的人都能读写该账号的数据，务必限制演示端口的来源。Windows CLI 的登录态随连接结束，Android 演示会话绑定设备。不要录屏或记录终端输出。自动化测试只在显式设置 `RIPPLE_DEMO_ALLOW_PIPE=1` 后支持 Windows 管道读取，使用单独的测试证书目录。APK 的公开签名文件不得用于服务端、CA 或账号认证。
+本机交互终端显示演示验证码。[共享主机](HostedDemo.md)显式启用固定码直接登录。任何能访问演示端口且知道测试码的人都能读写该账号的数据，务必限制演示端口的来源。Windows CLI 的演示登录态随连接结束，Android 演示会话绑定设备。不要录屏或记录终端输出。自动化测试只在显式设置 `RIPPLE_DEMO_ALLOW_PIPE=1` 后支持 Windows 管道读取，使用单独的测试证书目录。APK 的公开签名文件不得用于服务端、CA 或账号认证。
 
 ## 演示协议与服务器授权
 
@@ -43,13 +43,15 @@ Android Keystore 保护 AES-256-GCM 密钥，令牌与下一次刷新操作 ID �
 
 ## 登录与免登录
 
-首次使用时可选择演示账号或独立邮箱入口。邮箱服务端在验证成功时原子消费挑战，首次使用的邮箱自动创建账号。验证码短时有效、限制发送频率和失败次数，日志和响应不得泄露验证码。登录成功后加密保存账号、平台、设备标识、会话及凭证。
+首次使用时可选择演示账号或独立邮箱入口。邮箱注册成功时在事务内消费挑战并保存 Argon2id 密码校验值。验证码仅用于注册。登录独立验证密码，按收件人、来源和全局限流。Windows CLI 的邮箱会话用当前用户的 DPAPI 加密并按服务地址与 CA 隔离，注册回填不保存密码。验证码短时有效、限制发送频率和失败次数，日志和响应不得泄露验证码。登录成功后加密保存账号、平台、设备标识、会话及凭证。
 
 已登录用户的启动导航由本地账号决定。即使访问令牌过期、设备断网或服务端暂时不可用，也要先显示会话列表和缓存，不能先展示一次登录页。仅当连接已认证后才能允许受保护的远端操作。
 
 | 条件 | 本机界面 | 后台动作 |
 | --- | --- | --- |
-| 首次使用，尚无账号 | 登录页 | SendEmailCode → Login |
+| 首次注册邮箱 | 注册页 → 登录页 | RegistrationCode → Register，回填后等待用户确认 |
+| 邮箱账号登录 | 登录页 | PasswordLogin |
+| 演示账号登录 | 登录页 | SendEmailCode → Login |
 | 已登录后重启 | 会话列表 | TLS、Hello、ResumeSession |
 | ResumeSession 成功 | 保留会话列表 | 补齐账号增量 |
 | 服务端明确拒绝访问凭证，或当前会话被替换 | 保留会话列表 | 用刷新凭证静默 RefreshSession |
@@ -63,11 +65,11 @@ Android Keystore 保护 AES-256-GCM 密钥，令牌与下一次刷新操作 ID �
 
 ### 控制器接入约定
 
-[session_controller](../Client_Android/lib_core/src/main/cpp/session/session_controller.h) 由单个会话执行器管理，宿主负责网络、持久化与页面切换。首次未登录使用 kNoAccount，冷启动有账号使用 kSavedAccount。验证码登录成功后以 kAuthenticated 重新创建控制器并直接同步。
+[session_controller](../Client_Android/lib_core/src/main/cpp/session/session_controller.h) 由单个会话执行器管理，宿主负责网络、持久化与页面切换。首次未登录使用 kNoAccount，冷启动有账号使用 kSavedAccount。密码登录或演示验证成功后以 kAuthenticated 重新创建控制器并直接同步。
 
 1. 使用可信的本地登录标记初始化控制器，在发起网络请求前读取 `current_screen()`。同一账号和服务器的连接回调必须属于当前控制器实例，换号或切服后丢弃旧实例的任务。
 2. Hello 成功时调用 `on_transport_ready()`。按照返回的 kResume 或 kRefresh 发送一次 RPC，捕获 `attempt()`。收到对应响应时检查当前账号、连接、尝试号和会话，丢弃旧回调。刷新成功的凭证必须在发布为当前状态前安全写入。
-3. 把结果映射为 kAccepted、kCredentialRejected、kTemporaryFailure，调用 `on_reply`。只有明确的最终凭证拒绝映射为 kCredentialRejected。断线调用 `on_transport_lost()`，同一时刻只保留一个重试定时器。续期临时失败后仍重试续期，不重新开始验证码登录。
+3. 把结果映射为 kAccepted、kCredentialRejected、kTemporaryFailure，调用 `on_reply`。只有明确的最终凭证拒绝映射为 kCredentialRejected。断线调用 `on_transport_lost()`，同一时刻只保留一个重试定时器。续期临时失败后仍重试续期，不重新要求输入登录凭据。
 4. SessionRevoked 只作用于匹配的 session_id，调用 `on_revoked()`。收到 kRetryLater 后按照退避策略重新建立连接或重试。收到 kSynchronize 后开始同步，收到 kClearSession 后删除本机凭证并隔离账号缓存。用户退出调用 `on_logout()`，不要等待服务器响应。
 5. Android 和 Windows CLI 各允许一个有效会话。服务端按账号和平台原子替换旧会话，旧凭证不能再换取新凭证。续期的重复请求必须考虑响应丢失，在同一个 operation_id 下安全完成，不能意外踢掉正常设备。
 

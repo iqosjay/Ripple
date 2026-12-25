@@ -22,7 +22,7 @@
 
 ## 服务和维护
 
-- 2026-12-25 11:59（北京时间）部署群聊版 Linux x86-64 Release。两个服务的运行程序 SHA-256 均为 `4d48c3b046ed99bdce252df82a624417b9c6fe255990d508b396dabb91bb4e16`。演示库新增 5 张群表，[邮箱库](Email.md)另增 2 张联系人表。已核对 12 张表及运行账号权限，原消息、附件、邮箱账号和会话数量不变。两个端口已通过 TLS 1.3、Hello 和 Ping 检查。未登录时群列表和邮箱联系人列表均返回鉴权错误。此次未在公网创建测试群或发送邮件。
+- 2026-12-25 11:59（北京时间）部署群聊版 Linux x86-64 Release。演示服务保留该版本，邮箱服务已单独[升级并重置邮箱账号](Email.md)。群聊版程序 SHA-256 为 `4d48c3b046ed99bdce252df82a624417b9c6fe255990d508b396dabb91bb4e16`。演示库新增 5 张群表，[邮箱库](Email.md)另增 2 张联系人表。已核对 12 张表及运行账号权限，原消息、附件、邮箱账号和会话数量不变。两个端口已通过 TLS 1.3、Hello 和 Ping 检查。未登录时群列表和邮箱联系人列表均返回鉴权错误。此次未在公网创建测试群或发送邮件。
 - 升级前备份位于服务器的 `/var/backups/ripple/groups-20261225T035953Z/`，目录仅 root 可访问。回滚前核对运行版本并执行 `sha256sum -c SHA256SUMS`。按服务将 `ripple-demo.previous` 或 `ripple-email.previous` 保留权限原子替换回原路径，只重启对应单元并复测。此次为新增表，回退程序时保留新表和数据，不覆盖现库。仅灾难恢复时才考虑配对还原库与附件，并先保存升级后的写入。
 - 此前固定码版 Linux x86-64 Release SHA-256 为 `cce4e49e9134ea55e9f6694dc64ef75973588a30a49ac14e3cdddcfa78607eaf`。部署前核实旧版程序及单元，备份为 `/opt/ripple-demo/ripple-server.pre-direct-20261225` 和 `/etc/systemd/system/ripple-demo.service.pre-direct-20261225`。回滚前确认仍为本版，保留权限将两份备份原子替换回各自的原路径，执行 `sudo systemctl daemon-reload` 与 `sudo systemctl restart ripple-demo`，复测 TLS、Hello、Ping 和登录。上版程序要求开启接收窗口。
 - [systemd 单元](../Server/deploy/ripple-demo.service)使用独立非交互账号 `ripple-demo`。程序路径为 `/opt/ripple-demo/ripple-server`。服务开机启动，异常退出后重试。通过 `systemctl is-active ripple-demo` 和 `systemctl is-enabled ripple-demo` 检查状态。维护时只操作本单元，不重启共享的 MySQL、Nginx 或其他站点。

@@ -44,7 +44,10 @@ v1 Ping 示例，版本 1，请求号 1，类型 4，方法为 0，Ping 为空�
 
 | 方法号 | 契约 | 功能 |
 | --- | --- | --- |
-| 10–15 | [auth](../Protocol/ripple/v1/auth.proto) | Hello、发送验证码、登录、恢复、续期、退出 |
+| 10–15 | [auth](../Protocol/ripple/v1/auth.proto) | Hello、演示验证码与演示登录（11、12）、会话恢复、续期、退出 |
+| 16 | Register | 验证注册挑战并设置首个密码。返回空成功响应，不签发会话 |
+| 17 | PasswordLogin | 邮箱和密码登录，返回账号会话 |
+| 18 | RegistrationCode | 申请仅用于注册的邮件验证码，复用 SendEmailCode 的消息结构 |
 | 20–22 | [user](../Protocol/ripple/v1/user.proto) | 我的资料、修改、按 ID 查人 |
 | 30–33 | [contact](../Protocol/ripple/v1/contact.proto) | 联系人及申请列表、申请、同意或拒绝、移除 |
 | 40–48 | [group](../Protocol/ripple/v1/group.proto) | 创建、资料、群列表、成员、加入、申请列表、审核、退出、解散 |
@@ -73,4 +76,4 @@ v1 Ping 示例，版本 1，请求号 1，类型 4，方法为 0，Ping 为空�
 
 ## 无编译检查
 
-在项目根目录运行 `py -3 -B Protocol/tests/check_protocol.py` 或 `python3 -B Protocol/tests/check_protocol.py`。脚本检查当前平面 proto3 子集的类型、导入、编号、RPC 映射、Rust 分派表、握手能力、回执、删除范围、头像引用与示例。Protobuf 编译、两端互通和网络测试需单独验证。参阅 [连接联调](Connection.md)。
+在项目根目录运行 `py -3 -B Protocol/tests/check_protocol.py` 或 `python3 -B Protocol/tests/check_protocol.py`。脚本检查当前平面 proto3 子集的类型、导入、编号、RPC 映射、注册与登录的独立字段及响应、Rust 分派表、握手能力、回执、删除范围、头像引用与示例。Protobuf 编译、两端互通和网络测试需单独验证。参阅 [连接联调](Connection.md)。

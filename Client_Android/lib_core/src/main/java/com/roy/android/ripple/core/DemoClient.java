@@ -233,14 +233,21 @@ public final class DemoClient implements AutoCloseable {
     if (null == code || 6 != code.length()) {
       return INVALID_CODE;
     }
-    return check(nativeLogin(handle, code.getBytes(StandardCharsets.UTF_8), null, null, null));
+    return check(nativeLogin(handle, code.getBytes(StandardCharsets.UTF_8)));
   }
 
-  public synchronized int login(final String code, final String email, final byte[] idChallenge, final byte[] idOperation) {
-    if (null == code || 6 != code.length() || !validEmail(email)) {
-      return INVALID_CODE;
+  public synchronized int register(final String email, final String code, final byte[] idChallenge, final byte[] idOperation, final byte[] password) {
+    if (!validEmail(email) || null == code || 6 != code.length()) {
+      return INVALID;
     }
-    return check(nativeLogin(handle, code.getBytes(StandardCharsets.UTF_8), email.getBytes(StandardCharsets.UTF_8), idChallenge, idOperation));
+    return check(nativeRegister(handle, email.getBytes(StandardCharsets.UTF_8), code.getBytes(StandardCharsets.UTF_8), idChallenge, idOperation, password));
+  }
+
+  public synchronized int passwordLogin(final String email, final byte[] password) {
+    if (!validEmail(email)) {
+      return INVALID;
+    }
+    return check(nativePasswordLogin(handle, email.getBytes(StandardCharsets.UTF_8), password));
   }
 
   public synchronized int resume(final byte[] tokenAccess) {
@@ -413,7 +420,9 @@ public final class DemoClient implements AutoCloseable {
   private static native int nativeRequestCode(final long handle, final int idDemo, final byte[] address, final byte[] idOperation);
   private static native byte[] nativeChallengeId(final long handle);
   private static native long nativeResendAfterMs(final long handle);
-  private static native int nativeLogin(final long handle, final byte[] code, final byte[] address, final byte[] idChallenge, final byte[] idOperation);
+  private static native int nativeLogin(final long handle, final byte[] code);
+  private static native int nativeRegister(final long handle, final byte[] address, final byte[] code, final byte[] idChallenge, final byte[] idOperation, final byte[] password);
+  private static native int nativePasswordLogin(final long handle, final byte[] address, final byte[] password);
   private static native int nativeResume(final long handle, final byte[] tokenAccess);
   private static native int nativeRefresh(final long handle, final byte[] tokenRefresh, final byte[] idOperation);
   private static native int nativeSend(final long handle, final byte[] idClientMessage, final byte[] text);

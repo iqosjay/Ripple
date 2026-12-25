@@ -6,7 +6,7 @@
 
 **接手开发请先读 [开发交接](Docs/Handoff.md) 和 [工程约定](AGENTS.md)。**
 
-Windows x64 首次打开 Android 工程前，在仓库根目录运行以下命令恢复 [ARM64 原生依赖](Client_Android/lib_core/README.md#原生依赖快速恢复)。已安装的旧依赖缺少 SQLite 时也可执行。
+Windows x64 首次打开 Android 工程前，在仓库根目录运行以下命令恢复 [四种 Android 架构的原生依赖](Client_Android/lib_core/README.md#原生依赖快速恢复)。仅安装过 ARM64 依赖的开发机也需再执行一次。默认 APK 包含 armeabi-v7a、arm64-v8a、x86 和 x86_64。
 
 ```powershell
 powershell.exe -NoProfile -File .\Client_Android\tools\restore_native_deps.ps1
@@ -14,14 +14,15 @@ powershell.exe -NoProfile -File .\Client_Android\tools\restore_native_deps.ps1
 
 ## Windows CLI 启动入口
 
-使用 Windows x64 演示包 `dist/Ripple-20261224-Windows-x64.zip` 时，先完整解压，再运行对应脚本。使用源码时先按[联调说明](Docs/Connection.md#在-windows-上运行-alice-与-bob)构建。旧包内的客户端未声明消息事件能力，需要升级后再连接新版演示服务。
+使用 Windows x64 包时先完整解压，再运行对应脚本。使用源码时先按[联调说明](Docs/Connection.md#在-windows-上运行-alice-与-bob)构建。旧版本不支持邮箱密码登录。
 
-| 环境 | 启动方式 | 验证码 |
+| 环境 | 启动方式 | 验证方式 |
 | --- | --- | --- |
+| 云端邮箱 | [launch_client_email.cmd](launch_client_email.cmd) | 按 R 注册，邮件仅用于注册。登录用邮箱和密码，Q 保留会话，L 退出登录 |
 | 腾讯云 | [launch_client_remote.cmd](launch_client_remote.cmd)，无需在本机开服 | 申请后输入[固定演示码](Docs/HostedDemo.md) |
 | 本地 | 先开启 [launch_server.cmd](launch_server.cmd)，再运行 [launch_client_local.cmd](launch_client_local.cmd) | 在本机服务端窗口查看 |
 
-两个入口均可选择 Alice 或 Bob。手机使用默认账户 Alice 时，电脑选 Bob 即可互聊。改过昵称后仍按原账号登录。只检查连接可运行 `.\launch_client_remote.cmd probe` 或 `.\launch_client_local.cmd probe`，无需验证码。
+两个演示入口均可选择 Alice 或 Bob。手机使用默认账户 Alice 时，电脑选 Bob 即可互聊。改过昵称后仍按原账号登录。只检查连接可运行 `.\launch_client_remote.cmd probe` 或 `.\launch_client_local.cmd probe`，无需验证码。
 
 登录后在「最近会话」按 **Enter** 打开私聊，输入文字后按 **Enter** 发送。**F1** 打开帮助，**F3** 查看联系人，**F4** 编辑自己的昵称和头像。聊天中按 **Ctrl+O** 输入附件路径，按 **↑** 选择消息，按 **Delete** 仅为自己删除，按 **u** 为双方撤回自己发出的消息。详见[快捷键和命令](Docs/Connection.md#终端快捷键和命令)。
 
@@ -33,7 +34,7 @@ powershell.exe -NoProfile -File .\Client_Android\tools\restore_native_deps.ps1
 2. 手机首次打开涟音，在登录页版本号上 1.2 秒内连点 5 次，输入[六位调试密码](Docs/Android.md#调试入口与会话边界)进入调试页，按窗口提示填写地址和端口，导入公开的 `ca.pem`，核对指纹并测试连接，成功后点击「保存」。
 3. 手机登录页切换至演示账号并选择 Alice，电脑运行 [launch_client_local.cmd](launch_client_local.cmd) 选择 Bob。分别申请验证码，按服务端窗口提示登录。手机点对方会话，电脑在「最近会话」按回车进入聊天。
 4. 手机点笑脸打开表情面板，点回形针选图。输入为空时，轻点右侧按钮切换语音和圆形视频，按住录制，松手发送，左滑取消，上滑锁定。首次授权后需重新按住。电脑收到附件后使用 `/save 消息号 新文件路径` 保存，例如 `/save 2 photo.jpg`。请使用本次更新的服务端和客户端。
-5. 手机点侧栏头像可编辑自己的昵称和头像，点聊天顶部栏头像或右上角三点可查看对方资料。私聊进入和返回资料页时，只有头像使用共享元素动画。
+5. 手机点侧栏头像可编辑自己的昵称和头像，点聊天顶部栏头像可查看对方资料。私聊进入和返回资料页时，只有头像使用共享元素动画。
 6. 收到消息时先停留在会话列表，检查未读数。打开聊天看到消息后，发送端应显示双勾。长按气泡选择「删除」并确认，默认清除本账号的服务器副本，自己的其他设备同步移除。本人发送的消息还可勾选「同时为对方删除」。
 
 在线时服务端向双方推送消息。Android 返回前台会补齐遗漏消息。会话列表左上角的三横线按钮打开侧栏，可切换应用主题、进入系统设置或查看开源许可。点击「退出登录」后需确认才会注销。详见 [跨端联调和版本兼容](Docs/Connection.md)。
@@ -44,7 +45,7 @@ powershell.exe -NoProfile -File .\Client_Android\tools\restore_native_deps.ps1
 
 ## 产品目标
 
-- 邮箱验证码登录。Android 与 Windows CLI 可同时在线。
+- 邮箱验证码注册，邮箱和密码登录。Android 与 Windows CLI 可同时在线。
 - 私聊和群聊支持文本、Unicode 表情、@ 提及、图片、语音消息和文件。音视频通话首版面向两人。
 - 消息由服务器可靠保存。设备离线期间的消息将在上线后同步，新设备可恢复账号有权查看的历史。
 - 每条消息区分已发送、已送达和已读。群消息作者可查看该条消息的已读人数和名单。

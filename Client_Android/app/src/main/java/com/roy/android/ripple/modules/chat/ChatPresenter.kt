@@ -66,6 +66,7 @@ internal class ChatPresenter(
   private var loginView: LoginView? = null
   private var switchRoot: (() -> Unit)? = null
   private var login = LoginState()
+  private val handoff = RegistrationHandoff()
   private var state = ChatState(vault.account)
   private var client = DemoClient()
   private var controller = SessionController(
@@ -145,6 +146,16 @@ internal class ChatPresenter(
     updateLogin(login.bindServer(server))
   }
 
+  fun resumeSignIn(): CharArray? {
+    if (null == login.selected && !login.busy) {
+      val completed = R.string.registration_done == login.status
+      if (login.challenge || 0L != login.resendAtMs || completed) {
+        updateLogin(login.copy(pending = null, resendAtMs = 0L, status = 0))
+      }
+    }
+    return handoff.take(login)
+  }
+
   fun detachLogin(view: LoginView) {
     if (loginView === view) {
       loginView = null
@@ -217,23 +228,60 @@ internal class ChatPresenter(
     if (signedIn || login.busy) {
       return
     }
-    if (login.challenge && 6 == code.length && code.all { it in '0'..'9' }) {
+    if (null != login.selected && login.challenge && 6 == code.length && code.all { it in '0'..'9' }) {
       authenticate(code)
     } else {
       updateLogin(login.copy(status = R.string.login_invalid_code))
     }
   }
 
-  private fun DemoClient.authenticate(endpoint: Endpoint, attempt: LoginState, code: String?): Int {
-    val account = attempt.selected
-    if (null != code) {
-      if (null != account) {
-        return login(code)
-      }
-      val challenge = checkNotNull(attempt.pending)
-      return challenge.operation.run({ connect(endpoint) }) { login(code, attempt.address, challenge.id, it) }
+  fun signIn(password: CharSequence) {
+    if (signedIn || login.busy || null != login.selected) {
+      return
     }
-    // Keep the existing stream alive for demo resends, including throttled requests.
+    if (!DemoClient.validEmail(login.address)) {
+      return updateLogin(login.copy(status = R.string.login_invalid_email))
+    }
+    if (!validPassword(password)) {
+      return updateLogin(login.copy(status = R.string.login_credentials))
+    }
+    authenticate(null, CharArray(password.length) { password[it] })
+  }
+
+  fun register(code: String, password: CharSequence, confirmation: CharSequence) {
+    if (signedIn || login.busy || null != login.selected) {
+      return
+    }
+    val error = when {
+      !login.challenge || 6 != code.length || code.any { it !in '0'..'9' } -> R.string.login_invalid_code
+      !validPassword(password)                                             -> R.string.register_rules
+      !password.contentEquals(confirmation)                                -> R.string.register_mismatch
+      else                                                                 -> 0
+    }
+    if (0 != error) {
+      return updateLogin(login.copy(status = error))
+    }
+    authenticate(code, CharArray(password.length) { password[it] })
+  }
+
+  private fun DemoClient.authenticate(endpoint: Endpoint, attempt: LoginState, code: String?, password: CharArray?): Int {
+    val account = attempt.selected
+    if (null != account && null != code) {
+      return login(code)
+    }
+    if (null != password) {
+      val bytes = password.concatToString().encodeToByteArray()
+      try {
+        if (null == code) {
+          val opened = connect(endpoint)
+          return if (DemoClient.OK == opened) { passwordLogin(attempt.address, bytes) } else { opened }
+        }
+        val challenge = checkNotNull(attempt.pending)
+        return challenge.operation.run({ connect(endpoint) }) { register(attempt.address, code, challenge.id, it, bytes) }
+      } finally {
+        bytes.fill(0)
+      }
+    }
     if (!attempt.challenge) {
       val opened = connect(endpoint)
       if (DemoClient.OK != opened) {
@@ -246,18 +294,25 @@ internal class ChatPresenter(
     return EmailOperation().run({ connect(endpoint) }) { requestCode(attempt.address, it) }
   }
 
-  private fun authenticate(code: String?) {
+  private fun authenticate(code: String?, password: CharArray? = null) {
     if (signedIn || login.busy) {
+      password?.fill('\u0000')
       return
     }
-    val endpoint = servers.endpoint() ?: return updateLogin(login.copy(status = R.string.login_setup))
+    val endpoint = servers.endpoint()
+    if (null == endpoint) {
+      password?.fill('\u0000')
+      return updateLogin(login.copy(status = R.string.login_setup))
+    }
     val attempt = login
+    val requesting = null == code && null == password
+    val registering = null != password && null != code
     val link = client
     updateLogin(login.copy(busy = true, status = 0))
     work = scope.launch {
       try {
-        val result = withContext(Dispatchers.IO) { link.authenticate(endpoint, attempt, code) }
-        val resendAt = if (null == code) { SystemClock.elapsedRealtime() + link.resendAfterMs } else { attempt.resendAtMs }
+        val result = withContext(Dispatchers.IO) { link.authenticate(endpoint, attempt, code, password) }
+        val resendAt = if (requesting) { SystemClock.elapsedRealtime() + link.resendAfterMs } else { attempt.resendAtMs }
         if (DemoClient.OK != result) {
           val interrupted = null == attempt.selected && EmailOperation.transportFailure(result)
           val challenge = when {
@@ -266,14 +321,19 @@ internal class ChatPresenter(
             else                                             -> null
           }
           val status = when {
-            DemoClient.INVALID != result -> error(result)
-            null != code                 -> R.string.login_invalid_code
-            null != attempt.selected     -> R.string.login_demo_unavailable
-            else                         -> R.string.login_unsupported
+            DemoClient.REJECTED == result && null != password -> R.string.login_credentials
+            DemoClient.INVALID == result && registering       -> R.string.register_conflict
+            DemoClient.INVALID != result                      -> error(result)
+            null != code                                      -> R.string.login_invalid_code
+            null != attempt.selected                          -> R.string.login_demo_unavailable
+            else                                              -> R.string.login_unsupported
           }
           updateLogin(attempt.copy(pending = challenge, resendAtMs = resendAt, status = status))
-        } else if (null == code) {
+        } else if (requesting) {
           updateLogin(attempt.copy(pending = LoginChallenge(link.challengeId), resendAtMs = resendAt, status = 0))
+        } else if (registering) {
+          handoff.set(attempt, checkNotNull(password))
+          updateLogin(attempt.copy(pending = null, resendAtMs = 0L, status = R.string.registration_done))
         } else {
           val id = link.userId
           check(0 < id && (null == attempt.selected || attempt.selected.id == id))
@@ -288,6 +348,8 @@ internal class ChatPresenter(
       } catch (x: Throwable) {
         currentCoroutineContext().ensureActive()
         updateLogin(login.copy(busy = false, pending = null, status = R.string.demo_storage))
+      } finally {
+        password?.fill('\u0000')
       }
     }
   }
@@ -720,6 +782,7 @@ internal class ChatPresenter(
   }
 
   override fun close() {
+    handoff.clear()
     stop()
     release(false)
     scope.cancel()

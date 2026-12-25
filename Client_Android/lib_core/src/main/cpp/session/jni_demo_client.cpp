@@ -372,10 +372,24 @@ FXN_DEMO_CLIENT(jlong, nativeResendAfterMs, jlong handle) {
   return client(handle)->resend_after_ms();
 }
 
-FXN_DEMO_CLIENT(jint, nativeLogin, jlong handle, jbyteArray code, jbyteArray address, jbyteArray id_challenge, jbyteArray id_operation) {
+FXN_DEMO_CLIENT(jint, nativeLogin, jlong handle, jbyteArray code) {
   return run(handle, [&](demo_client& instance) {
-    const auto email = read_bytes(env, address, ripple::login_identity::kLimitEmailBytes);
-    return instance.login(read_bytes(env, code, 6), email, read_bytes(env, id_challenge, 16), read_bytes(env, id_operation, 16));
+    return instance.login(read_bytes(env, code, 6));
+  });
+}
+
+FXN_DEMO_CLIENT(jint, nativeRegister, jlong handle, jbyteArray address, jbyteArray code, jbyteArray id_challenge, jbyteArray id_operation, jbyteArray password) {
+  return run(handle, [&](demo_client& instance) {
+    return instance.register_account(
+      read_bytes(env, address, ripple::login_identity::kLimitEmailBytes), read_bytes(env, code, 6), read_bytes(env, id_challenge, 16),
+      read_bytes(env, id_operation, 16), read_bytes(env, password, 512)
+    );
+  });
+}
+
+FXN_DEMO_CLIENT(jint, nativePasswordLogin, jlong handle, jbyteArray address, jbyteArray password) {
+  return run(handle, [&](demo_client& instance) {
+    return instance.password_login(read_bytes(env, address, ripple::login_identity::kLimitEmailBytes), read_bytes(env, password, 512));
   });
 }
 

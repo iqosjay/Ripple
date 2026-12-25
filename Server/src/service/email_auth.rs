@@ -1,12 +1,14 @@
 //! The live mail path has its own accounts and never grants access to demo conversations.
 use std::{io, net::IpAddr, sync::Arc};
 
+use super::password;
 use mysql::{prelude::Queryable, TxOpts};
 use ripple_wire::pb::{
     self, request::Payload as Request, response::Payload as Response, ErrorCode,
 };
 use subtle::ConstantTimeEq;
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 use super::{auth_service::random_code, mailer::Mailer};
 use crate::{
@@ -88,14 +90,7 @@ fn charge(
 }
 
 type Issued = (Vec<u8>, Vec<u8>, i32, Vec<u8>, i64, bool);
-type Challenge = (
-    Vec<u8>,
-    Vec<u8>,
-    Vec<u8>,
-    u8,
-    Option<Vec<u8>>,
-    Option<Vec<u8>>,
-);
+type Challenge = (Vec<u8>, Vec<u8>, u8, Option<Vec<u8>>);
 
 impl EmailAuth {
     pub(crate) fn load() -> io::Result<Arc<Self>> {
@@ -106,10 +101,10 @@ impl EmailAuth {
             .get_conn()
             .map_err(|_| io::Error::other("Cannot connect to local MySQL"))?;
         conn.query_drop(
-            "SELECT a.user_id, c.login_operation, c.registered, l.uses_count
+            "SELECT a.user_id, a.password_hash, c.registration_operation, l.uses_count
              FROM ripple_accounts a, ripple_challenges c, ripple_mail_limits l LIMIT 0",
         )
-        .map_err(|_| io::Error::other("Apply the MySQL email authentication migration"))?;
+        .map_err(|_| io::Error::other("Apply MySQL email migrations 0003 and 0008"))?;
         let groups = super::Groups::mysql(store.pool.clone(), true);
         Ok(Arc::new(Self {
             store,
@@ -218,28 +213,40 @@ impl EmailAuth {
         Ok(code_response(id, now + TTL, unix_millis()))
     }
 
-    fn login(
+    fn register(
         &self,
         device: &pb::Device,
-        input: pb::LoginRequest,
-    ) -> Result<(Session, bool), ErrorCode> {
-        if !valid_id(&input.operation_id) || !valid_id(&input.challenge_id) {
+        input: pb::RegisterRequest,
+    ) -> Result<Response, ErrorCode> {
+        let password = Zeroizing::new(input.password);
+        if !valid_id(&input.operation_id)
+            || !valid_id(&input.challenge_id)
+            || !password::valid(&password)
+        {
             return Err(ErrorCode::InvalidArgument);
         }
         if input.code.len() != 6 || !input.code.bytes().all(|c| c.is_ascii_digit()) {
             return Err(ErrorCode::InvalidCode);
         }
+        let email = normalize(&input.email)?;
+        let email_key = self.store.keys.tag(b"email", &[email.as_bytes()]);
         let now = unix_millis();
         let mut conn = connection(&self.store.pool)?;
         let mut tx = conn
             .start_transaction(TxOpts::default())
             .map_err(unavailable)?;
-        let (email_key, sealed, tag, attempts, operation, session_id): Challenge = tx
+        let (sealed, tag, attempts, operation): Challenge = tx
             .exec_first(
-                "SELECT email_key, email_sealed, code_tag, attempts, login_operation, session_id
+                "SELECT email_sealed, code_tag, attempts, registration_operation
              FROM ripple_challenges WHERE challenge_id = ? AND device_id = ? AND platform = ?
-             AND sent = TRUE AND expires_ms > ? FOR UPDATE",
-                (&input.challenge_id, &device.device_id, device.platform, now),
+             AND sent = TRUE AND expires_ms > ? AND email_key = ? FOR UPDATE",
+                (
+                    &input.challenge_id,
+                    &device.device_id,
+                    device.platform,
+                    now,
+                    &email_key,
+                ),
             )
             .map_err(unavailable)?
             .ok_or(ErrorCode::InvalidCode)?;
@@ -263,39 +270,91 @@ impl EmailAuth {
             tx.commit().map_err(unavailable)?;
             return Err(ErrorCode::InvalidCode);
         }
-        if let Some(id) = session_id {
-            let session = self.store.load(&mut tx, device, &id)?;
-            if session.was_refreshed() {
-                return Err(ErrorCode::InvalidCode);
-            }
-            let registered: bool = tx
-                .exec_first(
-                    "SELECT registered FROM ripple_challenges WHERE challenge_id = ?",
-                    (&input.challenge_id,),
-                )
-                .map_err(unavailable)?
-                .ok_or(ErrorCode::Internal)?;
-            return Ok((session, registered));
-        }
-        let existing: Option<i32> = tx
+        let prior: Option<String> = tx
             .exec_first(
-                "SELECT user_id FROM ripple_accounts WHERE email_key = ?",
+                "SELECT password_hash FROM ripple_accounts WHERE email_key = ?",
                 (&email_key,),
             )
             .map_err(unavailable)?;
-        let user_id = if let Some(id) = existing {
-            id
+        if let Some(hash) = prior {
+            // Only the identical, verified registration can replay a lost response.
+            if operation.is_none() {
+                return Err(ErrorCode::Conflict);
+            }
+            if !password::matches(&password, &hash)? {
+                return Err(ErrorCode::IdempotencyMismatch);
+            }
         } else {
+            if operation.is_some() {
+                return Err(ErrorCode::InvalidCode);
+            }
+            let hash = password::hash(&password)?;
             tx.exec_drop(
-                "INSERT INTO ripple_accounts (email_key, email_sealed, created_ms) VALUES (?, ?, ?)",
-                (&email_key, &sealed, now),
-            ).map_err(unavailable)?;
-            tx.last_insert_id()
-                .and_then(|id| i32::try_from(id).ok())
-                .ok_or(ErrorCode::Internal)?
+                "INSERT INTO ripple_accounts (email_key, email_sealed, created_ms, password_hash)
+                 VALUES (?, ?, ?, ?)",
+                (&email_key, &sealed, now, hash),
+            )
+            .map_err(unavailable)?;
+            tx.exec_drop(
+                "UPDATE ripple_challenges SET registration_operation = ? WHERE challenge_id = ?",
+                (&input.operation_id, &input.challenge_id),
+            )
+            .map_err(unavailable)?;
+            tx.commit().map_err(unavailable)?;
+        }
+        Ok(Response::Register(pb::RegisterResponse {}))
+    }
+
+    fn password_login(
+        &self,
+        device: &pb::Device,
+        peer: IpAddr,
+        input: pb::PasswordLoginRequest,
+    ) -> Result<Session, ErrorCode> {
+        let password = Zeroizing::new(input.password);
+        let email = normalize(&input.email)?;
+        if !password::valid(&password) {
+            return Err(ErrorCode::Unauthenticated);
+        }
+        let keys = &self.store.keys;
+        let email_key = keys.tag(b"email", &[email.as_bytes()]);
+        let mut conn = connection(&self.store.pool)?;
+        let now = unix_millis();
+        let mut tx = conn
+            .start_transaction(TxOpts::default())
+            .map_err(unavailable)?;
+        charge(&mut tx, keys.tag(b"sign-in-global", &[]), 300, 60_000, now)?;
+        charge(
+            &mut tx,
+            keys.tag(b"sign-in-origin", &[peer.to_string().as_bytes()]),
+            60,
+            600_000,
+            now,
+        )?;
+        charge(
+            &mut tx,
+            keys.tag(b"sign-in-account", &[&email_key]),
+            10,
+            600_000,
+            now,
+        )?;
+        tx.query_drop("DELETE FROM ripple_mail_limits WHERE starts_ms < UNIX_TIMESTAMP() * 1000 - 3600000 LIMIT 32").map_err(unavailable)?;
+        tx.commit().map_err(unavailable)?;
+        let row: Option<(i32, String)> = conn
+            .exec_first(
+                "SELECT user_id, password_hash FROM ripple_accounts WHERE email_key = ?",
+                (&email_key,),
+            )
+            .map_err(unavailable)?;
+        drop(conn);
+        let Some((user_id, hash)) = row else {
+            // Unknown accounts incur the same work and produce the same public failure.
+            password::hash(&password)?;
+            return Err(ErrorCode::Unauthenticated);
         };
-        let email = String::from_utf8(self.store.keys.open(&email_key, sealed)?)
-            .map_err(|_| ErrorCode::Internal)?;
+        if !password::matches(&password, &hash)? {
+            return Err(ErrorCode::Unauthenticated);
+        }
         let account = pb::Account {
             email,
             profile: Some(pb::User {
@@ -306,25 +365,31 @@ impl EmailAuth {
             }),
         };
         let session = Session::new(device.clone(), account)?;
-        self.store.replace(&mut tx, &session)?;
-        tx.exec_drop(
-            "UPDATE ripple_challenges SET login_operation = ?, session_id = ?, registered = ?
-             WHERE challenge_id = ?",
-            (
-                &input.operation_id,
-                &session.current.session_id,
-                existing.is_none(),
-                &input.challenge_id,
-            ),
+        let mut conn = connection(&self.store.pool)?;
+        let mut tx = conn
+            .start_transaction(TxOpts::default())
+            .map_err(unavailable)?;
+        // Serialize simultaneous platform replacements without holding a row lock during Argon2.
+        tx.exec_first::<u32, _, _>(
+            "SELECT uses_count FROM ripple_mail_limits WHERE scope_key=? FOR UPDATE",
+            (keys.tag(b"sign-in-account", &[&email_key]),),
         )
-        .map_err(unavailable)?;
+        .map_err(unavailable)?
+        .ok_or(ErrorCode::Unavailable)?;
+        tx.exec_first::<i32, _, _>(
+            "SELECT user_id FROM ripple_accounts WHERE user_id=? AND password_hash=? FOR SHARE",
+            (user_id, hash),
+        )
+        .map_err(unavailable)?
+        .ok_or(ErrorCode::Unauthenticated)?;
+        self.store.replace(&mut tx, &session)?;
         tx.commit().map_err(unavailable)?;
-        Ok((session, existing.is_none()))
+        Ok(session)
     }
 }
 
 fn code_response(id: Vec<u8>, expires: i64, now: i64) -> Response {
-    Response::SendEmailCode(pb::SendEmailCodeResponse {
+    Response::RegistrationCode(pb::SendEmailCodeResponse {
         challenge_id: id,
         expires_at: expires,
         resend_after_ms: (expires - TTL + COOLDOWN - now).clamp(0, COOLDOWN) as u32,
@@ -344,14 +409,19 @@ impl EmailClient {
 
     pub(crate) fn request(&mut self, request: Request) -> Result<Response, ErrorCode> {
         match request {
-            Request::SendEmailCode(input) if self.bound.is_none() => {
+            Request::SendEmailCode(_) | Request::Login(_) => Err(ErrorCode::UnsupportedMethod),
+            Request::RegistrationCode(input) if self.bound.is_none() => {
                 self.service.issue(&self.device, self.peer, input)
             }
-            Request::Login(input) if self.bound.is_none() => {
-                let (session, registered) = self.service.login(&self.device, input)?;
+            Request::Register(input) if self.bound.is_none() => {
+                self.service.register(&self.device, input)
+            }
+            Request::PasswordLogin(input) if self.bound.is_none() => {
+                let session = self
+                    .service
+                    .password_login(&self.device, self.peer, input)?;
                 self.bind(&session)?;
-                Ok(Response::Login(pb::LoginResponse {
-                    registered,
+                Ok(Response::PasswordLogin(pb::PasswordLoginResponse {
                     session: Some(session.current),
                 }))
             }

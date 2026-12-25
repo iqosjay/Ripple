@@ -1,4 +1,4 @@
-"""Submit one login code to Tencent Cloud SES, or check local readiness offline."""
+"""Submit one registration code to Tencent Cloud SES, or check local readiness offline."""
 
 import json
 import os
@@ -104,7 +104,7 @@ def main():
     client = ses_client.SesClient(credentials, config["region"], ClientProfile(httpProfile=http))
     request = models.SendEmailRequest()
     request.FromEmailAddress = config["from_email"]
-    request.Subject = "涟音 Ripple 登录验证码"
+    request.Subject = "涟音 Ripple 注册验证码（仅用于注册）"
     request.TriggerType = 1
     request.Template = models.Template()
     request.Template.TemplateID = config["template_id"]

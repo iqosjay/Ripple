@@ -42,7 +42,28 @@ message Session {
   Account account = 6;
 }
 
-// Bind to the device from Hello. Create the account atomically on first verification.
+// Bind the first password to an email verified by this registration challenge.
+message RegisterRequest {
+  bytes operation_id = 1;
+  bytes challenge_id = 2;
+  string code = 3;
+  string email = 4;
+  bytes password = 5;
+}
+
+// Registration never authenticates the connection.
+message RegisterResponse {}
+
+message PasswordLoginRequest {
+  string email = 1;
+  bytes password = 2;
+}
+
+message PasswordLoginResponse {
+  Session session = 1;
+}
+
+// Only a demo challenge may be used here.
 message LoginRequest {
   bytes operation_id = 1;
   bytes challenge_id = 2;

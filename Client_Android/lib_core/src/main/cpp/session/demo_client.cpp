@@ -83,7 +83,7 @@ rpc_result demo_client::request_code(int id_demo, std::string_view address, std:
     id_challenge_.clear();
   }
   v1::Request request;
-  auto* input = request.mutable_send_email_code();
+  auto* input = 0 == id_demo ? request.mutable_registration_code() : request.mutable_send_email_code();
   if (0 == id_demo) {
     input->set_operation_id(id_operation.data(), id_operation.size());
   } else if (!new_id(input->mutable_operation_id())) {
@@ -96,7 +96,7 @@ rpc_result demo_client::request_code(int id_demo, std::string_view address, std:
     resend_ms_ = response.error().retry_after_ms();
     return result;
   }
-  const auto& received = response.send_email_code();
+  const auto& received = 0 == id_demo ? response.registration_code() : response.send_email_code();
   if (!valid_uuid(received.challenge_id()) || 0 >= received.expires_at()) {
     return rpc_result::kProtocol;
   }
@@ -132,32 +132,57 @@ rpc_result demo_client::accept(const v1::Session& session, std::string_view expe
   return rpc_result::kOk;
 }
 
-rpc_result demo_client::login(std::string_view code, std::string_view address, std::string_view id_challenge, std::string_view id_operation) {
-  if (0 != id_user_ || 6 != code.size() || std::string_view::npos != code.find_first_not_of("0123456789")) {
+rpc_result demo_client::login(std::string_view code) {
+  if (0 != id_user_ || 0 == id_demo_ || id_challenge_.empty() || 6 != code.size() || std::string_view::npos != code.find_first_not_of("0123456789")) {
     return rpc_result::kInvalidCode;
   }
   v1::Request request;
   auto* input = request.mutable_login();
-  if (0 != id_demo_) {
-    if (id_challenge_.empty() || !address.empty()) {
-      return rpc_result::kInvalidCode;
-    }
-    address = demo_email(id_demo_);
-    id_challenge = id_challenge_;
-    if (!new_id(input->mutable_operation_id())) {
-      return rpc_result::kIo;
-    }
-  } else {
-    if (!login_identity::valid_recipient(address) || !valid_uuid(id_challenge) || !valid_uuid(id_operation)) {
-      return rpc_result::kInvalidCode;
-    }
-    input->set_operation_id(id_operation.data(), id_operation.size());
+  if (!new_id(input->mutable_operation_id())) {
+    return rpc_result::kIo;
   }
-  input->set_challenge_id(id_challenge.data(), id_challenge.size());
+  input->set_challenge_id(id_challenge_);
   input->set_code(code.data(), code.size());
   v1::Response response;
   const auto result = rpc_.call(request, response);
-  return rpc_result::kOk == result ? accept(response.login().session(), address) : result;
+  return rpc_result::kOk == result ? accept(response.login().session(), demo_email(id_demo_)) : result;
+}
+
+rpc_result demo_client::register_account(
+  std::string_view address,
+  std::string_view code,
+  std::string_view id_challenge,
+  std::string_view id_operation,
+  std::string password
+) {
+  if (0 != id_user_ || !login_identity::valid_recipient(address) || !valid_uuid(id_challenge) || !valid_uuid(id_operation) || password.empty() ||
+      6 != code.size() || std::string_view::npos != code.find_first_not_of("0123456789")) {
+    clear_token(password);
+    return rpc_result::kInvalid;
+  }
+  v1::Request request;
+  auto* input = request.mutable_register_();
+  input->set_operation_id(id_operation.data(), id_operation.size());
+  input->set_challenge_id(id_challenge.data(), id_challenge.size());
+  input->set_code(code.data(), code.size());
+  input->set_email(address.data(), address.size());
+  input->mutable_password()->swap(password);
+  v1::Response response;
+  return rpc_.call(request, response);
+}
+
+rpc_result demo_client::password_login(std::string_view address, std::string password) {
+  if (0 != id_user_ || !login_identity::valid_recipient(address) || password.empty()) {
+    clear_token(password);
+    return rpc_result::kInvalid;
+  }
+  v1::Request request;
+  auto* input = request.mutable_password_login();
+  input->set_email(address.data(), address.size());
+  input->mutable_password()->swap(password);
+  v1::Response response;
+  const auto result = rpc_.call(request, response);
+  return rpc_result::kOk == result ? accept(response.password_login().session(), address) : result;
 }
 
 rpc_result demo_client::resume(std::string_view token_access) {

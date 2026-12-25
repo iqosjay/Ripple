@@ -2,7 +2,7 @@ plugins {
   id("com.android.library")
 }
 
-val rippleAbi = providers.gradleProperty("rippleAbi").orElse("arm64-v8a")
+val rippleAbis = providers.gradleProperty("rippleAbi").get().split(',').map { it.trim() }.toSet()
 val nativeDeps = providers.gradleProperty("rippleNativeDeps")
   .orElse(providers.environmentVariable("RIPPLE_NATIVE_DEPS"))
   .orElse(rootProject.file("../.local/native-deps").absolutePath)
@@ -16,7 +16,7 @@ android {
     minSdk = 24
     consumerProguardFiles("consumer-rules.pro")
     ndk {
-      abiFilters += rippleAbi.get()
+      abiFilters += rippleAbis
     }
     externalNativeBuild {
       cmake {

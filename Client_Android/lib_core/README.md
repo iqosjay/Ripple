@@ -51,7 +51,7 @@
 
 ## 邮箱与演示会话
 
-[DemoClient](src/main/java/com/roy/android/ripple/core/DemoClient.java) 的演示验证码申请和提交使用同一条 TLS 连接。[邮箱模式](../../Docs/Email.md) 使用 ASCII 邮箱和服务端分配的账号 ID，挑战绑定同一平台与设备，连接中断时可以复用原操作 ID 恢复请求。演示会话支持一对一文字、图片、音频和圆形视频消息。Java 和 C++ 之间用 UTF-8 字节数组传输文本和 MIME 类型。
+[DemoClient](src/main/java/com/roy/android/ripple/core/DemoClient.java) 的演示验证码申请和提交使用同一条 TLS 连接。[邮箱模式](../../Docs/Email.md) 使用 ASCII 邮箱和服务端分配的账号 ID，邮件挑战仅用于注册，绑定同一平台与设备，连接中断时可用原操作 ID 重试。注册响应不含会话。登录使用独立的邮箱与密码接口。演示会话支持一对一文字、图片、音频和圆形视频消息。Java 和 C++ 之间用 UTF-8 字节数组传输文本和 MIME 类型。
 
 Hello 保留客户端版本 `0.1.1` 以兼容旧版推送，并声明 `supports_message_events`。仅在服务端确认同一能力后才允许上报已读和请求删除。旧服务器继续支持消息收发，不会将双向删除降级为仅删除自己一侧。
 
@@ -84,7 +84,7 @@ Hello 保留客户端版本 `0.1.1` 以兼容旧版推送，并声明 `supports_
 
 ## 外部构建输入
 
-模块使用 SDK 37、最低 API 24、Java 11、NDK 28.2.13676358、CMake 3.22.1、C++17 与静态 libc++。默认 ABI 是 `arm64-v8a`，模拟器可指定 Gradle 属性 `rippleAbi=x86_64`。Gradle 按优先级依次读取属性 `rippleNativeDeps`、环境变量 `RIPPLE_NATIVE_DEPS`、仓库根目录下的 `.local/native-deps/`。前两项需使用绝对路径。该目录需要以下内容。
+模块使用 SDK 37、最低 API 24、Java 11、NDK 28.2.13676358、CMake 3.22.1、C++17 与静态 libc++。app 和 lib_core 默认使用 [gradle.properties](../gradle.properties) 的 `armeabi-v7a,arm64-v8a,x86,x86_64` 一次生成兼容包。开发时可用 `-PrippleAbi=x86_64` 单独编译一个目标。Gradle 按优先级依次读取属性 `rippleNativeDeps`、环境变量 `RIPPLE_NATIVE_DEPS`、仓库根目录下的 `.local/native-deps/`。前两项需使用绝对路径。该目录需要以下内容。
 
 ```text
 bin/protoc.exe                         Windows 宿主，其他系统放 bin/protoc
@@ -104,15 +104,15 @@ openssl-3.5.10/<ABI>/lib/libcrypto.a
 
 ## 原生依赖快速恢复
 
-Windows x64 开发机面向 Android `arm64-v8a` 时，拉取代码后在仓库根目录执行一次。
+Windows x64 开发机拉取代码后在仓库根目录执行一次。仅有 ARM64 输入的旧工程也请执行。
 
 ```powershell
 powershell.exe -NoProfile -File .\Client_Android\tools\restore_native_deps.ps1
 ```
 
-[恢复脚本](../tools/restore_native_deps.ps1) 校验[仓库内的依赖包](../third_party/native-deps-windows-x64-arm64.zip)，用 Windows 自带的 `tar.exe` 解压至 `.local/native-deps/`，只补缺失文件。脚本不会编译、联网或改变 SDK 设置。若本机已通过 `rippleNativeDeps` 或 `RIPPLE_NATIVE_DEPS` 覆盖默认路径，请核对其指向。已有同名文件版本不符时，先保留旧目录的副本，再在空目录中恢复。
+[恢复脚本](../tools/restore_native_deps.ps1) 先校验[基础依赖包](../third_party/native-deps-windows-x64-arm64.zip) 和[其余三种 ABI 的 OpenSSL](../third_party/openssl-3.5.10-android-extra.zip)，再用 .NET ZIP 读入 `.local/native-deps/`，只补缺失文件，保留已有文件和时间戳。脚本不会编译、联网或改变 SDK 设置。若本机已通过 `rippleNativeDeps` 或 `RIPPLE_NATIVE_DEPS` 覆盖默认路径，请核对其指向。已有同名文件版本不符时，先保留旧目录的副本，再在空目录中恢复。
 
-依赖包包含 protoc 37.1 Windows x64、Protobuf 37.1、Abseil 20250814.1、SQLite 3.55.0，以及按下文流程构建的 OpenSSL 3.5.10 ARM64 静态库和头文件。第三方许可随包保留。压缩包 SHA-256 为 `17bfcb793d4e6e18091841ab7a9dcdb1ea8e5809930ca1c396fa651a5b8ad0d7`。包内没有 Android SDK、NDK、CMake 或 Gradle 缓存。恢复后按 [Android 构建说明](../../Docs/Android.md#release-构建和签名) 打开工程。需要自行准备或核对来源时参考下文。
+基础包包含 protoc 37.1 Windows x64、Protobuf 37.1、Abseil 20250814.1、SQLite 3.55.0，以及按下文流程构建的 OpenSSL 3.5.10 ARM64 静态库和头文件。第三方许可随包保留。基础包 SHA-256 为 `17bfcb793d4e6e18091841ab7a9dcdb1ea8e5809930ca1c396fa651a5b8ad0d7`。补充包包含 ARMv7、x86、x86_64 的 OpenSSL 静态库、各自配置的头文件和许可，SHA-256 为 `a5c8ef5ad189dbe7bd6bdf5bb5acd97e29d41a74413ee2956c2c9ec1a5dfc8e5`。包内没有 Android SDK、NDK、CMake 或 Gradle 缓存。恢复后按 [Android 构建说明](../../Docs/Android.md#release-构建和签名) 打开工程。需要自行准备或核对来源时参考下文。
 
 ### 官方发布包 SHA-256
 
@@ -129,7 +129,7 @@ powershell.exe -NoProfile -File .\Client_Android\tools\restore_native_deps.ps1
 | [Locale-Maketext-Simple-0.21.tar.gz](https://cpan.metacpan.org/authors/id/J/JE/JESSE/Locale-Maketext-Simple-0.21.tar.gz) | `b009ff51f4fb108d19961a523e99b4373ccf958d37ca35bf1583215908dca9a9` |
 | [ExtUtils-MakeMaker-7.78.tar.gz](https://cpan.metacpan.org/authors/id/B/BI/BINGOS/ExtUtils-MakeMaker-7.78.tar.gz) | `43b33c20f8d82dba7cc48f8cd702f8fc9811e9d07880886dfd31b7077bd4a3a6` |
 
-## Windows 换机准备 arm64-v8a
+## Windows 从源码准备四种 ABI
 
 **已有可信的依赖目录时**，直接复制整份 `.local/native-deps` 到新机器，执行第 3 步。该目录已被 Git 忽略。重新准备时从工程根目录开始，建议使用不含空格的短路径。以下命令只调整当前终端环境，使用 Git for Windows 2.53.0.windows.2 自带的 Perl 5.38.2 和支持 Zstandard 的 Windows `tar.exe`（本机 bsdtar 3.8.9）。
 
@@ -177,21 +177,33 @@ if ($count -ne 9) { throw 'Check the package table' }
 set -eu
 export ANDROID_NDK_ROOT=/e/SDK/Android/ndk/28.2.13676358
 work="$PWD/.local/native-work"
-dest="$PWD/.local/native-deps/openssl-3.5.10/arm64-v8a"
+root="$PWD"
 export PATH="$work/usr/bin:$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/windows-x86_64/bin:/usr/bin:$PATH"
 export PERL5LIB="$work/Locale-Maketext-Simple-0.21/lib:$work/ExtUtils-MakeMaker-7.78/lib:/usr/lib/perl5/core_perl:/usr/share/perl5/core_perl:$work/usr/share/perl5/core_perl"
 export TMPDIR="$work/tmp" TEMP="$work/tmp" TMP="$work/tmp"
-mkdir -p "$TMPDIR" "$dest/include/openssl" "$dest/lib"
-cd "$work/openssl-3.5.10"
-perl ./Configure android-arm64 -D__ANDROID_API__=24 -fPIC no-shared no-module no-tests no-zlib \
-  --libdir=lib --prefix=/system/etc/ripple --openssldir=/system/etc/ripple/ssl
-make -j10 'CC=clang --target=aarch64-linux-android24' build_libs
-cp include/openssl/*.h "$dest/include/openssl/"
-cp libcrypto.a libssl.a "$dest/lib/"
-llvm-readelf -h libcrypto.a libssl.a | grep 'Machine:' | sort | uniq -c
+mkdir -p "$TMPDIR"
+for abi in armeabi-v7a arm64-v8a x86 x86_64; do
+  case "$abi" in
+    armeabi-v7a) target=android-arm; arch=armv7a-linux-androideabi24;;
+    arm64-v8a)   target=android-arm64; arch=aarch64-linux-android24;;
+    x86)         target=android-x86; arch=i686-linux-android24;;
+    x86_64)      target=android-x86_64; arch=x86_64-linux-android24;;
+  esac
+  dest="$root/.local/native-deps/openssl-3.5.10/$abi"
+  build="$(mktemp -d "$work/ssl-$abi-XXXXXX")"
+  mkdir -p "$dest/include/openssl" "$dest/lib"
+  tar -xzf "$root/.local/native-archives/openssl-3.5.10.tar.gz" -C "$build"
+  cd "$build/openssl-3.5.10"
+  perl ./Configure "$target" -D__ANDROID_API__=24 -fPIC no-shared no-module no-tests no-zlib \
+    --libdir=lib --prefix=/system/etc/ripple --openssldir=/system/etc/ripple/ssl
+  make -j8 "CC=clang --target=$arch" build_libs
+  cp include/openssl/*.h "$dest/include/openssl/"
+  cp libcrypto.a libssl.a "$dest/lib/"
+  llvm-readelf -h libcrypto.a libssl.a | grep 'Machine:' | sort | uniq -c
+done
 ```
 
-最后一行应只出现 AArch64。本机 `libcrypto.a` 有 1,036 个对象，`libssl.a` 有 94 个对象。若缺少 `Pod/Usage.pm`，检查 `PERL5LIB` 末尾的 MSYS2 纯 Perl 模块路径。若已生成 `configdata.pm` 但尚未生成 Makefile，修正路径后可执行 `perl configdata.pm`，再从 make 继续。
+每次迭代的库应只出现当前目标对应的机器类型。按上面的顺序依次为 ARM、AArch64、Intel 80386、Advanced Micro Devices X86-64。若缺少 `Pod/Usage.pm`，检查 `PERL5LIB` 末尾的 MSYS2 纯 Perl 模块路径。若已生成 `configdata.pm` 但尚未生成 Makefile，修正路径后可执行 `perl configdata.pm`，再从 make 继续。
 
 ### 3. 从仓库根目录核对宿主工具
 

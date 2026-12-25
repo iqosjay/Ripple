@@ -62,7 +62,7 @@ async fn run(wrong_id: bool) -> io::Result<Report> {
         .await
         .unwrap();
     });
-    let result = exchange(&mut client).await;
+    let result = exchange(&mut client, uuid::Uuid::new_v4()).await;
     responder.await.unwrap();
     result
 }

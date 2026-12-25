@@ -35,7 +35,7 @@ enum Command {
         #[arg(long)]
         ca: PathBuf,
     },
-    /// Sign in by email, verify the account profile, then sign out.
+    /// Register or sign in with email. Restore this Windows user’s saved session.
     Login {
         /// Server IP address and port, for example 192.168.1.10:7443.
         #[arg(long)]
@@ -86,7 +86,13 @@ async fn run(command: Command) -> io::Result<()> {
             "expected a unicast IP and port 1-65535",
         ));
     }
-    let connector = TlsConnector::from(Arc::new(tls::client_config(&read_ca(ca)?)?));
+    let ca = read_ca(ca)?;
+    let connector = TlsConnector::from(Arc::new(tls::client_config(&ca)?));
+    let mut vault = match command {
+        Command::Login { .. } => Some(login::Vault::open(server, &ca)?),
+        _ => None,
+    };
+    let device = vault.as_ref().map_or_else(uuid::Uuid::new_v4, |v| v.device);
     let name = ServerName::IpAddress(server.ip().into());
     let started = Instant::now();
     let mut stream = timeout(Duration::from_secs(10), async {
@@ -98,7 +104,7 @@ async fn run(command: Command) -> io::Result<()> {
     .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "TCP or TLS connection timed out"))??;
     let connect_time = started.elapsed();
 
-    let report = timeout(Duration::from_secs(15), probe::exchange(&mut stream))
+    let report = timeout(Duration::from_secs(15), probe::exchange(&mut stream, device))
         .await
         .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "Hello or Ping timed out"))??;
     println!(
@@ -120,7 +126,7 @@ async fn run(command: Command) -> io::Result<()> {
             );
             Ok(())
         }
-        Command::Login { .. } => login::run(&mut stream, report.hello.heartbeat_interval_ms).await,
+        Command::Login { .. } => login::run(&mut stream, report.hello.heartbeat_interval_ms, vault.as_mut().expect("email vault")).await,
         Command::Demo { user, .. } => demo::run(&mut stream, &user, report.hello).await,
     };
     let _ = timeout(Duration::from_secs(1), stream.shutdown()).await;

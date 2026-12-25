@@ -174,14 +174,26 @@ try {
             throw 'Start launch_server.cmd first to generate the local demo CA.'
         }
         $label = if ($Mode -eq 'remote') { 'Tencent Cloud' } else { 'Local' }
-        Write-Host "Ripple demo ($label): $endpoint"
+        Write-Host "Ripple ($label)"
         $user = $env:RIPPLE_DEMO_USER
         if ($user -eq 'probe') {
             & $binary probe --server $endpoint --ca $ca
             exit $LASTEXITCODE
         }
         if (!$user) {
-            $user = Read-Host 'Choose 1 for Alice or 2 for Bob'
+            $user = if ($Mode -eq 'remote') {
+                Read-Host 'Choose 1 for Alice, 2 for Bob or 3 for your email account'
+            } else {
+                Read-Host 'Choose 1 for Alice or 2 for Bob'
+            }
+        }
+        if ($Mode -eq 'remote' -and $user.Trim() -in @('3', 'email')) {
+            $mailCA = Join-Path $root 'Client_Android\app\src\main\res\raw\email_ca.crt'
+            if (!(Test-Path -LiteralPath $mailCA -PathType Leaf)) {
+                $mailCA = Join-Path $PSScriptRoot 'email_ca.crt'
+            }
+            & $binary login --server '139.155.144.91:7444' --ca $mailCA
+            exit $LASTEXITCODE
         }
         switch ($user.Trim()) {
             { $_ -in @('1', 'Alice') } { $user = 'Alice'; break }

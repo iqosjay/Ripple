@@ -69,7 +69,7 @@ class SendCodeTest(unittest.TestCase):
         self.send.assert_called_once()
         request, = self.send.call_args.args
         self.assertEqual(SimpleNamespace(
-            FromEmailAddress=CONFIG["from_email"], Subject="涟音 Ripple 登录验证码", TriggerType=1,
+            FromEmailAddress=CONFIG["from_email"], Subject="涟音 Ripple 注册验证码（仅用于注册）", TriggerType=1,
             Destination=["user+tag@a-b.test"],
             Template=SimpleNamespace(TemplateID=42, TemplateData=json.dumps({"code": "001203"})),
         ), request)

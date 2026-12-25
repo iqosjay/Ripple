@@ -91,3 +91,39 @@ internal data class LoginState(
 
   fun remainingMs(now: Long): Long = (resendAtMs - now).coerceAtLeast(0L)
 }
+
+internal fun validPassword(value: CharSequence): Boolean {
+  return Character.codePointCount(value, 0, value.length) in 15..128 && value.isNotBlank() && value.none { it.isISOControl() }
+}
+
+// A one-use handoff belongs to one address and endpoint. Never put it in a route, bundle or login state.
+internal class RegistrationHandoff {
+  private var address = ""
+  private var endpoint: String? = null
+  private var value: CharArray? = null
+
+  fun set(state: LoginState, password: CharArray) {
+    clear()
+    address = state.address
+    endpoint = state.server
+    value = password.copyOf()
+  }
+
+  fun take(state: LoginState): CharArray? {
+    if (address != state.address || endpoint != state.server || null != state.selected) {
+      clear()
+      return null
+    }
+    val result = value
+    value = null
+    clear()
+    return result
+  }
+
+  fun clear() {
+    value?.fill('\u0000')
+    value = null
+    address = ""
+    endpoint = null
+  }
+}

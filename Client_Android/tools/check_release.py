@@ -1,8 +1,9 @@
-"""Check the ARM64 Release APK against the JNI lookup contract after R8, without rebuilding."""
+"""Check all four ABIs in the universal Release APK against the JNI lookup contract after R8, without rebuilding."""
 
 from argparse import ArgumentParser
 from pathlib import Path
 import re
+import struct
 import subprocess
 import tempfile
 from zipfile import ZIP_STORED, ZipFile
@@ -11,6 +12,8 @@ from zipfile import ZIP_STORED, ZipFile
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "app/build/outputs"
 CORE = "com/roy/android/ripple/core/"
+# (ELF class, machine) per Android ABI.
+ABI_HEADERS = {"armeabi-v7a": (1, 40), "arm64-v8a": (2, 183), "x86": (1, 3), "x86_64": (2, 62)}
 GROUP_CALLBACKS = {
     "addGroup": "(II[BJ)V",
     "addMember": "(I[B)V",
@@ -35,7 +38,9 @@ def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--dexdump", default="dexdump")
     parser.add_argument("--nm", default="llvm-nm")
+    parser.add_argument("--abi", choices=ABI_HEADERS, action="append", help="Only for an explicit single-ABI or subset build")
     args = parser.parse_args()
+    expected = set(args.abi or ABI_HEADERS)
     mapping = (OUTPUT / "mapping/release/mapping.txt").read_text("utf-8")
     check("# compiler: R8" in mapping, "No R8 mapping")
     changed = sum(
@@ -47,11 +52,18 @@ def main():
     contact_callback = False
     with ZipFile(OUTPUT / "apk/release/app-release.apk") as apk, tempfile.TemporaryDirectory() as temp:
         check(apk.getinfo("assets/emoji/emoji.pack").compress_type == ZIP_STORED, "Compressed emoji pack")
-        ca = (ROOT / "app/src/main/res/raw/demo_ca.crt").read_bytes()
-        check(any(apk.read(item) == ca for item in apk.infolist() if item.file_size == len(ca)), "Missing public CA")
-        library = apk.extract("lib/arm64-v8a/libripple.so", temp)
-        symbols = subprocess.check_output([args.nm, "-D", "--defined-only", library]).decode()
-        exports = set(re.findall(r"\bJava_com_roy_android_ripple_core_\w+", symbols))
+        for certificate in ("email_ca.crt", "demo_ca.crt"):
+            ca = (ROOT / "app/src/main/res/raw" / certificate).read_bytes()
+            check(any(apk.read(item) == ca for item in apk.infolist() if item.file_size == len(ca)), f"Missing {certificate}")
+        libraries = {}
+        for path in apk.namelist():
+            match = re.fullmatch(r"lib/([^/]+)/([^/]+\.so)", path)
+            if match:
+                abi, name = match.groups()
+                libraries.setdefault(name, set()).add(abi)
+        check("libripple.so" in libraries, "Missing libripple.so")
+        for name, abis in libraries.items():
+            check(abis == expected, f"{name} ABI mismatch: {abis ^ expected}")
         for name in apk.namelist():
             if not re.fullmatch(r"classes\d*\.dex", name):
                 continue
@@ -70,11 +82,22 @@ def main():
                         callbacks.add(method)
                     if clazz == "ContactReply" and method == "add" and signature == "(JI[BZZ)V":
                         contact_callback = True
-    check(natives and natives == exports, f"Java / native mismatch: {natives ^ exports}")
+        for abi in sorted(expected):
+            for name in libraries:
+                with apk.open(f"lib/{abi}/{name}") as stream:
+                    header = stream.read(20)
+                check(len(header) == 20 and header[:4] == b"\x7fELF" and header[5] == 1, f"Invalid ELF: {abi}/{name}")
+                actual = (header[4], struct.unpack_from("<H", header, 18)[0])
+                check(actual == ABI_HEADERS[abi], f"Wrong architecture for {abi}/{name}: {actual}")
+            library = apk.extract(f"lib/{abi}/libripple.so", temp)
+            symbols = subprocess.check_output([args.nm, "-D", "--defined-only", library]).decode()
+            exports = set(re.findall(r"\bJava_com_roy_android_ripple_core_\w+", symbols))
+            check(natives and natives == exports, f"{abi} Java / native mismatch: {natives ^ exports}")
+            print(f"{abi}: {len(libraries)} ELF libraries, {len(exports)} JNI exports verified")
     check(constructors == CONSTRUCTORS.keys(), f"Missing JNI constructors: {CONSTRUCTORS.keys() - constructors}")
     check(callbacks == GROUP_CALLBACKS.keys(), f"Missing JNI callbacks: {GROUP_CALLBACKS.keys() - callbacks}")
     check(contact_callback, "Missing contact callback")
-    print(f"R8 renamed {changed} classes, verified {len(natives)} JNI exports, {len(constructors)} constructors and {len(callbacks)} group callbacks.")
+    print(f"R8 renamed {changed} classes, verified {len(natives)} JNI exports, {len(constructors)} constructors and {len(callbacks) + 1} callbacks.")
 
 
 if __name__ == "__main__":

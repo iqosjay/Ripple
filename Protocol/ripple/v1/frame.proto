@@ -47,6 +47,9 @@ enum Method {
   METHOD_RESUME_SESSION = 13;
   METHOD_REFRESH_SESSION = 14;
   METHOD_LOGOUT = 15;
+  METHOD_REGISTER = 16;
+  METHOD_PASSWORD_LOGIN = 17;
+  METHOD_REGISTRATION_CODE = 18;
   METHOD_GET_PROFILE = 20;
   METHOD_UPDATE_PROFILE = 21;
   METHOD_FIND_USER = 22;
@@ -92,6 +95,9 @@ message Request {
     ResumeSessionRequest resume_session = 13;
     RefreshSessionRequest refresh_session = 14;
     LogoutRequest logout = 15;
+    RegisterRequest register = 16;
+    PasswordLoginRequest password_login = 17;
+    SendEmailCodeRequest registration_code = 18;
     GetProfileRequest get_profile = 20;
     UpdateProfileRequest update_profile = 21;
     FindUserRequest find_user = 22;
@@ -140,6 +146,9 @@ message Response {
     ResumeSessionResponse resume_session = 13;
     RefreshSessionResponse refresh_session = 14;
     LogoutResponse logout = 15;
+    RegisterResponse register = 16;
+    PasswordLoginResponse password_login = 17;
+    SendEmailCodeResponse registration_code = 18;
     GetProfileResponse get_profile = 20;
     UpdateProfileResponse update_profile = 21;
     FindUserResponse find_user = 22;

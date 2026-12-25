@@ -6,6 +6,8 @@ license = "GPL-3.0-only"
 publish = false
 
 [dependencies]
+argon2 = { version = "0.5.3", features = ["zeroize"] }
+zeroize = "1"
 aws-lc-rs = { version = "1.20", default-features = false, features = ["non-fips"] }
 clap = { version = "4", features = ["derive"] }
 getrandom = "0.4"

@@ -38,6 +38,7 @@ import com.roy.android.ripple.modules.chat.ChatPresenter
 import com.roy.android.ripple.modules.chat.ContactsActivity
 import com.roy.android.ripple.modules.chat.DialogListActivity
 import com.roy.android.ripple.modules.chat.LoginActivity
+import com.roy.android.ripple.modules.chat.RegisterActivity
 import com.roy.android.ripple.modules.chat.MediaChoice
 import com.roy.android.ripple.modules.chat.SessionVault
 import com.roy.android.ripple.modules.chat.privateChat
@@ -159,6 +160,9 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker {
         }
         val dialogs = activityLayout.currentActivity as? DialogListActivity
         if (null != dialogs && dialogs.collapseMenu()) {
+          return
+        }
+        if ((activityLayout.currentActivity as? RegisterActivity)?.busy ?: false) {
           return
         }
         val login = activityLayout.currentActivity as? LoginActivity
@@ -345,6 +349,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker {
 
   private fun restoreActivity(route: String, previous: VirtualActivity): VirtualActivity? {
     return when (route) {
+      RippleRoutes.REGISTER     -> if (previous is LoginActivity && !chat.signedIn) { RegisterActivity(chat) } else { null }
       RippleRoutes.CHAT         -> chat.privateChat(activityLayout.context)?.let { ChatActivity(chat, it, ::chooseMedia) }
       // Only a retained, verified presenter can reopen the debug activity.
       RippleRoutes.DEBUG        -> presenters.debug?.takeIf { it.signedIn == chat.signedIn }?.let(::debugActivity)

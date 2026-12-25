@@ -2,7 +2,7 @@
 
 ## MySQL 8.4 群聊
 
-支持群聊的服务需另行执行 [0006_groups.sql](../Server/migrations/mysql/0006_groups.sql)。演示和邮箱分别应用到对应的独立库。群表权限、成员期、消息与重试处理见[群聊](Groups.md)。邮箱库还需应用 [0007_email_contacts.sql](../Server/migrations/mysql/0007_email_contacts.sql)，授权见[邮箱联系人](Email.md#联系人与群聊)。
+支持群聊的服务需另行执行 [0006_groups.sql](../Server/migrations/mysql/0006_groups.sql)。演示和邮箱分别应用到对应的独立库。群表权限、成员期、消息与重试处理见[群聊](Groups.md)。邮箱库还需应用 [0007_email_contacts.sql](../Server/migrations/mysql/0007_email_contacts.sql) 和 [0008_email_passwords.sql](../Server/migrations/mysql/0008_email_passwords.sql)。后者仅适用于已清空账号与旧挑战的邮箱库，勿应用到演示库。授权见[邮箱联系人](Email.md#联系人与群聊)。
 
 ## MySQL 8.4 双账号私聊
 
@@ -65,7 +65,7 @@ python -B tools/check_mysql.py
 
 采用 `READ COMMITTED`，每个 RPC 一次事务。锁定顺序为幂等键、会话、相关业务记录、按账号 ID 升序的同步计数行。提交后才回复成功和推送。死锁或序列化冲突需用原幂等键重试整个事务。
 
-1. **登录**。锁定 `email_challenges` 的当前挑战，核对验证码、到期时间及尝试次数，成功时一次性消费并按邮箱摘要创建或读取账号。按 `(user_id, platform)` 原子替换 `sessions`，1 表示 Android，2 表示 Windows CLI。每次写入确认 session 仍有效，通知并断开旧连接。访问和刷新令牌只保存校验值。登录前的操作重试、限流和凭证轮换由认证服务负责。
+1. **注册与登录**。锁定 `ripple_challenges` 的当前注册挑战，核对验证码、到期时间及尝试次数，成功时一次性消费并写入 `ripple_accounts`，禁止覆盖已有密码。登录单独校验密码，按 `(user_id, platform)` 原子替换 `ripple_sessions`，1 表示 Android，2 表示 Windows CLI。每次写入确认 session 仍有效，通知并断开旧连接。访问和刷新令牌只保存校验值。登录前的操作重试、限流和凭证轮换由认证服务负责。
 2. **联系人与群组**。双向同一对用户仅有一条进行中或已通过且未移除的申请。建群同时建会话与群主成员记录。入退群、申请审批和解散先锁会话，校验操作者与群状态，更新成员、群版本和事件。插入成员时触发器计算起点，退出时更新 `left_at` 即可。成员期是左闭右开区间，离群期间的消息在重新加入后仍不可见。解散时关闭所有成员期。免打扰只更新个人设置。
 3. **发送**。Rust 校验消息类型、提及范围及文件属性。系统和通话记录只能由服务端生成。对标准化的会话、内容、附件标识等业务输入计算稳定的 32 字节带密钥摘要，不含 RPC 请求号、随机数和密文。调用 `send_message`，按发件人与 `client_message_id` 去重，同键异参拒绝。函数校验好友或群成员资格，同事务分配消息号、保存正文、冻结收件范围、为各账号写入同步事件。重试只返回原消息号与时间，删除后仍保留去重约束。
 4. **回执**。调用 `record_receipts`，送达传 `false`，已读传 `true`。同一会话每批 1 至 256 个明确的正消息号。任一消息不可见或由本人发出时整批拒绝。首次已读补齐缺失的送达时间，重复上报保留首次时间。仅通知作者与回执账号。提交前从 `visible_messages` 取本人结果，只有作者可从 `author_receipts` 统计收件人数、送达、已读及查询已读名单。

@@ -1,5 +1,7 @@
 # v1 构建与连接联调
 
+邮箱注册与登录使用独立的 [Windows CLI 入口](../launch_client_email.cmd) 和 Android 登录页的「使用邮箱登录」。验证码只用于注册。两端的会话可分别恢复，见[邮箱联调](Email.md)。下列双账号流程用于演示服务。
+
 Android 和 CLI 都可单独验证 TLS、Hello 和 Ping。连接[共享主机](HostedDemo.md)时使用随客户端提供的公开 CA，申请后输入固定演示码。本机开服需要 Git for Windows 或 PATH 中的 OpenSSL 3，验证码显示在本机服务端控制台。默认使用内存，无需邮件服务或数据库。启用持久化请先按 [MySQL 初始化与启动](Database.md#初始化与启动)准备环境。
 
 ## 手机和 Windows 互发消息
@@ -83,7 +85,7 @@ Android 各页面共用一条顶部栏。在「会话」页点左上角三横线
 | `python -B Client_Windows/tests/check_terminal.py` | 需 pywinpty 和 pyte。用伪终端检查导航、未读、逐条回执、撤回、本人删除、昵称和头像、图片收发及退出。 |
 | `python -B Client_Windows/tests/check_media.py --transport-only` | 用合成字节验证分块传输、恢复和保存，不测试媒体播放。 |
 | `python -B tools/check_mysql.py --sessions --bulk` | 按[私聊回归前提](Database.md#本机回归测试)准备迁移。检查会话恢复、并发、重启、事件重放、删除、回执、头像与附件权限。 |
-| `python -B tools/check_email.py --replacement` | 按[邮箱模式](Email.md)另备空库和 0003。模拟发信，验证同平台替换，不调用实际邮件投递。 |
+| `python -B tools/check_email.py --replacement` | 按[邮箱模式](Email.md)另备空库和 0003、0006、0007、0008。模拟发信，验证注册、密码登录、持久会话与同平台替换，不调用实际邮件投递。 |
 
 2026-12-24 上述五组本机回归通过。共享主机更新后，远程探测返回两项能力均为真。探测不验证账号登录和跨端实聊。
 
@@ -93,7 +95,7 @@ Android 各页面共用一条顶部栏。在「会话」页点左上角三横线
 | --- | --- | --- |
 | Rust 共享库 | [ripple-wire](../Protocol/rust/src/lib.rs) | [Protobuf 绑定入口](../Protocol/rust/build.rs)、[帧编解码](../Protocol/rust/src/codec.rs)、[异步读写](../Protocol/rust/src/frame.rs)、RPC 类型检查、TLS 配置 |
 | Rust 服务端 | [ripple-server](../Server/README.md) | Tokio 连接管理、RPC 网关、会话、路由、推送及可选演示服务 |
-| Windows CLI | [ripple-cli](../Client_Windows/src/main.rs) | `probe` 检查连接与能力，`demo` 登录并收发消息、管理资料与附件，`login` 检查独立邮箱登录 |
+| Windows CLI | [ripple-cli](../Client_Windows/src/main.rs) | `probe` 检查连接与能力，`demo` 登录并收发消息、管理资料与附件，`login` 使用独立邮箱服务注册、登录、恢复会话并查看资料、联系人及群列表 |
 | Android | [LauncherActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/LauncherActivity.kt) | 演示登录、会话列表、共用资料页、文字、表情、图片、语音和圆形视频私聊、服务器设置、语言和帮助。工作线程经 JNI 调用 C++ 传输层 |
 
 ### 构建前提

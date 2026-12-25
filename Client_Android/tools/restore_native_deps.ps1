@@ -1,28 +1,48 @@
-# Restore the Windows x64 tools and ARM64 build inputs without running a build.
+# Restore the Windows x64 tools and all four Android ABIs without running a build.
 $ErrorActionPreference = 'Stop'
 $android = Split-Path -Parent $PSScriptRoot
-$archive = Join-Path $android 'third_party\native-deps-windows-x64-arm64.zip'
+$archives = [ordered]@{
+    'native-deps-windows-x64-arm64.zip' = '17bfcb793d4e6e18091841ab7a9dcdb1ea8e5809930ca1c396fa651a5b8ad0d7'
+    'openssl-3.5.10-android-extra.zip' = 'a5c8ef5ad189dbe7bd6bdf5bb5acd97e29d41a74413ee2956c2c9ec1a5dfc8e5'
+}
 $local = Join-Path (Split-Path -Parent $android) '.local'
 $deps = Join-Path $local 'native-deps'
-$expected = '17bfcb793d4e6e18091841ab7a9dcdb1ea8e5809930ca1c396fa651a5b8ad0d7'
-if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $expected) {
-    throw 'Native dependency archive failed SHA-256 verification. Restore it from Git.'
+# Verify both inputs before changing the local dependency directory.
+foreach ($name in $archives.Keys) {
+    $archive = Join-Path $android "third_party\$name"
+    if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $archives[$name]) {
+        throw "SHA-256 verification failed for $name. Restore it from Git."
+    }
 }
 
-# Windows bsdtar keeps existing files, including any local SDK customizations.
-[void][System.IO.Directory]::CreateDirectory($local)
-& "$env:SystemRoot\System32\tar.exe" -xkf $archive -C $local
-if ($LASTEXITCODE -ne 0) {
-    throw 'Extraction failed. Check disk space and the checkout path.'
+# Windows tar -k can still reset existing timestamps and invalidate incremental builds.
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$prefix = [IO.Path]::GetFullPath($deps) + '\'
+foreach ($name in $archives.Keys) {
+    $archive = [IO.Compression.ZipFile]::OpenRead((Join-Path $android "third_party\$name"))
+    try {
+        foreach ($entry in $archive.Entries) {
+            if (!$entry.Name) {
+                continue
+            }
+            $path = [IO.Path]::GetFullPath([IO.Path]::Combine($local, $entry.FullName))
+            if (!$path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+                throw "Unexpected dependency path in $name"
+            }
+            if (![IO.File]::Exists($path)) {
+                [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
+                [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $path, $false)
+            }
+        }
+    } finally {
+        $archive.Dispose()
+    }
 }
 
 foreach ($file in @(
     'abseil-cpp-20250814.1\CMakeLists.txt',
     'protobuf-37.1\CMakeLists.txt',
     'protobuf-37.1\third_party\utf8_range\CMakeLists.txt',
-    'openssl-3.5.10\arm64-v8a\include\openssl\ssl.h',
-    'openssl-3.5.10\arm64-v8a\lib\libcrypto.a',
-    'openssl-3.5.10\arm64-v8a\lib\libssl.a',
     'sqlite-amalgamation-3550000\sqlite3.c',
     'sqlite-amalgamation-3550000\sqlite3.h'
 )) {
@@ -31,9 +51,19 @@ foreach ($file in @(
     }
 }
 
+foreach ($abi in @('armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64')) {
+    $openssl = Join-Path $deps "openssl-3.5.10\$abi"
+    foreach ($file in @('include\openssl\ssl.h', 'include\openssl\configuration.h', 'lib\libcrypto.a', 'lib\libssl.a')) {
+        $path = Join-Path $openssl $file
+        if (!(Test-Path -LiteralPath $path -PathType Leaf) -or (Get-Item -LiteralPath $path).Length -eq 0) {
+            throw "Missing OpenSSL dependency for $abi at $path"
+        }
+    }
+}
+
 # Never execute a pre-existing host binary just because it has the expected name.
 $protoc = Join-Path $deps 'bin\protoc.exe'
 if ((Get-FileHash -LiteralPath $protoc -Algorithm SHA256).Hash -ne 'cbc01dc80d1e9435b2f1e9e4faafa89c1b001807b46eae5f3ebe0e876f7ef344') {
     throw 'Local protoc.exe differs from the bundled version. Existing files were preserved.'
 }
-Write-Host "Windows x64 / Android arm64-v8a build inputs are ready at $deps"
+Write-Host "Windows x64 / Android universal build inputs are ready at $deps"

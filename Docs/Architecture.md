@@ -8,9 +8,9 @@
 | --- | --- |
 | Android `app` | Reader 风格的 Kotlin 界面、虚拟页面及 Presenter。只向核心提交操作、消费状态。登录页按登录方式选择[内置地址与 CA](Android.md#调试入口与会话边界)，保留自定义配置和已登录会话。调试页可设置服务器 IP 与端口。 |
 | Android `lib_core` | C++17 核心。负责 TCP、TLS、帧、RPC、会话、消息队列、同步与媒体桥接。原生三方依赖统一并入 `libripple.so`。JNI 桥接用 Java。 |
-| Windows CLI | 使用 Rust，与服务端共用 `ripple-wire`。提供 `probe` 连接检查和 `demo` 文本聊天。Android 的 epoll 要求不套用到 Windows。 |
+| Windows CLI | 使用 Rust，与服务端共用 `ripple-wire`。提供 `probe` 连接检查、`demo` 演示私聊和 `login` 邮箱注册、密码登录与会话恢复。Android 的 epoll 要求不套用到 Windows。 |
 | Rust 服务端 | Tokio 管理连接，按账号和平台维护在线路由。校验身份与权限、提交业务事务、通知在线会话、提供历史分页。 |
-| MySQL 8.4 | 已接入邮箱账号、设备会话、双账号私聊消息、授权副本和文件元数据。联系人、群及成员期、回执、跨会话同步和删除标记待接入。 |
+| MySQL 8.4 | 邮箱库保存账号、密码校验值、会话与联系人。演示库保存演示私聊、授权副本、回执和删除记录。两套库分别保存各自的群和成员期。 |
 | 文件存储 | 首版使用独立目录和服务端生成的对象键，抽象为写块、完成、读区间、删除接口。不得将上传文件名作为路径。 |
 | WebRTC / FFmpeg | 仅一对一。信令经 Ripple RPC，媒体走 WebRTC，FFmpeg 负责涉及的媒体处理。通话结束可写入结果记录。 |
 
@@ -24,7 +24,7 @@
 
 ### 模块组织
 
-根目录 [Cargo 工作区](../Cargo.toml) 由 ripple-wire、ripple-server 和 ripple-cli 组成。服务端为单进程，具体文件见[服务端代码入口](../Server/README.md)。`application` 组装业务服务，`network` 管理 Tokio 网络任务，`gateway` 完成协商和分派，`session` 管理同平台登录与在线路由，`service` 按业务组织操作，`push` 向在线设备通知进度。默认演示使用进程内存，可选 [MySQL 与独立附件目录](Database.md)。固定账号和控制台验证码只在演示入口配置。[邮箱登录](Email.md) 与演示账号入口隔离，服务端可持久化凭证。联系人、群组、回执和通话仍待开发。
+根目录 [Cargo 工作区](../Cargo.toml) 由 ripple-wire、ripple-server 和 ripple-cli 组成。服务端为单进程，具体文件见[服务端代码入口](../Server/README.md)。`application` 组装业务服务，`network` 管理 Tokio 网络任务，`gateway` 完成协商和分派，`session` 管理同平台登录与在线路由，`service` 按业务组织操作，`push` 向在线设备通知进度。默认演示使用进程内存，可选 [MySQL 与独立附件目录](Database.md)。固定账号和控制台验证码只在演示入口配置。[邮箱登录](Email.md) 与演示账号入口隔离，服务端可持久化凭证。邮箱用户间私聊和通话仍待开发。
 
 连接断开只结束该连接的收发任务和订阅。Android 通过设备和凭证恢复后，新订阅从注册时的消息位置开始，历史通过 `GetUpdates` 补齐。重新登录或退出会撤销旧路由。发布进度和新建订阅都与会话替换互斥，推送前再次核对会话和消息权限。
 
@@ -44,7 +44,7 @@ Android 原生线程采用非阻塞 socket 与 epoll 边缘触发。每次唤醒
 | 阶段 | 完成条件 |
 | --- | --- |
 | 连接 | TLS 1.3 证书校验成功，C++ 与 Rust 双向解析 Ping 向量，Hello 版本一致。断线重连无重复请求回调。 |
-| 邮箱登录 | [独立邮箱服务](Email.md#独立服务与上线检查)通过回环接口向 Gmail 投递两封邮件。公网 TCP 7444 的 TLS、Hello、Ping 和 `SendEmailCode` 已通过，收件人确认收到第三封。待真机验证邮箱注册、登录、冷启动恢复、同平台替换和主动退出。 |
+| 邮箱登录 | [独立邮箱服务](Email.md#独立服务与上线检查)在 7444 使用 RegistrationCode → Register → PasswordLogin，原验证码登录入口已停用。已验证本机邮件替身和云端握手。待真机验证邮箱注册、登录、冷启动恢复、同平台替换和主动退出。 |
 | 演示账号 | 沿用双账号和控制台验证码联调，保留现有会话恢复与退出逻辑。 |
 | 私聊 | 两个测试账号互为联系人。发送成功后服务端重启，收件人上线可取回原文。重复提交只产生一条记录。 |
 | 多端与群聊 | Android 与 CLI 游标独立，按成员期过滤，跳读、删除、旧游标重置均符合 [同步规则](Synchronization.md)。 |
