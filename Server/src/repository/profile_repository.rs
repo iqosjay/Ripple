@@ -11,7 +11,11 @@ pub(crate) fn decode(id: i32, data: Option<Vec<u8>>) -> Result<User> {
     let Some(bytes) = data else {
         return Ok(User {
             user_id: id,
-            nickname: format!("Ripple {id}"),
+            nickname: if id == crate::service::bot::ID {
+                crate::service::bot::NAME.to_owned()
+            } else {
+                format!("Ripple {id}")
+            },
             revision: 1,
             ..Default::default()
         });

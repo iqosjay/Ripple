@@ -19,6 +19,7 @@ import android.view.Gravity
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -53,7 +54,10 @@ internal data class DialogSummary(
   val contact: ContactReply.Contact? = null,
   val groupPhoto: Bitmap? = null,
   val canAdd: Boolean = false,
-  val photoDraft: Boolean = false
+  val photoDraft: Boolean = false,
+  val pinned: Boolean = false,
+  val muted: Boolean = false,
+  val selected: Boolean = false
 ) {
   // A group and a user may have the same public number.
   val key get() = if (null == groupName) { peerId } else { -peerId }
@@ -63,6 +67,7 @@ internal class DialogListAdapter(
   private val previewProfile: (com.roy.android.ripple.core.RippleClient.Profile) -> Unit,
   private val contacts: Boolean = false,
   private val addContact: ((Int) -> Unit)? = null,
+  private val select: ((DialogSummary) -> Unit)? = null,
   private val openChat: (DialogSummary) -> Unit
 ) :
   BaseListAdapter<DialogSummary, DialogListAdapter.Holder>({ it.key }) {
@@ -107,6 +112,9 @@ internal class DialogListAdapter(
   class Holder(
     root: LinearLayout,
     val avatar: AvatarView,
+    val tick: ImageView,
+    val pin: ImageView,
+    val mute: ImageView,
     val name: TextView,
     val time: TextView,
     val summary: TextView,
@@ -127,9 +135,18 @@ internal class DialogListAdapter(
       this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Caption)
       this.setPaddingRelative(8.dpi, 0, 0, 0)
     }
+    fun indicator(icon: Int, description: Int) = ImageView(context).apply {
+      this.setImageResource(icon)
+      this.setColorFilter(context.palette().muted)
+      this.contentDescription = context.getString(description)
+    }
+    val mute = indicator(R.drawable.ic_dialog_mute, R.string.dialogs_mute)
+    val pin = indicator(R.drawable.ic_dialog_pin, R.string.dialogs_pin)
     val header = LinearLayout(context).apply {
       this.gravity = Gravity.CENTER_VERTICAL
       this.addView(name, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+      this.addView(mute, 16.dpi, 16.dpi)
+      this.addView(pin, 16.dpi, 16.dpi)
       this.addView(time, WRAP_CONTENT, WRAP_CONTENT)
     }
     val summary = TextView(context).apply {
@@ -165,6 +182,22 @@ internal class DialogListAdapter(
       this.addView(header, MATCH_PARENT, WRAP_CONTENT)
       this.addView(preview, MATCH_PARENT, WRAP_CONTENT)
     }
+    val colors = context.palette()
+    val tick = ImageView(context).apply {
+      this.isVisible = false
+      this.setImageResource(R.drawable.ic_theme_check)
+      this.setColorFilter(colors.onAction)
+      this.setPadding(4.dpi, 4.dpi, 4.dpi, 4.dpi)
+      this.background = GradientDrawable().apply {
+        this.shape = GradientDrawable.OVAL
+        this.setColor(colors.action)
+        this.setStroke(2.dpi, colors.surface)
+      }
+    }
+    val portrait = FrameLayout(context).apply {
+      this.addView(avatar, 48.dpi, 48.dpi)
+      this.addView(tick, FrameLayout.LayoutParams(21.dpi, 21.dpi, Gravity.BOTTOM or Gravity.END))
+    }
     val root = LinearLayout(context).apply {
       this.layoutParams = RecyclerView.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
       this.gravity = Gravity.CENTER_VERTICAL
@@ -172,7 +205,7 @@ internal class DialogListAdapter(
       val ripple = TypedValue()
       context.theme.resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)
       this.setBackgroundResource(ripple.resourceId)
-      this.addView(avatar, 48.dpi, 48.dpi)
+      this.addView(portrait, 48.dpi, 48.dpi)
       this.addView(details, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
     }
     val add = addContact?.let {
@@ -190,7 +223,17 @@ internal class DialogListAdapter(
         root.addView(this, LinearLayout.LayoutParams(48.dpi, 48.dpi).apply { this.marginStart = 8.dpi })
       }
     }
-    val holder = Holder(root, avatar, name, time, summary, badge, add)
+    val holder = Holder(root, avatar, tick, pin, mute, name, time, summary, badge, add)
+    if (null != select) {
+      root.setOnLongClickListener {
+        val row = currentList.getOrNull(holder.bindingAdapterPosition) ?: return@setOnLongClickListener false
+        if (0 == row.key) {
+          return@setOnLongClickListener false
+        }
+        select.invoke(row)
+        true
+      }
+    }
     add?.setOnClickListener {
       currentList.getOrNull(holder.bindingAdapterPosition)?.takeIf { it.canAdd }?.let { addContact?.invoke(it.peerId) }
     }
@@ -208,6 +251,24 @@ internal class DialogListAdapter(
     val last = row.last
     holder.run {
       avatar.bind(row.key, peer, row.groupPhoto ?: row.profile?.photo)
+      val colors = context.palette()
+      if (0 == row.key) {
+        avatar.text = null
+        avatar.background = GradientDrawable().apply {
+          this.shape = GradientDrawable.OVAL
+          this.setColor(colors.action)
+        }
+        val icon = requireNotNull(AppCompatResources.getDrawable(context, R.drawable.ic_dialog_archive)).mutate()
+        icon.setTint(colors.onAction)
+        avatar.foreground = android.graphics.drawable.InsetDrawable(icon, 12.dpi)
+      } else {
+        avatar.foreground = null
+      }
+      tick.isVisible = row.selected
+      pin.isVisible = row.pinned
+      mute.isVisible = row.muted
+      itemView.isSelected = row.selected
+      itemView.foreground = if (row.selected) { android.graphics.drawable.ColorDrawable(ColorUtils.setAlphaComponent(colors.action, 28)) } else { null }
       name.text = peer
       add?.let {
         it.isVisible = row.canAdd
@@ -222,17 +283,19 @@ internal class DialogListAdapter(
         }
         time.text = format.format(Date(last.time))
       }
-      val colors = context.palette()
       name.setTextColor(colors.text)
-      time.setTextColor(if (0 < row.unread) { colors.actionText } else { colors.muted })
+      time.setTextColor(if (!row.muted && 0 < row.unread) { colors.actionText } else { colors.muted })
       badge.let {
         it.isVisible = 0 < row.unread
+        val fill = if (row.muted) { colors.muted } else { colors.actionIcon }
+        (it.background as GradientDrawable).setColor(fill)
+        it.setTextColor(RipplePalette.onSwatch(fill))
         it.text = if (99 < row.unread) { context.getString(R.string.chat_unread_limit) } else { row.unread.toString() }
         it.contentDescription = context.resources.getQuantityString(R.plurals.chat_unread, row.unread, row.unread)
       }
       summary.let {
         val contact = row.contact
-        val draft = !contacts && !(contact?.pending ?: false) && row.draft.isNotBlank()
+        val draft = 0 != row.key && !contacts && !(contact?.pending ?: false) && row.draft.isNotBlank()
         it.setTextColor(if (draft) { colors.actionText } else { colors.muted })
         val photo = if (draft) {
           row.photoDraft
@@ -241,6 +304,7 @@ internal class DialogListAdapter(
         }
         val token = if (photo) { context.getString(R.string.chat_draft_photo) } else { null }
         val text = when {
+          0 == row.key                          -> row.draft
           null != contact && contact.pending    -> context.getString(if (contact.incoming) { R.string.contact_incoming } else { R.string.contact_waiting })
           contacts                              -> context.getString(R.string.drawer_user_id, row.peerId.toString())
           draft                                 -> context.getString(R.string.chat_draft, row.draft)

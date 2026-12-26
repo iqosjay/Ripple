@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="dialog_sync_failed">Could not sync chat changes. Your draft is on this device.</string>
+  <string name="dialogs_selected">%1$d selected</string>
+  <string name="dialogs_close">Exit selection</string>
+  <string name="dialogs_pin">Pin</string>
+  <string name="dialogs_unpin">Unpin</string>
+  <string name="dialogs_mute">Mute</string>
+  <string name="dialogs_unmute">Unmute</string>
+  <string name="dialogs_delete">Delete from chat list</string>
+  <string name="dialogs_remove">Remove %1$d chats and their drafts from your list? History stays available and new messages bring chats back.</string>
+  <string name="dialogs_archive">Archive</string>
+  <string name="dialogs_unarchive">Unarchive</string>
+  <string name="dialogs_archived">Archived chats</string>
+  <string name="dialogs_pull">Pull down for archived chats</string>
+  <string name="dialogs_release">Release to show archived chats</string>
+  <string name="dialogs_no_archived">No archived chats</string>
+  <string name="dialogs_archive_hint">Swipe left on a chat to archive it.</string>
+  <string name="dialogs_separator">", "</string>
+  <string name="dialogs_also_delete">Also delete for the other person</string>
+  <string name="dialogs_clear_both">Delete for both</string>
+  <string name="dialogs_clear_warning">Delete all existing messages in the selected private chats for both sides, including messages you received? This also clears your drafts. This cannot be undone.</string>
+  <string name="dialogs_clear_failed">Could not clear the chat for both sides. Please try again.</string>
+</resources>

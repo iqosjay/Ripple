@@ -52,7 +52,10 @@ impl Home {
                     let Some(pb::conversation::Peer::UserId(id)) = entry.peer else {
                         return Err(unexpected());
                     };
-                    if id == self.uid || id < 10000 || entry.conversation_id != pair(self.uid, id) {
+                    if id == self.uid
+                        || (id < 10000 && id != 1)
+                        || entry.conversation_id != pair(self.uid, id)
+                    {
                         return Err(unexpected());
                     }
                     if entry.unread_count > 0 {

@@ -49,8 +49,12 @@ import com.roy.android.ripple.modules.debug.DebugPresenter
 import com.roy.android.ripple.modules.group.GroupCreateActivity
 import com.roy.android.ripple.modules.group.GroupDetailActivity
 import com.roy.android.ripple.modules.media.ChatAttachment
+import com.roy.android.ripple.modules.profile.AvatarCropActivity
+import com.roy.android.ripple.modules.profile.AvatarCropPresenter
 import com.roy.android.ripple.modules.profile.ProfileActivity
 import com.roy.android.ripple.modules.profile.ProfilePicker
+import com.roy.android.ripple.modules.scan.QRCodeActivity
+import com.roy.android.ripple.modules.scan.QRPermission
 import com.roy.android.ripple.modules.scan.ScanActivity
 import com.roy.android.ripple.modules.scan.ScanPermission
 import com.roy.android.ripple.modules.session.SessionVault
@@ -68,7 +72,7 @@ import java.io.File
 import lib.roy.android.ktv.base.VirtualActivity
 import lib.roy.android.ktv.widget.ActivityLayout
 
-class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPermission {
+class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPermission, QRPermission {
   private companion object {
     const val DEBUG_PROMPT_SOURCE = "debug_prompt_source"
   }
@@ -82,6 +86,12 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
   private class Presenters(val servers: ServerStore, val chat: ChatPresenter) {
     var debug: DebugPresenter? = null
     var draft: LoginDraft? = null
+    var crop: AvatarCropPresenter? = null
+
+    fun clearCrop() {
+      crop?.close()
+      crop = null
+    }
 
     fun clearDebug() {
       debug?.close()
@@ -121,7 +131,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
     capture = null
     val profile = activityLayout.currentActivity as? ProfileActivity
     if (saved && null != profile && avatarTarget()) {
-      profile.receiveAvatar(FileProvider.getUriForFile(this, "$packageName.avatars", file), file)
+      receiveAvatar(FileProvider.getUriForFile(this, "$packageName.avatars", file), file)
     } else {
       file.delete()
     }
@@ -137,12 +147,19 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
   }
   private val avatar = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
     if (null != uri && avatarTarget()) {
-      when (val activity = activityLayout.currentActivity) {
-        is ProfileActivity     -> activity.receiveAvatar(uri)
-        is GroupCreateActivity -> activity.receiveAvatar(uri)
-      }
+      receiveAvatar(uri)
     }
   }
+  private val savePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+    (activityLayout.currentActivity as? QRCodeActivity)?.permissionResult(granted)
+  }
+
+  override fun requestSave() {
+    if (Build.VERSION_CODES.Q > Build.VERSION.SDK_INT && activityLayout.currentActivity is QRCodeActivity) {
+      savePermission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+    }
+  }
+
   private val scanImage = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
     (activityLayout.currentActivity as? ScanActivity)?.receiveImage(uri)
   }
@@ -227,7 +244,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
           return
         }
         val dialogs = activityLayout.currentActivity as? DialogListActivity
-        if (null != dialogs && dialogs.collapseMenu()) {
+        if (null != dialogs && (dialogs.clearSelection() || dialogs.collapseMenu())) {
           return
         }
         if ((activityLayout.currentActivity as? RegisterActivity)?.busy ?: false) {
@@ -240,6 +257,10 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
         }
         val login = activityLayout.currentActivity as? LoginActivity
         if (null != login && login.consumeBack()) {
+          return
+        }
+        val profile = activityLayout.currentActivity as? ProfileActivity
+        if (null != profile && profile.consumeBack()) {
           return
         }
         val activeChat = activityLayout.currentActivity as? ChatActivity
@@ -325,6 +346,9 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
       if (activity !is DebugActivity) {
         presenters.clearDebug()
       }
+      if (activity !is AvatarCropActivity) {
+        presenters.clearCrop()
+      }
       val state = (activity as BaseActivity<*>).actionbar
       state.onSearchMode = {
         if (activity === activityLayout.currentActivity) {
@@ -372,7 +396,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
 
   private fun updateDrawer(forward: Boolean = false): Boolean {
     val current = activityLayout.currentActivity
-    val enabled = current is DialogListActivity && !current.actionbar.searchOpen && !current.menuExpanded
+    val enabled = current is DialogListActivity && current.allowsDrawer && !current.actionbar.searchOpen && !current.menuExpanded
     val account = if (chat.signedIn) { chat.userId } else { 0 }
     val target = if (forward && current is ProfileActivity && 2 == activityLayout.routes.size) {
       current.actionbar.profileAvatar
@@ -434,6 +458,10 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
       RippleRoutes.GROUP_CREATE -> (previous as? DialogListActivity)?.takeIf { chat.signedIn }?.groupCreate()
       RippleRoutes.STRANGERS    -> if (previous is DialogListActivity) { ContactsActivity(chat, ::chooseMedia, strangers = true) } else { null }
       RippleRoutes.SCAN         -> (previous as? DialogListActivity)?.scanner()
+      RippleRoutes.ARCHIVED     -> (previous as? DialogListActivity)?.archivePage()
+      RippleRoutes.AVATAR_CROP  -> presenters.crop?.takeIf {
+        chat.signedIn && chat.userId == it.owner && it.parent == previous.route
+      }?.let { AvatarCropActivity(chat, it) }
       RippleRoutes.QR_CODE      -> when (previous) {
         is ProfileActivity     -> previous.qrCode()
         is GroupDetailActivity -> previous.qrCode()
@@ -480,6 +508,43 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
     bindActivities(emptyList())
     activityLayout.start()
     bars.start()
+  }
+
+  private fun receiveAvatar(uri: Uri, file: File? = null) {
+    val parent = activityLayout.currentActivity
+    if (parent !is ProfileActivity && parent !is GroupCreateActivity) {
+      file?.delete()
+      return
+    }
+    presenters.clearCrop()
+    presenters.crop = AvatarCropPresenter(chat, chat.userId, parent.route, parent is GroupCreateActivity, applicationContext.contentResolver, uri, file)
+    // A picker result may arrive inside super.onStart(), before the virtual stack is started.
+    if (androidx.lifecycle.Lifecycle.State.RESUMED == lifecycle.currentState) {
+      openCrop()
+    }
+  }
+
+  override fun onPostResume() {
+    super.onPostResume()
+    openCrop()
+  }
+
+  private fun openCrop() {
+    val crop = presenters.crop ?: return
+    val parent = activityLayout.currentActivity
+    if (parent is AvatarCropActivity) {
+      return
+    }
+    if (chat.signedIn && chat.userId == crop.owner && parent?.route == crop.parent) {
+      val page = AvatarCropActivity(chat, crop)
+      when (parent) {
+        is ProfileActivity     -> parent.cropAvatar(page)
+        is GroupCreateActivity -> parent.cropAvatar(page)
+      }
+    }
+    if (activityLayout.currentActivity !is AvatarCropActivity) {
+      presenters.clearCrop()
+    }
   }
 
   override fun chooseAvatar() {
@@ -652,6 +717,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
     if (!isChangingConfigurations) {
       presenters.draft?.clear()
       presenters.clearDebug()
+      presenters.clearCrop()
       chat.close()
     }
     super.onDestroy()

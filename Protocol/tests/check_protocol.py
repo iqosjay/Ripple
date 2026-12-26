@@ -201,6 +201,12 @@ def check_chat_capabilities(messages, enums):
           and messages["GetGroupRequest"]["include_avatar"] == Field(2, "bool")
           and messages["GetGroupResponse"]["avatar_jpeg"] == Field(3, "bytes")
           and "avatar_jpeg" not in messages["Group"], "Group lists must not carry full JPEGs")
+    clear = messages["ClearPrivateHistoryRequest"]
+    check(clear["operation_id"] == Field(1, "bytes")
+          and clear["conversation_id"] == Field(2, "int64")
+          and clear["through_message_id"] == Field(3, "int64")
+          and messages["ClearPrivateHistoryResponse"]["through_message_id"] == Field(2, "int64"),
+          "Private history clear must explicitly specify and acknowledge a cutoff")
     deletion = messages["DeleteMessagesRequest"]
     check(deletion["operation_id"] == Field(1, "bytes")
           and deletion["conversation_id"] == Field(2, "int64")

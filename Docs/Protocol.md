@@ -36,7 +36,8 @@ v1 Ping 示例，版本 1，请求号 1，类型 4，方法为 0，Ping 为空�
 ### 邮箱私聊
 
 - [ListContactsRequest.watch_changes](../Protocol/ripple/v1/contact.proto) 字段 2 订阅联系人和好友私聊变动。重新绑定会话后重新订阅。`Event.inbox_changed` 字段 5 是不含业务数据的合并通知。收到后刷新联系人和会话，需要时再取历史。
-- [Conversation](../Protocol/ripple/v1/conversation.proto) 字段 9 `revision` 表示本人视角的最新变更序号。字段 10 `last_message` 是最近可见消息的预览，媒体按类型给出图标。会话列表最多 128 项。已读按实际可见消息 ID 单独上报。
+- [Conversation](../Protocol/ripple/v1/conversation.proto) 字段 9 `revision` 表示本人视角的最新变更序号。字段 10 `last_message` 是最近可见消息的预览，媒体按类型给出图标。会话列表最多 129 项，包含机器人。已读按实际可见消息 ID 单独上报。
+- [SyncDialogs](Dialogs.md#syncdialogs) 使用方法 52，按账号读写文字草稿、置顶、免打扰、归档和列表删除位置。变更由本人收件箱事件唤醒，修订号与消息进度独立。
 - [GetHistoryRequest](../Protocol/ripple/v1/message.proto) 字段 3 `include_media` 让支持媒体的客户端取得真实的附件描述，默认只返回文字和类型图标。历史按会话内消息 ID 升序返回，每次最多 64 条，向前分页使用与账号和会话绑定的 20 字节游标。
 - 好友私聊使用分块上传、下载、回执与删除 RPC。服务端逐块校验可见消息及文件引用，客户端校验完整文件摘要。
 
@@ -58,6 +59,7 @@ v1 Ping 示例，版本 1，请求号 1，类型 4，方法为 0，Ping 为空�
 | 40–48 | [group](../Protocol/ripple/v1/group.proto) | 创建、资料、群列表、成员、加入、申请列表、审核、退出、解散 |
 | 50–51 | [conversation](../Protocol/ripple/v1/conversation.proto) | 会话列表、个人免打扰 |
 | 60–62 | [message](../Protocol/ripple/v1/message.proto) | 发送、分页历史、本人删除或作者撤回 |
+| 63 | [ClearPrivateHistory](Dialogs.md#为对方删除) | 仅私聊，按明确的截止消息 ID 清除双方历史 |
 | 70–72 | [receipt](../Protocol/ripple/v1/receipt.proto) | 批量送达、批量已读、作者查询已读名单 |
 | 80–85 | [transfer](../Protocol/ripple/v1/transfer.proto) | 初始化、上传块、查询偏移、完成、取消、下载块 |
 | 90–91 | [sync](../Protocol/ripple/v1/sync.proto) | 快照边界、增量事件 |

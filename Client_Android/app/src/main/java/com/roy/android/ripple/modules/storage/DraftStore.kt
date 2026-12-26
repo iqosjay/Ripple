@@ -18,6 +18,7 @@ internal class DraftStore private constructor(
     private const val TEXT = 0
     private const val MIME = 1
     private const val DATA = 2
+    private const val DIALOG = 3
 
     fun open(directory: File, account: Int, endpoint: Endpoint, key: SecretKey): DraftStore {
       val wrapper = StorageCipher(key, "drafts.key.v1", account, endpoint)
@@ -88,6 +89,31 @@ internal class DraftStore private constructor(
   }
 
   fun text(room: Int, value: String) = write(room, TEXT, value.takeIf { it.isNotEmpty() }?.toByteArray())
+
+  fun dialogs(): Map<Int, DialogSettings> {
+    val result = mutableMapOf<Int, DialogSettings>()
+    db.compile("SELECT chat,sealed FROM drafts WHERE owner=? AND part=?").use { query ->
+      query.query(owner, DIALOG).use { rows ->
+        while (rows.next()) {
+          val room = rows.getInt32(0)
+          try {
+            val bytes = cipher.open(checkNotNull(rows.getBlob(1)), binding(room, DIALOG))
+            result[room] = DialogSettings.decode(bytes)
+          } catch (x: Throwable) {
+            // Leave the independent draft recoverable if the settings record is damaged.
+          }
+        }
+      }
+    }
+    return result
+  }
+
+  fun dialog(room: Int, value: DialogSettings, draft: String) {
+    db.transaction {
+      text(room, draft)
+      write(room, DIALOG, value.encode())
+    }
+  }
 
   fun media(room: Int, mime: String?, data: ByteArray?) {
     require(0 < room && (null == mime) == (null == data))

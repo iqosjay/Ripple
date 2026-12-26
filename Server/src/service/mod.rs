@@ -1,6 +1,8 @@
+pub(crate) mod bot;
 mod change_events;
 mod contact_service;
 pub(crate) mod conversation_service;
+mod dialog_service;
 mod direct_service;
 pub(crate) mod email_auth;
 mod file_service;

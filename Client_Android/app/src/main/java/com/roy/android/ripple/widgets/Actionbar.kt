@@ -34,10 +34,10 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.widget.AppCompatEditText
-import androidx.appcompat.widget.AppCompatImageButton
 import androidx.appcompat.widget.TooltipCompat
 import androidx.core.animation.doOnEnd
 import androidx.core.graphics.ColorUtils
+import androidx.core.graphics.withTranslation
 import androidx.core.view.OneShotPreDrawListener
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -47,6 +47,7 @@ import androidx.core.widget.doAfterTextChanged
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import com.google.android.material.color.MaterialColors
 import com.roy.android.ripple.R
+import com.roy.android.ripple.utils.PopMotion
 import com.roy.android.ripple.utils.dpf
 import com.roy.android.ripple.utils.dpi
 import kotlin.math.abs
@@ -59,10 +60,18 @@ private const val BUTTON_ICON_DP = 24
 private const val BUTTON_PADDING_DP = 8
 private const val BUTTON_RIPPLE_DP = BUTTON_ICON_DP + 2 * BUTTON_PADDING_DP
 
-internal class ActionbarContent(private val context: Context, navigation: ImageView, private val trailing: ImageView) {
+internal class ActionbarContent(
+  private val context: Context,
+  navigation: ActionIcon,
+  private val trailing: ActionIcon,
+  private val button: () -> ActionIcon
+) {
   val titleInset = 72.dpi
   private val title = label(R.style.ReaderBarTitle)
   private val subtitle = label(R.style.ReaderBarSubtitle)
+  private val tools = LinearLayout(context)
+  private var actions = emptyList<ActionbarState.Action>()
+  private var pop: ValueAnimator? = null
 
   // The navigation icon stays live while just the words and right-hand action slide away.
   val contents = LinearLayout(context).apply {
@@ -76,6 +85,7 @@ internal class ActionbarContent(private val context: Context, navigation: ImageV
       this.addView(subtitle, MATCH_PARENT, WRAP_CONTENT)
     }
     this.addView(labels, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+    this.addView(tools, WRAP_CONTENT, WRAP_CONTENT)
     this.addView(trailing, BUTTON_TOUCH_DP.dpi, BUTTON_TOUCH_DP.dpi)
   }
   val badge = RequestBadge(context)
@@ -97,7 +107,57 @@ internal class ActionbarContent(private val context: Context, navigation: ImageV
     this.setTextAppearance(appearance)
   }
 
+  fun finishPop() {
+    pop?.cancel()
+  }
+
+  private fun bindSelection(owner: ActionbarState, foreground: Int) {
+    val next = owner.selectionActions
+    if (actions === next) {
+      return
+    }
+    val entering = actions.isEmpty() && next.isNotEmpty()
+    actions = next
+    if (tools.childCount != next.size) {
+      finishPop()
+      tools.removeAllViews()
+      for (index in next.indices) {
+        val icon = button()
+        icon.setOnClickListener { actions.getOrNull(index)?.click?.invoke(it) }
+        tools.addView(icon, BUTTON_TOUCH_DP.dpi, BUTTON_TOUCH_DP.dpi)
+      }
+    }
+    for ((index, action) in next.withIndex()) {
+      (tools.getChildAt(index) as ActionIcon).let {
+        it.setImageResource(action.icon)
+        it.setColorFilter(foreground)
+        it.contentDescription = action.description
+        TooltipCompat.setTooltipText(it, action.description)
+      }
+    }
+    if (entering && owner.animated && toolbar.isLaidOut) {
+      // A new selection count updates the existing buttons without replaying their entrance.
+      val icons = buildList {
+        for (index in next.indices) {
+          add(tools.getChildAt(index) as ActionIcon)
+        }
+        add(trailing)
+      }
+      icons.forEach { it.pop = 0f }
+      val animation = PopMotion.clock(icons.size) { elapsed ->
+        icons.forEachIndexed { index, icon -> icon.pop = PopMotion.scale(elapsed, index) }
+      }
+      pop = animation
+      animation.doOnEnd {
+        icons.forEach { icon -> icon.pop = 1f }
+        pop = null
+      }
+      animation.start()
+    }
+  }
+
   fun bind(owner: ActionbarState, detail: CharSequence?, foreground: Int) {
+    bindSelection(owner, foreground)
     val inset = when {
       null != owner.avatar     -> 108.dpi
       null == owner.navigation -> 16.dpi
@@ -152,7 +212,7 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
     this.setImageDrawable(arrow)
   }
   private val trailing = button()
-  private val normal = ActionbarContent(context, navigation, trailing)
+  private val normal = ActionbarContent(context, navigation, trailing, ::button)
   private val contents = normal.contents
   private val toolbar = normal.toolbar.apply { this.id = R.id.toolbar }
   private val previous = ImageView(context).apply {
@@ -166,7 +226,7 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
   private var interactive = false
   private val slide = 24.dpf
 
-  private fun button() = AppCompatImageButton(context).apply {
+  private fun button() = ActionIcon(context).apply {
     // Keep edge taps inside the same circle without shrinking the touch target.
     val inset = ((BUTTON_TOUCH_DP - BUTTON_RIPPLE_DP) / 2).dpi
     val mask = GradientDrawable().apply {
@@ -457,6 +517,7 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
   }
 
   private fun unbind() {
+    normal.finishPop()
     suspendInput()
     avatar.clearProfileAction()
     trailing.let {
@@ -532,10 +593,9 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
       val snapshot = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
       val canvas = Canvas(snapshot)
       fun capture(view: View) {
-        val save = canvas.save()
-        canvas.translate(view.left.toFloat(), view.top.toFloat())
-        view.draw(canvas)
-        canvas.restoreToCount(save)
+        canvas.withTranslation(view.left.toFloat(), view.top.toFloat()) {
+          view.draw(this)
+        }
       }
       capture(old)
       if (!sharedAvatar && avatar.isVisible) {
@@ -886,6 +946,7 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
   }
 
   override fun onDetachedFromWindow() {
+    normal.finishPop()
     settleSearch()
     pendingKeyboard = false
     removeCallbacks(showKeyboard)

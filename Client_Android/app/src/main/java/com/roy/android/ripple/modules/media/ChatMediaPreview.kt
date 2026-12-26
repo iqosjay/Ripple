@@ -2,6 +2,7 @@ package com.roy.android.ripple.modules.media
 
 import android.animation.ValueAnimator
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
@@ -14,6 +15,7 @@ import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.Toast
 import androidx.core.animation.doOnEnd
+import androidx.core.view.OneShotPreDrawListener
 import androidx.core.view.doOnPreDraw
 import androidx.core.view.isVisible
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator
@@ -37,7 +39,8 @@ import kotlinx.coroutines.withContext
 internal class ChatMediaPreview(
   private val context: Context,
   private val presenter: ChatPresenter,
-  private val thumbnail: (Long) -> ImageView?
+  private val onVisibility: (Boolean) -> Unit = {},
+  private val thumbnail: (Long) -> ImageView? = { null }
 ) {
   private val scope = MainScope()
   private val backdrop = ColorDrawable(Color.BLACK)
@@ -48,12 +51,13 @@ internal class ChatMediaPreview(
   private val spinner = ProgressBar(context).apply {
     this.contentDescription = context.getString(R.string.media_loading)
   }
-  private val player = RoundVideoPlayer(context, ::firstFrame, ::dismiss)
+  private var player: RoundVideoPlayer? = null
   private var motion: ValueAnimator? = null
   private var load: Job? = null
   private var indicator: Job? = null
   private var closing = false
-  private var draftSource: ImageView? = null
+  private var anchor: View? = null
+  private var pending: OneShotPreDrawListener? = null
   var messageId: Long? = null
     private set
 
@@ -62,12 +66,28 @@ internal class ChatMediaPreview(
     this.visibility = View.INVISIBLE
     this.background = backdrop
     this.setOnClickListener { dismiss() }
-    val margin = MediaPreviewImage.VIDEO_MARGIN_DP.dpi
-    this.addView(player.circle, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.CENTER).apply {
-      this.setMargins(margin, margin, margin, margin)
-    })
     this.addView(image, MATCH_PARENT, MATCH_PARENT)
     this.addView(spinner, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER))
+  }
+
+  private fun videoPlayer() = player ?: RoundVideoPlayer(context, ::firstFrame, ::dismiss).also {
+    player = it
+    val margin = MediaPreviewImage.VIDEO_MARGIN_DP.dpi
+    root.addView(it.circle, 0, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.CENTER).apply {
+      this.setMargins(margin, margin, margin, margin)
+    })
+  }
+
+  fun openAvatar(source: View, photo: Bitmap, full: suspend () -> Bitmap?) {
+    hide()
+    anchor = source
+    image.display(photo, false)
+    val entered = enter(false)
+    load = scope.launch {
+      val bitmap = full() ?: return@launch
+      entered.await()
+      image.display(bitmap, false)
+    }
   }
 
   fun openDraft(draft: ChatAttachment, source: ImageView) {
@@ -75,53 +95,68 @@ internal class ChatMediaPreview(
   }
 
   fun open(row: ChatMessage) {
-    open(row, null, thumbnail(row.id))
+    open(row, null, null)
   }
 
   private fun open(row: ChatMessage?, draft: ChatAttachment?, source: ImageView?) {
     hide()
     messageId = row?.id
-    draftSource = source?.takeIf { null != draft }
+    anchor = source
     val video = row?.isVideo ?: ("video/mp4" == draft?.mimeType)
     image.display(null, video)
+    if (video) {
+      videoPlayer()
+    }
+    val entered = enter(video, loading = true)
+    load = scope.launch { loadMedia(entered, video, draft, row) }
+  }
+
+  private fun enter(video: Boolean, loading: Boolean = false): CompletableDeferred<Unit> {
     root.contentDescription = context.getString(if (video) { R.string.video_close } else { R.string.media_close })
     root.isVisible = true
+    onVisibility(true)
     val entered = CompletableDeferred<Unit>()
     // The lazily attached viewer needs its first layout to resolve thumbnail coordinates.
     progress(0f)
-    root.doOnPreDraw {
-      if (root.isVisible && !closing && (load?.isActive ?: false)) {
-        if (null != source && image.locate(source, null != draft)) {
+    pending = root.doOnPreDraw {
+      pending = null
+      if (root.isVisible && !closing) {
+        val source = anchor ?: messageId?.let(thumbnail)
+        if (null != source && image.locate(source, anchor is ImageView)) {
           source.alpha = 0f
         } else {
           progress(1f)
         }
         animateTo(1f) {
-          indicator = scope.launch {
-            delay(120.milliseconds)
-            spinner.isVisible = true
+          if (loading) {
+            indicator = scope.launch {
+              delay(120.milliseconds)
+              spinner.isVisible = true
+            }
           }
           entered.complete(Unit)
         }
       }
     }
-    load = scope.launch {
-      try {
-        val data = draft?.data ?: requireNotNull(presenter.download(requireNotNull(row)))
-        if (video) {
-          entered.await()
-          player.open(data)
-        } else {
-          val full = withContext(Dispatchers.Default) { ChatAttachment.decode(data, 2048, row) }
-          entered.await()
-          image.display(full, false)
-          hideSpinner()
-        }
-      } catch (x: Throwable) {
-        currentCoroutineContext().ensureActive()
-        dismiss()
-        Toast.makeText(context, if (video) { R.string.video_failed } else { R.string.media_failed }, Toast.LENGTH_SHORT).show()
+    return entered
+  }
+
+  private suspend fun loadMedia(entered: CompletableDeferred<Unit>, video: Boolean, draft: ChatAttachment?, row: ChatMessage?) {
+    try {
+      val data = draft?.data ?: requireNotNull(presenter.download(requireNotNull(row)))
+      if (video) {
+        entered.await()
+        videoPlayer().open(data)
+      } else {
+        val full = withContext(Dispatchers.Default) { ChatAttachment.decode(data, 2048, row) }
+        entered.await()
+        image.display(full, false)
+        hideSpinner()
       }
+    } catch (x: Throwable) {
+      currentCoroutineContext().ensureActive()
+      dismiss()
+      Toast.makeText(context, if (video) { R.string.video_failed } else { R.string.media_failed }, Toast.LENGTH_SHORT).show()
     }
   }
 
@@ -177,12 +212,12 @@ internal class ChatMediaPreview(
     }
     closing = true
     load?.cancel()
-    player.hide()
+    player?.hide()
     hideSpinner()
     image.isVisible = true
     // Recheck both identity and bounds after scrolling, new messages or keyboard changes.
-    val target = draftSource ?: messageId?.let(thumbnail)
-    if (null == target || null == target.drawable || !image.locate(target, null != draftSource)) {
+    val target = anchor ?: messageId?.let(thumbnail)
+    if (null == target || !image.locate(target, anchor is ImageView)) {
       hide()
       return
     }
@@ -191,15 +226,20 @@ internal class ChatMediaPreview(
   }
 
   fun hide() {
+    pending?.removeListener()
+    pending = null
     cancelMotion()
     load?.cancel()
     load = null
-    player.hide()
-    draftSource?.alpha = 1f
-    draftSource = null
+    player?.hide()
+    anchor?.alpha = 1f
+    anchor = null
     messageId?.let(thumbnail)?.alpha = 1f
     messageId = null
-    root.visibility = View.INVISIBLE
+    if (root.isVisible) {
+      root.visibility = View.INVISIBLE
+      onVisibility(false)
+    }
     image.isVisible = true
     image.display(null, false)
     hideSpinner()
@@ -208,7 +248,7 @@ internal class ChatMediaPreview(
 
   fun close() {
     hide()
-    player.close()
+    player?.close()
     scope.cancel()
   }
 }

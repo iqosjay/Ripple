@@ -68,9 +68,11 @@ enum Method {
   METHOD_DISSOLVE_GROUP = 48;
   METHOD_LIST_CONVERSATIONS = 50;
   METHOD_SET_MUTE = 51;
+  METHOD_SYNC_DIALOGS = 52;
   METHOD_SEND_MESSAGE = 60;
   METHOD_GET_HISTORY = 61;
   METHOD_DELETE_MESSAGES = 62;
+  METHOD_CLEAR_PRIVATE_HISTORY = 63;
   METHOD_REPORT_DELIVERED = 70;
   METHOD_REPORT_READ = 71;
   METHOD_LIST_READERS = 72;
@@ -116,9 +118,11 @@ message Request {
     DissolveGroupRequest dissolve_group = 48;
     ListConversationsRequest list_conversations = 50;
     SetMuteRequest set_mute = 51;
+    SyncDialogsRequest sync_dialogs = 52;
     SendMessageRequest send_message = 60;
     GetHistoryRequest get_history = 61;
     DeleteMessagesRequest delete_messages = 62;
+    ClearPrivateHistoryRequest clear_private_history = 63;
     ReportDeliveredRequest report_delivered = 70;
     ReportReadRequest report_read = 71;
     ListReadersRequest list_readers = 72;
@@ -167,9 +171,11 @@ message Response {
     DissolveGroupResponse dissolve_group = 48;
     ListConversationsResponse list_conversations = 50;
     SetMuteResponse set_mute = 51;
+    SyncDialogsResponse sync_dialogs = 52;
     SendMessageResponse send_message = 60;
     GetHistoryResponse get_history = 61;
     DeleteMessagesResponse delete_messages = 62;
+    ClearPrivateHistoryResponse clear_private_history = 63;
     ReportDeliveredResponse report_delivered = 70;
     ReportReadResponse report_read = 71;
     ListReadersResponse list_readers = 72;

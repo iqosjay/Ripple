@@ -121,6 +121,13 @@ internal class ChatHistory(private val directory: () -> File) {
     }
   }
 
+  fun clearThrough(peer: Int, through: Long) {
+    executor.submit {
+      attachments?.clearThrough(peer, through)
+      home?.forgetLast(peer, through, through = true)
+    }
+  }
+
   suspend fun storedBytes(kind: CacheKind): Long = withContext(worker) {
     val db = checkNotNull(database)
     fun sum(sql: String) = db.query(sql) { it.getInt64(0) }.single()

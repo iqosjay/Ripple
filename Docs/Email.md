@@ -10,7 +10,7 @@ Android 和 Windows CLI 共用独立邮箱服务。用户在注册页输入邮�
 
 ### 2026-12-26 部署
 
-正式服务已应用至 0011。服务状态、备份与端口见[部署记录](Deployment.md)。本轮部署使用离线邮件桩回归，不消耗生产配额。
+正式服务已应用至 0012。服务状态、备份与端口见[部署记录](Deployment.md)。本轮部署使用离线邮件桩回归，不消耗生产配额。
 
 ## 使用范围
 
@@ -27,7 +27,7 @@ Android 和 Windows CLI 共用独立邮箱服务。用户在注册页输入邮�
 
 在邮箱专用库完成 0003 后，另行应用 [0006 群聊](../Server/migrations/mysql/0006_groups.sql) 和 [0007 联系人](../Server/migrations/mysql/0007_email_contacts.sql)。运行账号需对 `ripple_contact_locks`、`ripple_contacts` 拥有 SELECT、INSERT、UPDATE，群表授权见[群聊](Groups.md)。云端还已应用 0008 及 [0009 群资料](../Server/migrations/mysql/0009_group_profiles.sql)。授权沿用原群表权限。详见[部署与回滚](Deployment.md)。
 
-- 添加联系人使用 `RequestContact` 提交对方用户 ID。`ListContacts` 只返回本人相关的待处理和已接受关系，合计上限 128 条。联系人公开资料含 ID、昵称、版本及当前头像信息，不返回对方的邮箱。每对账号同时只允许一条有效关系，接收人才能通过 `DecideContact` 作出决定。拒绝后允许再次申请。暂不支持删除联系人。
+- 添加联系人使用 `RequestContact` 提交对方用户 ID。`ListContacts` 只返回本人相关的待处理和已接受关系，合计上限 129 条，其中一条是常驻的 Ripple Bot。联系人公开资料含 ID、昵称、版本及当前头像信息，不返回对方的邮箱。每对账号同时只允许一条有效关系，接收人才能通过 `DecideContact` 作出决定。拒绝后允许再次申请。暂不支持删除联系人。
 - 本机隔离库可以用 `python -B tools/check_email.py --binaries target/debug --social-only` 验证两账号注册、联系人申请与审批、建群加群、在线通知与历史。沿用下文的本机测试环境和邮件替身，测试不调用真实发信接口。
 
 ## 开通前需要准备什么
@@ -135,7 +135,7 @@ sudo -u ripple /usr/bin/python3 -I -B -c 'import sqlite3; print(sqlite3.connect(
 
 ## 服务端
 
-- 新库以[完整迁移顺序](Database.md#初始化与启动)为准，包含 [0011 个人资料](../Server/migrations/mysql/0011_account_profiles.sql)。认证表使用 [0003_email_auth.sql](../Server/migrations/mysql/0003_email_auth.sql)。随后按[联系人与群聊](#联系人与群聊)执行 0006 和 0007，在空邮箱库执行 [0008_email_passwords.sql](../Server/migrations/mysql/0008_email_passwords.sql)，执行 [0009_group_profiles.sql](../Server/migrations/mysql/0009_group_profiles.sql) 后补齐[好友私聊表和附件目录](Database.md#邮箱好友私聊)。0008 只增加字段和约束，不清理旧数据，也不能为旧账号生成密码。使用本机低权限账号。应用密钥标识表需 SELECT、INSERT、UPDATE，账号表需 SELECT、INSERT，验证码和限流表需 SELECT、INSERT、UPDATE、DELETE，会话表需 SELECT、INSERT、DELETE。
+- 新库以[完整迁移顺序](Database.md#初始化与启动)为准，包含 [0012 会话和机器人](../Server/migrations/mysql/0012_dialogs.sql) 与 [0011 个人资料](../Server/migrations/mysql/0011_account_profiles.sql)。认证表使用 [0003_email_auth.sql](../Server/migrations/mysql/0003_email_auth.sql)。随后按[联系人与群聊](#联系人与群聊)执行 0006 和 0007，在空邮箱库执行 [0008_email_passwords.sql](../Server/migrations/mysql/0008_email_passwords.sql)，执行 [0009_group_profiles.sql](../Server/migrations/mysql/0009_group_profiles.sql) 后补齐[好友私聊表和附件目录](Database.md#邮箱好友私聊)。0008 只增加字段和约束，不清理旧数据，也不能为旧账号生成密码。使用本机低权限账号。应用密钥标识表需 SELECT、INSERT、UPDATE，账号表需 SELECT、INSERT，验证码和限流表需 SELECT、INSERT、UPDATE、DELETE，会话表需 SELECT、INSERT、DELETE。
 - 按 [数据库说明](Database.md#初始化与启动) 设置 `RIPPLE_MYSQL_URL`。设置 `RIPPLE_AUTH_KEY_FILE` 指向持久的 32 字节随机二进制密钥，单独受控备份。密钥丢失后不能通过重新生成恢复原有数据。首次启动将校验值写入库，后续不匹配则拒绝启动。
 - `RIPPLE_SES_PYTHON` 指向专用 Python 解释器，`RIPPLE_SES_SCRIPT` 指向 [send_code.py](../Server/mail/send_code.py)。两者和配置文件均使用绝对路径。限制服务账号对解释器、脚本和配置的写权限。启动时只调用 `--check`，不会发信。
 - 在 TLS 启动参数后追加 `--email`，也可使用 [launch_server.cmd](../launch_server.cmd)。该入口需要 MySQL 和完整的发信环境。
@@ -151,7 +151,7 @@ Android 默认连接正式邮箱服务。自建服务请在调试页设置地址
 .\target\release\ripple-cli.exe login --server 127.0.0.1:7444 --ca .\ca.pem
 ```
 
-在 Windows 上使用隔离的空白 `*_test` 库，按顺序应用 0001、0002、0003、0004、0006、0007、0008、0009、0010、0011 并只向测试进程注入回环地址的 `RIPPLE_MYSQL_URL`。构建 Release 后，使用可运行 [私聊回归测试](Connection.md#隔离验证) 的 Python 环境执行以下命令。
+在 Windows 上使用隔离的空白 `*_test` 库，按顺序应用 0001、0002、0003、0004、0006、0007、0008、0009、0010、0011、0012 并只向测试进程注入回环地址的 `RIPPLE_MYSQL_URL`。构建 Release 后，使用可运行 [私聊回归测试](Connection.md#隔离验证) 的 Python 环境执行以下命令。
 
 ```powershell
 python -I -B Server/mail/test_send_code.py

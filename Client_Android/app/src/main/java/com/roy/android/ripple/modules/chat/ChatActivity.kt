@@ -12,7 +12,6 @@ import android.widget.LinearLayout
 import androidx.appcompat.widget.AppCompatImageButton
 import androidx.core.view.doOnPreDraw
 import androidx.core.view.isVisible
-import androidx.recyclerview.widget.DefaultItemAnimator
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.button.MaterialButton
@@ -21,10 +20,12 @@ import com.roy.android.ripple.R
 import com.roy.android.ripple.base.BaseActivity
 import com.roy.android.ripple.modules.chat.composer.ChatComposer
 import com.roy.android.ripple.modules.chat.composer.MediaChoice
+import com.roy.android.ripple.modules.chat.message.ChatItemAnimator
 import com.roy.android.ripple.modules.chat.message.ChatMessage
 import com.roy.android.ripple.modules.chat.message.ChatMessageAdapter
 import com.roy.android.ripple.modules.chat.message.MessageMenu
 import com.roy.android.ripple.modules.chat.message.VisibleMessages
+import com.roy.android.ripple.modules.chat.message.arrivalStart
 import com.roy.android.ripple.modules.chat.message.message
 import com.roy.android.ripple.modules.group.GroupDetailActivity
 import com.roy.android.ripple.modules.media.ChatMediaPreview
@@ -75,6 +76,8 @@ internal class ChatActivity(
   private var unread = 0
   private var nickname = target.name
   private var online = false
+  private val animator = ChatItemAnimator()
+  private var emptyConversation = false
   private var displayed = emptyList<ChatMessage>()
   private val groupId = (target as? ChatTarget.Group)?.id
   private val friendId = (target as? ChatTarget.Private)?.id
@@ -233,17 +236,7 @@ internal class ChatActivity(
         this.stackFromEnd = true
       }
       this.adapter = messages
-      this.itemAnimator = object : DefaultItemAnimator() {
-        // Opening a conversation or fetching history should not animate a page of inserts.
-        override fun animateAdd(holder: RecyclerView.ViewHolder): Boolean {
-          dispatchAddFinished(holder)
-          return false
-        }
-      }.apply {
-        this.supportsChangeAnimations = false
-        this.removeDuration = 110L
-        this.moveDuration = 150L
-      }
+      this.itemAnimator = animator
       this.clipToPadding = false
       this.setPadding(0, 8.dpi, 0, 8.dpi)
       this.addOnScrollListener(object : RecyclerView.OnScrollListener() {
@@ -364,6 +357,7 @@ internal class ChatActivity(
     notice.finishAnimation()
     preview?.hide()
     composer.stop()
+    presenter.history.drafts.dialogs.flush(key)
     playback.stop()
     messages.pause(list)
   }
@@ -464,6 +458,8 @@ internal class ChatActivity(
         R.drawable.ic_chat_emoji, context.getString(R.string.chat_empty, nickname), context.getText(R.string.list_chat_hint)
       )
     }
+    val wasEmpty = emptyConversation
+    emptyConversation = empty
     list.isEmptyViewEnabled = empty
     latest.isVisible = newer || list.canScrollVertically(1)
     if (displayed == state.messages && !jump) {
@@ -477,10 +473,12 @@ internal class ChatActivity(
     }
     // Restore before the next layout so the first visible frame already has the correct offset.
     val rows = state.messages
+    // DiffUtil can coalesce a send and its acknowledgement before either reaches the screen.
+    val previous = messages.currentList
+    val arrival = arrivalStart(previous, rows, wasEmpty)
     val last = rows.lastOrNull()
-    val outgoing = null != last && 0L > last.id && null == displayed.message(last.id)
-    val appended = null != last && 0L < last.id && (displayed.lastOrNull()?.id ?: 0L) < last.id
-    val follow = outgoing || (!newer && (jump || (appended && !previewing && (displayed.isEmpty() || !list.canScrollVertically(1)))))
+    val outgoing = null != last && 0L > last.id && null == previous.message(last.id)
+    val follow = outgoing || (!newer && (jump || (!previewing && (previous.isEmpty() || (null != arrival && !list.canScrollVertically(1))))))
     if (outgoing) {
       restore = null
     }
@@ -497,6 +495,9 @@ internal class ChatActivity(
           val index = saved.resolve(rows.map { it.id })
           (list.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(index, saved.offset)
         } else {
+          if (null != arrival && !jump && !previewing && !newer) {
+            animator.arriving(list, arrival)
+          }
           list.scrollToPosition(rows.lastIndex)
         }
         list.doOnPreDraw {

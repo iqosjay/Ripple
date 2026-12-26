@@ -82,6 +82,10 @@ internal class AttachmentCache(
     db.execute("DELETE FROM attachments WHERE peer=? AND message=?", peer.toLong(), id)
   }
 
+  fun clearThrough(peer: Int, through: Long) {
+    db.execute("DELETE FROM attachments WHERE peer=? AND message<=?", peer.toLong(), through)
+  }
+
   fun retain(snapshot: HomeSnapshot) {
     val friends = snapshot.contacts.filterNot { it.pending }.mapTo(mutableSetOf()) { it.id }
     for (id in db.query("SELECT DISTINCT peer FROM attachments") { it.getInt64(0).toInt() }) {

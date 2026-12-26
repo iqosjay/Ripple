@@ -45,3 +45,38 @@ message SetMuteResponse {
 message ConversationChanged {
   Conversation conversation = 1;
 }
+
+// Author-only state. This is never part of a peer's Conversation or message stream.
+message DialogState {
+  int64 conversation_id = 1;
+  int64 revision = 2;
+  string draft = 3;
+  bool pinned = 4;
+  bool muted = 5;
+  bool archived = 6;
+  // -1 means visible. A higher message ID brings a dismissed dialog back.
+  int64 hidden_through = 7;
+}
+
+message DialogPatch {
+  int64 conversation_id = 1;
+  int64 expected_revision = 2;
+  optional string draft = 3;
+  optional bool pinned = 4;
+  optional bool muted = 5;
+  optional bool archived = 6;
+  optional int64 hidden_through = 7;
+}
+
+// Without a patch, return changes in ascending account revision. With a patch,
+// return that conversation only. A stale base never overwrites a newer edit.
+message SyncDialogsRequest {
+  int64 after_revision = 1;
+  DialogPatch patch = 2;
+}
+
+message SyncDialogsResponse {
+  repeated DialogState dialogs = 1;
+  bool more = 2;
+  bool conflict = 3;
+}

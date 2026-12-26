@@ -41,6 +41,12 @@ internal class ActionbarState(@param:IdRes internal val menuButtonId: Int) {
   internal var searchText = ""
   internal var requestKeyboard = false
 
+  var selectionActions: List<Action> = emptyList()
+    set(value) {
+      field = value
+      changed?.invoke()
+    }
+
   var requests = 0
     set(value) {
       if (field != value) {

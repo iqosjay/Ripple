@@ -9,6 +9,7 @@ public final class DirectReply {
   public static final int SEND = 60;
   public static final int HISTORY = 61;
   public static final int DELETE = 62;
+  public static final int CLEAR_PRIVATE_HISTORY = 63;
   public static final int READ = 71;
 
   public static final class Dialog {

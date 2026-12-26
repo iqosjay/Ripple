@@ -24,6 +24,7 @@ const HOUR: i64 = 3_600_000;
 
 pub(crate) struct EmailAuth {
     store: DurableSessions,
+    bot: Box<dyn super::bot::ReplyProvider>,
     groups: super::Groups,
     group_events: super::change_events::ChangeEvents,
     inbox_events: super::change_events::ChangeEvents,
@@ -116,6 +117,8 @@ impl EmailAuth {
         )
         .map_err(|_| io::Error::other("Apply MySQL email migrations 0003 and 0008"))?;
         conn.query_drop("SELECT p.profile,o.request_digest FROM ripple_profiles p, ripple_profile_operations o LIMIT 0").map_err(|_|io::Error::other("Apply account profiles 0011"))?;
+        conn.query_drop("SELECT revision FROM ripple_dialogs LIMIT 0")
+            .map_err(|_| io::Error::other("Apply dialog migration 0012"))?;
         let groups = super::Groups::mysql(store.pool.clone(), true);
         let files = std::env::var_os("RIPPLE_EMAIL_MEDIA_DIR")
             .map(|path| {
@@ -128,6 +131,7 @@ impl EmailAuth {
             .transpose()?;
         Ok(Arc::new(Self {
             files,
+            bot: Box::new(super::bot::Echo),
             store,
             mailer,
             groups,
@@ -317,6 +321,17 @@ impl EmailAuth {
                 (&email_key, &sealed, now, hash),
             )
             .map_err(unavailable)?;
+            let account = tx.last_insert_id().ok_or(ErrorCode::Internal)?;
+            tx.exec_drop(
+                "INSERT INTO ripple_contact_locks(user_id) VALUES (?)",
+                (account,),
+            )
+            .map_err(unavailable)?;
+            tx.exec_drop(
+                "INSERT INTO ripple_contacts(applicant_id,target_id,request_id,state,created_ms,updated_ms)
+                 VALUES (?,?,UNHEX(LPAD(HEX(?),32,'0')),2,?,?)",
+                (super::bot::ID, account, account, now, now)
+            ).map_err(unavailable)?;
             tx.exec_drop(
                 "UPDATE ripple_challenges SET registration_operation = ? WHERE challenge_id = ?",
                 (&input.operation_id, &input.challenge_id),
@@ -501,6 +516,17 @@ impl EmailClient {
                 }
                 self.service.store.authorize(identity)?;
                 let uid = account.profile.as_ref().ok_or(ErrorCode::Internal)?.user_id;
+                if uid == super::bot::ID {
+                    return Err(ErrorCode::PermissionDenied);
+                }
+                if let Request::SyncDialogs(input) = other {
+                    return super::dialog_service::sync(
+                        &self.service.store.pool,
+                        uid,
+                        input,
+                        &self.service.inbox_events,
+                    );
+                }
                 if super::direct_service::handles(&other) {
                     return super::direct_service::request(
                         &self.service.store.pool,
@@ -508,6 +534,7 @@ impl EmailClient {
                         other,
                         &self.service.inbox_events,
                         self.service.files.as_ref(),
+                        self.service.bot.as_ref(),
                     );
                 }
                 if super::group_service::handles(&other) {

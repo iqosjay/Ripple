@@ -52,7 +52,11 @@ impl Contact {
             _ => return Err(unexpected()),
         };
         let user = c.peer.ok_or_else(unexpected)?;
-        if other < 10_000 || other == uid || other != user.user_id || c.application_id <= 0 {
+        if (other < 10_000 && (other != 1 || relation != Relation::Friend))
+            || other == uid
+            || other != user.user_id
+            || c.application_id <= 0
+        {
             return Err(unexpected());
         }
         Ok(Self {
@@ -87,7 +91,7 @@ pub(super) fn user_id(value: &str) -> Option<i32> {
     value
         .parse::<i32>()
         .ok()
-        .filter(|id| *id >= 10_000 && id.to_string() == value)
+        .filter(|id| (*id == 1 || *id >= 10_000) && id.to_string() == value)
 }
 
 pub(super) fn message(error: &pb::Error) -> String {

@@ -50,7 +50,7 @@ def register(client, listener):
     return reply.session.account.profile.user_id, email.encode(), password
 
 
-def social(first, second, listener, binaries, folder, port, tls):
+def social(first, second, listener, binaries, folder, port, tls, connect):
     from ripple.v1 import error_pb2 as error
 
     expect_error(first, "find_user", error.ERROR_CODE_UNAUTHENTICATED, user_id=10001)
@@ -87,7 +87,13 @@ def social(first, second, listener, binaries, folder, port, tls):
     expect_error(first, "find_user", error.ERROR_CODE_INVALID_ARGUMENT, user_id=0)
     found = first.call("find_user", user_id=member).user
     assert found.user_id == member and found.nickname == f"Ripple {member}"
-    assert right[1] not in found.SerializeToString() and not first.call("list_contacts").contacts
+    def human_contacts(client):
+        contacts = client.call("list_contacts").contacts
+        bot, = (item for item in contacts if item.peer.user_id == 1)
+        assert bot.state == 2 and bot.peer.nickname == "Ripple Bot"
+        return [item for item in contacts if item.peer.user_id != 1]
+
+    assert right[1] not in found.SerializeToString() and not human_contacts(first)
     assert second.call("find_user", user_id=owner).user.user_id == owner
 
     def cli(person, commands, *expected, login=False):
@@ -109,16 +115,16 @@ def social(first, second, listener, binaries, folder, port, tls):
     assert second.read_packet().event.HasField("inbox_changed")
     expect_error(first, "send_message", error.ERROR_CODE_PERMISSION_DENIED, **message)
     expect_error(second, "get_history", error.ERROR_CODE_PERMISSION_DENIED, conversation_id=direct)
-    pending, = second.call("list_contacts").contacts
+    pending, = human_contacts(second)
     assert pending.applicant_id == owner and pending.target_id == member and pending.state == 1
-    cli(right, f"c\n/decline {owner}", b"[Incoming]", b"Contacts and requests (0)", login=True)
-    assert not first.call("list_contacts").contacts
+    cli(right, f"c\n/decline {owner}", b"[Incoming]", b"Contacts and requests (1)", login=True)
+    assert not human_contacts(first)
     cli(right, f"add {owner}", b"[Outgoing]")
-    again, = first.call("list_contacts").contacts
+    again, = human_contacts(first)
     assert again.application_id != pending.application_id
     cli(left, f"/contacts\naccept {member}", b"[Incoming]", b"[Friend]")
     cli(right, "c", b"[Friend]")
-    accepted, = first.call("list_contacts").contacts
+    accepted, = human_contacts(first)
     assert accepted.state == 2 and accepted.peer.user_id == member
     assert accepted.peer == found
     assert not first.call("get_history", conversation_id=direct).messages
@@ -203,6 +209,79 @@ def social(first, second, listener, binaries, folder, port, tls):
     message, = second.call("get_history", conversation_id=room.group_id).messages
     assert message.sender_id == owner and message.body.text.text == "test"
     print("Offline email registration, contact approval, group notification and message history passed.")
+    first.call("list_contacts")
+    second.call("list_groups")
+    bot_id = (owner << 32) | 1
+    echo = dict(body={"text": {"text": "Echo 🌊"}}, conversation_id=bot_id, client_message_id=uuid.uuid4().bytes)
+    saved = first.call("send_message", **echo)
+    assert saved == first.call("send_message", **echo)
+    sent, received = first.call("get_history", conversation_id=bot_id).messages
+    assert sent.sender_id == owner and sent.author_summary.read == 1
+    assert received.sender_id == 1 and sent.body == received.body
+    cli(left, f"/chat 1\n/file {image}", b"KiB")
+    _, _, uploaded, echoed = first.call("get_history", conversation_id=bot_id, include_media=True).messages
+    assert echoed.sender_id == 1 and echoed.body == uploaded.body
+    photo = dict(file_id=echoed.body.image.image.file_id, message=echoed.key, length=1024)
+    # The CLI re-encodes the selected image before upload.
+    downloaded = first.call("download_chunk", **photo).data
+    assert hashlib.sha256(downloaded).digest() == echoed.body.image.image.sha256
+    expect_error(second, "download_chunk", error.ERROR_CODE_PERMISSION_DENIED, **photo)
+    expect_error(second, "get_history", error.ERROR_CODE_PERMISSION_DENIED, conversation_id=bot_id)
+    expect_error(first, "request_contact", error.ERROR_CODE_PERMISSION_DENIED, target_id=1, operation_id=uuid.uuid4().bytes)
+    patch = dict(conversation_id=direct, draft=" 🌊\n ", pinned=True, muted=True)
+    current, = first.call("sync_dialogs", patch=patch).dialogs
+    assert current.pinned and current.muted and current.draft == patch["draft"]
+    assert not second.call("sync_dialogs").dialogs
+    assert first.call("sync_dialogs", patch=dict(patch, draft="old")).conflict
+    expect_error(second, "sync_dialogs", error.ERROR_CODE_PERMISSION_DENIED, patch=dict(patch, conversation_id=bot_id))
+    archive = dict(conversation_id=direct, expected_revision=current.revision, archived=True)
+    moved, = first.call("sync_dialogs", patch=archive).dialogs
+    assert moved.archived and not moved.pinned and moved.draft == current.draft
+    assert first.call("sync_dialogs", after_revision=current.revision).dialogs[0] == moved
+    clear = dict(conversation_id=direct, expected_revision=moved.revision, hidden_through=anchor)
+    dismissed, = first.call("sync_dialogs", patch=clear).dialogs
+    assert not dismissed.draft and not dismissed.archived and dismissed.hidden_through == anchor
+    group, = first.call("sync_dialogs", patch=dict(conversation_id=room.group_id, draft="group", muted=True)).dialogs
+    assert group.muted and group.conversation_id in first.call("list_groups").muted_group_ids
+    assert not second.call("sync_dialogs").dialogs
+    # Bound a two-sided clear to the last visible ID. Concurrent sends must survive a retry.
+    def sample(sender):
+        return sender.call("send_message", **private, body={"text": {"text": "fixture"}},
+                           client_message_id=uuid.uuid4().bytes).key.message_id
+
+    sample(first)
+    cutoff = sample(second)
+    clear_request = dict(**private, through_message_id=cutoff, operation_id=uuid.uuid4().bytes)
+    expect_error(second, "clear_private_history", error.ERROR_CODE_PERMISSION_DENIED,
+                 **dict(clear_request, conversation_id=bot_id))
+    expect_error(first, "clear_private_history", error.ERROR_CODE_INVALID_ARGUMENT,
+                 **dict(clear_request, conversation_id=room.group_id))
+    for invalid in [0, -1, cutoff + 1]:
+        expect_error(first, "clear_private_history", error.ERROR_CODE_INVALID_ARGUMENT,
+                     **dict(clear_request, through_message_id=invalid))
+    later = sample(second)
+    ack = first.call("clear_private_history", **clear_request)
+    assert ack.conversation_id == direct and ack.through_message_id == cutoff
+    assert first.call("clear_private_history", **clear_request) == ack
+    expect_error(first, "clear_private_history", error.ERROR_CODE_IDEMPOTENCY_MISMATCH,
+                 **dict(clear_request, through_message_id=later))
+    for side in (first, second):
+        survivor, = side.call("get_history", **private).messages
+        assert survivor.key.message_id == later
+    second.call("clear_private_history", **private, through_message_id=later, operation_id=uuid.uuid4().bytes)
+    assert not first.call("get_history", **private).messages
+    assert not second.call("get_history", **private).messages
+    assert not second.call("list_conversations").conversations
+    assert sample(first) > later
+    first.call("clear_private_history", conversation_id=bot_id, operation_id=uuid.uuid4().bytes,
+               through_message_id=echoed.key.message_id)
+    expect_error(first, "download_chunk", error.ERROR_CODE_NOT_FOUND, **photo)
+    print("Two-sided private history clear, retries, media revocation and concurrent sends passed.")
+    with connect(port) as another_device:
+        auth = another_device.call("password_login", email=left[1].decode(), password=left[2])
+        another_device.access = auth.session.access_token
+        assert list(another_device.call("sync_dialogs").dialogs) == [dismissed, group]
+    print("Bot text and photo echo, CLI, retries, second-device drafts, isolation, archive and group mute passed.")
 
 
 def run(folder, binaries, url, listener, replacement, social_only=False, suite=None):
@@ -246,7 +325,7 @@ def run(folder, binaries, url, listener, replacement, social_only=False, suite=N
         return
     if social_only:
         with server() as port, connect(port) as first, connect(port) as second:
-            social(first, second, listener, binaries, folder, port, tls)
+            social(first, second, listener, binaries, folder, port, tls, connect)
         return
 
     address = f"{uuid.uuid4().hex}@example.test"
@@ -376,7 +455,7 @@ def main(suite=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binaries", type=Path, default=ROOT / "target/release")
     parser.add_argument("--replacement", action="store_true", help="wait for a fresh code and check duplicate registration and replacement")
-    parser.add_argument("--social-only", action="store_true", help="use isolated email accounts with migrations 0001, 0003, 0004, 0006 through 0011")
+    parser.add_argument("--social-only", action="store_true", help="use isolated email accounts with migrations 0001, 0003, 0004, 0006 through 0012")
     args = parser.parse_args()
     url = os.environ.pop("RIPPLE_MYSQL_URL", "")
     if not __debug__ or not re.fullmatch(r"mysql://[^@\s/?#\\]+@127\.0\.0\.1:[1-9][0-9]{0,4}/[A-Za-z0-9_]+_test", url):

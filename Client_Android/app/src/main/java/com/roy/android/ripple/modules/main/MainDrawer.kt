@@ -56,7 +56,7 @@ internal class MainDrawer(
     })
   }
 
-  val root: DrawerLayout = DrawerLayout(context).apply {
+  val root: DrawerLayout = HomeDrawerLayout(context).apply {
     this.id = R.id.drawer_root
     this.drawerElevation = 16.dpf
     this.setDrawerTitle(GravityCompat.START, host.getString(R.string.app_name))

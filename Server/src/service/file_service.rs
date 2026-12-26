@@ -154,7 +154,13 @@ impl FileService {
         if !referenced {
             return Err(ErrorCode::PermissionDenied);
         }
-        self.read_chunk(input, state.author, pb::FilePurpose::Chat)
+        // Echoes reference the human participant's own upload. Keep all message and purpose checks.
+        let owner = if state.author == super::bot::ID && chat.members.contains(&super::bot::ID) {
+            viewer
+        } else {
+            state.author
+        };
+        self.read_chunk(input, owner, pb::FilePurpose::Chat)
             .map(Response::DownloadChunk)
     }
 

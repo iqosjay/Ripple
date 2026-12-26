@@ -14,6 +14,7 @@ import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
 import android.widget.ImageView
+import androidx.core.graphics.withClip
 import com.roy.android.ripple.utils.dpf
 import com.roy.android.ripple.utils.dpi
 
@@ -95,16 +96,23 @@ internal class MediaPreviewImage(context: Context, attrs: AttributeSet?, style: 
   // Capture geometry only. A RecyclerView can bind the same ImageView to a new message before return.
   private var thumbRadius = 8.dpf
 
-  fun locate(source: ImageView, draft: Boolean = false): Boolean {
+  fun locate(source: View, draft: Boolean = false): Boolean {
     if (!source.isShown || !isLaidOut || !source.getLocalVisibleRect(visible)) {
+      return false
+    }
+    if (source is ImageView && null == source.drawable) {
       return false
     }
     // A tap can arrive before the adapter finishes decoding the cover.
     if (null == image) {
-      val bitmap = (source.drawable as? BitmapDrawable)?.bitmap ?: return false
+      val bitmap = ((source as? ImageView)?.drawable as? BitmapDrawable)?.bitmap ?: return false
       display(bitmap, video)
     }
-    thumbRadius = if (draft) { 12.dpf } else { 8.dpf }
+    thumbRadius = when {
+      source !is ImageView -> minOf(source.width, source.height) / 2f
+      draft                -> 12.dpf
+      else                 -> 8.dpf
+    }
     val origin = IntArray(2)
     val point = IntArray(2)
     getLocationInWindow(origin)
@@ -139,16 +147,15 @@ internal class MediaPreviewImage(context: Context, attrs: AttributeSet?, style: 
     val dx = bitmap.width * scale
     val dy = bitmap.height * scale
     crop.set(x - dx, y - dy, x + dx, y + dy)
-    val save = canvas.save()
-    if (0f < remaining) {
-      canvas.clipRect(
-        bounds.left + visible.left * remaining, bounds.top + visible.top * remaining,
-        bounds.right - (start.width() - visible.right) * remaining, bounds.bottom - (start.height() - visible.bottom) * remaining
-      )
+    canvas.withClip(mask) {
+      if (0f < remaining) {
+        clipRect(
+          bounds.left + visible.left * remaining, bounds.top + visible.top * remaining,
+          bounds.right - (start.width() - visible.right) * remaining, bounds.bottom - (start.height() - visible.bottom) * remaining
+        )
+      }
+      drawBitmap(bitmap, null, crop, paint)
     }
-    canvas.clipPath(mask)
-    canvas.drawBitmap(bitmap, null, crop, paint)
-    canvas.restoreToCount(save)
   }
 
   companion object {

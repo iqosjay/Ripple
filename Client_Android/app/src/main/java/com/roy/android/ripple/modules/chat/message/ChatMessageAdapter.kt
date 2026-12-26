@@ -62,7 +62,7 @@ internal class ChatMessageAdapter(
   private val preview: (ChatMessage) -> Unit,
   private val menu: (View, ChatMessage, Boolean) -> Unit,
   private val cache: ChatViewCache
-) : BaseListAdapter<ChatMessage, ChatMessageAdapter.Holder>({ it.clientId?.let { id -> it.sender to id } ?: it.id }) {
+) : BaseListAdapter<ChatMessage, ChatMessageAdapter.Holder>({ it.rowKey }) {
   private val colors = context.palette()
   private val dateFormat = DateFormat.getMediumDateFormat(context)
   private val timeFormat = DateFormat.getTimeFormat(context)

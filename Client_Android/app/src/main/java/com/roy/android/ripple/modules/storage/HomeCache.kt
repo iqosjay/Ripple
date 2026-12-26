@@ -191,10 +191,12 @@ internal class HomeCache(private val db: SQLiteDatabase, private val cipher: Sto
     digest = next
   }
 
-  fun forgetLast(peer: Int, message: Long) {
+  fun forgetLast(peer: Int, message: Long, through: Boolean = false) {
     val snapshot = load() ?: return
     val dialog = snapshot.dialogs[peer] ?: return
-    if (message == dialog.last?.id) {
+    if (through && (dialog.last?.id ?: 0L) <= message) {
+      save(HomeSnapshot(snapshot.self, snapshot.contacts, snapshot.dialogs - peer, snapshot.groups))
+    } else if (message == dialog.last?.id) {
       val replacement = DirectReply.Dialog(peer, dialog.revision, dialog.unread, null)
       save(HomeSnapshot(snapshot.self, snapshot.contacts, snapshot.dialogs + (peer to replacement), snapshot.groups))
     }

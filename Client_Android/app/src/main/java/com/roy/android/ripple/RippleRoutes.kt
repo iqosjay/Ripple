@@ -9,6 +9,8 @@ internal object RippleRoutes {
   const val CONTACTS = "contacts"               // Available private chat recipients.
   const val STRANGERS = "strangers"             // Incoming and outgoing friend requests.
   const val SCAN = "scan"                      // Scan a Ripple contact or group code.
+  const val ARCHIVED = "archived"
+  const val AVATAR_CROP = "avatar_crop"       // Valid only with a retained crop session.
   const val QR_CODE = "qr"                     // The parent owns the displayed identity.
   const val GROUP_CREATE = "group/create"       // Create a group or join by number.
   const val CHAT = "chat"                       // Current private conversation.

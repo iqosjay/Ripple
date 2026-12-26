@@ -24,7 +24,8 @@ internal class DirectCall(
   val everyone: Boolean = false,
   val around: Long = 0,
   val after: Long = 0,
-  val outgoing: Outgoing? = null
+  val outgoing: Outgoing? = null,
+  val cleared: ((Boolean) -> Unit)? = null
 )
 
 // All work is serialized by ChatPresenter. Only the visible conversation owns a history window.
@@ -167,6 +168,28 @@ internal class DirectSync(
     }
   }
 
+  fun clearPrivateHistory(peer: Int, through: Long, completed: (Boolean) -> Unit) {
+    if (0 >= peer || 0L >= through || queue.any { it.peer == peer && DirectReply.CLEAR_PRIVATE_HISTORY == it.method }) {
+      return
+    }
+    enqueue(DirectCall(DirectReply.CLEAR_PRIVATE_HISTORY, peer, operation = newOperationId(),
+      ids = longArrayOf(through), everyone = true, cleared = completed))
+  }
+
+  private fun cleared(peer: Int, through: Long) {
+    windows.remove(peer)
+    if (active == peer) {
+      messages = messages.filter { 0L > it.id || it.id > through }
+      cursor = byteArrayOf()
+      newer = false
+      latest()
+    }
+    val last = dialogs[peer]?.last?.id ?: 0L
+    if (last <= through) {
+      dialogs = dialogs - peer
+    }
+  }
+
   private fun forget(peer: Int, id: Long) {
     windows.remove(peer)
     if (active == peer) {
@@ -219,7 +242,13 @@ internal class DirectSync(
       }
       queue.removeFirst()
       outgoing?.let { outbox.complete(it, response.status) }
-      if (RippleClient.OK != response.status) {
+      if (DirectReply.CLEAR_PRIVATE_HISTORY == command.method) {
+        val success = RippleClient.OK == response.status
+        if (success) {
+          cleared(command.peer, command.ids.single())
+        }
+        command.cleared?.invoke(success)
+      } else if (RippleClient.OK != response.status) {
         if (null == outgoing) {
           errors[command.peer] = if (DirectReply.DELETE == command.method) { R.string.chat_delete_failed } else { R.string.private_failed }
         }

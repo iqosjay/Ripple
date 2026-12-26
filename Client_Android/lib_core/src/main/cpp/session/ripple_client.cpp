@@ -247,7 +247,7 @@ rpc_result ripple_client::accept_profile(int expected, const v1::User& user) {
 
 rpc_result ripple_client::find_user(int id_user) {
   profile_.Clear();
-  if (10000 > id_user) {
+  if (1 != id_user && 10000 > id_user) {
     return rpc_result::kNotFound;
   }
   if (id_user_ == id_user) {

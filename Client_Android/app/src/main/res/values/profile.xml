@@ -17,4 +17,12 @@
   <string name="profile_update_failed">Could not save your profile. Please try again.</string>
   <string name="profile_server_update">Update the server to edit your profile.</string>
   <string name="profile_message">Send message</string>
+  <string name="avatar_crop">Crop photo</string>
+  <string name="avatar_hint">Drag to move. Pinch to zoom.</string>
+  <string name="avatar_reset">Reset</string>
+  <string name="qr_save">Save to gallery</string>
+  <string name="qr_saved">QR code saved to Pictures/Ripple</string>
+  <string name="qr_failed_save">Could not save the QR code. Try again.</string>
+  <string name="qr_write_permission">Allow storage access to save this image.</string>
+  <string name="profile_view_photo">View full-size profile photo</string>
 </resources>

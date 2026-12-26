@@ -10,6 +10,18 @@
 FXN_RIPPLE_CLIENT(jboolean, nativeTakeInboxChange, jlong handle);
 FXN_RIPPLE_CLIENT(
   jint,
+  nativeDialogs,
+  jlong handle,
+  jint room,
+  jlong revision,
+  jbyteArray draft,
+  jint mask,
+  jint flags,
+  jlong hidden_through,
+  jobject output
+);
+FXN_RIPPLE_CLIENT(
+  jint,
   nativeDirect,
   jlong handle,
   jint method,

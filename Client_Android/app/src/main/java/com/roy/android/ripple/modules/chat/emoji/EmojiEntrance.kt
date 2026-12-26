@@ -2,32 +2,10 @@ package com.roy.android.ripple.modules.chat.emoji
 
 import android.animation.ValueAnimator
 import android.view.View
-import android.view.animation.LinearInterpolator
 import androidx.core.animation.doOnEnd
 import androidx.core.view.doOnPreDraw
 import androidx.recyclerview.widget.RecyclerView
-
-internal object EmojiPop {
-  const val STEP_MS = 10L
-  const val RISE_MS = 96L
-  const val DURATION_MS = RISE_MS + 64L
-
-  fun scale(elapsed: Long, index: Int): Float {
-    val local = elapsed - STEP_MS * index
-    if (0L >= local) {
-      return 0f
-    }
-    if (RISE_MS >= local) {
-      val t = local.toFloat() / RISE_MS
-      return 1.2f * t * (2f - t)
-    }
-    if (DURATION_MS <= local) {
-      return 1f
-    }
-    val t = (local - RISE_MS).toFloat() / (DURATION_MS - RISE_MS)
-    return 1.2f - 0.2f * t * t * (3f - 2f * t)
-  }
-}
+import com.roy.android.ripple.utils.PopMotion
 
 // One clock keeps the first visible cells in reading order even if their bitmaps finish out of order.
 internal class EmojiEntrance(private val grid: RecyclerView) : RecyclerView.OnChildAttachStateChangeListener {
@@ -61,21 +39,15 @@ internal class EmojiEntrance(private val grid: RecyclerView) : RecyclerView.OnCh
   }
 
   private fun animate() {
-    val length = EmojiPop.STEP_MS * cells.lastIndex + EmojiPop.DURATION_MS
-    val animation = ValueAnimator.ofFloat(0f, 1f)
+    val animation = PopMotion.clock(cells.size, ::update)
     motion = animation
-    animation.run {
-      duration = length
-      interpolator = LinearInterpolator()
-      addUpdateListener { update((it.animatedFraction * length).toLong()) }
-      doOnEnd { reset() }
-      start()
-    }
+    animation.doOnEnd { reset() }
+    animation.start()
   }
 
   private fun update(elapsed: Long) {
     cells.forEachIndexed { index, holder ->
-      val scale = EmojiPop.scale(elapsed, index)
+      val scale = PopMotion.scale(elapsed, index)
       holder.icon.let {
         it.scaleX = scale
         it.scaleY = scale

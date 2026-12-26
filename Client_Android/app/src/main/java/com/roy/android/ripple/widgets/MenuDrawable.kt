@@ -13,19 +13,42 @@ import android.os.Build
 import android.view.View
 import androidx.annotation.ColorInt
 import androidx.core.animation.doOnEnd
+import androidx.core.graphics.withTranslation
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import com.roy.android.ripple.utils.dpi
 import kotlin.math.abs
 import kotlin.math.roundToLong
 
 internal class MenuDrawable : Drawable() {
-  enum class Icon { MENU, BACK }
+  enum class Icon(val back: Float, val close: Float) {
+    MENU(0f, 0f), BACK(1f, 0f), CLOSE(0f, 1f)
+  }
 
-  private val Icon.endpoint: Float
-    get() = when (this) {
-      Icon.MENU -> 0f
-      Icon.BACK -> 1f
+  // The remaining weight belongs to MENU. Every pair shares one path, even on reversal.
+  internal class Shape {
+    var back = 0f
+      private set
+    var close = 0f
+      private set
+    val angle get() = 180f * back + 90f * close
+    val bar get() = 8f * (1f - close) - back
+    val startX get() = -8f * (1f - back) + 2f * close
+    val startY get() = 5f + 2f * back + close
+    val endX get() = 8f - back - 2f * close
+    val endY get() = 5f * (1f - back) - 11f * close
+
+    fun distance(to: Icon): Float {
+      val db = to.back - back
+      val dc = to.close - close
+      return maxOf(abs(db), abs(dc), abs(db + dc))
     }
+
+    fun interpolate(fromBack: Float, fromClose: Float, to: Icon, fraction: Float) {
+      val t = fraction.coerceIn(0f, 1f)
+      back = fromBack * (1f - t) + to.back * t
+      close = fromClose * (1f - t) + to.close * t
+    }
+  }
 
   private val size = 24.dpi
   private val strokes = Path()
@@ -36,13 +59,12 @@ internal class MenuDrawable : Drawable() {
   }
   private var drawableAlpha = 255
   private var animator: ValueAnimator? = null
-  private var progress = 0f
-    set(value) {
-      if (field != value) {
-        field = value
-        invalidateSelf()
-      }
-    }
+  private val shape = Shape()
+
+  private fun move(back: Float, close: Float, to: Icon, fraction: Float) {
+    shape.interpolate(back, close, to, fraction)
+    invalidateSelf()
+  }
 
   var icon = Icon.MENU
     private set
@@ -62,25 +84,26 @@ internal class MenuDrawable : Drawable() {
     }
     cancelAnimation()
     this.icon = icon
-    val initial = progress
-    val distance = icon.endpoint - initial
+    val back = shape.back
+    val close = shape.close
+    val distance = shape.distance(icon)
     if (!animated || !isVisible || 0f == distance ||
       (Build.VERSION_CODES.O <= Build.VERSION.SDK_INT && !ValueAnimator.areAnimatorsEnabled())
     ) {
-      progress = icon.endpoint
+      move(0f, 0f, icon, 1f)
       return
     }
     // Reverse from the current geometry without spending a full animation on a partial turn.
     val motion = ValueAnimator.ofFloat(0f, 1f)
     animator = motion
     motion.run {
-      duration = (200L * abs(distance)).roundToLong().coerceAtLeast(1L)
+      duration = (200L * distance).roundToLong().coerceAtLeast(1L)
       interpolator = FastOutSlowInInterpolator()
-      addUpdateListener { progress = initial + distance * it.animatedFraction }
+      addUpdateListener { move(back, close, icon, it.animatedFraction) }
       doOnEnd {
         if (animator === motion) {
           animator = null
-          progress = icon.endpoint
+          move(0f, 0f, icon, 1f)
         }
       }
       start()
@@ -91,7 +114,7 @@ internal class MenuDrawable : Drawable() {
     // The activity animator already applies its interpolator. Keep the two directions on the same path.
     cancelAnimation()
     icon = to
-    progress = from.endpoint + (to.endpoint - from.endpoint) * fraction.coerceIn(0f, 1f)
+    move(from.back, from.close, to, fraction)
   }
 
   private fun cancelAnimation() {
@@ -102,7 +125,7 @@ internal class MenuDrawable : Drawable() {
 
   override fun jumpToCurrentState() {
     cancelAnimation()
-    progress = icon.endpoint
+    move(0f, 0f, icon, 1f)
   }
 
   override fun setVisible(visible: Boolean, restart: Boolean): Boolean {
@@ -119,28 +142,21 @@ internal class MenuDrawable : Drawable() {
     }
     // In a 24-unit viewport the two round caps add one unit at each end of an 18-unit bar.
     val scale = minOf(area.width(), area.height()) / 24f
-    canvas.let { target ->
-      val saved = target.save()
-      target.translate(area.exactCenterX(), area.exactCenterY())
-      target.scale(if (View.LAYOUT_DIRECTION_RTL == layoutDirection) { -scale } else { scale }, scale)
-      target.rotate(180f * progress)
-
-      // Assemble the arrow pointing right before the half-turn makes it point back.
-      val reach = 8f - progress
-      val wingX = -8f * (1f - progress)
-      val wingY = 5f + 2f * progress
-      val gap = 5f * (1f - progress)
+    canvas.withTranslation(area.exactCenterX(), area.exactCenterY()) {
+      scale(if (View.LAYOUT_DIRECTION_RTL == layoutDirection) { -scale } else { scale }, scale)
+      rotate(shape.angle)
       strokes.run {
         rewind()
-        moveTo(-reach, 0f)
-        lineTo(reach, 0f)
-        moveTo(wingX, -wingY)
-        lineTo(reach, -gap)
-        moveTo(wingX, wingY)
-        lineTo(reach, gap)
+        if (0f < shape.bar) {
+          moveTo(-shape.bar, 0f)
+          lineTo(shape.bar, 0f)
+        }
+        moveTo(shape.startX, -shape.startY)
+        lineTo(shape.endX, -shape.endY)
+        moveTo(shape.startX, shape.startY)
+        lineTo(shape.endX, shape.endY)
       }
-      target.drawPath(strokes, paint)
-      target.restoreToCount(saved)
+      drawPath(strokes, paint)
     }
   }
 

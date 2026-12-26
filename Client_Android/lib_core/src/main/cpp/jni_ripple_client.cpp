@@ -293,6 +293,102 @@ FXN_RIPPLE_CLIENT(jboolean, nativeTakeInboxChange, jlong handle) {
 
 FXN_RIPPLE_CLIENT(
   jint,
+  nativeDialogs,
+  jlong handle,
+  jint room,
+  jlong revision,
+  jbyteArray draft,
+  jint mask,
+  jint flags,
+  jlong hidden_through,
+  jobject output
+) {
+  return run(handle, [&](ripple_client& instance) {
+    namespace wire = ripple::v1;
+    constexpr int kDraftLimit = 16384;
+    constexpr int kPinned = 1;
+    constexpr int kMuted = 2;
+    constexpr int kArchived = 4;
+    const int viewer = instance.id_user();
+    if (nullptr == output || 0 > revision || (nullptr != draft && kDraftLimit < env->GetArrayLength(draft))) {
+      return rpc_result::kInvalid;
+    }
+    wire::Request request;
+    auto* sync = request.mutable_sync_dialogs();
+    if (0 == room) {
+      sync->set_after_revision(revision);
+    } else {
+      auto* patch = sync->mutable_patch();
+      patch->set_conversation_id(0 < room ? ripple::direct_rpc::conversation(viewer, room) : -static_cast<std::int64_t>(room));
+      patch->set_expected_revision(revision);
+      if (nullptr != draft) {
+        patch->set_draft(read_bytes(env, draft, kDraftLimit));
+        if (env->ExceptionCheck()) {
+          return rpc_result::kIo;
+        }
+      }
+      if (0 != (mask & kPinned)) {
+        patch->set_pinned(0 != (flags & kPinned));
+      }
+      if (0 != (mask & kMuted)) {
+        patch->set_muted(0 != (flags & kMuted));
+      }
+      if (0 != (mask & kArchived)) {
+        patch->set_archived(0 != (flags & kArchived));
+      }
+      if (-1 <= hidden_through) {
+        patch->set_hidden_through(hidden_through);
+      }
+    }
+    wire::Response response;
+    const auto result = instance.call_authenticated(request, response);
+    if (rpc_result::kOk != result) {
+      return result;
+    }
+    const auto& page = response.sync_dialogs();
+    if (!response.has_sync_dialogs() || 16 < page.dialogs_size() || (0 != room && (1 != page.dialogs_size() || page.more())) ||
+        (0 == room && (page.conflict() || (page.more() && page.dialogs().empty())))) {
+      return rpc_result::kProtocol;
+    }
+    const auto type = env->GetObjectClass(output);
+    if (nullptr == type) {
+      return rpc_result::kIo;
+    }
+    const auto add = env->GetMethodID(type, "addDialog", "(IJ[BIJZZ)V");
+    if (nullptr == add) {
+      return rpc_result::kIo;
+    }
+    auto previous = revision;
+    for (const auto& row : page.dialogs()) {
+      const auto id = row.conversation_id();
+      const int high = static_cast<int>(id >> 32);
+      const int low = static_cast<int>(id);
+      if (0 >= id || 0 >= low) {
+        return rpc_result::kProtocol;
+      }
+      const int peer = 0 == high ? -low : (viewer == high ? low : high);
+      if ((0 != high && id != ripple::direct_rpc::conversation(viewer, peer)) ||
+          (0 != room && room != peer) || (0 == room && previous >= row.revision()) || -1 > row.hidden_through() || kDraftLimit < row.draft().size()) {
+        return rpc_result::kProtocol;
+      }
+      previous = row.revision();
+      const auto bytes = copy_bytes(env, row.draft());
+      if (nullptr == bytes) {
+        return rpc_result::kIo;
+      }
+      const int state = (row.pinned() ? kPinned : 0) | (row.muted() ? kMuted : 0) | (row.archived() ? kArchived : 0);
+      env->CallVoidMethod(output, add, peer, static_cast<jlong>(row.revision()), bytes, state, static_cast<jlong>(row.hidden_through()), page.more(), page.conflict());
+      env->DeleteLocalRef(bytes);
+      if (env->ExceptionCheck()) {
+        return rpc_result::kIo;
+      }
+    }
+    return rpc_result::kOk;
+  });
+}
+
+FXN_RIPPLE_CLIENT(
+  jint,
   nativeDirect,
   jlong handle,
   jint method,
@@ -401,7 +497,7 @@ FXN_RIPPLE_CLIENT(jint, nativeContacts, jlong handle, jint method, jlong id, jby
     if (nullptr == output || env->ExceptionCheck() || (wire::METHOD_LIST_CONTACTS != method && (!ripple::valid_uuid(key) || 0 >= id))) {
       return rpc_result::kInvalid;
     }
-    constexpr int kLimitContacts = 128;
+    constexpr int kLimitContacts = 129;
     if (wire::METHOD_LIST_CONTACTS == method) {
       request.mutable_list_contacts()->set_watch_changes(true);
       request.mutable_list_contacts()->mutable_pagination()->mutable_page()->set_limit(kLimitContacts);

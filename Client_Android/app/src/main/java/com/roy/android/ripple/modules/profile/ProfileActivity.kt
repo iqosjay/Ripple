@@ -6,7 +6,6 @@ import android.content.DialogInterface
 import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.net.Uri
 import android.os.Build
 import android.util.TypedValue
 import android.view.Gravity
@@ -20,8 +19,10 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.content.res.AppCompatResources
 import androidx.appcompat.widget.AppCompatEditText
 import androidx.core.graphics.ColorUtils
+import androidx.core.graphics.drawable.toBitmap
 import androidx.core.view.doOnLayout
 import androidx.core.view.isVisible
 import com.google.android.material.button.MaterialButton
@@ -34,23 +35,20 @@ import com.roy.android.ripple.modules.chat.ChatPresenter
 import com.roy.android.ripple.modules.chat.ChatState
 import com.roy.android.ripple.modules.chat.composer.MediaChoice
 import com.roy.android.ripple.modules.chat.friendChat
-import com.roy.android.ripple.modules.media.ChatAttachment
+import com.roy.android.ripple.modules.media.ChatMediaPreview
 import com.roy.android.ripple.modules.scan.QRCodeActivity
 import com.roy.android.ripple.modules.scan.RippleCode
 import com.roy.android.ripple.modules.theme.palette
 import com.roy.android.ripple.modules.theme.themeHost
 import com.roy.android.ripple.utils.dpi
 import com.roy.android.ripple.widgets.AvatarView
+import com.roy.android.ripple.widgets.MenuDrawable
 import com.roy.android.ripple.widgets.ProfileAvatar
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 internal interface ProfilePicker {
   fun chooseAvatar()
@@ -72,9 +70,10 @@ internal class ProfileActivity(
   private val scope = MainScope()
   private var editing: Job? = null
   private var started = false
-  private var selected: Uri? = null
-  private var temporary: java.io.File? = null
   private var current = chat.profile(userId)
+  private lateinit var stage: FrameLayout
+  private lateinit var profileBody: LinearLayout
+  private var preview: ChatMediaPreview? = null
   private lateinit var avatar: AvatarView
   private lateinit var name: TextView
   private lateinit var status: TextView
@@ -90,13 +89,74 @@ internal class ProfileActivity(
     null
   }
 
+  override fun configureActionbar() {
+    actionbar.navigation(MenuDrawable.Icon.BACK, context.getString(R.string.back)) {
+      if (!consumeBack()) {
+        finish()
+      }
+    }
+  }
+
+  fun consumeBack(): Boolean {
+    val viewer = preview?.takeIf { it.root.isVisible } ?: return false
+    viewer.dismiss()
+    return true
+  }
+
+  private fun bindAvatar(display: String?) {
+    val photo = current?.photo
+    val available = 1 == presenter.userId || null != photo
+    avatar.let {
+      it.bind(presenter.userId, display, photo, if (available) { ::showAvatar } else { null })
+      if (available) {
+        it.contentDescription = context.getString(R.string.profile_view_photo)
+      }
+    }
+  }
+
+  private fun previewVisibility(visible: Boolean) {
+    profileBody.importantForAccessibility = if (visible) {
+      View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+    } else {
+      View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+    }
+    if (editable) {
+      camera.visibility = if (visible) { View.INVISIBLE } else { View.VISIBLE }
+    }
+  }
+
+  private fun showAvatar() {
+    if (!started || (preview?.root?.isVisible ?: false)) {
+      return
+    }
+    val id = presenter.userId
+    val user = current
+    val photo = if (1 == id) {
+      AppCompatResources.getDrawable(context, R.mipmap.ic_ripple)?.toBitmap(512, 512)
+    } else {
+      user?.photo
+    } ?: return
+    val viewer = preview ?: ChatMediaPreview(context, chat, ::previewVisibility).also {
+      preview = it
+      stage.addView(it.root, MATCH_PARENT, MATCH_PARENT)
+    }
+    viewer.openAvatar(avatar, photo) {
+      // Expand from the visible crop immediately and decode only the matching encrypted original.
+      if (1 != id && null != user && user.thumbnail) {
+        chat.history.photo(id, user.data.idAvatar, 512)
+      } else {
+        null
+      }
+    }
+  }
+
   override fun createBody(): View {
     val colors = context.palette()
     val nickname = current?.name ?: publicName()
     avatar = AvatarView(context).apply {
       this.textSize = 36f
-      this.bind(presenter.userId, nickname, current?.photo)
     }
+    bindAvatar(nickname)
     name = TextView(context).apply {
       this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Headline5)
       this.typeface = Typeface.DEFAULT_BOLD
@@ -202,7 +262,7 @@ internal class ProfileActivity(
         actionbar.profileAvatar = ProfileAvatar(presenter.userId, this, avatar, if (editable) { camera } else { null })
       }
     }
-    return LinearLayout(context).apply {
+    profileBody = LinearLayout(context).apply {
       this.orientation = LinearLayout.VERTICAL
       this.setBackgroundColor(colors.surface)
       this.addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
@@ -229,6 +289,10 @@ internal class ProfileActivity(
         })
       }
     }
+    stage = FrameLayout(context).apply {
+      this.addView(profileBody, MATCH_PARENT, MATCH_PARENT)
+    }
+    return stage
   }
 
   private fun publicName(): String? {
@@ -266,11 +330,11 @@ internal class ProfileActivity(
     started = true
     chat.attach(this)
     chat.refreshProfile(presenter.userId)
-    selected?.let { receiveAvatar(it, temporary) }
   }
 
   override fun onStop() {
     started = false
+    preview?.hide()
     actionbar.profileAvatar?.camera?.let {
       it.animate().cancel()
       it.scaleX = 1f
@@ -285,8 +349,9 @@ internal class ProfileActivity(
   }
 
   override fun onDestroy() {
+    preview?.close()
+    preview = null
     scope.cancel()
-    temporary?.delete()
   }
 
   override fun render(state: ChatState) {
@@ -294,10 +359,13 @@ internal class ProfileActivity(
     val user = profiles.entries[presenter.userId]
     sendButton?.isVisible = fromChat || (null != choose && null != chat.contacts.friend(presenter.userId))
     if (current !== user || (null == user && name.text != publicName())) {
+      if (1 != presenter.userId && !current?.data?.idAvatar.contentEquals(user?.data?.idAvatar)) {
+        preview?.hide()
+      }
       current = user
       val display = user?.name ?: publicName()
       name.text = display ?: context.getString(R.string.profile_name_unavailable)
-      avatar.bind(presenter.userId, display, user?.photo)
+      bindAvatar(display)
     }
     if (!editable) {
       return
@@ -339,43 +407,9 @@ internal class ProfileActivity(
     }
   }
 
-  fun receiveAvatar(uri: Uri, file: java.io.File? = null) {
-    temporary = file
-    if (!editable) {
-      return
-    }
-    // The host can dispatch the picker result before starting the restored virtual activity.
-    if (!started) {
-      selected = uri
-      return
-    }
-    selected = null
-    edit {
-      val resolver = context.applicationContext.contentResolver
-      val attachment = try {
-        withContext(Dispatchers.IO) { ChatAttachment.readAvatar(resolver, uri) }
-      } catch (x: Throwable) {
-        currentCoroutineContext().ensureActive()
-        Toast.makeText(context, R.string.media_invalid, Toast.LENGTH_SHORT).show()
-        return@edit
-      } finally {
-        file?.delete()
-        temporary = null
-      }
-      val image = AvatarView(context).apply {
-        this.bind(presenter.userId, current?.name, attachment.preview)
-      }
-      val preview = FrameLayout(context).apply {
-        this.addView(image, FrameLayout.LayoutParams(144.dpi, 144.dpi, Gravity.CENTER))
-        this.setPadding(0, 16.dpi, 0, 16.dpi)
-      }
-      val result = MaterialAlertDialogBuilder(context, R.style.DrawerDialog)
-        .setTitle(R.string.profile_change_photo)
-        .setView(preview)
-        .await(R.string.profile_save)
-      if (DialogInterface.BUTTON_POSITIVE == result) {
-        save(photo = attachment.data)
-      }
+  fun cropAvatar(page: AvatarCropActivity) {
+    if (self && started) {
+      presentActivity(page)
     }
   }
 

@@ -130,6 +130,14 @@ internal class ChatPresenter(
   }
 
   init {
+    history.drafts.dialogs.changed = {
+      retry()
+      view?.render(state)
+    }
+    history.drafts.dialogs.failed = {
+      validation = R.string.dialog_sync_failed
+      publish(state.copy(status = validation))
+    }
     history.drafts.onError = {
       validation = R.string.chat_draft_error
       publish(state.copy(status = validation))
@@ -380,7 +388,7 @@ internal class ChatPresenter(
     }
     for (contact in snapshot.contacts) {
       val photo = photos[contact.id] ?: continue
-      entries[contact.id] = UserProfile(contact.profile, photo)
+      entries[contact.id] = UserProfile(contact.profile, photo, thumbnail = true)
     }
     currentCoroutineContext().ensureActive()
     if (account != state.userId || !signedIn) {
@@ -501,7 +509,7 @@ internal class ChatPresenter(
       }
     }
     // Give new messages a turn between downloads, even with an entire screen of images to fetch.
-    val groupWork = groups.hasWork || contacts.hasWork || direct.hasWork || profiles.hasWork
+    val groupWork = history.drafts.dialogs.hasWork || groups.hasWork || contacts.hasWork || direct.hasWork || profiles.hasWork
     val request = downloads.firstOrNull { !it.prefetch } ?: downloads.firstOrNull()?.takeUnless { groupWork }
     if (null != request && !catchUp && null == message) {
       val (data, status) = withContext(Dispatchers.IO) { link.download(request.peer, request.message) to link.downloadStatus }
@@ -523,14 +531,20 @@ internal class ChatPresenter(
     }
     if (RippleClient.OK == result) {
       publish(state.copy(online = true, status = validation))
-      val groupChanged = link.takeGroupChange()
+      val refresh = link.takeInboxChange() || catchUp
+      val dialogs = history.drafts.dialogs
+      val updating = dialogs.hasWork
+      val resultDialogs = dialogs.synchronize(link, refresh)
+      if (RippleClient.OK != resultDialogs) {
+        return resultDialogs
+      }
+      val groupChanged = link.takeGroupChange() || updating
       val groupResult = groups.synchronize(state.userId, catchUp || groupChanged) { call ->
         withContext(Dispatchers.IO) { link.group(call.method, call.id, call.operation, call.text, call.cursor, call.description, call.avatar, call.around, call.after) }
       }
       if (RippleClient.OK != groupResult) {
         return groupResult
       }
-      val refresh = link.takeInboxChange() || catchUp
       val status = contacts.synchronize(link, refresh)
       if (RippleClient.OK != status) {
         return status
@@ -570,6 +584,14 @@ internal class ChatPresenter(
       var restored = false
       while (isActive) {
         if (null == switchRoot) {
+          // A background transition may enqueue a draft just after the transport was woken.
+          if (connected && history.drafts.dialogs.hasWork) {
+            val result = history.drafts.dialogs.synchronize(link, false)
+            connected = RippleClient.OK == result
+            if (connected) {
+              continue
+            }
+          }
           wake.receive()
           catchUp = true
           continue
@@ -626,6 +648,41 @@ internal class ChatPresenter(
     pending = null
     validation = 0
     switchRoot?.invoke()
+  }
+
+  fun dismissDialog(room: Int, through: Long) {
+    history.drafts.removeAttachment(room)
+    history.remember(room, null)
+    history.drafts.dialogs.dismiss(room, through)
+  }
+
+  fun clearPrivateHistory(peer: Int, through: Long) {
+    val session = direct
+    val drafts = history.drafts
+    val before = drafts.editToken(peer)
+    val text = drafts.text(peer)
+    session.clearPrivateHistory(peer, through) complete@{ success ->
+      if (session !== direct) {
+        return@complete
+      }
+      if (!success) {
+        validation = R.string.dialogs_clear_failed
+        publish(state.copy(status = validation))
+        return@complete
+      }
+      cache.retain { id, message -> id != peer || message > through }
+      history.clearThrough(peer, through)
+      val stale = downloads.filter { peer == it.peer && it.message.id <= through }
+      downloads.removeAll(stale.toSet())
+      stale.forEach { it.result.complete(null) }
+      // An edit made after confirmation belongs to the next conversation.
+      if (before === drafts.editToken(peer) && text == drafts.text(peer)) {
+        dismissDialog(peer, through)
+        if (peer == direct.peer) {
+          publish(state.copy(attachment = null))
+        }
+      }
+    }
   }
 
   private fun forgetMessage(peer: Int, id: Long) {

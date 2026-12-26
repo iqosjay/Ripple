@@ -7,11 +7,12 @@ import com.roy.android.ripple.core.RippleClient
 import com.roy.android.ripple.modules.connection.newOperationId
 import com.roy.android.ripple.modules.media.ChatAttachment
 import com.roy.android.ripple.modules.storage.ChatHistory
+import java.security.MessageDigest
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-internal class UserProfile(val data: RippleClient.Profile, val photo: Bitmap?) {
+internal class UserProfile(val data: RippleClient.Profile, val photo: Bitmap?, val thumbnail: Boolean = false) {
   val name get() = data.nickname
 }
 
@@ -114,7 +115,7 @@ internal class ProfileSync(
       state = state.copy(saving = false, error = if (RippleClient.OK == result) { 0 } else { R.string.profile_update_failed })
       if (RippleClient.OK == result) {
         requested.remove(account)
-        val code = applyProfile(link, account)
+        val code = applyProfile(link, account, pending.avatar)
         if (RippleClient.OK != code) {
           return code
         }
@@ -142,23 +143,32 @@ internal class ProfileSync(
     return accept(link, source, 160)
   }
 
-  private suspend fun applyProfile(link: RippleClient, id: Int): Int {
+  private suspend fun applyProfile(link: RippleClient, id: Int, uploaded: ByteArray? = null): Int {
     val profile = withContext(Dispatchers.IO) { link.profile } ?: return RippleClient.PROTOCOL_ERROR
     if (id != profile.id) {
       return RippleClient.PROTOCOL_ERROR
     }
-    return accept(link, profile, 512)
+    return accept(link, profile, 512, uploaded)
   }
 
-  private suspend fun accept(link: RippleClient, profile: RippleClient.Profile, size: Int): Int {
+  private suspend fun accept(link: RippleClient, profile: RippleClient.Profile, size: Int, uploaded: ByteArray? = null): Int {
     val id = profile.id
     val cached = state.entries[id]
-    var photo = cached?.takeIf { profile.idAvatar.contentEquals(it.data.idAvatar) }?.photo
+    // People outside the account cache have no local original to open from a thumbnail.
+    val same = cached?.takeIf { profile.idAvatar.contentEquals(it.data.idAvatar) }
+    var photo = same?.takeUnless { it.thumbnail && 160 < size && !cacheProfile(id) }?.photo
     if (profile.hasAvatar() && null == photo) {
       photo = history?.photo(id, profile.idAvatar, size)
     }
     if (profile.hasAvatar() && null == photo) {
-      val (bytes, status) = withContext(Dispatchers.IO) { link.downloadAvatar(profile) to link.downloadStatus }
+      val (bytes, status) = withContext<Pair<ByteArray?, Int>>(Dispatchers.IO) {
+        // Reuse only a server-confirmed JPEG. The server may have normalized or replaced it.
+        if (null != uploaded && profile.sizeBytes == uploaded.size && profile.sha256.contentEquals(MessageDigest.getInstance("SHA-256").digest(uploaded))) {
+          uploaded to RippleClient.OK
+        } else {
+          link.downloadAvatar(profile) to link.downloadStatus
+        }
+      }
       if (null != bytes) {
         photo = withContext(Dispatchers.Default) {
           try {
@@ -175,7 +185,8 @@ internal class ProfileSync(
       }
     }
     if (null == cached || cached.data.revision < profile.revision || (cached.data.revision == profile.revision && cached.photo !== photo)) {
-      state = state.copy(entries = state.entries + (id to UserProfile(profile, photo)))
+      val thumbnail = if (null != same && same.photo === photo) { same.thumbnail } else { 160 == size }
+      state = state.copy(entries = state.entries + (id to UserProfile(profile, photo, thumbnail)))
     }
     return RippleClient.OK
   }

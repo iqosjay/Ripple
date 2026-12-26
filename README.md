@@ -1,10 +1,40 @@
 # 涟音 · Ripple
 
-涟音是可自建服务的即时通信应用。Android 与 Windows CLI 共用 Rust 服务端，支持邮箱注册、密码登录、好友申请、私聊、逐条已读和群文字消息。Android 支持昵称与头像编辑、语音和圆形视频录制、表情输入以及恢复阅读位置。
+涟音是一款支持自建服务的即时通信应用。Android 客户端和 Windows 命令行客户端使用同一个 Rust 服务端，支持好友申请、私聊、逐条已读和群文字消息。客户端通过 TLS 保护的 TCP 连接发送 Protobuf RPC。
 
-两个客户端默认连接正式服务，内置公开 CA。验证码只用于注册。已登录设备会在下次启动时尝试恢复会话。
+## 开始使用
 
-**接手开发请先读 [开发交接](Docs/Handoff.md) 和 [工程约定](AGENTS.md)。**
+| 平台 | 安装与启动 |
+| --- | --- |
+| Android 7.0 及以上 | 安装 [Ripple.apk](Builds/Android/Ripple.apk)。同一安装包支持四种 CPU 架构。 |
+| Windows x64 | 直接运行 [ripple-email.exe](Builds/Windows/ripple-email.exe)。按 R 注册，F3 选择联系人，Enter 开始聊天，F1 查看快捷键。 |
+| 自建服务 | 按[连接与运行](Docs/Connection.md)配置 MySQL、TLS 和发信服务，再启动 [Rust 服务端](Server/README.md)。已有部署升级前请核对[数据库迁移](Docs/Database.md)。 |
+
+若克隆后拿到的是只有几行文字的指针文件，请安装 [Git LFS](https://git-lfs.com/) 并在仓库根目录执行 `git lfs pull --include="Builds/**"`。
+
+两个客户端默认连接正式服务，内置公开 CA。首次注册需要邮箱验证码，之后使用邮箱和密码登录。重启客户端会自动尝试恢复会话。
+
+**只有一个账号也能试聊。** 在联系人中打开 **Ripple Bot**，发一条文字或图片，它会原样回复。机器人常驻联系人，不能移除或拉黑。当前使用[回声实现](Server/src/service/bot.rs)，没有接入外部 AI。
+
+使用两个账号联调时，按用户 ID 申请好友，对方通过后打开私聊。停留在会话列表观察未读数，进入聊天核对逐条已读。手机可选图、录制语音或圆形视频，电脑可用 Ctrl+O 选附件、F6 预览。
+
+## Android 常用操作
+
+- **管理会话**　长按进入多选，可置顶、免打扰、归档或删除。点左上角叉号或按返回退出选择。首页向右拖动可拉开侧栏。
+- **查看归档**　左滑会话即可归档。归档入口默认隐藏，在首页顶部下拉至提示变色后松手，再点「已归档的会话」。在归档页左滑可移回首页。
+- **继续写草稿**　离开私聊或群聊时，有变动的文字草稿会同步到本人账号。换一台 Android 设备登录后可继续编辑。未发送的图片、语音和视频仅保存在本机。CLI 暂无跨端草稿编辑入口。
+- **查看和更换头像**　点侧栏头像打开本人资料，或点私聊顶栏头像打开对方资料。点资料页头像看大图，双指缩放，拖动查看。点本人头像旁的相机可拍照或从相册选图，裁剪预览后再保存。
+- **分享二维码**　在本人资料或群资料中打开二维码，点底部「保存到相册」，图片会写入 `Pictures/Ripple`。
+
+### 删除会话前
+
+默认删除会话会从自己的列表中隐藏该聊天并清除自己的草稿，重新进入仍可查看历史。当所选项目全是有消息记录的私聊时，可以勾选「为对方删除」。**确认后，双方都会失去确认框打开时已有的全部聊天记录，包括对方发来的消息。** 之后到达的新消息、对方的草稿及好友关系保留。群聊和混合选择没有这个选项。
+
+单条消息的撤回仍限本人发送的内容。删除或撤回无法清除他人已另存的文件或截图。详见[会话、草稿与机器人](Docs/Dialogs.md)和[消息语义](Docs/Message.md)。
+
+## 开发与自建
+
+接手开发请先读[开发交接](Docs/Handoff.md)和[工程约定](AGENTS.md)。服务端持久化授权历史，登录新设备可以恢复账号有权查看的消息。传输和本地缓存已加密，服务端可读取消息与同步的文字草稿。后续计划包括 @ 提及、群聊媒体、逐条群已读名单、入群审批及一对一音视频通话。
 
 Windows x64 首次打开 Android 工程前，在仓库根目录运行以下命令恢复 [四种 Android 架构的原生依赖](Client_Android/lib_core/README.md#原生依赖快速恢复)。仅安装过 ARM64 依赖的开发机也需再执行一次。默认 APK 包含 armeabi-v7a、arm64-v8a、x86 和 x86_64。
 
@@ -12,29 +42,14 @@ Windows x64 首次打开 Android 工程前，在仓库根目录运行以下命�
 powershell.exe -NoProfile -File .\Client_Android\tools\restore_native_deps.ps1
 ```
 
-## 开始使用
-
-[Builds/Android/Ripple.apk](Builds/Android/Ripple.apk) 可直接安装。[Builds/Windows](Builds/Windows/) 提供 `ripple-cli.exe`、`ripple-email.exe` 和 `ripple-server.exe`。克隆后若看到的是 LFS 指针文件，安装 [Git LFS](https://git-lfs.com/) 并执行 `git lfs pull --include="Builds/**"`。自建服务需另外配置数据库、TLS 和发信服务。
-
-- **Android**　首次打开可注册或登录。点侧栏头像编辑资料。点会话进入聊天，点顶栏头像查看对方或群资料。连接断开时点顶栏重试。
-- **Windows**　解压独立邮箱版后运行 `Ripple.exe`。从源码构建后也可运行 [launch_client_email.cmd](launch_client_email.cmd)。按 R 注册，F3 选联系人，Enter 开始聊天，F1 查看快捷键。
-- **跨端联调**　使用两个邮箱账号。根据对方 ID 申请好友，对方通过后打开私聊。停留在列表观察未读，打开会话核对逐条已读。手机可选图或按住录音，电脑可用 Ctrl+O 选附件、F6 预览。
-- **自建服务**　按[连接与运行](Docs/Connection.md)准备 MySQL、TLS 和发信配置，再使用 [launch_server.cmd](launch_server.cmd)。[部署记录](Docs/Deployment.md)列出当前端口及停用的旧服务。
-
-## 产品目标
-
-- 邮箱验证码注册，邮箱和密码登录。Android 与 Windows CLI 可同时在线。
-- 私聊和群聊支持文本、Unicode 表情、@ 提及、图片、语音消息和文件。音视频通话首版面向两人。
-- 消息由服务器可靠保存。设备离线期间的消息将在上线后同步，新设备可恢复账号有权查看的历史。
-- 每条消息区分已发送、已送达和已读。群消息作者可查看该条消息的已读人数和名单。
-- 默认删除只影响自己的服务器副本和各台设备。私聊作者可以为双方撤回自己的消息。撤回不清除已经另存的文件或截图。传输加密与本地加密不等于端到端加密。
+从源码构建后，可使用 [launch_client_email.cmd](launch_client_email.cmd) 和 [launch_server.cmd](launch_server.cmd) 启动客户端及服务端。独立分发包的 `Ripple.exe` 与仓库内的 `ripple-email.exe` 对应。当前端口与升级说明见[部署记录](Docs/Deployment.md)。
 
 ## 工程入口
 
 | 目录 | 职责 |
 | --- | --- |
 | [Protocol](Protocol/) | Protobuf v1 契约、Rust 共享帧编解码、TLS 和静态检查 |
-| [Server](Server/) | Rust/Tokio 服务端、连接测试和 MySQL 8.4 私聊存储 |
+| [Server](Server/) | Rust/Tokio 服务端、邮箱认证、消息与会话同步、机器人及 MySQL 8.4 存储 |
 | [Client_Android](Client_Android/) | Android 7.0 起，Material Design 2、MVP、Kotlin 布局和 C++17 核心 |
 | [Client_CLI](Client_CLI/) | Rust 命令行客户端，提供 `probe` 连接检查、`login` 邮箱账号和 `ripple-email` 独立分发入口 |
 | [Client_Windows](Client_Windows/) | 预留 Windows 桌面客户端目录，仅含 `.gitkeep` |

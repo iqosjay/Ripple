@@ -140,6 +140,9 @@ internal class ChatViewCache : MessageQueue.IdleHandler {
     }
     val content = if (mine) {
       LinearLayout(context).apply {
+        // The retry wrapper is tight around the outgoing bubble. Let its shadow reach the row margins.
+        this.clipChildren = false
+        this.clipToPadding = false
         this.gravity = Gravity.CENTER_VERTICAL or Gravity.END
         this.addView(bubble, WRAP_CONTENT, WRAP_CONTENT)
       }
@@ -148,6 +151,7 @@ internal class ChatViewCache : MessageQueue.IdleHandler {
     }
     val root = LinearLayout(context).apply {
       this.layoutParams = RecyclerView.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+      this.clipChildren = false
       this.orientation = LinearLayout.VERTICAL
       this.addView(date, MATCH_PARENT, WRAP_CONTENT)
       this.addView(content, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="dialog_sync_failed">会话同步失败，草稿已保留在本机</string>
+  <string name="dialogs_selected">已选 %1$d 项</string>
+  <string name="dialogs_close">退出选择</string>
+  <string name="dialogs_pin">置顶</string>
+  <string name="dialogs_unpin">取消置顶</string>
+  <string name="dialogs_mute">免打扰</string>
+  <string name="dialogs_unmute">取消免打扰</string>
+  <string name="dialogs_delete">从会话列表删除</string>
+  <string name="dialogs_remove">从列表中删除这 %1$d 个会话及其草稿？历史消息会保留，有新消息时会话会重新出现。</string>
+  <string name="dialogs_archive">归档</string>
+  <string name="dialogs_unarchive">移出归档</string>
+  <string name="dialogs_archived">已归档的会话</string>
+  <string name="dialogs_pull">下拉查看归档</string>
+  <string name="dialogs_release">松开显示已归档的会话</string>
+  <string name="dialogs_no_archived">暂无已归档的会话</string>
+  <string name="dialogs_archive_hint">在会话上向左滑动即可归档</string>
+  <string name="dialogs_separator">、</string>
+  <string name="dialogs_also_delete">为对方删除</string>
+  <string name="dialogs_clear_both">为双方删除</string>
+  <string name="dialogs_clear_warning">将清空双方在所选私聊中的全部已有消息，包括对方发来的消息。你的草稿也会清空。此操作无法撤销。</string>
+  <string name="dialogs_clear_failed">未能为双方清空私聊记录，请重试。</string>
+</resources>

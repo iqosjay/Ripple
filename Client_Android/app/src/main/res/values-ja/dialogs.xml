@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="dialog_sync_failed">チャットを同期できませんでした。下書きは端末に残っています</string>
+  <string name="dialogs_selected">%1$d 件を選択中</string>
+  <string name="dialogs_close">選択を解除</string>
+  <string name="dialogs_pin">固定</string>
+  <string name="dialogs_unpin">固定を解除</string>
+  <string name="dialogs_mute">ミュート</string>
+  <string name="dialogs_unmute">ミュートを解除</string>
+  <string name="dialogs_delete">チャット一覧から削除</string>
+  <string name="dialogs_remove">%1$d 件のチャットと下書きを一覧から削除しますか？履歴は保持され、新着メッセージが届くと再表示されます。</string>
+  <string name="dialogs_archive">アーカイブ</string>
+  <string name="dialogs_unarchive">元に戻す</string>
+  <string name="dialogs_archived">アーカイブ済みチャット</string>
+  <string name="dialogs_pull">下に引いてアーカイブを表示</string>
+  <string name="dialogs_release">離してアーカイブを表示</string>
+  <string name="dialogs_no_archived">アーカイブ済みチャットはありません</string>
+  <string name="dialogs_archive_hint">チャットを左にスワイプしてアーカイブ</string>
+  <string name="dialogs_separator">、</string>
+  <string name="dialogs_also_delete">相手の履歴も削除する</string>
+  <string name="dialogs_clear_both">双方から削除</string>
+  <string name="dialogs_clear_warning">選択した個人チャットの既存メッセージを、受信したものも含めて双方の履歴からすべて削除します。自分の下書きも削除します。この操作は元に戻せません。</string>
+  <string name="dialogs_clear_failed">双方の履歴を削除できませんでした。もう一度お試しください。</string>
+</resources>

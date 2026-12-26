@@ -199,7 +199,7 @@ impl MysqlMessages {
         uid: i32,
         input: &pb::ListConversationsRequest,
     ) -> Result<Response> {
-        let (limit, after) = pagination(input.pagination.as_ref(), uid, 0, 128)?;
+        let (limit, after) = pagination(input.pagination.as_ref(), uid, 0, 129)?;
         // Project only the latest visible copy. No message bodies from other conversations enter the response.
         let mut rows = connection(pool)?.exec::<mysql::Row,_,_>(format!(
             "SELECT {STATE},m.client_message_id,m.created_at_ms,m.body,c.low_user_id,c.high_user_id,

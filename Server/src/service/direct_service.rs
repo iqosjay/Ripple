@@ -31,6 +31,7 @@ pub(super) fn handles(request: &Request) -> bool {
         | Request::ListConversations(_)
         | Request::ReportRead(_)
         | Request::ReportDelivered(_)
+        | Request::ClearPrivateHistory(_)
         | Request::DeleteMessages(_) => true,
         _ => false,
     }
@@ -51,6 +52,7 @@ pub(super) fn request(
     request: Request,
     events: &ChangeEvents,
     files: Option<&FileService>,
+    bot: &dyn super::bot::ReplyProvider,
 ) -> Result<Response> {
     let storage = || files.ok_or(ErrorCode::UnsupportedMethod);
     let id = match &request {
@@ -99,6 +101,7 @@ pub(super) fn request(
         Request::GetHistory(r) => r.conversation_id,
         Request::ReportRead(r) => r.conversation_id,
         Request::ReportDelivered(r) => r.conversation_id,
+        Request::ClearPrivateHistory(r) => r.conversation_id,
         Request::DeleteMessages(r) => r.conversation_id,
         _ => return Err(ErrorCode::UnsupportedMethod),
     };
@@ -110,21 +113,32 @@ pub(super) fn request(
             if !valid_id(&r.client_message_id) {
                 return Err(ErrorCode::InvalidArgument);
             }
-            let content = r
-                .body
-                .as_ref()
-                .and_then(|b| b.content.as_ref())
-                .ok_or(ErrorCode::InvalidArgument)?;
-            match content {
-                Content::Text(text) => {
-                    if !text.mentions.is_empty() || !message_text::valid(&text.text, MAX_TEXT_BYTES)
-                    {
-                        return Err(ErrorCode::InvalidArgument);
+            let body = r.body.as_ref().ok_or(ErrorCode::InvalidArgument)?;
+            let content = body.content.as_ref().ok_or(ErrorCode::InvalidArgument)?;
+            let validate = |content: &Content| -> Result<()> {
+                match content {
+                    Content::Text(text) => {
+                        if !text.mentions.is_empty()
+                            || !message_text::valid(&text.text, MAX_TEXT_BYTES)
+                        {
+                            return Err(ErrorCode::InvalidArgument);
+                        }
                     }
+                    _ => storage()?.validate_media(uid, content)?,
                 }
-                _ => storage()?.validate_media(uid, content)?,
-            }
-            Response::SendMessage(store.append(uid, r)?.0)
+                Ok(())
+            };
+            validate(content)?;
+            let answer = if chat.members.contains(&super::bot::ID) {
+                let reply = bot.reply(uid, &r.client_message_id, body)?;
+                if &reply != body {
+                    validate(reply.content.as_ref().ok_or(ErrorCode::InvalidArgument)?)?;
+                }
+                Some(reply)
+            } else {
+                None
+            };
+            Response::SendMessage(store.append(uid, r, answer.as_ref())?.0)
         }
         Request::ReportRead(r) => {
             validate_ids(&r.message_ids)?;
@@ -135,6 +149,16 @@ pub(super) fn request(
             validate_ids(&r.message_ids)?;
             let (receipts, _) = store.change(uid, &r.message_ids, Action::Delivered)?;
             Response::ReportDelivered(pb::ReportDeliveredResponse { receipts })
+        }
+        Request::ClearPrivateHistory(r) => {
+            if !valid_id(&r.operation_id) || r.through_message_id <= 0 {
+                return Err(ErrorCode::InvalidArgument);
+            }
+            store.clear_private_history(uid, &r)?;
+            Response::ClearPrivateHistory(pb::ClearPrivateHistoryResponse {
+                conversation_id: chat.id,
+                through_message_id: r.through_message_id,
+            })
         }
         Request::DeleteMessages(r) => {
             validate_ids(&r.message_ids)?;

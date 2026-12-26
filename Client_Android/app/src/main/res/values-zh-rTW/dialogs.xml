@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="dialog_sync_failed">對話同步失敗，草稿已保留在本機</string>
+  <string name="dialogs_selected">已選 %1$d 項</string>
+  <string name="dialogs_close">結束選取</string>
+  <string name="dialogs_pin">置頂</string>
+  <string name="dialogs_unpin">取消置頂</string>
+  <string name="dialogs_mute">靜音</string>
+  <string name="dialogs_unmute">取消靜音</string>
+  <string name="dialogs_delete">從對話列表刪除</string>
+  <string name="dialogs_remove">從列表移除這 %1$d 個對話及其草稿？歷史訊息會保留，有新訊息時對話會重新出現。</string>
+  <string name="dialogs_archive">封存</string>
+  <string name="dialogs_unarchive">取消封存</string>
+  <string name="dialogs_archived">已封存的對話</string>
+  <string name="dialogs_pull">下拉查看封存</string>
+  <string name="dialogs_release">放開顯示已封存的對話</string>
+  <string name="dialogs_no_archived">尚無已封存的對話</string>
+  <string name="dialogs_archive_hint">在對話上向左滑動即可封存</string>
+  <string name="dialogs_separator">、</string>
+  <string name="dialogs_also_delete">為對方刪除</string>
+  <string name="dialogs_clear_both">為雙方刪除</string>
+  <string name="dialogs_clear_warning">將清空雙方在所選私聊中的所有現有訊息，包括對方傳送的訊息。你的草稿也會清空。此操作無法復原。</string>
+  <string name="dialogs_clear_failed">無法為雙方清空私聊記錄，請再試一次。</string>
+</resources>

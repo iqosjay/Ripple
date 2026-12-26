@@ -16,4 +16,12 @@
   <string name="profile_update_failed">無法儲存個人資料，請再試一次。</string>
   <string name="profile_server_update">需要更新伺服器才能編輯個人資料。</string>
   <string name="profile_message">傳送訊息</string>
+  <string name="avatar_crop">裁剪頭像</string>
+  <string name="avatar_hint">拖曳調整位置，雙指縮放</string>
+  <string name="avatar_reset">重設</string>
+  <string name="qr_save">儲存至相簿</string>
+  <string name="qr_saved">QR 碼已儲存至相簿 Pictures/Ripple</string>
+  <string name="qr_failed_save">QR 碼儲存失敗，請重試</string>
+  <string name="qr_write_permission">請允許寫入儲存空間以儲存 QR 碼</string>
+  <string name="profile_view_photo">查看大頭照</string>
 </resources>

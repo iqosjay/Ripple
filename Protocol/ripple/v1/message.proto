@@ -110,6 +110,18 @@ message DeleteMessagesResponse {
   repeated int64 deleted_message_ids = 1;
 }
 
+// An explicit two-sided private chat clear, bounded by the message visible at confirmation.
+message ClearPrivateHistoryRequest {
+  bytes operation_id = 1;
+  int64 conversation_id = 2;
+  int64 through_message_id = 3;
+}
+
+message ClearPrivateHistoryResponse {
+  int64 conversation_id = 1;
+  int64 through_message_id = 2;
+}
+
 message MessagesDeleted {
   int64 conversation_id = 1;
   repeated int64 message_ids = 2;

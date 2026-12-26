@@ -20,7 +20,7 @@ std::int64_t conversation(int viewer, int peer) {
 
 namespace {
 
-constexpr int kLimitFriends = 128;
+constexpr int kLimitFriends = 129;
 constexpr int kLimitHistory = 64;
 
 bool valid_message(const v1::ChatMessage& entry, int viewer, int peer) {
@@ -92,6 +92,13 @@ bool prepare(
     input->mutable_message_ids()->Assign(ids.begin(), ids.end());
     return true;
   }
+  if (v1::METHOD_CLEAR_PRIVATE_HISTORY == method && everyone && 1 == ids.size() && valid_uuid(operation)) {
+    auto* input = request.mutable_clear_private_history();
+    input->set_conversation_id(id);
+    input->set_operation_id(operation.data(), operation.size());
+    input->set_through_message_id(ids.front());
+    return true;
+  }
   if (v1::METHOD_DELETE_MESSAGES == method && valid_uuid(operation)) {
     auto* input = request.mutable_delete_messages();
     input->set_conversation_id(id);
@@ -150,6 +157,10 @@ bool valid(const v1::Response& reply, int viewer, int peer, const std::vector<st
       }
     }
     return expected.empty();
+  }
+  if (reply.has_clear_private_history()) {
+    const auto& cleared = reply.clear_private_history();
+    return 1 == ids.size() && conversation(viewer, peer) == cleared.conversation_id() && ids.front() == cleared.through_message_id();
   }
   return reply.has_delete_messages() && chat_sync::valid_delete_reply(reply.delete_messages(), ids);
 }

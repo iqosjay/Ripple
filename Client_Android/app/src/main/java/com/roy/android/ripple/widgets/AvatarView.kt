@@ -34,7 +34,10 @@ internal class AvatarView(context: Context, attrs: AttributeSet?, style: Int) : 
     val colors = context.palette()
     val fill = swatches[id.mod(swatches.size)]
     setTextColor(0xFF344050.toInt())
-    val disc = if (null == photo) {
+    val bot = 1 == id
+    val disc = if (bot) {
+      requireNotNull(androidx.appcompat.content.res.AppCompatResources.getDrawable(context, R.mipmap.ic_ripple))
+    } else if (null == photo) {
       GradientDrawable().apply {
         this.shape = GradientDrawable.OVAL
         this.setColor(fill)
@@ -46,7 +49,7 @@ internal class AvatarView(context: Context, attrs: AttributeSet?, style: Int) : 
     }
     transitionName = "avatar_$id"
     text = when {
-      null != photo             -> null
+      bot || null != photo      -> null
       !nickname.isNullOrBlank() -> nickname.substring(0, nickname.offsetByCodePoints(0, 1))
       else                      -> id.toString().takeLast(2)
     }

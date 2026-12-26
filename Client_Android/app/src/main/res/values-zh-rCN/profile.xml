@@ -16,4 +16,12 @@
   <string name="profile_update_failed">个人资料保存失败，请重试。</string>
   <string name="profile_server_update">需要更新服务器才能编辑个人资料。</string>
   <string name="profile_message">发送消息</string>
+  <string name="avatar_crop">裁剪头像</string>
+  <string name="avatar_hint">拖动调整位置，双指缩放</string>
+  <string name="avatar_reset">重置</string>
+  <string name="qr_save">保存到相册</string>
+  <string name="qr_saved">二维码已保存到相册 Pictures/Ripple</string>
+  <string name="qr_failed_save">二维码保存失败，请重试</string>
+  <string name="qr_write_permission">请允许写入存储空间以保存二维码</string>
+  <string name="profile_view_photo">查看大头像</string>
 </resources>

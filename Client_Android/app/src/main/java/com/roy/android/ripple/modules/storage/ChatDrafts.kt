@@ -19,7 +19,24 @@ internal class ChatDrafts(private val directory: (() -> File)? = null, private v
   private var store: DraftStore? = null
   private val texts = mutableMapOf<Int, String>()
   private val types = mutableMapOf<Int, String>()
-  private var writes = ConcurrentHashMap<Int, String>()
+  private val edits = mutableMapOf<Int, Any>()
+  private var writes = ConcurrentHashMap<Int, Any>()
+  val dialogs = DialogSync(::text) { room, settings, value ->
+    if (value.isEmpty()) {
+      texts.remove(room)
+    } else {
+      texts[room] = value
+    }
+    val queue = writes
+    // Consecutive keystrokes can share equal metadata but carry different text.
+    val ticket = Any()
+    queue[room] = ticket
+    persist { db ->
+      if (queue.remove(room, ticket)) {
+        db.dialog(room, settings, value)
+      }
+    }
+  }
   private var media = ConcurrentHashMap<Int, ByteArray>()
   private var epoch = 0L
   private var ready = false
@@ -36,12 +53,13 @@ internal class ChatDrafts(private val directory: (() -> File)? = null, private v
         store = null
         val database = DraftStore.open(checkNotNull(directory).invoke(), account, endpoint, key())
         store = database
-        database.summaries()
+        database.summaries() to database.dialogs()
       }
       if (version == epoch) {
         ready = true
-        texts.putAll(saved.first)
-        types.putAll(saved.second)
+        texts.putAll(saved.first.first)
+        types.putAll(saved.first.second)
+        dialogs.restore(saved.second, texts.keys)
       }
     } catch (x: Throwable) {
       currentCoroutineContext().ensureActive()
@@ -53,6 +71,7 @@ internal class ChatDrafts(private val directory: (() -> File)? = null, private v
 
   fun text(room: Int) = texts[room].orEmpty()
   fun mime(room: Int) = types[room]
+  fun editToken(room: Int) = edits[room]
 
   private fun persist(write: (DraftStore) -> Unit) {
     val version = epoch
@@ -80,18 +99,16 @@ internal class ChatDrafts(private val directory: (() -> File)? = null, private v
     } else {
       texts[room] = value
     }
-    // Skip superseded keystrokes if a previous write is still in flight.
-    val queue = writes
-    queue[room] = value
-    persist { db ->
-      if (queue.remove(room, value)) {
-        db.text(room, value)
-      }
+    edits[room] = Any()
+    dialogs.edited(room)
+    if (value.isEmpty()) {
+      dialogs.flush(room)
     }
   }
 
   fun attach(room: Int, mime: String, bytes: ByteArray) {
     require(0 < room)
+    edits[room] = Any()
     types[room] = mime
     val queue = media
     queue[room] = bytes
@@ -103,6 +120,7 @@ internal class ChatDrafts(private val directory: (() -> File)? = null, private v
 
   fun removeAttachment(room: Int) {
     if (null != types.remove(room)) {
+      edits[room] = Any()
       media.remove(room)
       persist { it.media(room, null, null) }
     }
@@ -122,8 +140,10 @@ internal class ChatDrafts(private val directory: (() -> File)? = null, private v
   fun release() {
     ++epoch
     ready = false
+    dialogs.clear()
     texts.clear()
     types.clear()
+    edits.clear()
     writes = ConcurrentHashMap()
     media = ConcurrentHashMap()
     storage?.launch {

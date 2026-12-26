@@ -1,15 +1,20 @@
 package com.roy.android.ripple.modules.main
 
+import android.content.DialogInterface
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.Toast
+import androidx.recyclerview.widget.DefaultItemAnimator
 import androidx.recyclerview.widget.LinearLayoutManager
+import com.google.android.material.checkbox.MaterialCheckBox
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.roy.android.ripple.R
 import com.roy.android.ripple.RippleRoutes
 import com.roy.android.ripple.base.BaseActivity
+import com.roy.android.ripple.core.DialogReply
 import com.roy.android.ripple.modules.about.AboutActivity
 import com.roy.android.ripple.modules.about.LicensesActivity
 import com.roy.android.ripple.modules.chat.ChatActivity
@@ -32,6 +37,7 @@ import com.roy.android.ripple.modules.settings.SettingsActivity
 import com.roy.android.ripple.modules.theme.ThemeActivity
 import com.roy.android.ripple.modules.theme.palette
 import com.roy.android.ripple.utils.dpi
+import com.roy.android.ripple.widgets.ActionbarState
 import com.roy.android.ripple.widgets.MenuDrawable
 import com.roy.android.ripple.widgets.RecyclerListView
 
@@ -41,11 +47,12 @@ internal class DialogListActivity(
   private val menuChanged: () -> Unit,
   private val choose: (MediaChoice) -> Unit,
   private val updateProfile: (UserProfile?) -> Unit,
-  private val updateRequests: (Int) -> Unit
+  private val updateRequests: (Int) -> Unit,
+  private val archived: Boolean = false
 ) :
   BaseActivity<ChatPresenter>(), ChatPresenter.View {
-  override val route = RippleRoutes.DIALOGS
-  override val titleRes = R.string.app_brand
+  override val route = if (archived) { RippleRoutes.ARCHIVED } else { RippleRoutes.DIALOGS }
+  override val titleRes = if (archived) { R.string.dialogs_archived } else { R.string.app_brand }
 
   private val chatViews = ChatViewCache()
   private lateinit var menu: FloatingMenu
@@ -53,8 +60,18 @@ internal class DialogListActivity(
   private lateinit var list: RecyclerListView
   private var latest: ChatState? = null
   private var lastError = 0
-  private val dialogs = DialogListAdapter(presenter::previewProfile) { row ->
-    if (null == row.groupName) {
+  private val settings get() = presenter.history.drafts.dialogs
+  private val selected = linkedSetOf<Int>()
+  private lateinit var gestures: DialogGestures
+  private var showArchive = false
+  private var started = false
+  val allowsDrawer get() = !archived && selected.isEmpty()
+  private val dialogs = DialogListAdapter(presenter::previewProfile, select = ::select) { row ->
+    if (0 == row.key) {
+      archivePage()?.let(::presentActivity)
+    } else if (selected.isNotEmpty()) {
+      select(row)
+    } else if (null == row.groupName) {
       presenter.friendChat(row.peerId)?.let(::openChat)
     } else {
       presenter.groups.threads[row.peerId]?.let(::openGroup)
@@ -65,7 +82,127 @@ internal class DialogListActivity(
   fun collapseMenu() = menu.collapse()
 
   fun searchChanged() {
-    menu.setAvailable(!actionbar.searchOpen)
+    menu.setAvailable(allowsDrawer && !actionbar.searchOpen)
+  }
+
+  fun archivePage() = if (archived) {
+    null
+  } else {
+    DialogListActivity(presenter, openDrawer, menuChanged, choose, updateProfile, updateRequests, archived = true)
+  }
+
+  private fun revealArchive(visible: Boolean) {
+    showArchive = visible
+    latest?.let(::filter)
+  }
+
+  private fun move(keys: List<Int>) {
+    showArchive = false
+    keys.forEach { settings.set(it, DialogReply.ARCHIVED, !archived) }
+    clearSelection()
+    latest?.let(::filter)
+  }
+
+  fun clearSelection(): Boolean {
+    if (selected.isEmpty()) {
+      return false
+    }
+    selected.clear()
+    updateSelection()
+    return true
+  }
+
+  private fun select(row: DialogSummary) {
+    if (actionbar.searchOpen || !started || 0 == row.key) {
+      return
+    }
+    if (!selected.add(row.key)) {
+      selected.remove(row.key)
+    }
+    updateSelection()
+  }
+
+  private fun updateSelection() {
+    if (selected.isEmpty()) {
+      configureActionbar()
+      latest?.let(::render)
+    } else {
+      val keys = selected.toList()
+      val pin = !keys.all { settings[it].pinned }
+      val mute = !dialogs.currentList.filter { it.key in keys }.all { it.muted }
+      fun action(icon: Int, title: Int, click: () -> Unit) = ActionbarState.Action(
+        View.NO_ID, icon, context.getString(title), click = { if (started && keys == selected.toList()) { click() } }
+      )
+      actionbar.run {
+        retryConnection = null
+        navigation(MenuDrawable.Icon.CLOSE, context.getString(R.string.dialogs_close)) { clearSelection() }
+        title = context.getString(R.string.dialogs_selected, keys.size)
+        selectionActions = listOf(
+          action(if (pin) { R.drawable.ic_dialog_pin } else { R.drawable.ic_dialog_unpin },
+            if (pin) { R.string.dialogs_pin } else { R.string.dialogs_unpin }) {
+            keys.forEach { settings.set(it, DialogReply.PINNED, pin) }
+            clearSelection()
+          },
+          action(if (mute) { R.drawable.ic_dialog_mute } else { R.drawable.ic_dialog_unmute },
+            if (mute) { R.string.dialogs_mute } else { R.string.dialogs_unmute }) {
+            keys.forEach { settings.set(it, DialogReply.MUTED, mute) }
+            clearSelection()
+          },
+          action(if (archived) { R.drawable.ic_dialog_unarchive } else { R.drawable.ic_dialog_archive },
+            if (archived) { R.string.dialogs_unarchive } else { R.string.dialogs_archive }) { move(keys) }
+        )
+        action(R.id.bar_action, R.drawable.ic_profile_remove, context.getString(R.string.dialogs_delete)) { confirmDelete(keys) }
+      }
+      latest?.let(::filter)
+    }
+    menuChanged()
+  }
+
+  private fun confirmDelete(keys: List<Int>) {
+    // Keep the confirmation boundary fixed even if a new message arrives while the dialog is open.
+    val rows = dialogs.currentList.filter { it.key in keys }
+    if (rows.isEmpty() || keys.size != rows.size) {
+      return
+    }
+    val message = context.getString(R.string.dialogs_remove, rows.size)
+    val builder = MaterialAlertDialogBuilder(context, R.style.DrawerDialog)
+    val both = if (rows.all { 0 < it.key && 0L < (it.last?.id ?: 0L) }) {
+      MaterialCheckBox(builder.context).apply {
+        this.setText(R.string.dialogs_also_delete)
+        this.isChecked = false
+        this.isSaveEnabled = false
+        this.minHeight = 48.dpi
+      }
+    } else {
+      null
+    }
+    if (null != both) {
+      builder.setView(FrameLayout(context).apply {
+        this.setPaddingRelative(20.dpi, 0, 20.dpi, 0)
+        this.addView(both, MATCH_PARENT, WRAP_CONTENT)
+      })
+    }
+    val dialog = builder.setTitle(R.string.dialogs_delete)
+      .setMessage(message)
+      .setNegativeButton(android.R.string.cancel, null)
+      .setPositiveButton(R.string.dialogs_delete) { _, _ ->
+        if (started && keys == selected.toList()) {
+          clearSelection()
+          for (row in rows) {
+            val last = row.last?.id ?: 0L
+            if (null != both && both.isChecked) {
+              presenter.clearPrivateHistory(row.key, last)
+            } else {
+              presenter.dismissDialog(row.key, last)
+            }
+          }
+          latest?.let(::filter)
+        }
+      }.show()
+    both?.setOnCheckedChangeListener { _, checked ->
+      dialog.setMessage(if (checked) { context.getText(R.string.dialogs_clear_warning) } else { message })
+      dialog.getButton(DialogInterface.BUTTON_POSITIVE).setText(if (checked) { R.string.dialogs_clear_both } else { R.string.dialogs_delete })
+    }
   }
 
   private fun openGroup(room: GroupThread) {
@@ -132,9 +269,14 @@ internal class DialogListActivity(
 
   override fun configureActionbar() {
     actionbar.let { bar ->
-      bar.navigation(MenuDrawable.Icon.MENU, context.getString(R.string.bar_open_drawer)) {
-        menu.reset()
-        openDrawer()
+      bar.selectionActions = emptyList()
+      if (archived) {
+        bar.navigation(MenuDrawable.Icon.BACK, context.getString(R.string.back)) { finish() }
+      } else {
+        bar.navigation(MenuDrawable.Icon.MENU, context.getString(R.string.bar_open_drawer)) {
+          menu.reset()
+          openDrawer()
+        }
       }
       bar.searchBackDescription = context.getString(R.string.back)
       bar.enableSearch(
@@ -157,17 +299,20 @@ internal class DialogListActivity(
       this.layoutManager = LinearLayoutManager(context)
       this.addItemDecoration(DialogListAdapter.Divider(colors))
       this.adapter = dialogs
-      this.itemAnimator = null
+      this.itemAnimator = DefaultItemAnimator().apply { this.supportsChangeAnimations = false }
     }
     val body = FrameLayout(context).apply {
       this.addView(list, MATCH_PARENT, MATCH_PARENT)
     }
+    gestures = DialogGestures(body, list, archived, { started && selected.isEmpty() && !menu.expanded && !actionbar.searchOpen },
+      { dialogs.currentList.getOrNull(it) }, { row -> move(listOf(row.key)) }, ::revealArchive)
     menu = FloatingMenu(body, list, menuChanged, { openContacts() }, ::startGroup) { presentActivity(scanner()) }
     body.setBackgroundColor(colors.surface)
     return body
   }
 
   override fun onStart() {
+    started = true
     presenter.selectedGroup = null
     presenter.selectDirect(0)
     presenter.groups.select(0)
@@ -175,6 +320,8 @@ internal class DialogListActivity(
   }
 
   override fun onStop() {
+    started = false
+    gestures.reset()
     chatViews.stop()
     entering = 0
     menu.reset()
@@ -194,12 +341,13 @@ internal class DialogListActivity(
     updateRequests(requests)
     val offline = !state.online && !state.connecting
     val title = context.getString(when {
+      archived         -> titleRes
       state.connecting -> R.string.chat_connecting
       offline          -> R.string.connection_lost
       else             -> titleRes
     })
-    actionbar.retryConnection = if (offline) { presenter::retry } else { null }
-    if (title != actionbar.title) {
+    actionbar.retryConnection = if (offline && allowsDrawer) { presenter::retry } else { null }
+    if (selected.isEmpty() && title != actionbar.title) {
       actionbar.title = title
     }
     if (state.online && 0 != state.status && state.status != lastError) {
@@ -243,7 +391,39 @@ internal class DialogListActivity(
         items.add(DialogSummary(state.userId, group.id, group.recent ?: group.messages.lastOrNull(), draftPreview(-group.id), 0, null, group.name, groupPhoto = group.photo))
       }
     }
-    items.sortByDescending { it.last?.time ?: 0 }
+    val visible = items.mapNotNull { row ->
+      val policy = settings[row.key]
+      if (!policy.visible(row.last?.id ?: 0L) && row.draft.isEmpty()) {
+        return@mapNotNull null
+      }
+      val muted = if (null != row.groupName && 0 == policy.dirty and DialogReply.MUTED) {
+        presenter.groups.threads[row.peerId]?.muted ?: policy.muted
+      } else {
+        policy.muted
+      }
+      row.copy(pinned = policy.pinned, muted = muted, selected = row.key in selected)
+    }.sortedWith(compareByDescending<DialogSummary> { it.pinned }.thenByDescending { it.last?.time ?: 0L })
+    items.clear()
+    val folder = visible.filter { settings[it.key].archived }
+    if (archived) {
+      items.addAll(folder)
+    } else {
+      if (folder.isEmpty() && query.isEmpty()) {
+        showArchive = false
+      }
+      if (showArchive && folder.isNotEmpty() && query.isEmpty()) {
+        val names = folder.take(5).joinToString(context.getString(R.string.dialogs_separator)) {
+          it.groupName ?: it.contact?.nickname ?: it.peerId.toString()
+        }
+        items.add(DialogSummary(state.userId, 0, null, names, folder.sumOf { if (it.muted) { 0 } else { it.unread } }, null, context.getString(R.string.dialogs_archived)))
+      }
+      items.addAll(visible.filter { query.isNotBlank() || !settings[it.key].archived })
+    }
+    gestures.canReveal = !archived && !showArchive && folder.isNotEmpty()
+    if (selected.retainAll(items.mapTo(hashSetOf()) { it.key })) {
+      updateSelection()
+      return
+    }
     searchChanged()
     list.let {
       val ready = if (state.online) {
@@ -252,7 +432,11 @@ internal class DialogListActivity(
         state.homeReady && !state.connecting
       }
       it.isEmptyViewEnabled = ready && items.isEmpty()
-      it.emptyState = if (query.isBlank()) {
+      it.emptyState = if (archived && query.isBlank()) {
+        RecyclerListView.EmptyState(
+          R.drawable.ic_dialog_archive, context.getText(R.string.dialogs_no_archived), context.getText(R.string.dialogs_archive_hint)
+        )
+      } else if (query.isBlank()) {
         RecyclerListView.EmptyState(
           R.drawable.chat_camp, context.getText(R.string.chat_no_dialogs), context.getText(R.string.list_dialogs_hint), illustration = true
         )
@@ -266,6 +450,7 @@ internal class DialogListActivity(
       chatViews.start(list)
     }
     dialogs.submitList(items) {
+      gestures.committed()
       val room = presenter.groups.threads[entering] ?: return@submitList
       entering = 0
       openGroup(room)

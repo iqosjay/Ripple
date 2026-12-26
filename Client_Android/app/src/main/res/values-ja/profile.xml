@@ -16,4 +16,12 @@
   <string name="profile_update_failed">プロフィールを保存できませんでした。もう一度お試しください。</string>
   <string name="profile_server_update">プロフィールの編集にはサーバーの更新が必要です。</string>
   <string name="profile_message">メッセージを送信</string>
+  <string name="avatar_crop">写真を切り抜く</string>
+  <string name="avatar_hint">ドラッグで移動、ピンチで拡大・縮小</string>
+  <string name="avatar_reset">リセット</string>
+  <string name="qr_save">ギャラリーに保存</string>
+  <string name="qr_saved">QR コードを Pictures/Ripple に保存しました</string>
+  <string name="qr_failed_save">QR コードを保存できませんでした。もう一度お試しください</string>
+  <string name="qr_write_permission">保存するにはストレージへのアクセスを許可してください</string>
+  <string name="profile_view_photo">プロフィール写真を拡大</string>
 </resources>

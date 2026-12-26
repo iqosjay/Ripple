@@ -43,11 +43,9 @@ internal class ChatAttachment private constructor(
   val preview: Bitmap? = null
 ) {
   companion object {
-    fun readImage(resolver: ContentResolver, uri: Uri): ChatAttachment = photo(readSource(resolver, uri), false)
+    fun readImage(resolver: ContentResolver, uri: Uri): ChatAttachment = photo(readSource(resolver, uri))
 
-    fun readAvatar(resolver: ContentResolver, uri: Uri): ChatAttachment = photo(readSource(resolver, uri), true)
-
-    private fun readSource(resolver: ContentResolver, uri: Uri): ByteArray {
+    fun readSource(resolver: ContentResolver, uri: Uri): ByteArray {
       require(ContentResolver.SCHEME_CONTENT == uri.scheme)
       // Providers may omit or misreport the length. Enforce the limit on the stream too.
       val data = requireNotNull(resolver.openInputStream(uri)).use { input ->
@@ -148,14 +146,13 @@ internal class ChatAttachment private constructor(
       return requireNotNull(BitmapFactory.decodeByteArray(data, 0, data.size, options))
     }
 
-    private fun photo(data: ByteArray, avatar: Boolean): ChatAttachment {
-      val source = decode(data, 2048)
+    internal fun orientation(data: ByteArray): Matrix {
       val orientation = try {
         data.inputStream().use { ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1) }
       } catch (x: Throwable) {
         ExifInterface.ORIENTATION_NORMAL
       }
-      val matrix = Matrix().apply {
+      return Matrix().apply {
         when (orientation) {
           ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> this.setScale(-1f, 1f)
           ExifInterface.ORIENTATION_FLIP_VERTICAL   -> this.setScale(1f, -1f)
@@ -172,6 +169,11 @@ internal class ChatAttachment private constructor(
           }
         }
       }
+    }
+
+    private fun photo(data: ByteArray): ChatAttachment {
+      val source = decode(data, 2048)
+      val matrix = orientation(data)
       // Bake in orientation and omit GPS and other original EXIF data.
       val rotated = Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
       val bitmap = if (rotated.hasAlpha()) {
@@ -184,16 +186,12 @@ internal class ChatAttachment private constructor(
       } else {
         rotated
       }
-      val output = if (avatar) {
-        val side = minOf(bitmap.width, bitmap.height)
-        val square = Bitmap.createBitmap(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side)
-        Bitmap.createScaledBitmap(square, 512, 512, true)
-      } else {
-        bitmap
-      }
+      return jpeg(bitmap, RippleClient.MAX_MEDIA_BYTES)
+    }
+
+    internal fun jpeg(output: Bitmap, limit: Int): ChatAttachment {
       val compressed = ByteArrayOutputStream()
       check(output.compress(Bitmap.CompressFormat.JPEG, 88, compressed))
-      val limit = if (avatar) { RippleClient.MAX_AVATAR_BYTES } else { RippleClient.MAX_MEDIA_BYTES }
       if (limit < compressed.size()) {
         throw MediaTooLarge()
       }

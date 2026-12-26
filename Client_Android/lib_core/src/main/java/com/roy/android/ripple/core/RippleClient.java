@@ -224,6 +224,15 @@ public final class RippleClient implements AutoCloseable {
     return 0 != handle && nativeTakeInboxChange(handle);
   }
 
+  public synchronized DialogReply dialogs(
+    final int room, final long revision, final String draft, final int mask, final int flags, final long hiddenThrough
+  ) {
+    final DialogReply reply = new DialogReply();
+    final byte[] text = null == draft ? null : draft.getBytes(StandardCharsets.UTF_8);
+    reply.status = check(nativeDialogs(handle, room, revision, text, mask, flags, hiddenThrough, reply));
+    return reply;
+  }
+
   public synchronized DirectReply direct(
     final int method, final int peer, final byte[] operation, final String text, final byte[] cursor, final long[] ids, final boolean everyone, final long around, final long after
   ) {
@@ -428,6 +437,9 @@ public final class RippleClient implements AutoCloseable {
   private static native int nativeOpen(final long[] connection, final byte[] ip, final int port, final byte[] pemCA, final byte[] idDevice);
   private static native boolean nativeValidEmail(final byte[] address);
   private static native boolean nativeTakeInboxChange(final long handle);
+  private static native int nativeDialogs(
+    final long handle, final int room, final long revision, final byte[] draft, final int mask, final int flags, final long hiddenThrough, final DialogReply reply
+  );
   private static native int nativeDirect(
     final long handle, final int method, final int peer, final byte[] operation, final byte[] text,
     final byte[] cursor, final long[] ids, final boolean everyone, final long around, final long after, final DirectReply reply

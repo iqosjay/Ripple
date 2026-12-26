@@ -22,6 +22,48 @@ class DirectSyncTest {
     ChatMessage(id, 1L, sender, byteArrayOf(65), null, 0, 0, 0L, 0L, null, null, read)
 
   @Test
+  fun clearingBothSidesRetriesTheSameBoundedRequest() = runBlocking {
+    val completed = mutableListOf<Boolean>()
+    sync.clearPrivateHistory(2, 51L) { completed.add(it) }
+    var operation = byteArrayOf()
+    val first = sync.synchronize(false) {
+      assertEquals(DirectReply.CLEAR_PRIVATE_HISTORY, it.method)
+      assertTrue(it.everyone)
+      assertArrayEquals(longArrayOf(51L), it.ids)
+      operation = it.operation.copyOf()
+      DirectReply().apply { this.status = RippleClient.TIMEOUT }
+    }
+    assertEquals(RippleClient.TIMEOUT, first)
+    assertTrue(completed.isEmpty())
+    assertEquals(16, operation.size)
+    sync.synchronize(false) {
+      if (DirectReply.CLEAR_PRIVATE_HISTORY == it.method) {
+        assertArrayEquals(longArrayOf(51L), it.ids)
+        assertArrayEquals(operation, it.operation)
+      }
+      success()
+    }
+    assertEquals(listOf(true), completed)
+  }
+
+  @Test
+  fun aGroupOrMissingCutoffCannotClearHistoryAndDenialIsNotAnAcknowledgement() = runBlocking {
+    val results = mutableListOf<Boolean>()
+    sync.clearPrivateHistory(-2, 10L) { results.add(it) }
+    sync.clearPrivateHistory(2, 0L) { results.add(it) }
+    assertFalse(sync.hasWork)
+    sync.clearPrivateHistory(2, 10L) { results.add(it) }
+    sync.synchronize(false) {
+      if (DirectReply.CLEAR_PRIVATE_HISTORY == it.method) {
+        DirectReply().apply { this.status = RippleClient.PERMISSION_DENIED }
+      } else {
+        success()
+      }
+    }
+    assertEquals(listOf(false), results)
+  }
+
+  @Test
   fun retryKeepsSendIdAndPreservesLaterDraft() = runBlocking {
     sync.select(2)
     sync.edit(2, "a\r\nb")

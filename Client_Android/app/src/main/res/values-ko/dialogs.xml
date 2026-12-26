@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="dialog_sync_failed">대화를 동기화하지 못했습니다. 임시 저장한 내용은 이 기기에 있습니다.</string>
+  <string name="dialogs_selected">%1$d개 선택</string>
+  <string name="dialogs_close">선택 종료</string>
+  <string name="dialogs_pin">상단 고정</string>
+  <string name="dialogs_unpin">고정 해제</string>
+  <string name="dialogs_mute">알림 끄기</string>
+  <string name="dialogs_unmute">알림 켜기</string>
+  <string name="dialogs_delete">대화 목록에서 삭제</string>
+  <string name="dialogs_remove">대화 %1$d개와 임시 저장한 내용을 목록에서 삭제할까요? 기록은 유지되며 새 메시지가 오면 대화가 다시 표시됩니다.</string>
+  <string name="dialogs_archive">보관</string>
+  <string name="dialogs_unarchive">보관 해제</string>
+  <string name="dialogs_archived">보관된 대화</string>
+  <string name="dialogs_pull">아래로 당겨 보관된 대화 보기</string>
+  <string name="dialogs_release">손을 떼어 보관된 대화 보기</string>
+  <string name="dialogs_no_archived">보관된 대화가 없습니다</string>
+  <string name="dialogs_archive_hint">대화를 왼쪽으로 밀어 보관하세요.</string>
+  <string name="dialogs_separator">", "</string>
+  <string name="dialogs_also_delete">상대방의 대화 기록도 삭제</string>
+  <string name="dialogs_clear_both">양쪽에서 삭제</string>
+  <string name="dialogs_clear_warning">선택한 개인 대화에서 받은 메시지를 포함한 기존 메시지 전체를 양쪽 기록에서 삭제합니다. 내 초안도 삭제됩니다. 이 작업은 되돌릴 수 없습니다.</string>
+  <string name="dialogs_clear_failed">양쪽 대화 기록을 삭제하지 못했습니다. 다시 시도하세요.</string>
+</resources>

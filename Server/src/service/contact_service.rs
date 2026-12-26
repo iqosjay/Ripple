@@ -8,7 +8,7 @@ use ripple_wire::pb::{
     self, request::Payload as Request, response::Payload as Response, ContactState, ErrorCode,
 };
 
-const LIMIT: usize = 128;
+const LIMIT: usize = 129;
 type Row = (i64, i32, i32, i32, i64);
 type Result<T> = std::result::Result<T, ErrorCode>;
 
@@ -90,6 +90,9 @@ fn list(tx: &mut Transaction<'_>, uid: i32, input: pb::ListContactsRequest) -> R
 
 fn submit(tx: &mut Transaction<'_>, uid: i32, input: pb::RequestContactRequest) -> Result<Row> {
     let peer = input.target_id;
+    if peer == super::bot::ID {
+        return Err(ErrorCode::PermissionDenied);
+    }
     if uid == peer || peer <= 0 || !valid_id(&input.operation_id) {
         return Err(ErrorCode::InvalidArgument);
     }

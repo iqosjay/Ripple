@@ -1,7 +1,6 @@
 package com.roy.android.ripple.modules.group
 
 import android.graphics.drawable.GradientDrawable
-import android.net.Uri
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -24,24 +23,15 @@ import com.google.android.material.textfield.TextInputLayout
 import com.roy.android.ripple.R
 import com.roy.android.ripple.RippleRoutes
 import com.roy.android.ripple.base.BaseActivity
-import com.roy.android.ripple.core.GroupReply
 import com.roy.android.ripple.modules.chat.ChatPresenter
 import com.roy.android.ripple.modules.chat.ChatState
-import com.roy.android.ripple.modules.media.ChatAttachment
+import com.roy.android.ripple.modules.profile.AvatarCropActivity
 import com.roy.android.ripple.modules.profile.ProfilePicker
 import com.roy.android.ripple.modules.theme.palette
 import com.roy.android.ripple.modules.theme.themeHost
 import com.roy.android.ripple.utils.dpi
 import com.roy.android.ripple.widgets.AvatarView
 import com.roy.android.ripple.widgets.MenuDrawable
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.MainScope
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 internal class GroupCreateActivity(
   private val chat: ChatPresenter,
@@ -63,8 +53,6 @@ internal class GroupCreateActivity(
   private lateinit var mode: MaterialButton
   private lateinit var status: TextView
   private lateinit var progress: LinearProgressIndicator
-  private val scope = MainScope()
-  private var loading: Job? = null
   private var started = false
   private var online = false
 
@@ -156,7 +144,7 @@ internal class GroupCreateActivity(
       this.minHeight = 56.dpi
       this.cornerRadius = 5.dpi
       this.setOnClickListener {
-        if (started && !presenter.busy && null == loading) {
+        if (started && !presenter.busy) {
           presenter.submit(online, chat.groups.threads.keys)
           refresh()
         }
@@ -251,7 +239,7 @@ internal class GroupCreateActivity(
   }
 
   private fun switchMode() {
-    if (presenter.busy || null != loading) {
+    if (presenter.busy) {
       return
     }
     hideKeyboard()
@@ -275,48 +263,19 @@ internal class GroupCreateActivity(
   override fun onStart() {
     started = true
     chat.attach(this)
-    presenter.avatarSource?.let(::receiveAvatar)
+    showAvatar()
   }
 
   override fun onStop() {
     started = false
     chat.detach(this)
     submit.removeCallbacks(openChat)
-    loading?.cancel()
-    loading = null
   }
 
-  override fun onDestroy() {
-    scope.cancel()
-  }
-
-  fun receiveAvatar(uri: Uri) {
-    if (presenter.busy || presenter.joining) {
-      return
+  fun cropAvatar(page: AvatarCropActivity) {
+    if (started && !presenter.busy && !presenter.joining) {
+      presentActivity(page)
     }
-    // ActivityResult may be delivered before the restored virtual activity starts.
-    presenter.avatarSource = uri
-    if (!started) {
-      return
-    }
-    val resolver = context.applicationContext.contentResolver
-    loading?.cancel()
-    loading = scope.launch {
-      try {
-        val selected = withContext(Dispatchers.IO) { ChatAttachment.readAvatar(resolver, uri) }
-        require(GroupReply.MAX_AVATAR_BYTES >= selected.data.size)
-        presenter.avatar = selected
-        presenter.error = 0
-        showAvatar()
-      } catch (x: Throwable) {
-        currentCoroutineContext().ensureActive()
-        presenter.error = R.string.media_invalid
-      }
-      presenter.avatarSource = null
-      loading = null
-      refresh()
-    }
-    refresh()
   }
 
   override fun render(state: ChatState) {
@@ -325,7 +284,7 @@ internal class GroupCreateActivity(
   }
 
   private fun refresh() {
-    val idle = !presenter.busy && null == loading
+    val idle = !presenter.busy
     listOf(portrait, remove, name, description, number, submit, mode).forEach { it.isEnabled = idle }
     progress.isVisible = !idle
     val error = presenter.error

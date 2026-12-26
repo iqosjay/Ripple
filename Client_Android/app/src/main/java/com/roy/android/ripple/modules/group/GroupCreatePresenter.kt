@@ -1,6 +1,5 @@
 package com.roy.android.ripple.modules.group
 
-import android.net.Uri
 import com.roy.android.ripple.R
 import com.roy.android.ripple.core.GroupReply
 import com.roy.android.ripple.core.RippleClient
@@ -32,7 +31,6 @@ internal class GroupCreatePresenter(private val enqueue: (GroupCall) -> Unit) {
   var description = ""
   var number = ""
   var avatar: ChatAttachment? = null
-  var avatarSource: Uri? = null
   var joining = false
   var error = 0
   private var pending: GroupCall? = null
@@ -48,7 +46,6 @@ internal class GroupCreatePresenter(private val enqueue: (GroupCall) -> Unit) {
     description = ""
     number = ""
     avatar = null
-    avatarSource = null
     joining = false
     error = 0
     destination = 0

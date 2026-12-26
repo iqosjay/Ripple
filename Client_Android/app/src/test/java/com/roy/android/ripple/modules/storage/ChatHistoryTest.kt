@@ -276,6 +276,22 @@ class ChatHistoryTest {
   )
 
   @Test
+  fun privateHistoryClearOnlyEvictsAttachmentsThroughTheConfirmedId() = runBlocking {
+    val bytes = "voice fixture".toByteArray()
+    val earlier = audio(50, bytes)
+    val cutoff = audio(51, bytes)
+    val later = audio(52, bytes)
+    for (item in listOf(earlier, cutoff, later)) {
+      history.saveAttachment(10011, item, bytes)
+    }
+    history.clearThrough(10011, 51)
+    restart()
+    assertNull(history.attachment(10011, earlier))
+    assertNull(history.attachment(10011, cutoff))
+    assertArrayEquals(bytes, history.attachment(10011, later))
+  }
+
+  @Test
   fun voiceCacheSurvivesRestartAndRequiresTheOriginalFile() = runBlocking {
     val bytes = "synthetic voice fixture".toByteArray()
     val message = audio(12, bytes)

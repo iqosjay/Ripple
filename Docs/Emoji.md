@@ -14,7 +14,7 @@ Ripple 使用 [Telegram for Android 的固定版本](https://github.com/Telegram
 
 1. [ChatActivity.createBody](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/ChatActivity.kt) 创建 [ChatComposer](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/composer/ChatComposer.kt)。笑脸按钮调用 `togglePanel()`。
 2. [ChatKeyboard.toggle](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/composer/ChatKeyboard.kt) 同步切换图标、预留高度并隐藏输入法。展开后通过 `postOnAnimation(load)` 调度异步读取目录，然后回到主线程创建面板。再次点击调用 `showKeyboard()`。
-3. [EmojiPanel](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/emoji/EmojiPanel.kt) 绑定输入框。`EmojiEntrance.start()` 等待首屏图标就绪，`ValueAnimator` 匀速计时，`EmojiPop.scale()` 计算各项缩放。选择表情走 `choose() → edit() → EmojiEditing.replace()`。
+3. [EmojiPanel](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/emoji/EmojiPanel.kt) 绑定输入框。`EmojiEntrance.start()` 等待首屏图标就绪，`ValueAnimator` 匀速计时，[PopMotion.scale()](../Client_Android/app/src/main/java/com/roy/android/ripple/utils/PopMotion.kt) 计算各项缩放。首页多选工具栏的右侧操作按钮共享同一曲线及计时方式。选择表情走 `choose() → edit() → EmojiEditing.replace()`。
 
 ## 文件与来源
 

@@ -1,6 +1,9 @@
 package com.roy.android.ripple.modules.scan
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.os.Build
 import android.graphics.Color
 import androidx.core.graphics.ColorUtils
 import android.graphics.drawable.BitmapDrawable
@@ -12,6 +15,9 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
+import com.google.android.material.button.MaterialButton
+import com.roy.android.ripple.modules.theme.themeHost
 import com.roy.android.ripple.R
 import com.roy.android.ripple.RippleRoutes
 import com.roy.android.ripple.base.BaseActivity
@@ -28,9 +34,25 @@ internal class QRCodeActivity(override val presenter: RippleCode, private val ad
   override val route = RippleRoutes.QR_CODE
   override val titleRes = if (personal) { R.string.qr_personal } else { R.string.qr_group }
   private val scope = MainScope()
+  private lateinit var save: MaterialButton
+  private var code: Bitmap? = null
+  private var pending = false
 
   override fun createBody(): View {
     val colors = context.palette()
+    save = MaterialButton(context).apply {
+      this.setText(R.string.qr_save)
+      this.isEnabled = false
+      this.setOnClickListener {
+        save.isEnabled = false
+        if (Build.VERSION_CODES.Q > Build.VERSION.SDK_INT && PackageManager.PERMISSION_GRANTED != context.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)) {
+          pending = true
+          (context.themeHost() as QRPermission).requestSave()
+        } else {
+          export()
+        }
+      }
+    }
     val content = LinearLayout(context).apply {
       this.orientation = LinearLayout.VERTICAL
       this.gravity = Gravity.CENTER
@@ -66,6 +88,8 @@ internal class QRCodeActivity(override val presenter: RippleCode, private val ad
           Bitmap.createBitmap(pixels, bits.width, bits.height, Bitmap.Config.ARGB_8888)
         }
         // Scale whole modules without interpolation and keep the white quiet zone in dark mode.
+        code = bitmap
+        save.isEnabled = true
         image.setImageDrawable(BitmapDrawable(context.resources, bitmap).apply {
           this.setFilterBitmap(false)
         })
@@ -73,10 +97,47 @@ internal class QRCodeActivity(override val presenter: RippleCode, private val ad
     } else {
       hint.setText(R.string.qr_unavailable)
     }
-    return ScrollView(context).apply {
+    val scroll = ScrollView(context).apply {
       this.isFillViewport = true
       this.setBackgroundColor(colors.surface)
       this.addView(content, MATCH_PARENT, WRAP_CONTENT)
+    }
+    return LinearLayout(context).apply {
+      this.orientation = LinearLayout.VERTICAL
+      this.setBackgroundColor(colors.surface)
+      this.addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+      this.addView(save, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+        this.setMargins(24.dpi, 8.dpi, 24.dpi, 16.dpi)
+      })
+    }
+  }
+
+  fun permissionResult(granted: Boolean) {
+    if (pending) {
+      pending = false
+      if (granted) {
+        export()
+      } else {
+        save.isEnabled = true
+        Toast.makeText(context, R.string.qr_write_permission, Toast.LENGTH_SHORT).show()
+      }
+    }
+  }
+
+  private fun export() {
+    val bitmap = code ?: return
+    val app = context.applicationContext
+    scope.launch {
+      val result = withContext(Dispatchers.IO) {
+        try {
+          QRGallery.save(app, bitmap)
+          R.string.qr_saved
+        } catch (x: Throwable) {
+          R.string.qr_failed_save
+        }
+      }
+      save.isEnabled = true
+      Toast.makeText(app, result, Toast.LENGTH_SHORT).show()
     }
   }
 
