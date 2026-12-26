@@ -25,6 +25,7 @@ import com.roy.android.ripple.modules.chat.composer.MediaChoice
 import com.roy.android.ripple.modules.chat.connecting
 import com.roy.android.ripple.modules.chat.friendChat
 import com.roy.android.ripple.modules.contacts.ContactsActivity
+import com.roy.android.ripple.modules.contacts.matchesContact
 import com.roy.android.ripple.modules.debug.DebugActivity
 import com.roy.android.ripple.modules.group.GroupCreateActivity
 import com.roy.android.ripple.modules.group.GroupThread
@@ -415,7 +416,7 @@ internal class DialogListActivity(
     val query = actionbar.searchText.trim()
     val items = mutableListOf<DialogSummary>()
     for (friend in presenter.contacts.contacts) {
-      if (friend.pending || (!friend.nickname.contains(query, ignoreCase = true) && !friend.id.toString().contains(query))) {
+      if (friend.pending || !friend.matchesContact(query)) {
         continue
       }
       val dialog = presenter.direct.dialogs[friend.id]

@@ -2,6 +2,9 @@ package com.roy.android.ripple.modules.chat.message
 
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Canvas
+import android.graphics.drawable.Drawable
+import android.text.TextUtils
 import android.util.AttributeSet
 import android.view.View
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -9,11 +12,13 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.SeekBar
 import android.widget.TextView
+import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.view.isVisible
 import com.roy.android.ripple.R
 import com.roy.android.ripple.modules.media.VoicePlaybackDrawable
 import com.roy.android.ripple.modules.theme.palette
 import com.roy.android.ripple.utils.dpi
+import kotlin.math.ceil
 
 // Receipts belong to individual messages. The grouped time label lives outside the bubble.
 internal class ChatBubble(context: Context, attrs: AttributeSet?, style: Int, res: Int) : FrameLayout(context, attrs, style, res) {
@@ -27,19 +32,65 @@ internal class ChatBubble(context: Context, attrs: AttributeSet?, style: Int, re
   private val gap = 6.dpi
   private var overlayReceipt = false
   private var timeline: SeekBar? = null
+  private var waveform: Drawable? = null
+  private var voiceLabel = 0
   val voiceIcon by lazy(LazyThreadSafetyMode.NONE) { VoicePlaybackDrawable(20.dpi, body.currentTextColor) }
 
-  fun playbackBar(): SeekBar {
-    timeline?.let { return it }
+  fun voice(duration: String) {
+    val wave = requireNotNull(AppCompatResources.getDrawable(context, R.drawable.ic_voice_wave)).mutate()
+    wave.setTint(body.currentTextColor)
+    overlayReceipt = false
+    waveform = wave
+    body.run {
+      text = duration
+      maxLines = 1
+      ellipsize = TextUtils.TruncateAt.END
+      compoundDrawablePadding = gap
+      setCompoundDrawablesRelativeWithIntrinsicBounds(voiceIcon, null, null, null)
+      voiceLabel = compoundPaddingStart + ceil(paint.measureText(duration)).toInt() + 4.dpi
+    }
+    // Mount once while the holder is being bound. Later playback must not trigger a new layout
+    // in a conversation whose visible height has already been reduced by the keyboard.
+    playbackBar(false)
+    // Tapping the idle waveform should behave exactly like tapping the play icon.
+    setOnClickListener { body.performClick() }
+  }
+
+  fun clearVoice() {
+    if (null == waveform) {
+      return
+    }
+    waveform = null
+    body.let {
+      it.layoutParams.run {
+        width = WRAP_CONTENT
+        height = WRAP_CONTENT
+      }
+      it.maxLines = Int.MAX_VALUE
+      it.ellipsize = null
+    }
+    setOnClickListener(null)
+    isClickable = false
+  }
+
+  fun playbackBar(playing: Boolean): SeekBar {
+    val bar = timeline ?: createBar().also { timeline = it }
+    bar.visibility = if (playing) { View.VISIBLE } else { View.INVISIBLE }
+    invalidate()
+    return bar
+  }
+
+  private fun createBar(): SeekBar {
     val tint = ColorStateList.valueOf(context.palette().actionIcon)
     val bar = SeekBar(context).apply {
       this.contentDescription = context.getString(R.string.media_seek)
       this.thumbTintList = tint
       this.progressTintList = tint
-      this.isVisible = false
+      this.setPaddingRelative(12.dpi, 0, 12.dpi, 0)
+      this.isFocusableInTouchMode = false
+      this.visibility = View.INVISIBLE
     }
     addView(bar, WRAP_CONTENT, WRAP_CONTENT)
-    timeline = bar
     return bar
   }
 
@@ -63,6 +114,21 @@ internal class ChatBubble(context: Context, attrs: AttributeSet?, style: Int, re
     tick?.measure(atMost, unconstrained)
     val tickWidth = tick?.measuredWidth ?: 0
     val tickHeight = tick?.measuredHeight ?: 0
+    if (null != waveform) {
+      val slot = voiceSlot(available, voiceLabel, tickWidth, gap, 48.dpi, 108.dpi)
+      val metrics = body.paint.fontMetricsInt
+      val height = maxOf(48.dpi, body.lineHeight, metrics.bottom - metrics.top, tickHeight)
+      val fixedHeight = MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY)
+      // TextView treats WRAP_CONTENT as permission to relayout on every elapsed-time update.
+      body.layoutParams.run {
+        width = slot.label
+        this.height = height
+      }
+      body.measure(MeasureSpec.makeMeasureSpec(slot.label, MeasureSpec.EXACTLY), fixedHeight)
+      timeline?.measure(MeasureSpec.makeMeasureSpec(slot.track, MeasureSpec.EXACTLY), fixedHeight)
+      setMeasuredDimension(resolveSize(slot.width + horizontal, widthMeasureSpec), resolveSize(height + paddingTop + paddingBottom, heightMeasureSpec))
+      return
+    }
     if (body.isVisible) {
       body.measure(atMost, unconstrained)
     }
@@ -85,11 +151,7 @@ internal class ChatBubble(context: Context, attrs: AttributeSet?, style: Int, re
       overlayReceipt -> mediaHeight
       else           -> mediaHeight + bodyHeight + tickHeight
     }
-    val bar = timeline?.takeIf { it.isVisible }
-    val width = if (null == bar) { w } else { maxOf(w, minOf(208.dpi, available)) }
-    bar?.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(48.dpi, MeasureSpec.EXACTLY))
-    val height = h + (bar?.measuredHeight ?: 0)
-    setMeasuredDimension(resolveSize(width + horizontal, widthMeasureSpec), resolveSize(height + paddingTop + paddingBottom, heightMeasureSpec))
+    setMeasuredDimension(resolveSize(w + horizontal, widthMeasureSpec), resolveSize(h + paddingTop + paddingBottom, heightMeasureSpec))
   }
 
   override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
@@ -105,13 +167,21 @@ internal class ChatBubble(context: Context, attrs: AttributeSet?, style: Int, re
       place(body, if (media.isVisible) { media.bottom } else { paddingTop }, false)
     }
     val inset = if (overlayReceipt) { 6.dpi } else { 0 }
-    val bar = timeline?.takeIf { it.isVisible }
-    val bottomEdge = height - paddingBottom - (bar?.measuredHeight ?: 0)
-    receipt?.takeIf { it.isVisible }?.let {
-      place(it, bottomEdge - it.measuredHeight - inset, true, inset)
-    }
-    if (null != bar) {
-      place(bar, bottomEdge, false)
+    val bottomEdge = height - paddingBottom
+    val tick = receipt?.takeIf { it.isVisible }
+    tick?.let { place(it, bottomEdge - it.measuredHeight - inset, true, inset) }
+    val wave = waveform ?: return
+    val edge = (tick?.measuredWidth ?: 0).let { if (0 < it) { it + gap } else { 0 } }
+    val bar = checkNotNull(timeline)
+    place(bar, paddingTop, true, edge)
+    val y = paddingTop + (body.measuredHeight - wave.intrinsicHeight) / 2
+    wave.setBounds(bar.left, y, bar.right, y + wave.intrinsicHeight)
+  }
+
+  override fun dispatchDraw(canvas: Canvas) {
+    super.dispatchDraw(canvas)
+    if (null != waveform && !(timeline?.isVisible ?: false)) {
+      waveform?.draw(canvas)
     }
   }
 }

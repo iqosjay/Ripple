@@ -10,6 +10,8 @@ public final class RippleCore {
 
   private RippleCore() {}
 
+  public static native float micLevel(final byte[] pcm, final int channels);
+
   // Blocking. Only call from a worker thread. The probe never authenticates an account.
   public static native int probe(final String ip, final int port, final byte[] pemCA, final byte[] idDevice);
 

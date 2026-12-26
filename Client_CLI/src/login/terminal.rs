@@ -133,6 +133,9 @@ impl Screen {
             Key::Down => self.index = (self.index + 1).min(self.count(home).saturating_sub(1)),
             Key::Home => self.index = 0,
             Key::End => self.index = self.count(home).saturating_sub(1),
+            Key::Char('i' | 'I') if self.tab == Tab::Groups && !home.groups.is_empty() => {
+                self.mode = Mode::Details;
+            }
             Key::Enter if self.count(home) > 0 => self.mode = Mode::Details,
             _ => {}
         }
@@ -140,11 +143,24 @@ impl Screen {
     }
 
     fn row(&self, home: &Home, index: usize) -> String {
+        let draft = |room| {
+            if home.drafts.text(room).is_empty() {
+                ""
+            } else if home.drafts.dirty(room) {
+                "  [草稿待同步]"
+            } else {
+                "  [草稿]"
+            }
+        };
         match self.tab {
-            Tab::Groups => home
-                .groups
-                .get(index)
-                .map(|g| format!("群聊    #{}    {}", g.group_id, g.name)),
+            Tab::Groups => home.groups.get(index).map(|g| {
+                format!(
+                    "群聊    #{}    {}{}",
+                    g.group_id,
+                    g.name,
+                    draft(-g.group_id)
+                )
+            }),
             Tab::Contacts => home.contacts.get(index).map(|c| {
                 let kind = match c.relation {
                     Relation::Incoming => "收到申请",
@@ -156,7 +172,12 @@ impl Screen {
                     .get(&c.id)
                     .map(|n| format!("  [{n} 未读]"))
                     .unwrap_or_default();
-                format!("{kind}    #{}    {}{badge}", c.id, c.nickname)
+                let label = if c.relation == Relation::Friend {
+                    draft(c.id)
+                } else {
+                    ""
+                };
+                format!("{kind}    #{}    {}{badge}{label}", c.id, c.nickname)
             }),
             Tab::Me => None,
         }
@@ -168,6 +189,32 @@ impl Screen {
         let mut canvas = Canvas::new(width, height);
         self.compose(home, &mut canvas)?;
         canvas.flush()
+    }
+
+    async fn refresh<S: AsyncRead + AsyncWrite + Unpin>(
+        &mut self,
+        client: &mut Client<'_, S>,
+        vault: &mut Vault,
+        home: &mut Home,
+    ) -> io::Result<()> {
+        let selected = home.contacts.get(self.index).map(|c| c.id);
+        let group = home.groups.get(self.index).map(|g| g.group_id);
+        home.load(client, vault, Tab::Contacts).await?;
+        if self.tab == Tab::Groups {
+            home.load(client, vault, Tab::Groups).await?;
+            self.index = home
+                .groups
+                .iter()
+                .position(|g| Some(g.group_id) == group)
+                .unwrap_or_default();
+        } else if self.tab == Tab::Contacts {
+            self.index = home
+                .contacts
+                .iter()
+                .position(|c| Some(c.id) == selected)
+                .unwrap_or_default();
+        }
+        Ok(())
     }
 
     fn compose(&self, home: &Home, p: &mut Canvas) -> io::Result<()> {
@@ -203,7 +250,9 @@ impl Screen {
             Mode::Help => {
                 p.line(3, SKY, BG, "快捷键   /   邮箱账号")?;
                 for (i, s) in [
-                    "Enter 和好友聊天    Ctrl+O 发送附件    F6 选择附件",
+                    "Enter 进入聊天    群聊按 I 查看详情",
+                    "输入时自动同步文字草稿    Ctrl+U 清空",
+                    "私聊 Ctrl+O 发送附件    F6 选择附件",
                     "A 输入用户 ID    Y 同意    N 拒绝",
                     "F5 刷新    Q 保留登录并关闭    L 退出登录",
                     "/add 用户ID    /accept 用户ID",
@@ -249,7 +298,7 @@ impl Screen {
                         p.line(6, MUTED, BG, &format!("群主   #{}", g.owner_id))?;
                         p.line(8, INK, BG, &clean(&g.description))?;
                     }
-                    "↑↓ 切换    Esc 返回"
+                    "Enter 聊天    ↑↓ 切换    Esc 返回"
                 } else if home
                     .contacts
                     .get(self.index)
@@ -308,7 +357,7 @@ impl Screen {
                 if contacts {
                     "Enter 和好友聊天    A 添加    Y 同意    N 拒绝"
                 } else {
-                    "↑↓ 选择    Enter 详情    Tab 切换    A 添加好友"
+                    "↑↓ 选择    Enter 聊天    I 详情    Tab 切换"
                 }
             }
         };
@@ -331,19 +380,10 @@ pub(super) async fn run<S: AsyncRead + AsyncWrite + Unpin>(
     let interval = client.heartbeat.min(Duration::from_secs(15));
     let mut timer = interval_at(Instant::now() + interval, interval);
     timer.set_missed_tick_behavior(MissedTickBehavior::Skip);
-    let mut drafts = std::collections::HashMap::new();
     loop {
         if client.inbox_dirty && matches!(screen.mode, Mode::Browse) {
             client.inbox_dirty = false;
-            let selected = home.contacts.get(screen.index).map(|c| c.id);
-            home.load(client, vault, Tab::Contacts).await?;
-            if screen.tab == Tab::Contacts {
-                screen.index = home
-                    .contacts
-                    .iter()
-                    .position(|c| Some(c.id) == selected)
-                    .unwrap_or_default();
-            }
+            screen.refresh(client, vault, home).await?;
         }
         screen.draw(home)?;
         let action = tokio::select! {
@@ -356,11 +396,7 @@ pub(super) async fn run<S: AsyncRead + AsyncWrite + Unpin>(
             _ = timer.tick() => {
                 // Do not move the row underneath a pending confirmation.
                 if matches!(screen.mode, Mode::Browse) {
-                    let selected = home.contacts.get(screen.index).map(|c| c.id);
-                    home.load(client, vault, Tab::Contacts).await?;
-                    if screen.tab == Tab::Contacts {
-                        screen.index = home.contacts.iter().position(|c| Some(c.id) == selected).unwrap_or_default();
-                    }
+                    screen.refresh(client, vault, home).await?;
                 } else {
                     client.ping().await?;
                 }
@@ -376,14 +412,19 @@ pub(super) async fn run<S: AsyncRead + AsyncWrite + Unpin>(
                     None
                 }
                 Event::Key(key) if key.code==Key::Enter && key.kind==KeyEventKind::Press &&
-                    screen.tab==Tab::Contacts && matches!(screen.mode,Mode::Browse|Mode::Details) &&
-                    home.contacts.get(screen.index).is_some_and(|c|c.relation==Relation::Friend) => {
-                    let peer=home.contacts[screen.index].id;
-                    let editor=drafts.entry(peer).or_insert_with(Editor::default);
-                    if chat::run(client,vault,home,peer,editor,&mut input).await? {return Ok(())}
-                    screen.mode=Mode::Browse;
-                    client.inbox_dirty=true;
-                    continue;
+                    matches!(screen.mode,Mode::Browse|Mode::Details) => {
+                    let room = match screen.tab {
+                        Tab::Contacts => home.contacts.get(screen.index).filter(|c| c.relation == Relation::Friend).map(|c| c.id),
+                        Tab::Groups => home.groups.get(screen.index).map(|g| -g.group_id),
+                        Tab::Me => None,
+                    };
+                    if let Some(room) = room {
+                        if chat::run(client,vault,home,room,&mut input).await? {return Ok(())}
+                        screen.mode=Mode::Browse;
+                        client.inbox_dirty=true;
+                        continue;
+                    }
+                    screen.key(home, key)
                 }
                 Event::Key(key) => screen.key(home, key),
                 _ => None,
@@ -420,6 +461,23 @@ mod tests {
             }),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn only_accepted_friends_display_the_owners_remark() {
+        let mut entry = row(10001, 10000, 10001);
+        entry.remark = "好友 🌊".into();
+        assert_eq!(
+            Contact::parse(10000, entry.clone()).unwrap().nickname,
+            "测试"
+        );
+        entry.state = pb::ContactState::Accepted as i32;
+        assert_eq!(
+            Contact::parse(10000, entry.clone()).unwrap().nickname,
+            "好友 🌊"
+        );
+        entry.remark.clear();
+        assert_eq!(Contact::parse(10000, entry).unwrap().nickname, "测试");
     }
 
     fn press(key: Key) -> KeyEvent {

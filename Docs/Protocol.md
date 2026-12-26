@@ -57,7 +57,7 @@ v1 Ping 示例，版本 1，请求号 1，类型 4，方法为 0，Ping 为空�
 | 17 | PasswordLogin | 邮箱和密码登录，返回账号会话 |
 | 18 | RegistrationCode | 申请仅用于注册的邮件验证码，复用 SendEmailCode 的消息结构 |
 | 20–22 | [user](../Protocol/ripple/v1/user.proto) | 我的资料、修改、按 ID 查人 |
-| 30–33 | [contact](../Protocol/ripple/v1/contact.proto) | 联系人及申请列表、申请、同意或拒绝、移除 |
+| 30–34 | [contact](../Protocol/ripple/v1/contact.proto) | 联系人及申请列表、申请、同意或拒绝、移除、设置私有备注 |
 | 40–48 | [group](../Protocol/ripple/v1/group.proto) | 创建、资料、群列表、成员、加入、申请列表、审核、退出、解散 |
 | 50–51 | [conversation](../Protocol/ripple/v1/conversation.proto) | 会话列表、个人免打扰 |
 | 60–62 | [message](../Protocol/ripple/v1/message.proto) | 发送、分页历史、本人删除或作者撤回 |
@@ -65,7 +65,7 @@ v1 Ping 示例，版本 1，请求号 1，类型 4，方法为 0，Ping 为空�
 | 70–72 | [receipt](../Protocol/ripple/v1/receipt.proto) | 批量送达、批量已读、作者查询已读名单 |
 | 80–85 | [transfer](../Protocol/ripple/v1/transfer.proto) | 初始化、上传块、查询偏移、完成、取消、下载块 |
 | 90–91 | [sync](../Protocol/ripple/v1/sync.proto) | 快照边界、增量事件 |
-| 100–102 | [call](../Protocol/ripple/v1/call.proto) | 发起通话、改变通话状态、交换信令 |
+| 100–103 | [call](../Protocol/ripple/v1/call.proto) | 发起通话、改变通话状态、交换信令、订阅来电，见[通话说明](Calls.md) |
 
 ### 私聊和资料字段
 

@@ -10,7 +10,6 @@
   <string name="contact_waiting">Awaiting approval</string>
   <string name="contact_review">Add %1$s (ID %2$s) to your contacts?</string>
   <string name="contact_search_title">Find a contact</string>
-  <string name="contact_search_hint">Tap Search, enter a user ID and press Enter.</string>
   <string name="contact_searching">Searching…</string>
   <string name="contact_add_person">Add %1$s to contacts</string>
   <string name="qr_scan">Scan</string>
@@ -39,4 +38,11 @@
   <string name="contact_requests_empty">No pending requests</string>
   <string name="contact_badge">%1$d new friend requests</string>
   <string name="private_failed">Could not update this chat. Try again.</string>
+  <string name="contact_search_name">Name, private name or ID</string>
+  <string name="contact_search_hint">Search by name or private name. To find someone new, enter their ID and press Search.</string>
+  <string name="contact_remark">Set private name</string>
+  <string name="contact_original_name">Nickname · %1$s</string>
+  <string name="contact_remark_hint">Only you can see this name. Leave it empty to use their nickname.</string>
+  <string name="contact_remark_invalid">Use up to 32 characters without control characters or direction overrides.</string>
+  <string name="contact_remark_failed">Could not save this name. Try again.</string>
 </resources>

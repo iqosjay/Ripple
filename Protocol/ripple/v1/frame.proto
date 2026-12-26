@@ -57,6 +57,7 @@ enum Method {
   METHOD_REQUEST_CONTACT = 31;
   METHOD_DECIDE_CONTACT = 32;
   METHOD_REMOVE_CONTACT = 33;
+  METHOD_SET_CONTACT_REMARK = 34;
   METHOD_CREATE_GROUP = 40;
   METHOD_GET_GROUP = 41;
   METHOD_LIST_GROUPS = 42;
@@ -87,6 +88,7 @@ enum Method {
   METHOD_START_CALL = 100;
   METHOD_CHANGE_CALL = 101;
   METHOD_SEND_SIGNAL = 102;
+  METHOD_WATCH_CALLS = 103;
 }
 
 message Request {
@@ -107,6 +109,7 @@ message Request {
     RequestContactRequest request_contact = 31;
     DecideContactRequest decide_contact = 32;
     RemoveContactRequest remove_contact = 33;
+    SetContactRemarkRequest set_contact_remark = 34;
     CreateGroupRequest create_group = 40;
     GetGroupRequest get_group = 41;
     ListGroupsRequest list_groups = 42;
@@ -137,6 +140,7 @@ message Request {
     StartCallRequest start_call = 100;
     ChangeCallRequest change_call = 101;
     SendSignalRequest send_signal = 102;
+    WatchCallsRequest watch_calls = 103;
   }
 }
 
@@ -160,6 +164,7 @@ message Response {
     RequestContactResponse request_contact = 31;
     DecideContactResponse decide_contact = 32;
     RemoveContactResponse remove_contact = 33;
+    SetContactRemarkResponse set_contact_remark = 34;
     CreateGroupResponse create_group = 40;
     GetGroupResponse get_group = 41;
     ListGroupsResponse list_groups = 42;
@@ -190,6 +195,7 @@ message Response {
     StartCallResponse start_call = 100;
     ChangeCallResponse change_call = 101;
     SendSignalResponse send_signal = 102;
+    WatchCallsResponse watch_calls = 103;
   }
 }
 

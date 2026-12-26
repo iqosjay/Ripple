@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="call_choose">發起通話</string>
+  <string name="call_voice">語音通話</string>
+  <string name="call_video">視訊通話</string>
+  <string name="call_incoming_video">視訊通話邀請</string>
+  <string name="call_incoming_voice">語音通話邀請</string>
+  <string name="call_incoming_hint">正在呼叫你…</string>
+  <string name="call_accept">接聽</string>
+  <string name="call_decline">拒絕</string>
+  <string name="call_end">掛斷</string>
+  <string name="call_flip">切換鏡頭</string>
+  <string name="call_mute">靜音</string>
+  <string name="call_unmute">取消靜音</string>
+  <string name="call_speaker">擴音</string>
+  <string name="call_earpiece">關閉擴音</string>
+  <string name="call_permission">等待授權…</string>
+  <string name="call_dialing">正在呼叫…</string>
+  <string name="call_ringing">等待對方接聽…</string>
+  <string name="call_connecting">正在連線…</string>
+  <string name="call_busy">通話忙線中，請稍後再試。</string>
+  <string name="call_failed">通話連線失敗。</string>
+  <string name="call_lost">連線中斷，通話已結束。</string>
+  <string name="call_ended">通話已結束</string>
+  <string name="call_missed">無人接聽</string>
+  <string name="call_declined">對方拒絕了通話</string>
+  <string name="call_offline">對方不在線上。</string>
+  <string name="call_unavailable">暫時無法發起通話。</string>
+  <string name="call_unsupported">目前的伺服器不支援通話。</string>
+  <string name="call_voice_permission">語音通話需要麥克風權限。</string>
+  <string name="call_video_permission">視訊通話需要麥克風和相機權限。</string>
+</resources>

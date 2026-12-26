@@ -2,10 +2,10 @@ use crossterm::event::{KeyCode as Key, KeyEvent, KeyModifiers as Mods};
 use ripple_wire::message_text::MAX_TEXT_BYTES;
 use unicode_segmentation::UnicodeSegmentation;
 
-#[derive(Default)]
 pub(crate) struct Editor {
     pub text: String,
     pub cursor: usize,
+    limit: usize,
 }
 
 impl From<&str> for Editor {
@@ -13,13 +13,21 @@ impl From<&str> for Editor {
         Self {
             text: text.into(),
             cursor: text.len(),
+            limit: MAX_TEXT_BYTES,
         }
     }
 }
 
 impl Editor {
+    pub fn with_limit(text: &str, limit: usize) -> Self {
+        Self {
+            limit,
+            ..Self::from(text)
+        }
+    }
+
     pub fn insert(&mut self, text: &str) {
-        if self.text.len() + text.len() > MAX_TEXT_BYTES
+        if self.text.len() + text.len() > self.limit
             || text.chars().any(|c| c != '\n' && c.is_control())
         {
             return;
@@ -56,6 +64,10 @@ impl Editor {
             Key::Delete => self.text.replace_range(self.cursor..next, ""),
             Key::Enter => self.insert("\n"),
             Key::Char('j') if key.modifiers.contains(Mods::CONTROL) => self.insert("\n"),
+            Key::Char('u') if key.modifiers.contains(Mods::CONTROL) => {
+                self.text.clear();
+                self.cursor = 0;
+            }
             Key::Char(c) if !key.modifiers.contains(Mods::CONTROL) => self.insert(&c.to_string()),
             _ => {}
         }

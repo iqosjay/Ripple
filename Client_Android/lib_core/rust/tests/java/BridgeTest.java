@@ -65,6 +65,13 @@ public final class BridgeTest {
       require(!RippleClient.validEmail("A@B.C"));
       require(RippleClient.INVALID == client.open("127.0.0.1", 7444, empty, empty));
       require(RippleClient.IO_ERROR == client.awaitUpdates(0, 1));
+      require(RippleClient.IO_ERROR == client.watchCalls(true));
+      require(-RippleClient.IO_ERROR == client.startCall(empty, 17, 1));
+      require(-RippleClient.IO_ERROR == client.changeCall(empty, empty, 2));
+      require(RippleClient.IO_ERROR == client.sendSignal(empty, 1L, 3, "v=0", "", -1));
+      require(null == client.takeCallEvent());
+      require(1f == RippleCore.micLevel(new byte[] {0, -128}, 1));
+      require(0f == RippleCore.micLevel(new byte[] {0, -128}, 2));
       require(RippleClient.IO_ERROR == client.direct(DirectReply.LIST, 0, empty, "", empty, new long[0], false, 0, 0).status);
       require(RippleClient.IO_ERROR == client.group(GroupReply.LIST, 0, empty, "", empty, "", empty, 0, 0).status);
       require(RippleClient.IO_ERROR == client.contacts(ContactReply.LIST, 0, empty, false).status);

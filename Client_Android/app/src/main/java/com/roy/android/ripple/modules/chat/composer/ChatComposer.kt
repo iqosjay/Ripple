@@ -66,6 +66,11 @@ internal class ChatComposer(
   }
   val covered get() = (camera.isInitialized() && camera.value.root.isVisible) || (overlay.isInitialized() && overlay.value.isVisible)
   private var state = ChatState(presenter.userId)
+  // Keep keystrokes local during typing. Leaving the room still flushes immediately.
+  private val publishDraft = Runnable {
+    val room = friendId ?: groupId?.let { -it } ?: return@Runnable
+    presenter.history.drafts.dialogs.flush(room)
+  }
   private var draft: String
     get() = when {
       null != friendId -> presenter.direct.draft(friendId)
@@ -171,7 +176,14 @@ internal class ChatComposer(
     this.imeOptions = EditorInfo.IME_ACTION_NONE or EditorInfo.IME_FLAG_NO_ENTER_ACTION or EditorInfo.IME_FLAG_NO_EXTRACT_UI
     EmojiText.attach(this)
     this.doAfterTextChanged {
-      draft = it.toString()
+      val value = it.toString()
+      removeCallbacks(publishDraft)
+      if (draft != value) {
+        draft = value
+        if (value.isNotEmpty()) {
+          postDelayed(publishDraft, 1_100L)
+        }
+      }
       updateSend()
     }
   }
@@ -222,6 +234,8 @@ internal class ChatComposer(
     ::updateMode,
     { elapsed -> label.text = context.getString(R.string.voice_elapsed, DateUtils.formatElapsedTime(elapsed / 1000L)) }
   )
+
+  val recording get() = record.active || record.tracking || record.finishing
 
   private fun beginRecording() {
     playback.stop()
@@ -366,6 +380,7 @@ internal class ChatComposer(
   fun start() = keyboard.start()
 
   fun stop() {
+    input.removeCallbacks(publishDraft)
     record.cancel()
     keyboard.stop()
     action.transition.finish()
@@ -374,6 +389,7 @@ internal class ChatComposer(
   }
 
   fun close() {
+    input.removeCallbacks(publishDraft)
     record.close()
     mode.jumpToCurrentState()
     EmojiText.release(input)

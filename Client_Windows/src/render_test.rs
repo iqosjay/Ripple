@@ -209,3 +209,74 @@ fn login_and_conversations() {
     narrow.h = 720.;
     render(narrow, "narrow", 2., Action::Send)
 }
+
+#[test]
+fn private_call_buttons_and_incoming_controls_do_not_overlap() {
+    for width in [442., 780., 1140.] {
+        let mut app = scene(width == 780.);
+        with_messages(&mut app);
+        app.w = width;
+        let room = app.room;
+        let draw = |app: &mut App| {
+            app.hits.clear();
+            render_offscreen(width as u32, 740, 96., app.p.bg, |canvas| app.paint(canvas))
+                .expect("Call controls must render");
+        };
+        let target = |app: &App, a: Action| {
+            let rect = app.hits.iter().find(|(_, action)| *action == a).unwrap().0;
+            assert!(app.hit(rect.0 + rect.2 / 2., rect.1 + rect.3 / 2.) == Some(a));
+            assert!(rect.0 >= 0. && rect.0 + rect.2 <= app.w);
+            rect
+        };
+        draw(&mut app);
+        let voice = target(&app, Action::Dial(room, false));
+        let video = target(&app, Action::Dial(room, true));
+        assert!(voice.0 + voice.2 <= video.0);
+        assert!(video.0 + video.2 <= target(&app, Action::More).0);
+        let id = [42; 16];
+        let ring = CallInfo {
+            id,
+            peer: room,
+            video: true,
+            outgoing: false,
+            accepted: false,
+        };
+        app.call = Some(ring);
+        draw(&mut app);
+        assert_eq!(app.hits.len(), 2);
+        let reject = target(&app, Action::HangUp(id));
+        assert!(reject.0 + reject.2 <= target(&app, Action::Answer(id)).0);
+        app.call = Some(CallInfo {
+            outgoing: true,
+            ..ring
+        });
+        draw(&mut app);
+        assert_eq!(app.hits.len(), 1);
+        target(&app, Action::HangUp(id));
+        app.call = Some(CallInfo {
+            accepted: true,
+            ..ring
+        });
+        draw(&mut app);
+        target(&app, Action::HangUp(id));
+        assert!(!app
+            .hits
+            .iter()
+            .any(|(_, action)| matches!(action, Action::Dial(..))));
+        app.call = None;
+        app.pane = Pane::Detail;
+        draw(&mut app);
+        target(&app, Action::Panel(Pane::Remark));
+        app.pane = Pane::Remark;
+        draw(&mut app);
+        target(&app, Action::SaveRemark);
+        assert!(app.input.layout()[FIRST].is_some());
+        app.pane = Pane::None;
+        app.room = BOT;
+        draw(&mut app);
+        assert!(!app
+            .hits
+            .iter()
+            .any(|(_, action)| matches!(action, Action::Dial(..))));
+    }
+}

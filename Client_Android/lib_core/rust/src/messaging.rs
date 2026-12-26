@@ -104,6 +104,20 @@ pub extern "system" fn ripple_group(
     })
 }
 
+#[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativeSetContactRemark"]
+pub extern "system" fn set_contact_remark(
+    env: JNIEnv,
+    _class: JClass,
+    handle: i64,
+    peer: i32,
+    remark: JByteArray,
+) -> i32 {
+    request(handle, |s| {
+        Ok(s.client
+            .set_contact_remark(peer, &utf8(&env, remark, 128)?)?)
+    })
+}
+
 #[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativeContacts"]
 pub extern "system" fn ripple_contacts(
     mut env: JNIEnv,

@@ -20,6 +20,8 @@ message Contact {
   User peer = 4;
   ContactState state = 5;
   int64 updated_at = 6;
+  // Private to the viewer. The peer profile always contains the original nickname.
+  string remark = 7;
 }
 
 message ListContactsRequest {
@@ -59,6 +61,14 @@ message RemoveContactRequest {
 }
 
 message RemoveContactResponse {}
+
+// Assign a private name to an accepted contact. An empty value clears the name.
+message SetContactRemarkRequest {
+  int32 peer_id = 1;
+  string remark = 2;
+}
+
+message SetContactRemarkResponse {}
 
 message ContactChanged {
   Contact contact = 1;

@@ -9,6 +9,7 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.AppCompatImageButton
 import androidx.core.view.doOnPreDraw
 import androidx.core.view.isVisible
@@ -33,6 +34,7 @@ import com.roy.android.ripple.modules.media.ChatPlayback
 import com.roy.android.ripple.modules.profile.ProfileActivity
 import com.roy.android.ripple.modules.storage.ReadingPosition
 import com.roy.android.ripple.modules.theme.palette
+import com.roy.android.ripple.modules.theme.rippleDialog
 import com.roy.android.ripple.utils.dpf
 import com.roy.android.ripple.utils.dpi
 import com.roy.android.ripple.widgets.ActionbarState
@@ -61,6 +63,7 @@ internal class ChatActivity(
   private lateinit var playback: ChatPlayback
   private lateinit var stage: FrameLayout
   private var preview: ChatMediaPreview? = null
+  private var callPicker: AlertDialog? = null
   private val previewing get() = preview?.root?.isVisible ?: false
 
   private fun mediaPreview() = preview ?: ChatMediaPreview(context, presenter) { id -> messages.thumbnail(list, id) }.also {
@@ -104,9 +107,36 @@ internal class ChatActivity(
     }
     actionbar.let {
       it.title = target.name
+      if (null != friendId && 1 < friendId) {
+        it.action(R.id.chat_call, R.drawable.ic_call_phone, context.getString(R.string.call_choose)) { chooseCall(friendId) }
+      }
       val photo = if (target is ChatTarget.Private) { presenter.profile(target.id)?.photo } else { presenter.groups.threads[target.id]?.photo }
       it.avatar = ActionbarState.Avatar(groupId?.let { id -> -id } ?: target.id, nickname, ::openDetails, photo)
     }
+  }
+
+  private fun chooseCall(peer: Int) {
+    if (!started || null != callPicker || presenter.calls.active) {
+      return
+    }
+    val kinds = arrayOf(context.getString(R.string.call_voice), context.getString(R.string.call_video))
+    callPicker = rippleDialog(context)
+      .setTitle(R.string.call_choose)
+      .setItems(kinds) { _, index -> presenter.calls.dial(peer, video = 1 == index) }
+      .setNegativeButton(android.R.string.cancel, null)
+      .setOnDismissListener { callPicker = null }
+      .show()
+  }
+
+  fun prepareCall(): Boolean {
+    if (!started || composer.recording) {
+      return false
+    }
+    callPicker?.dismiss()
+    playback.stop()
+    preview?.hide()
+    composer.hideKeyboard()
+    return true
   }
 
   private fun openDetails() {
@@ -350,6 +380,8 @@ internal class ChatActivity(
     if (null == groupId) {
       visible.stop()
     }
+    callPicker?.dismiss()
+    callPicker = null
     menu?.cancel()
     menu = null
     selected = null

@@ -6,6 +6,9 @@
     private static native <methods>;
 }
 # The native bridge looks up these classes and exact constructors by name.
+-keep class com.roy.android.ripple.core.RippleClient$CallEvent {
+    public <init>(byte[], int, int, int, long, int, byte[], byte[], int);
+}
 -keep class com.roy.android.ripple.core.DialogReply {
     private void addDialog(int, long, byte[], int, long, boolean, boolean);
 }
@@ -14,7 +17,7 @@
     private void next(byte[], boolean);
 }
 -keep class com.roy.android.ripple.core.ContactReply {
-    private void add(long, com.roy.android.ripple.core.RippleClient$Profile, boolean, boolean);
+    private void add(long, com.roy.android.ripple.core.RippleClient$Profile, boolean, boolean, java.lang.String);
 }
 -keep class com.roy.android.ripple.core.GroupReply {
     private void addGroup(int, int, byte[], long, byte[], byte[], byte[]);

@@ -33,6 +33,8 @@ import com.roy.android.ripple.modules.chat.ChatPresenter
 import com.roy.android.ripple.modules.chat.ChatState
 import com.roy.android.ripple.modules.chat.composer.MediaChoice
 import com.roy.android.ripple.modules.chat.friendChat
+import com.roy.android.ripple.modules.contacts.canSetRemark
+import com.roy.android.ripple.modules.contacts.normalizeRemark
 import com.roy.android.ripple.modules.media.ChatMediaPreview
 import com.roy.android.ripple.modules.scan.QRCodeActivity
 import com.roy.android.ripple.modules.scan.RippleCode
@@ -78,6 +80,8 @@ internal class ProfileActivity(
   private var preview: ChatMediaPreview? = null
   private lateinit var avatar: AvatarView
   private lateinit var name: TextView
+  private lateinit var publicNickname: TextView
+  private var remarkButton: MaterialButton? = null
   private lateinit var status: TextView
   private lateinit var camera: FrameLayout
   private lateinit var nicknameButton: MaterialButton
@@ -154,7 +158,7 @@ internal class ProfileActivity(
 
   override fun createBody(): View {
     val colors = context.palette()
-    val nickname = current?.name ?: publicName()
+    val nickname = chat.contacts.friend(presenter.userId)?.remark?.takeIf { it.isNotEmpty() } ?: current?.name ?: publicName()
     avatar = AvatarView(context).apply {
       this.textSize = 36f
     }
@@ -164,6 +168,12 @@ internal class ProfileActivity(
       this.setTextColor(colors.text)
       this.gravity = Gravity.CENTER
       this.text = nickname ?: context.getString(R.string.profile_name_unavailable)
+    }
+    publicNickname = TextView(context).apply {
+      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
+      this.setTextColor(colors.muted)
+      this.gravity = Gravity.CENTER
+      this.isVisible = false
     }
     val portrait = FrameLayout(context).apply {
       this.addView(avatar, 108.dpi, 108.dpi)
@@ -238,8 +248,12 @@ internal class ProfileActivity(
       this.setPadding(0, 36.dpi, 0, 24.dpi)
       this.addView(portrait, WRAP_CONTENT, WRAP_CONTENT)
       this.addView(name, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
-        this.setMargins(20.dpi, 16.dpi, 20.dpi, 28.dpi)
+        this.setMargins(20.dpi, 16.dpi, 20.dpi, 0)
       })
+      this.addView(publicNickname, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+        this.setMargins(20.dpi, 4.dpi, 20.dpi, 0)
+      })
+      this.addView(View(context), MATCH_PARENT, 28.dpi)
       this.addView(divider(), MATCH_PARENT, 1)
       this.addView(row, MATCH_PARENT, WRAP_CONTENT)
       if (self) {
@@ -254,6 +268,12 @@ internal class ProfileActivity(
         this.addView(nicknameButton, MATCH_PARENT, WRAP_CONTENT)
         this.addView(photoButton, MATCH_PARENT, WRAP_CONTENT)
         this.addView(removeButton, MATCH_PARENT, WRAP_CONTENT)
+      }
+      if (!self && 1 < presenter.userId) {
+        val edit = button(R.string.contact_remark, R.drawable.ic_profile_edit, ::editRemark)
+        edit.isVisible = false
+        remarkButton = edit
+        this.addView(edit, MATCH_PARENT, WRAP_CONTENT)
       }
       this.addView(status, MATCH_PARENT, WRAP_CONTENT)
     }
@@ -297,7 +317,7 @@ internal class ProfileActivity(
   private fun publicName(): String? {
     val id = presenter.userId
     return presenter.nickname(context, self) ?: chat.contacts.found?.takeIf { it.data.id == id }?.name
-      ?: chat.contacts.contacts.firstOrNull { it.id == id }?.nickname
+      ?: chat.contacts.contacts.firstOrNull { it.id == id }?.profile?.nickname
       ?: chat.groups.threads.values.firstNotNullOfOrNull { it.members[id] }
   }
 
@@ -354,17 +374,40 @@ internal class ProfileActivity(
   override fun render(state: ChatState) {
     val profiles = state.profiles
     val user = profiles.entries[presenter.userId]
-    sendButton?.isVisible = fromChat || (null != choose && null != chat.contacts.friend(presenter.userId))
-    if (current !== user || (null == user && name.text != publicName())) {
+    val friend = chat.contacts.friend(presenter.userId)
+    sendButton?.isVisible = fromChat || (null != choose && null != friend)
+    val remark = friend?.remark?.takeIf { it.isNotEmpty() }
+    val original = if (null != friend && (user?.data?.revision ?: -1L) <= friend.profile.revision) {
+      friend.profile.nickname
+    } else {
+      user?.name ?: publicName()
+    }
+    val display = remark ?: original ?: context.getString(R.string.profile_name_unavailable)
+    if (current !== user || name.text != display) {
       if (1 != presenter.userId && !current?.data?.idAvatar.contentEquals(user?.data?.idAvatar)) {
         preview?.hide()
       }
       current = user
-      val display = user?.name ?: publicName()
-      name.text = display ?: context.getString(R.string.profile_name_unavailable)
+      name.text = display
       bindAvatar(display)
     }
     if (!editable) {
+      publicNickname.let {
+        it.isVisible = null != remark
+        if (null != remark && null != original) {
+          it.text = context.getString(R.string.contact_original_name, original)
+        }
+      }
+      remarkButton?.let {
+        it.isVisible = friend?.canSetRemark() ?: false
+        it.isEnabled = state.online && !chat.contacts.busy
+      }
+      val label = when {
+        null == friend || !friend.canSetRemark() -> 0
+        !state.online                            -> R.string.chat_connecting
+        else                                     -> chat.contacts.remarkStatus(presenter.userId)
+      }
+      showStatus(label)
       return
     }
     val enabled = state.online && (profiles.available ?: false) && !profiles.saving && null != user
@@ -383,6 +426,10 @@ internal class ProfileActivity(
       null == user                                -> R.string.profile_name_unavailable
       else                                        -> profiles.error
     }
+    showStatus(label)
+  }
+
+  private fun showStatus(label: Int) {
     status.let {
       it.isVisible = 0 != label
       if (0 != label) {
@@ -419,10 +466,34 @@ internal class ProfileActivity(
     }
   }
 
+  private fun editRemark() {
+    val contact = chat.contacts.friend(presenter.userId) ?: return
+    if (!started || !contact.canSetRemark() || (editing?.isActive ?: false)) {
+      return
+    }
+    editing = scope.launch {
+      val text = editName(contact.remark, remark = true) ?: return@launch
+      if (text != contact.remark && !chat.contacts.setRemark(contact.id, text)) {
+        Toast.makeText(context, R.string.contact_remark_failed, Toast.LENGTH_SHORT).show()
+      }
+    }
+  }
+
   private suspend fun editNickname() {
     val original = current?.name ?: return
+    val text = editName(original, remark = false) ?: return
+    if (text != original) {
+      save(text)
+    }
+  }
+
+  private suspend fun editName(original: String, remark: Boolean): String? {
+    val title = if (remark) { R.string.contact_remark } else { R.string.profile_edit_name }
     val field = rippleInput(context).apply {
-      this.hint = context.getString(R.string.profile_edit_name)
+      this.hint = context.getString(title)
+      if (remark) {
+        this.helperText = context.getString(R.string.contact_remark_hint)
+      }
     }
     val input = rippleEditor(field.context).apply {
       this.setSingleLine()
@@ -435,16 +506,13 @@ internal class ProfileActivity(
       this.addView(field, MATCH_PARENT, WRAP_CONTENT)
     }
     val result = rippleDialog(context)
-      .setTitle(R.string.profile_edit_name)
+      .setTitle(title)
       .setView(content)
-      .await(R.string.profile_save, input)
-    val nickname = input.text.toString().trim()
-    if (DialogInterface.BUTTON_POSITIVE == result && nickname != original) {
-      save(nickname)
-    }
+      .await(R.string.profile_save, input, remark)
+    return if (DialogInterface.BUTTON_POSITIVE == result) { input.text.toString().trim() } else { null }
   }
 
-  private suspend fun MaterialAlertDialogBuilder.await(label: Int, input: AppCompatEditText? = null): Int {
+  private suspend fun MaterialAlertDialogBuilder.await(label: Int, input: AppCompatEditText? = null, remark: Boolean = false): Int {
     val host = context.themeHost()
     if (!started || host.isFinishing || host.isDestroyed) {
       return DialogInterface.BUTTON_NEGATIVE
@@ -460,7 +528,10 @@ internal class ProfileActivity(
     }
     dialog.show()
     dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener {
-      if (null != input && !validNickname(input.text.toString().trim())) {
+      val value = input?.text?.toString().orEmpty()
+      if (null != input && remark && null == normalizeRemark(value)) {
+        input.error = context.getString(R.string.contact_remark_invalid)
+      } else if (null != input && !remark && !validNickname(value.trim())) {
         input.error = context.getString(R.string.profile_invalid_name)
       } else {
         result.complete(DialogInterface.BUTTON_POSITIVE)

@@ -18,6 +18,8 @@ internal enum class LicenseNotice(
   MATERIAL("material", R.string.component_material, R.string.license_apache, APACHE),
   ZXING("zxing", R.string.component_zxing, R.string.license_apache, APACHE),
   KOTLIN("kotlin", R.string.component_kotlin, R.string.license_apache, APACHE),
+  WEBRTC("webrtc", R.string.component_webrtc, R.string.license_webrtc, "licenses/webrtc.txt"),
+  FFMPEG("ffmpeg", R.string.component_ffmpeg, R.string.license_ffmpeg, "licenses/ffmpeg.txt"),
   SQLITE("sqlite", R.string.component_sqlite, R.string.license_sqlite, "licenses/sqlite.txt"),
   RUST("rust", R.string.component_rust, R.string.license_rust, "licenses/rust.txt");
 

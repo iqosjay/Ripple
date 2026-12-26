@@ -20,6 +20,9 @@ use std::{
     time::{Duration, Instant},
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
+#[path = "calls.rs"]
+mod calls;
+
 pub const DATA: u32 = WM_APP + 4;
 type Rpc<T = ()> = Result<T, Status>;
 pub struct Bridge {
@@ -72,6 +75,7 @@ impl Bridge {
                 synced: Instant::now(),
                 groups_refreshed: Instant::now(),
                 observed: false,
+                calls: calls::Calls::default(),
             };
             if w.db.id.uid > 0 {
                 w.restore()
@@ -158,6 +162,7 @@ struct Worker {
     synced: Instant,
     groups_refreshed: Instant,
     observed: bool,
+    calls: calls::Calls,
 }
 fn message(s: Status) -> &'static str {
     match s {
@@ -169,6 +174,8 @@ fn message(s: Status) -> &'static str {
         Status::PermissionDenied => "无权操作，请检查好友关系或群成员身份。",
         Status::NotFound => "未找到对应的用户、群或消息。",
         Status::Unsupported => "服务器暂不支持此操作。",
+        Status::CallBusy => "对方正在通话中，请稍后再试。",
+        Status::PeerOffline => "对方暂时不在线，无法接通。",
         Status::Unavailable => "操作未完成，请稍后重试。",
         Status::Protocol => "响应格式异常，正在重新连接。",
         _ => "连接中断，请稍后重试。",
@@ -271,6 +278,7 @@ impl Worker {
             let implicit = request.is_none();
             match request.as_ref() {
                 Some(Quit) => {
+                    self.calls.disconnect(&self.notify);
                     media::purge_previews();
                     break;
                 }
@@ -290,10 +298,15 @@ impl Worker {
                     continue;
                 }
                 Some(Logout) => {
+                    self.calls.disconnect(&self.notify);
                     self.clear();
                     if let Some(mut c) = client.take() {
                         let _ = c.logout();
                     }
+                    continue;
+                }
+                Some(Call(_)) if client.is_none() || self.db.id.uid == 0 => {
+                    self.notify.send(Event::Info("连接已断开，无法通话。"));
                     continue;
                 }
                 Some(Draft(r, text)) if self.db.id.uid > 0 => {
@@ -344,15 +357,17 @@ impl Worker {
                         let c = client.as_mut().unwrap();
                         self.load_profile(c)?;
                         self.sync(c, true, true)?;
+                        self.calls.watch(c)?;
                         self.notify.send(Event::Online(true));
                     }
                 }
                 let c = client.as_mut().unwrap();
-                if let Some(cmd) = request {
-                    self.command(c, cmd)
-                } else {
-                    self.idle(c)
+                match request {
+                    Some(Call(action)) => self.calls.command(c, &self.notify, action)?,
+                    Some(cmd) => self.command(c, cmd)?,
+                    None => self.idle(c)?,
                 }
+                self.calls.drain(c, &self.notify)
             })();
             match result {
                 Ok(()) => {
@@ -372,6 +387,7 @@ impl Worker {
                     ) || implicit
                         || self.db.id.uid == 0
                     {
+                        self.calls.disconnect(&self.notify);
                         client = None;
                         retry = Instant::now() + Duration::from_secs(delay);
                         delay = (delay * 2).min(30);
@@ -449,6 +465,7 @@ impl Worker {
         } else {
             let wait = due.map_or(4000, |(_, delay)| delay.as_millis().clamp(1, 4000) as i32);
             c.await_updates(0, wait)?;
+            self.calls.drain(c, &self.notify)?;
         }
         let inbox = c.take_inbox_change();
         let groups = c.take_group_change();
@@ -690,6 +707,7 @@ impl Worker {
                 self.restore();
                 self.load_profile(c)?;
                 self.sync(c, true, true)?;
+                self.calls.watch(c)?;
                 self.notify.send(Event::Online(true));
                 return Ok(());
             }
@@ -701,6 +719,24 @@ impl Worker {
             }
             Contact(method, id, accept) => {
                 c.contacts(method, id, &operation(), accept)?;
+            }
+            Remark(peer, remark) => {
+                if self.home.friend(peer).is_none() {
+                    return Err(Status::PermissionDenied);
+                }
+                c.set_contact_remark(peer, &remark)?;
+                // Publish the server-confirmed value without waiting for the notification round-trip.
+                if let Some(contact) = self
+                    .home
+                    .contacts
+                    .iter_mut()
+                    .find(|entry| entry.peer.as_ref().is_some_and(|user| user.user_id == peer))
+                {
+                    contact.remark.clone_from(&remark);
+                }
+                self.publish();
+                self.notify.send(Event::RemarkSaved(peer, remark));
+                return Ok(());
             }
             Profile(text, photo) => {
                 let data = photo

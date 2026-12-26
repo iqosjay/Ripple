@@ -21,7 +21,7 @@
 同步节奏参考 Telegram Android [离开聊天时处理草稿](https://github.com/TelegramMessenger/Telegram-Android/blob/master/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java#L30087-L30092)和[跳过未变更内容](https://github.com/TelegramMessenger/Telegram-Android/blob/master/TMessagesProj/src/main/java/org/telegram/messenger/MediaDataController.java#L7737-L7749)。Ripple 使用自己的 VirtualActivity 生命周期。
 
 1. Android 在输入时更新 [ChatDrafts](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/storage/ChatDrafts.kt)，后台串行写入本地加密库，合并连续写入。私聊与群聊均保留换行、空白和 Unicode 表情。
-2. 聊天页停止时提交有变化的文字，发送或清空文字立即排入同步队列。其他会话属性变更也可合并待写草稿。无固定间隔的逐键上传。未提交的图片、语音、视频仍只驻留本机。CLI 目前没有跨端草稿编辑界面。
+2. Android 输入停顿约 1.1 秒后提交变动，离开聊天页、发送或清空时立即排入同步队列。桌面和 CLI 通过同一份文字草稿续写。未提交的图片、语音、视频仍只驻留本机。CLI 只修改文字，保留置顶、免打扰和归档等其他字段。
 3. [DialogSync](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/storage/DialogSync.kt) 复用登录后的 RPC 连接，在追赶进度和收到本人收件箱变更时读取增量。重启后从本地恢复待同步项并重读服务器状态。不支持新方法的旧服保留本地草稿。
 4. 草稿只允许本人账户读取。服务器按业务字段保存 UTF-8 字节，未做端到端加密。同一账号在其他设备建立有效会话后可以恢复草稿。原有登录设备数量限制不变。
 
@@ -34,6 +34,10 @@
 - [服务端](../Server/src/service/dialog_service.rs) 在事务内按本人联系人锁分配新修订号。旧版本写入返回 `conflict` 和最新状态。客户端保留尚未确认的本地字段，合入其他远端字段后以新版本重试。同一字段同时编辑时以最后一次成功提交为准，不做逐字合并。旧请求的回包不能清掉后来输入的文字。
 - 变更事件只唤醒本人设备，草稿不进入对端消息、回执和通知。该游标与逐条已读、消息同步游标独立。升级步骤见[数据库](Database.md#会话与机器人迁移)。
 
+## Windows CLI 草稿
+
+终端列表显示草稿标记，打开会话后可续写。停止输入约 1.1 秒、失去焦点、离开聊天或正常退出时同步。Ctrl+U 清空。行模式使用 `/chat 用户ID` 或 `/group 群号`，`/draft` 查看，`/draft 文字` 保存，`/send` 发送已保存的文字，`/clear-draft` 清空。尚未得到确认的文字只存在当前 CLI 进程中，断线或强制退出可能丢失。清空遇到另一端更新的文字时保留较新内容。详见 [CLI 说明](../Client_CLI/README.md)。
+
 ## Ripple Bot
 
 系统身份固定为 ID 1。迁移补齐老账号的联系人关系，新账号注册时自动建立。账号无登录凭据，不能通过联系人申请修改关系，产品不提供拉黑或移除机器人的操作。Android 直接使用应用完整彩色图标。可照常隐藏或归档聊天。
@@ -45,5 +49,7 @@
 将来接入外部模型时替换注入的实现。现有接口为同步调用，发送重试可能再次调用提供方。接入计费服务前要按发送人及客户端消息 ID 去重，并处理超时、异步任务、隐私和额度。不要在数据库事务中等待外部模型。当前没有接入任何 AI 平台。
 
 ## 回归
+
+使用 [check_drafts.py](../tools/check_drafts.py) 加 `--mysql-bin <MySQL的bin目录> --binaries target/release` 可在独立临时数据库验证 Release CLI 与 Android 协议客户端之间的续写、清空、群聊、冲突和通知范围。不会使用正式账号或对外发送邮件。
 
 在隔离库执行 [正式账号社交回归](Email.md) 的 `--social-only` 组合。覆盖 CLI 联系人、文本及图片回声、重发、下载授权、第二设备读取、草稿隔离、冲突、归档、删除水位和群免打扰。Android 的 `DialogSyncTest` 验证离开时提交、清空、迟到确认、重启、归档及新消息重现。

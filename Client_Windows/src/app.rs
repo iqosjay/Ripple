@@ -31,6 +31,7 @@ enum Pane {
     Create,
     Join,
     Detail,
+    Remark,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Action {
@@ -49,6 +50,9 @@ enum Action {
     Older,
     New,
     Message(i64),
+    Dial(Room, bool),
+    Answer([u8; 16]),
+    HangUp([u8; 16]),
     More,
     Pin,
     Mute,
@@ -63,6 +67,7 @@ enum Action {
     Create,
     Photo,
     Nickname,
+    SaveRemark,
     Theme,
     Silent,
     Previews,
@@ -101,6 +106,8 @@ pub struct App {
     register: bool,
     busy: bool,
     online: bool,
+    call: Option<CallInfo>,
+    focus_before_ring: Option<usize>,
     code_after: Instant,
     info: Option<(&'static str, Instant)>,
     home: Snapshot,
@@ -159,6 +166,8 @@ impl App {
             register: false,
             busy: false,
             online: false,
+            call: None,
+            focus_before_ring: None,
             code_after: Instant::now(),
             info: None,
             home: Snapshot::default(),
@@ -272,7 +281,7 @@ impl App {
             WM_LBUTTONUP | WM_LBUTTONDBLCLK => front(self.hwnd),
             NIN_BALLOONUSERCLICK => {
                 front(self.hwnd);
-                if self.notification != 0 {
+                if self.notification != 0 && self.ringing().is_none() {
                     self.open(self.notification)
                 }
             }
@@ -329,9 +338,59 @@ impl App {
                 && IsWindowVisible(self.hwnd) != 0
         }
     }
+    fn ringing(&self) -> Option<CallInfo> {
+        self.call.filter(|call| !call.accepted)
+    }
+
+    fn call_changed(&mut self, call: Option<CallInfo>) {
+        let was_ringing = self.ringing().is_some();
+        self.call = call;
+        self.hits.clear();
+        self.hover = None;
+        if let Some(ring) = self.ringing() {
+            if !was_ringing {
+                self.focus_before_ring = self.input.focused();
+            }
+            if !ring.outgoing && !self.active() && !self.settings.silent {
+                self.notification = 0;
+                let name = if self.settings.preview {
+                    self.home.name(ring.peer)
+                } else {
+                    "涟音 Ripple".to_owned()
+                };
+                let kind = if ring.video {
+                    "视频来电"
+                } else {
+                    "语音来电"
+                };
+                if !self.tray_ok || !tray(self.hwnd, NIM_MODIFY, Some((&name, kind))) {
+                    front(self.hwnd);
+                }
+            }
+        } else if was_ringing {
+            if let Some(focus) = self.focus_before_ring.take() {
+                self.input.focus(focus);
+            }
+        }
+    }
+
     pub fn events(&mut self) {
         while let Ok(event) = self.bridge.events.try_recv() {
             match event {
+                Event::Call(call) => self.call_changed(call),
+                Event::RemarkSaved(peer, value) => {
+                    if self.room == peer
+                        && self.pane == Pane::Remark
+                        && self.input.text(FIRST).trim() == value
+                    {
+                        self.panel(Pane::Detail);
+                    }
+                    self.notice(if value.is_empty() {
+                        "备注已清除。"
+                    } else {
+                        "备注已保存。"
+                    });
+                }
                 Event::Settings(s) => {
                     self.settings = s;
                     self.configure()
@@ -350,6 +409,8 @@ impl App {
                     }
                 }
                 Event::Login => {
+                    self.call = None;
+                    self.focus_before_ring = None;
                     self.home = Default::default();
                     self.loading = false;
                     self.register = false;
@@ -395,6 +456,13 @@ impl App {
                 Event::Home(new) => {
                     let first = self.home.uid() == 0;
                     let old = self.home.draft(self.room);
+                    // Refresh an untouched editor after a remote edit, preserving any local typing.
+                    if self.pane == Pane::Remark
+                        && self.input.text(FIRST) == self.home.remark(self.room)
+                        && self.home.remark(self.room) != new.remark(self.room)
+                    {
+                        self.input.set(FIRST, new.remark(self.room));
+                    }
                     self.home = *new;
                     self.loading = false;
                     if first {
@@ -471,6 +539,7 @@ impl App {
                 }
                 Event::Notice(r, title, body)
                     if !(self.settings.silent
+                        || self.ringing().is_some()
                         || self.active()
                             && self.room == r
                             && self.offset < 1.
@@ -560,6 +629,11 @@ impl App {
         self.input.set(FIRST, "");
         self.input.set(SECOND, "");
         match pane {
+            Pane::Remark => {
+                self.input.set(FIRST, self.home.remark(self.room));
+                self.input.cue(FIRST, "输入备注，留空可清除");
+                self.input.focus(FIRST)
+            }
             Pane::Profile => {
                 self.input.set(FIRST, &self.home.name(self.home.uid()));
                 self.input.cue(FIRST, "昵称");
@@ -593,6 +667,8 @@ impl App {
             }
         } else if self.emoji {
             self.emoji = false
+        } else if self.pane == Pane::Remark {
+            self.panel(Pane::Detail)
         } else if self.pane != Pane::None {
             if self.home.contact(self.room).is_some_and(|c| c.state == 1) {
                 self.open(0)
@@ -638,6 +714,7 @@ impl App {
     }
     fn writable(&self) -> bool {
         self.room != 0
+            && self.ringing().is_none()
             && self.pane == Pane::None
             && self.preview.is_none()
             && self.home.contact(self.room).is_none_or(|c| c.state != 1)
@@ -717,6 +794,9 @@ impl App {
         if r > 0 && self.home.last(r).is_some() {
             options.push((6, "清空双方记录…"))
         }
+        if self.home.friend(r).is_some() {
+            options.insert(1, (7, "设置备注"));
+        }
         match menu(self.hwnd, &options) {
             1 => {
                 if r != self.room {
@@ -725,6 +805,12 @@ impl App {
                 self.panel(Pane::Detail)
             }
             n @ 2..=6 => self.manage(r, n),
+            7 => {
+                if r != self.room {
+                    self.open(r);
+                }
+                self.panel(Pane::Remark)
+            }
             _ => {}
         }
     }
@@ -859,6 +945,29 @@ impl App {
             New => self.new_menu(),
             Open(r) => self.open(r),
             Back => self.back(),
+            Dial(peer, video) => {
+                if self.call.is_some() {
+                    self.notice("已有通话进行中。");
+                } else if !self.online {
+                    self.notice("连接已断开，无法通话。");
+                } else if peer == r && self.home.friend(peer).is_some() {
+                    self.bridge
+                        .send(UserAction::Call(CallAction::Dial(peer, video)));
+                }
+            }
+            Answer(id) => {
+                if self
+                    .ringing()
+                    .is_some_and(|call| call.id == id && !call.outgoing)
+                {
+                    self.bridge.send(UserAction::Call(CallAction::Answer(id)));
+                }
+            }
+            HangUp(id) => {
+                if self.call.is_some_and(|call| call.id == id) {
+                    self.bridge.send(UserAction::Call(CallAction::HangUp(id)));
+                }
+            }
             Send => self.send(),
             Retry(i) => {
                 if let Some(item) = self.pending.get_mut(i).filter(|p| p.failed) {
@@ -962,6 +1071,19 @@ impl App {
                     self.bridge.send(UserAction::Profile(None, Some(path)))
                 }
             }
+            SaveRemark => {
+                let value = self.input.text(FIRST);
+                let trimmed = value.trim();
+                if self.pane != Pane::Remark || self.home.friend(r).is_none() {
+                    self.notice("仅支持为已添加的好友设置备注。");
+                } else if value.chars().any(char::is_control) || trimmed.chars().count() > 32 {
+                    self.notice("备注最多 32 个字符，不能包含控制字符。");
+                } else if !self.online {
+                    self.notice("连接已断开，请稍后再保存。");
+                } else {
+                    self.bridge.send(UserAction::Remark(r, trimmed.to_owned()));
+                }
+            }
             Nickname => self.bridge.send(UserAction::Profile(
                 Some(self.input.text(FIRST).trim().to_owned()),
                 None,
@@ -1025,6 +1147,15 @@ impl App {
         invalidate(self.hwnd)
     }
     pub fn key(&mut self, key: u16, hwnd: HWND) -> bool {
+        // Never accept a ringing call via the Enter meant for a chat draft.
+        if let Some(call) = self.ringing() {
+            match key {
+                VK_ESCAPE => self.action(Action::HangUp(call.id)),
+                VK_F6 if !call.outgoing => self.action(Action::Answer(call.id)),
+                _ => return false,
+            }
+            return true;
+        }
         if composing(hwnd) {
             return false;
         }
@@ -1038,6 +1169,7 @@ impl App {
                 Some(PASS | CODE) => self.submit(false),
                 Some(FIRST | SECOND) => match self.pane {
                     Pane::Profile => self.action(Action::Nickname),
+                    Pane::Remark => self.action(Action::SaveRemark),
                     Pane::Create => self.action(Action::Create),
                     Pane::Join => self.action(Action::Join),
                     Pane::Add => self.action(Action::Find),
@@ -1092,6 +1224,7 @@ impl App {
         }
         if self.w >= 780.
             && self.home.uid() > 0
+            && self.ringing().is_none()
             && (x - self.split()).abs() < 3.
             && self.preview.is_none()
         {
@@ -1131,7 +1264,7 @@ impl App {
         }
     }
     pub fn wheel(&mut self, x: f32, delta: f32) {
-        if self.preview.is_some() {
+        if self.preview.is_some() || self.ringing().is_some() {
             return;
         }
         if self.w >= 780. && x < self.split() || self.room == 0 && self.pane == Pane::None {

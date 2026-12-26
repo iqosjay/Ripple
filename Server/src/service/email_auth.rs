@@ -28,6 +28,7 @@ pub(crate) struct EmailAuth {
     groups: super::Groups,
     group_events: super::change_events::ChangeEvents,
     inbox_events: super::change_events::ChangeEvents,
+    calls: super::call_service::Calls,
     files: Option<super::file_service::FileService>,
     mailer: Mailer,
 }
@@ -39,6 +40,7 @@ pub(crate) struct EmailClient {
     bound: Option<(Identity, pb::Account)>,
     group_watch: Option<super::change_events::ChangeWatch>,
     inbox_watch: Option<super::change_events::ChangeWatch>,
+    calls: Option<super::call_service::Endpoint>,
 }
 
 fn random_code() -> Result<String, ErrorCode> {
@@ -104,6 +106,10 @@ type Issued = (Vec<u8>, Vec<u8>, i32, Vec<u8>, i64, bool);
 type Challenge = (Vec<u8>, Vec<u8>, u8, Option<Vec<u8>>);
 
 impl EmailAuth {
+    pub(super) fn sessions(&self) -> &DurableSessions {
+        &self.store
+    }
+
     pub(crate) fn load() -> io::Result<Arc<Self>> {
         let mailer = Mailer::load()?;
         let store = DurableSessions::open(database::open()?)?;
@@ -119,6 +125,8 @@ impl EmailAuth {
         conn.query_drop("SELECT p.profile,o.request_digest FROM ripple_profiles p, ripple_profile_operations o LIMIT 0").map_err(|_|io::Error::other("Apply account profiles 0011"))?;
         conn.query_drop("SELECT revision FROM ripple_dialogs LIMIT 0")
             .map_err(|_| io::Error::other("Apply dialog migration 0012"))?;
+        conn.query_drop("SELECT applicant_remark,target_remark FROM ripple_contacts LIMIT 0")
+            .map_err(|_| io::Error::other("Apply contact remarks migration 0014"))?;
         let groups = super::Groups::mysql(store.pool.clone(), true);
         let files = std::env::var_os("RIPPLE_EMAIL_MEDIA_DIR")
             .map(|path| {
@@ -137,6 +145,7 @@ impl EmailAuth {
             groups,
             group_events: Default::default(),
             inbox_events: Default::default(),
+            calls: Default::default(),
         }))
     }
 
@@ -460,6 +469,7 @@ impl EmailClient {
             bound: None,
             group_watch: None,
             inbox_watch: None,
+            calls: None,
         }
     }
 
@@ -476,6 +486,9 @@ impl EmailClient {
                     .service
                     .password_login(&self.device, self.peer, input)?;
                 self.bind(&session)?;
+                self.service
+                    .calls
+                    .credentials_changed(&session.identity()?, false);
                 Ok(Response::PasswordLogin(pb::PasswordLoginResponse {
                     session: Some(session.current),
                 }))
@@ -509,6 +522,8 @@ impl EmailClient {
                 let (identity, account) = self.bound.as_ref().ok_or(ErrorCode::Unauthenticated)?;
                 if matches!(other, Request::Logout(_)) {
                     self.service.store.logout(identity)?;
+                    self.service.calls.credentials_changed(identity, true);
+                    self.calls = None;
                     self.bound = None;
                     self.group_watch = None;
                     self.inbox_watch = None;
@@ -547,6 +562,22 @@ impl EmailClient {
                     );
                 }
                 match other {
+                    Request::SetContactRemark(input) => super::contact_service::set_remark(
+                        &self.service.store.pool,
+                        uid,
+                        input,
+                        &self.service.inbox_events,
+                    ),
+                    Request::WatchCalls(request) => {
+                        self.service
+                            .calls
+                            .watch(&mut self.calls, identity, request.enabled)
+                    }
+                    Request::StartCall(_) | Request::ChangeCall(_) | Request::SendSignal(_) => self
+                        .calls
+                        .as_ref()
+                        .ok_or(ErrorCode::PermissionDenied)?
+                        .request(&self.service.store.pool, other),
                     Request::FindUser(input) => self.service.find_user(uid, input.user_id),
                     Request::ListContacts(ref input) => {
                         if !input.watch_changes {
@@ -616,6 +647,12 @@ impl EmailClient {
             }
         }
         let (notice, event) = tokio::select! {
+            call = async {
+                match &self.calls {
+                    Some(endpoint) => endpoint.event(&self.service, identity).await,
+                    None => std::future::pending().await,
+                }
+            } => return call,
             change = wait(&self.group_watch) => (change, pb::event::Payload::GroupListChanged(pb::GroupListChanged {})),
             change = wait(&self.inbox_watch) => (change, pb::event::Payload::InboxChanged(pb::InboxChanged {})),
         };

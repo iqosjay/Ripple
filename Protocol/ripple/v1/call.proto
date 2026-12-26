@@ -27,6 +27,13 @@ message CallRecord {
   uint64 duration_ms = 5;
 }
 
+// Only the authenticated foreground connection opts in. Never route calls to a file transfer.
+message WatchCallsRequest {
+  bool enabled = 1;
+}
+
+message WatchCallsResponse {}
+
 message StartCallRequest {
   bytes call_id = 1;
   int32 peer_id = 2;

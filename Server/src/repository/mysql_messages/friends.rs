@@ -98,7 +98,7 @@ impl MysqlMessages {
         Self { pool, chat }
     }
 
-    fn authorize(&self, tx: &mut impl Queryable) -> Result<()> {
+    pub(crate) fn authorize(&self, tx: &mut impl Queryable) -> Result<()> {
         let [low, high] = self.chat.members;
         let state: Option<i32> = tx.exec_first(
             "SELECT state FROM ripple_contacts WHERE low_user=? AND high_user=? AND active_pair=1 FOR SHARE",

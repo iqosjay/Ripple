@@ -19,9 +19,38 @@ public final class RippleClient implements AutoCloseable {
   public static final int UNAVAILABLE = 10;
   public static final int NOT_FOUND = 11;
   public static final int PERMISSION_DENIED = 12;
+  public static final int CALL_BUSY = 13;
+  public static final int PEER_OFFLINE = 14;
   public static final int MAX_MEDIA_BYTES = 16 * 1024 * 1024;
   public static final int MAX_AVATAR_BYTES = 1024 * 1024;
   public static final int MAX_MESSAGE_IDS = 256;
+
+  public static final class CallEvent {
+    public final byte[] id;
+    public final int peer;
+    public final int kind;
+    public final int state;
+    public final long sequence;
+    public final int type;
+    public final String data;
+    public final String mid;
+    public final int line;
+
+    public CallEvent(
+      final byte[] id, final int peer, final int kind, final int state, final long sequence,
+      final int type, final byte[] data, final byte[] mid, final int line
+    ) {
+      this.id = id.clone();
+      this.peer = peer;
+      this.kind = kind;
+      this.state = state;
+      this.sequence = sequence;
+      this.type = type;
+      this.data = new String(data, StandardCharsets.UTF_8);
+      this.mid = new String(mid, StandardCharsets.UTF_8);
+      this.line = line;
+    }
+  }
 
   public static final class Profile {
     public final int id;
@@ -219,6 +248,49 @@ public final class RippleClient implements AutoCloseable {
     }
     return result;
   }
+
+  public synchronized int setContactRemark(final int peer, final String remark) {
+    if (null == remark || 64 < remark.length() || !StandardCharsets.UTF_8.newEncoder().canEncode(remark)) {
+      return INVALID;
+    }
+    return check(nativeSetContactRemark(handle, peer, remark.getBytes(StandardCharsets.UTF_8)));
+  }
+
+  private static native int nativeSetContactRemark(final long handle, final int peer, final byte[] remark);
+
+  public synchronized int watchCalls(final boolean enabled) {
+    return check(nativeWatchCalls(handle, enabled));
+  }
+
+  // The state-changing RPCs return a positive CallState or a negated status.
+  public synchronized int startCall(final byte[] id, final int peer, final int kind) {
+    final int state = nativeStartCall(handle, id, peer, kind);
+    return 0 > state ? -check(-state) : state;
+  }
+
+  public synchronized int changeCall(final byte[] id, final byte[] operation, final int state) {
+    final int result = nativeChangeCall(handle, id, operation, state);
+    return 0 > result ? -check(-result) : result;
+  }
+
+  public synchronized int sendSignal(final byte[] id, final long sequence, final int type, final String data, final String mid, final int line) {
+    if (null == data || null == mid || 65536 < data.length() || 256 < mid.length()) {
+      return INVALID;
+    }
+    return check(nativeSendSignal(handle, id, sequence, type, data.getBytes(StandardCharsets.UTF_8), mid.getBytes(StandardCharsets.UTF_8), line));
+  }
+
+  public synchronized CallEvent takeCallEvent() {
+    return 0 == handle ? null : nativeTakeCallEvent(handle);
+  }
+
+  private static native int nativeWatchCalls(final long handle, final boolean enabled);
+  private static native int nativeStartCall(final long handle, final byte[] id, final int peer, final int kind);
+  private static native int nativeChangeCall(final long handle, final byte[] id, final byte[] operation, final int state);
+  private static native int nativeSendSignal(
+    final long handle, final byte[] id, final long sequence, final int type, final byte[] data, final byte[] mid, final int line
+  );
+  private static native CallEvent nativeTakeCallEvent(final long handle);
 
   public synchronized boolean takeInboxChange() {
     return 0 != handle && nativeTakeInboxChange(handle);

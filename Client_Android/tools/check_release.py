@@ -14,12 +14,12 @@ OUTPUT = ROOT / "app/build/outputs"
 CORE = "com/roy/android/ripple/core/"
 JAVA = ROOT / "lib_core/src/main/java"
 JAVA_TYPES = {
-    "void": "V", "byte": "B", "int": "I", "long": "J", "boolean": "Z", "double": "D",
+    "void": "V", "byte": "B", "float": "F", "CallEvent": f"L{CORE}RippleClient$CallEvent;", "int": "I", "long": "J", "boolean": "Z", "double": "D",
     "String": "Ljava/lang/String;", "Profile": f"L{CORE}RippleClient$Profile;",
     **{name: f"L{CORE}{name};" for name in ("ContactReply", "DialogReply", "DirectReply", "GroupReply")},
 }
 RUST_TYPES = {
-    "": "V", "i32": "I", "jint": "I", "i64": "J", "jlong": "J", "jboolean": "Z", "jdouble": "D",
+    "": "V", "i32": "I", "jint": "I", "i64": "J", "jlong": "J", "jboolean": "Z", "jdouble": "D", "f32": "F",
     "JString": "Ljava/lang/String;", "jstring": "Ljava/lang/String;",
     "JByteArray": "[B", "jbyteArray": "[B", "JLongArray": "[J", "JObject": "L;", "jobject": "L;",
 }
@@ -33,6 +33,7 @@ GROUP_CALLBACKS = {
     "next": "([BZ)V",
 }
 CONSTRUCTORS = {
+    "RippleClient$CallEvent": "([BIIIJI[B[BI)V",
     "RippleClient$Profile": "(I[BJ[B[BI)V",
     "RippleClient$Message": "(JJI[B[BIIJJ[B[BZZ[B)V",
     "sqlite/SQLiteException": "(I)V",
@@ -167,9 +168,10 @@ def main():
                 abis = libraries.setdefault(name, set())
                 check(abi not in abis, f"Duplicate native library: {path}")
                 abis.add(abi)
-        # CameraX contributes its own JNI libraries. The Ripple native core is a single ELF.
-        allowed = {"libripple.so", "libimage_processing_util_jni.so", "libsurface_util_jni.so"}
+        # CameraX and WebRTC contribute their own JNI libraries. The Ripple native core is a single ELF.
+        allowed = {"libripple.so", "libimage_processing_util_jni.so", "libsurface_util_jni.so", "libjingle_peerconnection_so.so"}
         check("libripple.so" in libraries, "Missing libripple.so")
+        check("libjingle_peerconnection_so.so" in libraries, "Missing WebRTC runtime")
         check(libraries.keys() <= allowed, f"Unexpected native libraries: {libraries.keys() - allowed}")
         for name, abis in libraries.items():
             check(abis == expected, f"{name} ABI mismatch: {abis ^ expected}")
@@ -194,7 +196,7 @@ def main():
                         dialog_callback = True
                     if clazz == "GroupReply" and GROUP_CALLBACKS.get(method) == signature:
                         callbacks.add(method)
-                    if clazz == "ContactReply" and method == "add" and signature == "(JLcom/roy/android/ripple/core/RippleClient$Profile;ZZ)V":
+                    if clazz == "ContactReply" and method == "add" and signature == "(JLcom/roy/android/ripple/core/RippleClient$Profile;ZZLjava/lang/String;)V":
                         contact_callback = True
         check(natives == declarations, f"Java source / R8 DEX mismatch: {declarations.items() ^ natives.items()}")
         for abi in sorted(expected):

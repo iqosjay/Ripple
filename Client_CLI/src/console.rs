@@ -161,6 +161,18 @@ pub(crate) struct Canvas {
     cursor: Option<(u16, u16)>,
 }
 
+// Preserve the draft verbatim in memory but never execute terminal controls from another device.
+pub(crate) fn display_input(text: &str) -> String {
+    text.chars()
+        .map(|c| match c {
+            '\n' => '↵',
+            '\t' => '⇥',
+            c if c.is_control() => '�',
+            c => c,
+        })
+        .collect()
+}
+
 impl Canvas {
     pub(crate) fn begin(&mut self) -> io::Result<bool> {
         queue!(self.out, Hide, Bg(BG), Clear(ClearType::All))?;
@@ -210,8 +222,8 @@ impl Canvas {
     }
     pub(crate) fn input(&mut self, edit: &Editor) -> io::Result<()> {
         let row = self.height - 3;
-        let shown = edit.text.replace('\n', "↵");
-        let left = edit.text[..edit.cursor].replace('\n', "↵");
+        let shown = display_input(&edit.text);
+        let left = display_input(&edit.text[..edit.cursor]);
         let mut start = 0;
         let mut cells = left.width();
         for (i, g) in left.grapheme_indices(true) {

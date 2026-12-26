@@ -78,6 +78,7 @@ dependencies {
   implementation("androidx.drawerlayout:drawerlayout:1.2.0")
   implementation("com.google.android.material:material:1.14.0")
   implementation("com.google.zxing:core:3.5.4")
+  implementation("io.github.webrtc-sdk:android:150.7871.10")
   implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
   testImplementation("junit:junit:4.13.2")
 }

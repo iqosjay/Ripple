@@ -8,7 +8,6 @@ import android.os.Build
 import android.text.format.DateUtils
 import android.widget.SeekBar
 import android.widget.TextView
-import androidx.core.view.isVisible
 import com.roy.android.ripple.R
 import com.roy.android.ripple.modules.chat.message.ChatBubble
 import kotlinx.coroutines.Job
@@ -33,7 +32,7 @@ internal class ChatPlayback(context: Context) {
   private var loadingHint: Job? = null
   private var player: MediaPlayer? = null
   private var ticker: Job? = null
-  private var timeline: SeekBar? = null
+  private var timeline: ChatBubble? = null
   private val focus = AudioManager.OnAudioFocusChangeListener { change ->
     if (0 > change) {
       stop()
@@ -91,7 +90,7 @@ internal class ChatPlayback(context: Context) {
                 if (null != bubble) {
                   control = bubble.voiceIcon
                   control?.playing(true, true)
-                  showProgress(ready, label, bubble.playbackBar(), durationMs)
+                  showProgress(ready, label, bubble, durationMs)
                 } else {
                   label.text = label.context.getString(R.string.media_stop, audioTime(durationMs))
                 }
@@ -111,7 +110,7 @@ internal class ChatPlayback(context: Context) {
     }
   }
 
-  private fun showProgress(active: MediaPlayer, label: TextView, bar: SeekBar, durationMs: Long) {
+  private fun showProgress(active: MediaPlayer, label: TextView, bubble: ChatBubble, durationMs: Long) {
     val length = active.duration.takeIf { 0 < it } ?: durationMs.coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
     var tracking = false
     var seeking = false
@@ -160,11 +159,11 @@ internal class ChatPlayback(context: Context) {
         }
       }
     }
-    timeline = bar
+    timeline = bubble
+    val bar = bubble.playbackBar(true)
     bar.run {
       max = length
       progress = 0
-      isVisible = true
       setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
         override fun onStartTrackingTouch(seekBar: SeekBar) {
           if (player === active) {
@@ -224,9 +223,8 @@ internal class ChatPlayback(context: Context) {
     load = null
     ticker?.cancel()
     ticker = null
-    timeline?.let {
+    timeline?.playbackBar(false)?.let {
       it.setOnSeekBarChangeListener(null)
-      it.isVisible = false
       it.progress = 0
     }
     timeline = null

@@ -10,7 +10,6 @@
   <string name="contact_waiting">等待对方同意</string>
   <string name="contact_review">同意将 %1$s（ID %2$s）添加为联系人吗？</string>
   <string name="contact_search_title">查找联系人</string>
-  <string name="contact_search_hint">点右上角搜索，输入用户 ID 后按回车。</string>
   <string name="contact_searching">正在查找…</string>
   <string name="contact_add_person">添加 %1$s 为联系人</string>
   <string name="qr_scan">扫一扫</string>
@@ -39,4 +38,11 @@
   <string name="contact_requests_empty">暂无好友申请</string>
   <string name="contact_badge">%1$d 条新好友申请</string>
   <string name="private_failed">暂时无法更新私聊，请重试。</string>
+  <string name="contact_search_name">昵称、备注或 ID</string>
+  <string name="contact_search_hint">可按昵称或备注搜索好友。查找新朋友时，输入 ID 后按搜索。</string>
+  <string name="contact_remark">设置备注</string>
+  <string name="contact_original_name">昵称 · %1$s</string>
+  <string name="contact_remark_hint">备注仅自己可见，留空即可恢复显示对方昵称。</string>
+  <string name="contact_remark_invalid">最多输入 32 个字符，请勿使用控制字符或文字方向符。</string>
+  <string name="contact_remark_failed">备注保存失败，请重试。</string>
 </resources>

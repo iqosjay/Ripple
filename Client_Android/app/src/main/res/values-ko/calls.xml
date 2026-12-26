@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="call_choose">통화 시작</string>
+  <string name="call_voice">음성 통화</string>
+  <string name="call_video">영상 통화</string>
+  <string name="call_incoming_video">영상 통화 수신</string>
+  <string name="call_incoming_voice">음성 통화 수신</string>
+  <string name="call_incoming_hint">전화가 왔어요</string>
+  <string name="call_accept">받기</string>
+  <string name="call_decline">거절</string>
+  <string name="call_end">종료</string>
+  <string name="call_flip">카메라 전환</string>
+  <string name="call_mute">음소거</string>
+  <string name="call_unmute">음소거 해제</string>
+  <string name="call_speaker">스피커</string>
+  <string name="call_earpiece">스피커 끄기</string>
+  <string name="call_permission">권한 대기 중…</string>
+  <string name="call_dialing">전화 거는 중…</string>
+  <string name="call_ringing">응답 대기 중…</string>
+  <string name="call_connecting">연결 중…</string>
+  <string name="call_busy">통화 중입니다. 잠시 후 다시 시도해 주세요.</string>
+  <string name="call_failed">통화를 연결할 수 없어요.</string>
+  <string name="call_lost">연결이 끊겨 통화가 종료되었어요.</string>
+  <string name="call_ended">통화가 종료되었어요</string>
+  <string name="call_missed">응답이 없어요</string>
+  <string name="call_declined">상대방이 통화를 거절했어요</string>
+  <string name="call_offline">상대방이 오프라인이에요.</string>
+  <string name="call_unavailable">지금은 통화를 시작할 수 없어요.</string>
+  <string name="call_unsupported">이 서버는 통화를 지원하지 않아요.</string>
+  <string name="call_voice_permission">음성 통화를 하려면 마이크 권한이 필요해요.</string>
+  <string name="call_video_permission">영상 통화를 하려면 마이크와 카메라 권한이 필요해요.</string>
+</resources>

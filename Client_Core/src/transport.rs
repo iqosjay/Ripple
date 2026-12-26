@@ -100,6 +100,7 @@ pub(crate) struct Link {
     pub limit: usize,
     pub inbox: bool,
     pub groups: bool,
+    pub calls: crate::calls::PendingCalls,
 }
 
 fn encode(mut frame: Frame) -> Result<Zeroizing<Vec<u8>>> {
@@ -148,6 +149,7 @@ impl Link {
             limit: codec::MAX_FRAME_BYTES,
             inbox: false,
             groups: false,
+            calls: Default::default(),
         })
     }
 
@@ -156,6 +158,7 @@ impl Link {
             return Err(Status::Protocol);
         }
         match event.payload {
+            Some(Event::Call(event)) => self.calls.push(event)?,
             Some(Event::InboxChanged(_)) => self.inbox = true,
             Some(Event::GroupListChanged(_)) => self.groups = true,
             Some(Event::Revoked(v)) if v.session_id == self.session => {
@@ -245,7 +248,7 @@ impl Link {
         if !self.ready {
             return Err(Status::Io);
         }
-        if self.inbox || self.groups {
+        if self.inbox || self.groups || !self.calls.is_empty() {
             return Ok(false);
         }
         tokio::select! {

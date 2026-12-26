@@ -91,7 +91,7 @@ cargo install cargo-ndk --version 4.1.2 --locked
 
 - [协议构建脚本](../../Protocol/rust/build.rs) 使用宿主 `protoc` 和 prost-build 将 [v1 契约](../../Protocol/ripple/v1/) 生成到 Cargo 的 `OUT_DIR`。
 - [原生构建脚本](rust/build.rs) 用 `cc` 编译官方 SQLite 3.55.0 的 `sqlite3.c`，定义 `SQLITE_OMIT_LOAD_EXTENSION`、`SQLITE_SECURE_DELETE`、`SQLITE_TEMP_STORE=3` 和 `SQLITE_DQS=0`。Android 自动包含 SQLite，宿主测试通过 `host-sqlite` 启用。
-- [ripple-android](rust/Cargo.toml) 直接生成名为 `ripple` 的 `cdylib`。Rust JNI、共享通信核心、ring 和 SQLite 在每种 Android ABI 下合为一份 `libripple.so`，使用 16 KiB 最大页对齐。Gradle 通过 `jniLibs` 打包，CameraX 的原生库另计。
+- [ripple-android](rust/Cargo.toml) 直接生成名为 `ripple` 的 `cdylib`。Rust JNI、共享通信核心、ring、FFmpeg 音频 DSP 和 SQLite 在每种 Android ABI 下合为一份 `libripple.so`，使用 16 KiB 最大页对齐。Gradle 通过 `jniLibs` 打包，CameraX 和 WebRTC 的原生库另计。
 
 ## 原生依赖快速恢复
 
@@ -167,7 +167,7 @@ $env:RIPPLE_TEST_SQLITE_LIBRARY = (Resolve-Path 'target/debug/ripple.dll').Path
 
 ## 联调验收
 
-1. 检查 APK 内对应 ABI 的传输依赖已静态链接进 `libripple.so`，CameraX 的原生库独立打包。在同一局域网导入开发 CA，使用服务端证书 IP SAN 中的地址连接，预期返回 0。
+1. 检查 APK 内对应 ABI 的传输依赖已静态链接进 `libripple.so`，CameraX 和 WebRTC 的原生库独立打包。在同一局域网导入开发 CA，使用服务端证书 IP SAN 中的地址连接，预期返回 0。
 2. 更换不匹配的 CA、过期证书、仅含 DNS SAN 的证书或只允许 TLS 1.2 的监听器，预期 TLS 失败。拒绝格式错误的 PEM 和设备 UUID。
 3. 对照 [协议](../../Docs/Protocol.md) 模拟拆分头部、分段载荷及短写，完整合法响应仍成功。零长度、超过 1 MiB、错误响应号、错误类型或非法协商参数须拒绝。
 4. 对端一直只发送部分数据时，完整帧期限到达后返回 3。反复测试成功与失败连接，检查文件描述符数量和现有账号状态。

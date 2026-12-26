@@ -47,6 +47,26 @@ fn history(messages: Vec<pb::ChatMessage>) -> Payload {
 }
 
 fn fixtures(env: &mut JNIEnv, test: &JObject) -> Result<()> {
+    let call = calls::project(
+        env,
+        pb::CallEvent {
+            peer_id: 17,
+            call_id: vec![1; 16],
+            kind: 2,
+            update: Some(pb::call_event::Update::Signal(pb::Signal {
+                sequence: 7,
+                content: Some(pb::signal::Content::Candidate(pb::IceCandidate {
+                    candidate: "candidate:test".into(),
+                    sdp_mid: "audio".into(),
+                    sdp_mline_index: Some(2),
+                })),
+                ..Default::default()
+            })),
+        },
+    )?;
+    assert_eq!(env.get_field(&call, "sequence", "J")?.j()?, 7);
+    assert_eq!(env.get_field(&call, "line", "I")?.i()?, 2);
+    assert_eq!(env.get_field(&call, "type", "I")?.i()?, 5);
     let direct = env
         .get_field(test, "direct", "Lcom/roy/android/ripple/core/DirectReply;")?
         .l()?;

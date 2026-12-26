@@ -4,6 +4,8 @@ mod app;
 #[cfg(windows)]
 mod brand;
 #[cfg(windows)]
+mod calls_media;
+#[cfg(windows)]
 mod canvas;
 #[cfg(windows)]
 mod media;

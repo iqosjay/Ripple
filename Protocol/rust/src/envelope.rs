@@ -36,6 +36,7 @@ rpc_pairs! {
     RequestContact,
     DecideContact,
     RemoveContact,
+    SetContactRemark,
     CreateGroup,
     GetGroup,
     ListGroups,
@@ -66,6 +67,7 @@ rpc_pairs! {
     StartCall,
     ChangeCall,
     SendSignal,
+    WatchCalls,
 }
 
 pub(crate) fn validate(frame: &Frame) -> io::Result<()> {

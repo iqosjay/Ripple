@@ -17,6 +17,7 @@ use uuid::Uuid;
 use tokio::io::BufStream;
 use zeroize::Zeroizing;
 mod direct;
+mod drafts;
 mod home;
 mod terminal;
 mod vault;
@@ -99,7 +100,10 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
                 || !matches!(
                     frame.packet,
                     Some(Packet::Event(pb::Event {
-                        payload: Some(pb::event::Payload::InboxChanged(_))
+                        payload: Some(
+                            pb::event::Payload::InboxChanged(_)
+                                | pb::event::Payload::GroupListChanged(_)
+                        )
                     }))
                 )
             {

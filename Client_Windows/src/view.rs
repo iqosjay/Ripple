@@ -83,6 +83,10 @@ impl App {
     pub(super) fn paint(&mut self, c: &Canvas) {
         let p = self.p;
         let (w, h) = (self.w, self.h);
+        if let Some(call) = self.ringing() {
+            self.call_prompt(c, call);
+            return;
+        }
         if let Some((id, ratio)) = self.preview {
             c.fill(Rect(0., 0., w, h), 0., 0x15141d);
             let width =
@@ -146,6 +150,59 @@ impl App {
             c.center(r, s, 13, p.pane)
         }
     }
+    fn call_prompt(&mut self, c: &Canvas, call: CallInfo) {
+        let p = self.p;
+        let mid = self.w / 2.;
+        let top = (self.h - 344.) / 2.;
+        let card = Rect(mid - 184., top, 368., 344.);
+        c.fill(card.shift(0., 5.), 22., p.shadow);
+        c.fill(card, 22., p.pane);
+        let icon = if call.video { "\u{E714}" } else { "\u{E717}" };
+        let kind = if call.video {
+            "视频通话"
+        } else {
+            "语音通话"
+        };
+        c.icon(Rect(mid - 47., top + 21., 26., 26.), icon, 16, p.accent);
+        c.bold(Rect(mid - 14., top + 21., 80., 26.), kind, 14, p.accent);
+        c.fill(Rect(mid - 55., top + 63., 110., 110.), 55., p.selected);
+        self.avatar(c, call.peer, Rect(mid - 48., top + 70., 96., 96.));
+        c.center(
+            Rect(card.0 + 22., top + 190., 324., 32.),
+            &self.home.name(call.peer),
+            22,
+            p.text,
+        );
+        let state = if call.outgoing {
+            "正在等待对方接听…"
+        } else {
+            "邀请你加入通话"
+        };
+        c.center(Rect(card.0 + 22., top + 225., 324., 24.), state, 14, p.dim);
+        let end = if call.outgoing {
+            Rect(mid - 85., top + 270., 170., 46.)
+        } else {
+            Rect(mid - 150., top + 270., 143., 46.)
+        };
+        let label = if call.outgoing {
+            "取消呼叫   Esc"
+        } else {
+            "拒绝   Esc"
+        };
+        let hover = self.hitbox(end, HangUp(call.id));
+        c.fill(end, 10., if hover { p.selected } else { p.hot });
+        c.center(end, label, 14, p.danger);
+        if !call.outgoing {
+            self.button(
+                c,
+                Rect(mid + 7., top + 270., 143., 46.),
+                "接听   F6",
+                Answer(call.id),
+                true,
+            );
+        }
+    }
+
     fn auth(&mut self, c: &Canvas) {
         let p = self.p;
         let (w, h) = (self.w, self.h);
@@ -440,9 +497,36 @@ impl App {
             a += 35.
         }
         self.avatar(c, r, Rect(a, 15., 42., 42.));
-        self.hitbox(Rect(a, 10., w - 120., 52.), Panel(Pane::Detail));
+        let mut tools = x + w - 57.;
+        let mut hint = None;
+        if let Some(call) = self.call.filter(|call| call.peer == r && call.accepted) {
+            tools -= 76.;
+            let end = Rect(tools, 19., 68., 34.);
+            let hover = self.hitbox(end, HangUp(call.id));
+            c.fill(end, 8., if hover { p.selected } else { p.hot });
+            c.center(end, "挂断", 14, p.danger);
+            hint = Some(if call.video {
+                "视频通话中"
+            } else {
+                "语音通话中"
+            });
+        } else if self.home.friend(r).is_some() && self.call.is_none() {
+            for (video, icon, text) in [
+                (true, "\u{E714}", "发起视频通话"),
+                (false, "\u{E717}", "发起语音通话"),
+            ] {
+                tools -= 44.;
+                let action = Dial(r, video);
+                self.tool(c, Rect(tools, 16., 40., 40.), icon, action);
+                if self.hover == Some(action) {
+                    hint = Some(text);
+                }
+            }
+        }
+        self.hitbox(Rect(a, 10., tools - a - 6., 52.), Panel(Pane::Detail));
+        let text_width = tools - a - 64.;
         c.bold(
-            Rect(a + 54., 13., w - 186., 26.),
+            Rect(a + 54., 13., text_width, 26.),
             &self.home.name(r),
             17,
             p.text,
@@ -454,7 +538,12 @@ impl App {
         } else {
             format!("ID  {r}")
         };
-        c.text(Rect(a + 54., 39., w - 180., 20.), &subtitle, 12, p.dim);
+        c.text(
+            Rect(a + 54., 39., text_width, 20.),
+            hint.unwrap_or(&subtitle),
+            12,
+            if hint.is_some() { p.accent } else { p.dim },
+        );
         self.tool(c, Rect(x + w - 57., 16., 40., 40.), "\u{E712}", More);
         let attachment = self.media.get(&r).map(|data| match data {
             Attachment::Bitmap(_) => "剪贴板图片".into(),
@@ -711,6 +800,7 @@ impl App {
         let p = self.p;
         let title = match self.pane {
             Pane::Detail => "聊天详情",
+            Pane::Remark => "设置备注",
             Pane::Settings => "设置",
             Pane::Add => "添加联系人",
             Pane::Create => "创建群聊",
@@ -794,6 +884,21 @@ impl App {
                     )
                 }
             }
+            Pane::Remark => {
+                let avatar = Rect(x + w / 2. - 36., 80., 72., 72.);
+                self.avatar(c, r, avatar);
+                let nickname = self.home.user(r).map_or("", |user| user.nickname.as_str());
+                c.center(full(158.), &format!("昵称  {nickname}"), 18, p.text);
+                c.center(full(191.), &format!("用户 ID  {r}"), 13, p.dim);
+                self.field(c, full(284.), FIRST, "好友备注");
+                c.text(
+                    full(330.),
+                    "仅自己可见，最多 32 个字符。留空保存可清除备注。",
+                    12,
+                    p.dim,
+                );
+                self.button(c, full(394.), "保存备注", SaveRemark, true);
+            }
             Pane::Profile | Pane::Detail => {
                 let avatar = Rect(x + w / 2. - 36., 80., 72., 72.);
                 self.avatar(c, r, avatar);
@@ -823,23 +928,30 @@ impl App {
                         c.center(full(255.), "等待对方通过申请", 14, p.dim)
                     }
                 } else {
+                    let offset = if self.home.friend(r).is_some() {
+                        let remark = self.home.remark(r).to_owned();
+                        self.item(c, full(241.), "设置备注", &remark, Panel(Pane::Remark));
+                        46.
+                    } else {
+                        0.
+                    };
                     self.item(
                         c,
-                        full(241.),
+                        full(241. + offset),
                         "置顶聊天",
                         if d.pinned { "已置顶" } else { "未置顶" },
                         Pin,
                     );
                     self.item(
                         c,
-                        full(287.),
+                        full(287. + offset),
                         "消息免打扰",
                         if d.muted { "开启" } else { "关闭" },
                         Mute,
                     );
                     self.item(
                         c,
-                        full(333.),
+                        full(333. + offset),
                         if d.archived {
                             "取消归档"
                         } else {
@@ -848,7 +960,7 @@ impl App {
                         "",
                         Archive,
                     );
-                    self.item(c, full(379.), "移除会话", "", Hide);
+                    self.item(c, full(379. + offset), "移除会话", "", Hide);
                     if r < 0 {
                         self.item(
                             c,
@@ -883,7 +995,7 @@ impl App {
                             p.dim,
                         )
                     } else if self.home.last(r).is_some() {
-                        self.item(c, full(425.), "清空双方聊天记录", "", Clear)
+                        self.item(c, full(425. + offset), "清空双方聊天记录", "", Clear)
                     }
                 }
             }

@@ -73,7 +73,7 @@ internal class DialogSync(
     save(room, old.copy(dirty = old.dirty or DialogSettings.TEXT, hiddenThrough = -1))
   }
 
-  // The local encrypted draft is current on each keystroke. Network writes happen on leave or send.
+  // The local encrypted draft is current on each keystroke. Flush on idle, leave, clear or send.
   fun flush(room: Int) {
     if (0 != get(room).dirty && ready.add(room)) {
       changed?.invoke()

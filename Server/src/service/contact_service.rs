@@ -9,12 +9,13 @@ use ripple_wire::pb::{
 };
 
 const LIMIT: usize = 129;
-type Row = (i64, i32, i32, i32, i64);
+type Row = (i64, i32, i32, i32, i64, String);
+type Decision = (i32, i32, Option<Vec<u8>>, i64, String);
 type Result<T> = std::result::Result<T, ErrorCode>;
 
 fn contact(
     viewer: i32,
-    (application_id, applicant_id, target_id, state, updated_at): Row,
+    (application_id, applicant_id, target_id, state, updated_at, remark): Row,
 ) -> pb::Contact {
     let user_id = if viewer == applicant_id {
         target_id
@@ -27,6 +28,11 @@ fn contact(
         target_id,
         state,
         updated_at,
+        remark: if state == ContactState::Accepted as i32 {
+            remark
+        } else {
+            String::new()
+        },
         peer: Some(pb::User {
             user_id,
             ..Default::default()
@@ -62,10 +68,11 @@ fn list(tx: &mut Transaction<'_>, uid: i32, input: pb::ListContactsRequest) -> R
     }
     let mut rows: Vec<Row> = tx
         .exec(
-            "SELECT application_id,applicant_id,target_id,state,updated_ms FROM ripple_contacts
+            "SELECT application_id,applicant_id,target_id,state,updated_ms,
+                IF(applicant_id=?,applicant_remark,target_remark) FROM ripple_contacts
          WHERE (applicant_id=? OR target_id=?) AND state IN (1,2) AND application_id>?
          ORDER BY application_id LIMIT ?",
-            (uid, uid, after, (limit + 1) as u64),
+            (uid, uid, uid, after, (limit + 1) as u64),
         )
         .map_err(unavailable)?;
     let has_more = rows.len() > limit;
@@ -125,7 +132,14 @@ fn submit(tx: &mut Transaction<'_>, uid: i32, input: pb::RequestContactRequest) 
         if target != peer {
             return Err(ErrorCode::IdempotencyMismatch);
         }
-        return Ok((id, uid, target, ContactState::Pending as i32, time));
+        return Ok((
+            id,
+            uid,
+            target,
+            ContactState::Pending as i32,
+            time,
+            String::new(),
+        ));
     }
     let active:Option<i64>=tx.exec_first(
         "SELECT application_id FROM ripple_contacts WHERE low_user=? AND high_user=? AND active_pair=1",
@@ -157,7 +171,14 @@ fn submit(tx: &mut Transaction<'_>, uid: i32, input: pb::RequestContactRequest) 
         .last_insert_id()
         .and_then(|id| i64::try_from(id).ok())
         .ok_or(ErrorCode::Internal)?;
-    Ok((id, uid, peer, ContactState::Pending as i32, now))
+    Ok((
+        id,
+        uid,
+        peer,
+        ContactState::Pending as i32,
+        now,
+        String::new(),
+    ))
 }
 
 fn decide(tx: &mut Transaction<'_>, uid: i32, input: pb::DecideContactRequest) -> Result<Row> {
@@ -171,9 +192,9 @@ fn decide(tx: &mut Transaction<'_>, uid: i32, input: pb::DecideContactRequest) -
     } else {
         ContactState::Rejected
     } as i32;
-    let (sender, state, prior, time): (i32, i32, Option<Vec<u8>>, i64) = tx
+    let (sender, state, prior, time, remark): Decision = tx
         .exec_first(
-            "SELECT applicant_id,state,decision_id,updated_ms FROM ripple_contacts
+            "SELECT applicant_id,state,decision_id,updated_ms,target_remark FROM ripple_contacts
          WHERE application_id=? AND target_id=? FOR UPDATE",
             (id, uid),
         )
@@ -186,7 +207,7 @@ fn decide(tx: &mut Transaction<'_>, uid: i32, input: pb::DecideContactRequest) -
         if state != next {
             return Err(ErrorCode::IdempotencyMismatch);
         }
-        return Ok((id, sender, uid, state, time));
+        return Ok((id, sender, uid, state, time, remark));
     }
     let now = unix_millis();
     tx.exec_drop(
@@ -197,7 +218,57 @@ fn decide(tx: &mut Transaction<'_>, uid: i32, input: pb::DecideContactRequest) -
         mysql::Error::MySqlError(ref e) if e.code == 1062 => ErrorCode::IdempotencyMismatch,
         other => unavailable(other),
     })?;
-    Ok((id, sender, uid, next, now))
+    Ok((id, sender, uid, next, now, String::new()))
+}
+
+fn normalized_remark(value: &str) -> Result<&str> {
+    let trimmed = value.trim();
+    if value.chars().any(char::is_control)
+        || (!trimmed.is_empty() && !super::profile_service::valid_display_name(value))
+    {
+        return Err(ErrorCode::InvalidArgument);
+    }
+    Ok(trimmed)
+}
+
+pub(super) fn set_remark(
+    pool: &Pool,
+    uid: i32,
+    input: pb::SetContactRemarkRequest,
+    events: &super::change_events::ChangeEvents,
+) -> Result<Response> {
+    let peer = input.peer_id;
+    if peer <= 0 || uid == peer {
+        return Err(ErrorCode::InvalidArgument);
+    }
+    if peer == super::bot::ID {
+        return Err(ErrorCode::PermissionDenied);
+    }
+    let remark = normalized_remark(&input.remark)?;
+    let mut conn = connection(pool)?;
+    let mut tx = conn
+        .start_transaction(TxOpts::default())
+        .map_err(unavailable)?;
+    let (id, applicant, old): (i64, i32, String) = tx.exec_first(
+        "SELECT application_id,applicant_id,IF(applicant_id=?,applicant_remark,target_remark)
+         FROM ripple_contacts WHERE low_user=? AND high_user=? AND active_pair=1 AND state=2 FOR UPDATE",
+        (uid, uid.min(peer), uid.max(peer)),
+    ).map_err(unavailable)?.ok_or(ErrorCode::PermissionDenied)?;
+    // Keep the relationship's shared timestamp unchanged. The other person
+    // must not be able to observe private edits through a list refresh.
+    if remark != old {
+        let update = if uid == applicant {
+            "UPDATE ripple_contacts SET applicant_remark=? WHERE application_id=?"
+        } else {
+            "UPDATE ripple_contacts SET target_remark=? WHERE application_id=?"
+        };
+        tx.exec_drop(update, (remark, id)).map_err(unavailable)?;
+    }
+    tx.commit().map_err(unavailable)?;
+    if remark != old {
+        events.publish(&[uid]);
+    }
+    Ok(Response::SetContactRemark(pb::SetContactRemarkResponse {}))
 }
 
 pub(super) fn request(pool: &Pool, uid: i32, request: Request) -> Result<Response> {
@@ -245,4 +316,19 @@ pub(super) fn request(pool: &Pool, uid: i32, request: Request) -> Result<Respons
     }
     tx.commit().map_err(unavailable)?;
     Ok(reply)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn remark_limits_count_unicode_scalars_and_allow_clearing() {
+        let name = "🌊".repeat(32);
+        assert_eq!(normalized_remark(&format!("  {name} ")), Ok(name.as_str()));
+        assert_eq!(normalized_remark("　 "), Ok(""));
+        for bad in ["\n", "a\tb", "\u{202e}abc", &"🌊".repeat(33)] {
+            assert_eq!(normalized_remark(bad), Err(ErrorCode::InvalidArgument));
+        }
+    }
 }

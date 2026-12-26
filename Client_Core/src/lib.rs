@@ -4,7 +4,10 @@ pub use ripple_wire::pb;
 use tokio::runtime::{Builder, Runtime};
 use zeroize::Zeroizing;
 
+mod audio;
+pub use audio::mic_level;
 mod auth;
+mod calls;
 mod chat;
 mod media;
 mod transport;
@@ -27,6 +30,8 @@ pub enum Status {
     Unavailable,
     NotFound,
     PermissionDenied,
+    CallBusy,
+    PeerOffline,
 }
 
 type Result<T> = std::result::Result<T, Status>;
@@ -91,6 +96,8 @@ fn classify(error: &pb::Error) -> Status {
         Unauthenticated | SessionReplaced if !error.retryable => Status::Rejected,
         NotFound | GroupDissolved if !error.retryable => Status::NotFound,
         PermissionDenied | NotMember | NotContact if !error.retryable => Status::PermissionDenied,
+        CallBusy => Status::CallBusy,
+        PeerOffline => Status::PeerOffline,
         UnsupportedMethod => Status::Unsupported,
         Protocol | UnsupportedVersion => Status::Protocol,
         _ => Status::Unavailable,

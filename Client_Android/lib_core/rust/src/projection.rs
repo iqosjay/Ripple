@@ -42,16 +42,18 @@ pub fn contacts(env: &mut JNIEnv, output: &JObject, viewer: i32, reply: Payload)
         env.with_local_frame(10, |env| -> Result<()> {
             let peer = profile(env, row.peer.as_ref().ok_or(Status::Protocol)?)?;
             let incoming = row.target_id == viewer;
+            let remark = env.new_string(&row.remark)?;
             let pending = row.state() == pb::ContactState::Pending;
             env.call_method(
                 output,
                 "add",
-                "(JLcom/roy/android/ripple/core/RippleClient$Profile;ZZ)V",
+                "(JLcom/roy/android/ripple/core/RippleClient$Profile;ZZLjava/lang/String;)V",
                 &[
                     Long(row.application_id),
                     Object(&peer),
                     Bool(incoming.into()),
                     Bool(pending.into()),
+                    Object(&remark),
                 ],
             )?;
             Ok(())

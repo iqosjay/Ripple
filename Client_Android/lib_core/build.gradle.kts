@@ -107,7 +107,7 @@ androidComponents {
       dependenciesRoot.set(deps)
       protoc.set(deps.map { it.file("bin/$compiler") })
       sources.from(root.asFileTree.matching {
-        include("Cargo.toml", "Cargo.lock", "Protocol/ripple/v1/*.proto")
+        include("Cargo.toml", "Cargo.lock", "Protocol/ripple/v1/*.proto", "Client_Core/third_party/ffmpeg/*")
         for (crate in listOf("Protocol/rust", "Client_Core", "Client_Android/lib_core/rust")) {
           include("$crate/Cargo.toml", "$crate/build.rs", "$crate/src/**/*.rs")
         }

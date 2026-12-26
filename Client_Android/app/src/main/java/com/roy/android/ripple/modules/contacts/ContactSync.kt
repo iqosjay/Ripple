@@ -19,6 +19,11 @@ internal class ContactSync(
   private class Command(val method: Int, val id: Long, val accept: Boolean = false, val key: ByteArray = newOperationId())
 
   private class Lookup(val id: Int)
+  private class Remark(val id: Int, val text: String)
+
+  private var remark: Remark? = null
+  private var remarkOwner = 0
+  private var remarkError = 0
 
   private var command: Command? = null
   private var lookup: Lookup? = null
@@ -65,8 +70,8 @@ internal class ContactSync(
   }
 
   val searching get() = null != lookup
-  val hasWork get() = null != command || (visible && searching)
-  val busy get() = null != command || refreshing || searching
+  val hasWork get() = null != command || null != remark || (visible && searching)
+  val busy get() = null != command || null != remark || refreshing || searching
   val message get() = if (listUnavailable && 0 == status) { R.string.contact_unavailable } else { status }
 
   fun search(id: Int) {
@@ -104,7 +109,51 @@ internal class ContactSync(
     }
   }
 
+  fun setRemark(id: Int, value: String): Boolean {
+    val contact = friend(id) ?: return false
+    val text = normalizeRemark(value) ?: return false
+    if (busy || !contact.canSetRemark()) {
+      return false
+    }
+    if (text != contact.remark) {
+      remark = Remark(id, text)
+      remarkOwner = id
+      remarkError = 0
+      changed()
+      wake()
+    }
+    return true
+  }
+
+  fun remarkStatus(id: Int): Int = when (id) {
+    remark?.id  -> R.string.profile_saving
+    remarkOwner -> remarkError
+    else        -> 0
+  }
+
   suspend fun synchronize(link: RippleClient, force: Boolean): Int {
+    val edit = remark
+    if (null != edit) {
+      val code = withContext(Dispatchers.IO) { link.setContactRemark(edit.id, edit.text) }
+      when (code) {
+        RippleClient.IO_ERROR, RippleClient.TIMEOUT, RippleClient.TLS_ERROR,
+        RippleClient.PROTOCOL_ERROR, RippleClient.REJECTED -> return code
+      }
+      remark = null
+      if (RippleClient.OK == code) {
+        contacts = contacts.map {
+          if (edit.id == it.id && it.canSetRemark()) {
+            ContactReply.Contact(it.applicationId, it.profile, it.incoming, it.pending, edit.text)
+          } else {
+            it
+          }
+        }
+      } else {
+        remarkError = if (RippleClient.RATE_LIMITED == code) { R.string.login_throttled } else { R.string.contact_remark_failed }
+      }
+      refreshAt = 0L
+      changed()
+    }
     val action = command
     if (null != action) {
       val result = withContext(Dispatchers.IO) { link.contacts(action.method, action.id, action.key, action.accept) }

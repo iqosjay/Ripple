@@ -30,6 +30,9 @@ def notices(package, target):
         files = sorted(p for p in path.iterdir() if p.is_file() and p.name.lower().startswith(
             ("licen", "copying", "copyright", "notice", "unlicense")))
         label = f"{name} {version}    {license_id}"
+        # The bindings publish only their Cargo license identifier. Use the upstream workspace license.
+        if not files and name in {"webview2-com", "webview2-com-sys", "webview2-com-macros"} and license_id == "MIT":
+            files = [ROOT / "Client_Windows/webview2-rs-LICENSE.txt"]
         if not files:
             if "Apache-2.0" not in license_id:
                 raise RuntimeError(f"Review license text for {name}")
@@ -48,4 +51,7 @@ if __name__ == "__main__":
         dest, component, triple = args.windows, "ripple-desktop", "x86_64-pc-windows-msvc"
     else:
         dest, component, triple = ANDROID, "ripple-android", "aarch64-linux-android"
-    dest.write_text(notices(component, triple), encoding="utf-8", newline="\n")
+    result = notices(component, triple)
+    if args.windows:
+        result += "\n" + (ANDROID.parent / "ffmpeg.txt").read_text(encoding="utf-8")
+    dest.write_text(result, encoding="utf-8", newline="\n")

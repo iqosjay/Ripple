@@ -5,6 +5,9 @@ edition = "2021"
 license = "GPL-3.0-only"
 publish = false
 
+[build-dependencies]
+cc = "1"
+
 [dependencies]
 ripple-wire = { path = "../Protocol/rust" }
 prost = "0.14"

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="call_choose">通話を開始</string>
+  <string name="call_voice">音声通話</string>
+  <string name="call_video">ビデオ通話</string>
+  <string name="call_incoming_video">ビデオ通話の着信</string>
+  <string name="call_incoming_voice">音声通話の着信</string>
+  <string name="call_incoming_hint">呼び出し中…</string>
+  <string name="call_accept">応答</string>
+  <string name="call_decline">拒否</string>
+  <string name="call_end">終了</string>
+  <string name="call_flip">カメラ切替</string>
+  <string name="call_mute">ミュート</string>
+  <string name="call_unmute">ミュート解除</string>
+  <string name="call_speaker">スピーカー</string>
+  <string name="call_earpiece">スピーカーオフ</string>
+  <string name="call_permission">許可を待っています…</string>
+  <string name="call_dialing">発信中…</string>
+  <string name="call_ringing">呼び出し中…</string>
+  <string name="call_connecting">接続中…</string>
+  <string name="call_busy">通話中です。しばらくしてからお試しください。</string>
+  <string name="call_failed">通話に接続できませんでした。</string>
+  <string name="call_lost">接続が切れたため、通話を終了しました。</string>
+  <string name="call_ended">通話が終了しました</string>
+  <string name="call_missed">応答がありません</string>
+  <string name="call_declined">通話が拒否されました</string>
+  <string name="call_offline">相手はオフラインです。</string>
+  <string name="call_unavailable">現在、通話を開始できません。</string>
+  <string name="call_unsupported">このサーバーは通話に対応していません。</string>
+  <string name="call_voice_permission">音声通話にはマイクの許可が必要です。</string>
+  <string name="call_video_permission">ビデオ通話にはマイクとカメラの許可が必要です。</string>
+</resources>

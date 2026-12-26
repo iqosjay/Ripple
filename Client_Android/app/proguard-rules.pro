@@ -4,3 +4,6 @@
 
 # JNI entry points and native-created result objects are covered by lib_core's consumer rules.
 # Virtual activities are constructed directly and need no package-wide exemption.
+
+# WebRTC registers native methods and resolves callbacks by their Java names.
+-keep class org.webrtc.** { *; }

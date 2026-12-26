@@ -18,7 +18,7 @@
 
 ## 初始化与启动
 
-1. 在 MySQL 8.4 新建专用空库。按顺序执行 [迁移目录](../Server/migrations/mysql/) 内的 0001、0002、0003、0004、0006、0007、0008、0009、0010、0011、0012、0013。编号 0005 已停用。脚本各执行一次，服务启动时不会自动迁移。
+1. 在 MySQL 8.4 新建专用空库。按顺序执行 [迁移目录](../Server/migrations/mysql/) 内的 0001、0002、0003、0004、0006、0007、0008、0009、0010、0011、0012、0013、0014。编号 0005 已停用。脚本各执行一次，服务启动时不会自动迁移。
 2. 已执行到 0010 的库先追加 [0011](../Server/migrations/mysql/0011_account_profiles.sql)。`ripple_profiles` 在第一次编辑时写入资料，运行账号需要 SELECT、INSERT、UPDATE。`ripple_profile_operations` 用账号和操作 ID 记录请求摘要，需要 SELECT、INSERT。新表不复制邮箱或凭证。资料编辑只在账号表使用 `FOR SHARE`，使用资料表的主键行锁串行化并发写入。回归应使用与运行服务相同的表级权限，账号表仅授予 SELECT 和 INSERT，避免高权限账号掩盖锁权限问题。
 3. 分离迁移账号和应用账号。认证表、联系人表和群表权限分别见[邮件](Email.md)与[群聊](Groups.md)。在服务环境配置 `RIPPLE_MYSQL_URL`、`RIPPLE_AUTH_KEY_FILE`、`RIPPLE_EMAIL_MEDIA_DIR` 和[邮件服务参数](Email.md#服务端)。
 4. [文件仓库](../Server/src/repository/file_repository.rs) 以服务端生成的标识存储附件，当前容量共计 128 MiB。不要让多个服务同时写同一目录。旧头像撤销访问与物理回收是两件事。备份与恢复需同时保护数据库、附件目录和对应的应用密钥。
@@ -79,3 +79,7 @@
 2. 同一账号两台设备跳读 101 和 103，102 保持未读，重复回执不增加人数。中途退群再加入无法获得缺席期间的正文或附件。
 3. 删除后使用旧快照、旧游标、重发请求、文件及缩略图下载逐一检查，均不能取回本人已删除的内容，其他收件人仍可查看。
 4. 中断上传后重传末块并重复完成，文件 ID 不变。回滚一次发送后，下次成功写入的消息号与账号事件序号仍连续。
+
+## 联系人备注迁移
+
+已有 0013 的库先备份，再执行 [0014_contact_remarks.sql](../Server/migrations/mysql/0014_contact_remarks.sql)。`ripple_contacts` 的双方分别使用 `applicant_remark` 与 `target_remark`，默认空串。`ListContacts` 只投影查询账号自己的备注，`SetContactRemark` 在事务中检查活跃好友关系。修改不更新共享时间戳，仅唤醒本人的其他连接。不在公开资料、消息和群成员信息中回传。服务启动会检查新列。

@@ -36,12 +36,14 @@ internal class HomeSnapshot(
   fun encode(): ByteArray {
     val buffer = ByteArrayOutputStream()
     DataOutputStream(buffer).use { out ->
+      out.writeByte(FORMAT)
       out.writeBoolean(null != self)
       self?.let { out.profile(it) }
       val friends = contacts.filterNot { it.pending }
       out.writeInt(friends.size)
       for (contact in friends) {
         out.profile(contact.profile)
+        out.writeUTF(contact.remark)
         val item = dialogs[contact.id]
         out.writeBoolean(null != item)
         if (null != item) {
@@ -65,13 +67,17 @@ internal class HomeSnapshot(
   }
 
   companion object {
+    // Old display snapshots are disposable. Reject the old record layout before reading any rows.
+    const val FORMAT = 2
+
     fun decode(bytes: ByteArray): HomeSnapshot = DataInputStream(ByteArrayInputStream(bytes)).use { input ->
+      require(FORMAT == input.readUnsignedByte())
       val self = if (input.readBoolean()) { input.profile() } else { null }
       val dialogs = mutableMapOf<Int, DirectReply.Dialog>()
       val contacts = mutableListOf<ContactReply.Contact>()
       repeat(input.count()) {
         val profile = input.profile()
-        contacts.add(ContactReply.Contact(0L, profile, false, false))
+        contacts.add(ContactReply.Contact(0L, profile, false, false, input.readUTF()))
         if (input.readBoolean()) {
           dialogs[profile.id] = DirectReply.Dialog(profile.id, input.readLong(), input.readInt(), input.message())
         }
@@ -166,6 +172,9 @@ internal class HomeCache(private val db: SQLiteDatabase, private val cipher: Sto
 
   fun load(): HomeSnapshot? {
     val bytes = read(0) ?: return null
+    if (HomeSnapshot.FORMAT != bytes.firstOrNull()?.toInt()) {
+      return null
+    }
     val snapshot = HomeSnapshot.decode(bytes)
     digest = MessageDigest.getInstance("SHA-256").digest(bytes)
     versions = snapshot.photos().toMutableMap()

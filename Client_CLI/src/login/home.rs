@@ -61,7 +61,11 @@ impl Contact {
         }
         Ok(Self {
             id: other,
-            nickname: clean(&user.nickname),
+            nickname: if relation == Relation::Friend && other != 1 && !c.remark.trim().is_empty() {
+                clean(&c.remark)
+            } else {
+                clean(&user.nickname)
+            },
             relation,
             application: c.application_id,
         })
@@ -84,6 +88,7 @@ pub(super) struct Home {
     pub groups: Vec<pb::Group>,
     pub notice: String,
     pub direct: direct::Thread,
+    pub drafts: drafts::Drafts,
     pub unread: std::collections::HashMap<i32, u64>,
 }
 
@@ -117,6 +122,7 @@ impl Home {
             groups: vec![],
             notice: String::new(),
             direct: Default::default(),
+            drafts: Default::default(),
             unread: Default::default(),
         }
     }
@@ -135,7 +141,13 @@ impl Home {
                     ..Default::default()
                 }),
             ),
-            Tab::Groups => (Method::ListGroups, Request::ListGroups(Default::default())),
+            Tab::Groups => (
+                Method::ListGroups,
+                Request::ListGroups(pb::ListGroupsRequest {
+                    watch_changes: client.watching,
+                    ..Default::default()
+                }),
+            ),
             Tab::Me => (Method::GetProfile, Request::GetProfile(Default::default())),
         };
         match client.authorized(vault, method, payload).await? {
@@ -150,6 +162,9 @@ impl Home {
             Response::ListGroups(reply) if tab == Tab::Groups => {
                 self.groups = reply.groups;
                 for group in &mut self.groups {
+                    if group.group_id <= 0 || group.dissolved {
+                        return Err(unexpected());
+                    }
                     group.name = clean(&group.name);
                 }
             }
@@ -163,6 +178,7 @@ impl Home {
                 self.contacts = contacts;
                 if client.watching {
                     self.inbox(client, vault).await?;
+                    self.pull_drafts(client, vault).await?;
                 }
             }
             Response::Error(e) => self.notice = message(&e),
@@ -178,6 +194,9 @@ impl Home {
         action: Action,
     ) -> io::Result<bool> {
         self.notice.clear();
+        if matches!(action, Action::Quit | Action::Logout) {
+            self.flush_drafts(client, vault).await?;
+        }
         let (method, payload) = match action {
             Action::Quit => return Ok(true),
             Action::Show(tab) => {
@@ -293,13 +312,16 @@ impl Home {
     ) -> io::Result<()> {
         const HELP: &str = concat!(
             "P Profile | C Contacts | G Groups | add <user-id> | accept <user-id> | ",
-            "decline <user-id> | /chat <user-id> | /send <text> | /file <path> | /save <id> <path> | /back | Q Close | L Sign out"
+            "decline <user-id> | /chat <user-id> | /group <group-id> | /draft [text] | /clear-draft | ",
+            "/send [text] | /file <path> | /save <id> <path> | /back | Q Close | L Sign out"
         );
         println!("  Ripple   /   Account #{}\n  {HELP}", self.uid);
         println!("  {}  |  {}", self.name, self.email);
         loop {
             let line = match client.prompt("Ripple > ", read_line).await {
-                Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(()),
+                Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => {
+                    return self.flush_drafts(client, vault).await
+                }
                 result => result?,
             };
             let command = line.trim_end_matches(['\r', '\n']);
@@ -307,9 +329,37 @@ impl Home {
             if let Some(id) = command.strip_prefix("/chat ").and_then(user_id) {
                 self.load(client, vault, Tab::Contacts).await?;
                 self.open(client, vault, id).await?;
+            } else if let Some(id) = command
+                .strip_prefix("/group ")
+                .and_then(|id| id.parse::<i32>().ok())
+                .filter(|id| *id > 0)
+            {
+                self.load(client, vault, Tab::Groups).await?;
+                self.open(client, vault, -id).await?;
             } else if command == "/back" {
+                self.save_draft(client, vault, self.direct.peer).await?;
                 self.direct = Default::default();
                 continue;
+            } else if self.direct.peer != 0
+                && (command == "/draft"
+                    || command.starts_with("/draft ")
+                    || command == "/clear-draft")
+            {
+                let room = self.direct.peer;
+                if command == "/draft" {
+                    self.pull_drafts(client, vault).await?;
+                } else {
+                    self.edit_draft(room, command.strip_prefix("/draft ").unwrap_or_default());
+                    self.save_draft(client, vault, room).await?;
+                }
+                if self.notice.is_empty() {
+                    let text = crate::console::display_input(self.drafts.text(room));
+                    println!("  Draft #{}  {text}", room.abs());
+                    continue;
+                }
+            } else if command == "/send" && self.direct.peer != 0 {
+                let text = self.drafts.text(self.direct.peer).to_owned();
+                self.send(client, vault, &text).await?;
             } else if let Some(text) = command.strip_prefix("/send ") {
                 self.send(client, vault, text).await?;
             } else if let Some(path) = command.strip_prefix("/file ") {
@@ -324,7 +374,7 @@ impl Home {
                 } else {
                     self.notice = "请输入消息编号和另存路径".into();
                 }
-            } else if command == "/history" && self.direct.peer > 0 {
+            } else if command == "/history" && self.direct.peer != 0 {
                 self.history(client, vault, false).await?;
             } else {
                 if matches!(
@@ -373,8 +423,8 @@ impl Home {
             }
             if !self.notice.is_empty() {
                 println!("  {}", self.notice);
-            } else if self.direct.peer > 0 {
-                println!("  Chat #{}", self.direct.peer);
+            } else if self.direct.peer != 0 {
+                println!("  Chat #{}", self.direct.peer.abs());
                 for row in &self.direct.rows {
                     println!("  #{}  {}", row.sender, row.text);
                 }

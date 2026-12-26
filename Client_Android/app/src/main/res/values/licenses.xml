@@ -15,4 +15,8 @@
   <string name="component_rust" translatable="false">Rust · Tokio, Rustls, ring, Prost, JNI</string>
   <string name="license_rust" translatable="false">Apache-2.0, MIT, BSD, ISC, Unicode-3.0</string>
   <string name="license_read_failed">Could not load the license text.</string>
+  <string name="component_webrtc" translatable="false">WebRTC</string>
+  <string name="license_webrtc" translatable="false">BSD-3-Clause</string>
+  <string name="component_ffmpeg" translatable="false">FFmpeg · libavutil</string>
+  <string name="license_ffmpeg" translatable="false">LGPL-2.1-or-later</string>
 </resources>

@@ -1,0 +1,604 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none'; connect-src 'none'; media-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>涟音通话</title>
+<style>
+  :root {
+    color-scheme: dark;
+    font: 14px/1.45 "Segoe UI Variable Text", "Microsoft YaHei UI", sans-serif;
+    color: #faf9ff;
+    --gutter: clamp(14px, 3.5vmin, 28px);
+    --level: 0;
+    --button: clamp(48px, 10.8vmin, 58px);
+  }
+  * { box-sizing: border-box }
+  [hidden] { display: none !important }
+  body {
+    margin: 0;
+    height: 100vh;
+    overflow: hidden;
+    user-select: none;
+    background:
+      radial-gradient(ellipse at 48% 36%, #55329c66, transparent 61%),
+      radial-gradient(ellipse at 95% 105%, #5021776e, transparent 64%),
+      linear-gradient(140deg, #231d44, #161429 68%, #151226);
+  }
+  button {
+    border: 0;
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button:focus-visible { outline: 3px solid #f5eaff; outline-offset: 4px }
+  button:disabled { opacity: .55; cursor: default }
+  svg { display: block; width: 24px; height: 24px; fill: none; stroke: currentColor;
+        stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
+  video { display: block; width: 100%; height: 100%; object-fit: cover }
+  #remote { position: absolute; inset: 0; object-fit: contain; opacity: 0 }
+  #remote.visible { opacity: 1 }
+  .shade {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, #090718a3, transparent 25%, transparent 64%, #070612b5);
+    pointer-events: none;
+  }
+  header {
+    position: absolute;
+    top: var(--gutter);
+    left: var(--gutter);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-weight: 600;
+    text-shadow: 0 1px 5px #050412ab;
+  }
+  header .status {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    color: #eee9ff;
+    font-size: 12px;
+    font-weight: 400;
+  }
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #c5a4ff;
+    box-shadow: 0 0 10px #c0a0ff;
+  }
+  .live .dot { background: #79ecc2; box-shadow: none }
+  .ended .dot { background: #dbceef; box-shadow: none }
+  .mark { height: 34px; width: 34px; stroke: none }
+  #center {
+    position: absolute;
+    inset: 12% 0 20%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+  }
+  .orb {
+    position: relative;
+    width: clamp(78px, 20vmin, 122px);
+    aspect-ratio: 1;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: linear-gradient(145deg, #a284ff, #643bbd);
+    box-shadow: 0 20px 58px #6e33df55, inset 0 1px #ffffff60;
+  }
+  .orb::before, .orb::after {
+    position: absolute;
+    content: "";
+    inset: -13%;
+    border: 1px solid #cbadff35;
+    background: #be94ff0b;
+    border-radius: 50%;
+    transform: scale(calc(1 + var(--level) * .23));
+    transition: transform 140ms ease-out;
+  }
+  .orb::after { inset: -29%; border-color: #ceaeff19; background: #b18bff08 }
+  .connecting .orb::after { animation: ripple 2.4s ease-out infinite }
+  @keyframes ripple { from { transform: scale(.82); opacity: 1 } to { transform: scale(1.2); opacity: 0 } }
+  .orb svg { width: 52%; height: 52%; stroke-width: 1.35 }
+  #centerText { margin-top: clamp(30px, 7.5vmin, 46px); font-size: clamp(19px, 4vmin, 25px); font-weight: 500 }
+  #elapsed { font-variant-numeric: tabular-nums; font-family: "Segoe UI Variable", sans-serif; letter-spacing: .05em }
+  #preview {
+    position: absolute;
+    top: var(--gutter);
+    right: var(--gutter);
+    width: clamp(100px, 23vw, 218px);
+    aspect-ratio: 4 / 3;
+    max-height: 32vh;
+    border-radius: 14px;
+    border: 1px solid #ffffff38;
+    overflow: hidden;
+    background: #26213d;
+    box-shadow: 0 6px 28px #09072466;
+  }
+  #preview video { transform: scaleX(-1) }
+  #preview span {
+    position: absolute;
+    bottom: 6px;
+    left: 7px;
+    padding: 2px 8px;
+    background: #100d2699;
+    border-radius: 6px;
+    font-size: 12px;
+  }
+  #noCamera { position: absolute; inset: 0; margin: auto; color: #d6c4ff }
+  #enableAudio {
+    position: absolute;
+    left: 50%;
+    bottom: calc(var(--gutter) + var(--button) + 46px);
+    transform: translateX(-50%);
+    background: #e8dbff;
+    color: #301e62;
+    border-radius: 20px;
+    padding: 9px 17px;
+    box-shadow: 0 2px 20px #0e082b66;
+  }
+  footer {
+    position: absolute;
+    bottom: var(--gutter);
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: clamp(12px, 4vw, 30px);
+  }
+  footer button {
+    display: grid;
+    justify-items: center;
+    min-width: 68px;
+    gap: 7px;
+    background: transparent;
+    padding: 0;
+    border-radius: 12px;
+    font-size: 13px;
+    white-space: nowrap;
+    text-shadow: 0 1px 5px #050412;
+  }
+  .control {
+    display: grid;
+    place-items: center;
+    position: relative;
+    width: var(--button);
+    height: var(--button);
+    background: #403850d9;
+    border: 1px solid #ffffff2e;
+    border-radius: 50%;
+    box-shadow: 0 2px 9px #0804202b;
+    transition: transform 130ms ease, background 130ms;
+  }
+  button:enabled:hover .control { background: #675984 }
+  button:enabled:active .control { transform: scale(.93) }
+  button[aria-pressed="true"] .control { background: #ece4ff; color: #381874 }
+  button[aria-pressed="true"]:hover .control { background: #fff }
+  button[aria-pressed="false"] .off, button[aria-pressed="true"] .on { display: none }
+  #end .control { background: #dc374d; border-color: #ff76804a }
+  #end:hover .control { background: #ef465d }
+  #end svg { fill: currentColor; stroke: none; width: 26px; height: 26px }
+  #level {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    height: 24px;
+    left: var(--gutter);
+    bottom: calc(var(--gutter) + 6px);
+  }
+  #level i {
+    height: 4px;
+    width: 3px;
+    background: #ceafff;
+    border-radius: 3px;
+    transform: scaleY(calc(1 + var(--level) * 2.2));
+    transition: transform 125ms ease-out;
+  }
+  #level i:nth-child(even) { transform: scaleY(calc(1 + var(--level) * 3.7)) }
+  #level i:nth-child(3) { transform: scaleY(calc(1 + var(--level) * 5)) }
+  @media (max-height: 410px) {
+    #center { inset: 13% 0 24% }
+    #centerText { margin-top: 22px }
+    .control { height: 46px; width: 46px }
+    footer button { gap: 5px }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important }
+  }
+</style>
+</head>
+<body class="connecting">
+<video id="remote" autoplay playsinline disablepictureinpicture></video>
+<div class="shade"></div>
+<header>
+  <svg class="mark" viewBox="0 0 416 416" aria-hidden="true">
+    <rect width="416" height="416" rx="100" fill="#4014b8"/>
+    <path fill="white" d="M58 202a149 138 0 1 1 82 123l-65 31 24-59a149 138 0 0 1-41-95"/>
+    <path stroke="#fc639f" stroke-width="42" d="M146 189v34M210 149v106M272 183v42"/>
+  </svg>
+  <div>
+    <div id="title">涟音通话</div>
+    <div class="status"><i class="dot"></i><span role="status" id="status">正在准备…</span><time id="elapsed" hidden></time></div>
+  </div>
+</header>
+<main id="center">
+  <div class="orb">
+    <svg id="voiceIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4m4.5-8v12M12 3v18m4.5-14v10M21 10v4"/></svg>
+    <svg id="videoIcon" viewBox="0 0 24 24" hidden aria-hidden="true"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="m16 10 6-4v12l-6-4"/></svg>
+  </div>
+  <div id="centerText">正在准备…</div>
+</main>
+<aside id="preview" hidden>
+  <video id="local" autoplay muted playsinline disablepictureinpicture></video>
+  <svg id="noCamera" viewBox="0 0 24 24" hidden aria-hidden="true"><path d="M3 3l18 18M7 5h6q3 0 3 3v5m-1 5q-1 1-3 1H5q-3 0-3-3V8l1-2m13 4 6-4v12l-2-1"/></svg>
+  <span>我</span>
+</aside>
+<div id="level" role="img" aria-label="麦克风音量" hidden><i></i><i></i><i></i><i></i><i></i></div>
+<button id="enableAudio" hidden>点击播放对方声音</button>
+<footer>
+  <button id="mic" aria-pressed="false" disabled>
+    <span class="control">
+      <svg class="on" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8"/></svg>
+      <svg class="off" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M9 5a3 3 0 0 1 6 0v7M5 10v2a7 7 0 0 0 11 5M19 10v2l-.4 2M12 19v3m-4 0h8"/></svg>
+    </span>
+    <span id="micLabel">静音</span>
+  </button>
+  <button id="end">
+    <span class="control"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1.4 11.7C6.6 6 17.4 6 22.6 11.7c.7.8.7 1.7 0 2.4l-2 2c-.6.6-1.3.6-2 .1l-3-2.2c-.6-.4-.8-1-.7-1.6l.1-1.6a14 14 0 0 0-6 0l.1 1.6c.1.6-.1 1.2-.7 1.6l-3 2.2c-.7.5-1.4.5-2-.1l-2-2c-.7-.7-.7-1.6 0-2.4Z"/></svg></span>
+    <span>挂断</span>
+  </button>
+  <button id="camera" aria-pressed="false" hidden disabled>
+    <span class="control">
+      <svg class="on" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="m16 10 6-4v12l-6-4"/></svg>
+      <svg class="off" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M7 5h6q3 0 3 3v5m-1 5q-1 1-3 1H5q-3 0-3-3V8l1-2m13 4 6-4v12l-2-1"/></svg>
+    </span>
+    <span id="cameraLabel">关闭摄像头</span>
+  </button>
+</footer>
+<script>
+"use strict";
+(() => {
+  const bridge = window.chrome?.webview;
+  const el = id => document.getElementById(id);
+  const remote = el("remote");
+  const preview = el("local");
+  const mic = el("mic");
+  const camera = el("camera");
+  const center = el("center");
+  const voice = el("voiceIcon");
+  const video = el("videoIcon");
+  const incoming = [];
+  const localIce = [];
+  const remoteIce = [];
+  const encoder = new TextEncoder();
+  const post = message => bridge.postMessage(message);
+  let peer, capture, context, meter, timeout, monitor, ticker;
+  let started = false;
+  let stopped = false;
+  let caller = false;
+  let withVideo = false;
+  let sentDescription = false;
+  let ready = false;
+  let draining = false;
+  let connectedAt = 0;
+  let audioReceived = false;
+  let videoReceived = false;
+  let reconnecting = false;
+  let measuring = false;
+
+  function status(text, live = false) {
+    document.body.className = stopped ? "ended" : live ? "live" : "connecting";
+    el("status").textContent = text;
+    el("centerText").textContent = live ? "语音通话中" : text;
+  }
+
+  function level(value) {
+    const amplitude = Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0;
+    document.documentElement.style.setProperty("--level", String(amplitude));
+  }
+
+  function finish(reason, notify = true) {
+    if (stopped) return;
+    stopped = true;
+    clearInterval(meter);
+    clearTimeout(timeout);
+    clearInterval(monitor);
+    clearInterval(ticker);
+    incoming.length = localIce.length = remoteIce.length = 0;
+    if (peer) {
+      peer.ontrack = peer.onicecandidate = peer.onconnectionstatechange = null;
+      peer.close();
+    }
+    capture?.getTracks().forEach(track => track.stop());
+    remote.srcObject?.getTracks().forEach(track => track.stop());
+    context?.close().catch(() => {});
+    remote.srcObject = preview.srcObject = null;
+    remote.classList.remove("visible");
+    el("preview").hidden = el("enableAudio").hidden = el("level").hidden = true;
+    center.hidden = false;
+    mic.disabled = camera.disabled = el("end").disabled = true;
+    level(0);
+    status(reason);
+    if (notify && bridge) post({type: "end"});
+  }
+
+  function fail(error) {
+    if (stopped) return;
+    if (error?.name === "NotAllowedError") {
+      finish(withVideo ? "未获得麦克风或摄像头权限" : "未获得麦克风权限");
+    } else if (error?.name === "NotFoundError" || error?.name === "NotReadableError") {
+      finish("无法使用通话设备");
+    } else {
+      finish("无法建立通话连接");
+    }
+  }
+
+  function deadline() {
+    clearTimeout(timeout);
+    timeout = setTimeout(() => finish("连接超时"), 35000);
+  }
+
+  function tick() {
+    const seconds = Math.floor((performance.now() - connectedAt) / 1000);
+    const two = n => String(n).padStart(2, "0");
+    el("elapsed").textContent = (seconds >= 3600 ? Math.floor(seconds / 3600) + ":" : "")
+      + two(Math.floor(seconds / 60) % 60) + ":" + two(seconds % 60);
+  }
+
+  // ICE connectivity alone is insufficient: wait for inbound media from the selected endpoint.
+  async function inspect() {
+    if (measuring || stopped || connectedAt) return;
+    measuring = true;
+    try {
+      const stats = await peer.getStats();
+      if (stopped || peer.connectionState !== "connected") return;
+      stats.forEach(report => {
+        if (report.type !== "inbound-rtp" || !(report.bytesReceived > 0)) return;
+        if (report.kind === "audio") audioReceived = true;
+        if (report.kind === "video" && report.framesDecoded > 0) videoReceived = true;
+      });
+      if (audioReceived && (!withVideo || videoReceived)) {
+        clearInterval(monitor);
+        clearTimeout(timeout);
+        connectedAt = performance.now();
+        tick();
+        ticker = setInterval(tick, 1000);
+        el("elapsed").hidden = false;
+        center.hidden = withVideo;
+        remote.classList.toggle("visible", withVideo);
+        status("通话中", true);
+        post({type: "connected"});
+      }
+    } finally {
+      measuring = false;
+    }
+  }
+
+  function connectionChanged() {
+    if (stopped) return;
+    const state = peer.connectionState;
+    if (state === "failed" || state === "closed") {
+      finish("通话连接已断开");
+    } else if (state === "disconnected" && !reconnecting) {
+      reconnecting = true;
+      status("正在重新连接…");
+      if (connectedAt) deadline();
+    } else if (state === "connected") {
+      reconnecting = false;
+      if (connectedAt) {
+        clearTimeout(timeout);
+        status("通话中", true);
+      } else {
+        status("正在接收媒体…");
+        inspect().catch(fail);
+      }
+    }
+  }
+
+  function startMeter() {
+    // The host computes the level in FFmpeg. Send only one short mono window at 8 Hz.
+    context = new AudioContext();
+    const analyser = context.createAnalyser();
+    analyser.fftSize = 512;
+    const audio = context.createMediaStreamSource(capture);
+    audio.connect(analyser);
+    const frame = new Float32Array(analyser.fftSize);
+    context.resume().catch(() => {});
+    meter = setInterval(() => {
+      if (stopped || !capture.getAudioTracks()[0]?.enabled || context.state !== "running") return;
+      analyser.getFloatTimeDomainData(frame);
+      const samples = Array.from(frame, sample => Math.max(-32768, Math.min(32767, Math.round(sample * 32768))));
+      post({type: "pcm", samples});
+    }, 125);
+  }
+
+  function hostCandidate(candidate) {
+    return typeof candidate === "string" && encoder.encode(candidate).length <= 4096
+      && !/[\r\n\0]/.test(candidate) && /(?:^|\s)typ host(?:\s|$)/i.test(candidate);
+  }
+
+  async function describe() {
+    const description = caller ? await peer.createOffer() : await peer.createAnswer();
+    if (stopped) return;
+    await peer.setLocalDescription(description);
+    if (stopped) return;
+    if (encoder.encode(description.sdp).length > 65536) throw new Error("SDP too large");
+    post({type: description.type, sdp: description.sdp});
+    sentDescription = true;
+    for (const ice of localIce.splice(0)) post(ice);
+  }
+
+  async function consume(message) {
+    if (message.type === "ice") {
+      if (!hostCandidate(message.candidate)) return;
+      const sdpMid = message.sdpMid || null;
+      const sdpMLineIndex = message.sdpMLineIndex ?? null;
+      if ((sdpMid === null && sdpMLineIndex === null)
+        || (sdpMid !== null && (typeof sdpMid !== "string" || encoder.encode(sdpMid).length > 256))
+        || (sdpMLineIndex !== null && (!Number.isInteger(sdpMLineIndex) || sdpMLineIndex < 0 || sdpMLineIndex > 65535))) return;
+      const ice = {candidate: message.candidate, sdpMid, sdpMLineIndex};
+      if (!peer.remoteDescription) {
+        if (remoteIce.length >= 256) throw new Error("Too many ICE candidates");
+        remoteIce.push(ice);
+      } else {
+        await peer.addIceCandidate(ice);
+      }
+      return;
+    }
+    if (message.type !== (caller ? "answer" : "offer") || peer.remoteDescription
+        || typeof message.sdp !== "string" || encoder.encode(message.sdp).length > 65536) {
+      throw new Error("Unexpected description");
+    }
+    // Keep trickled and embedded candidates under the same host-only policy.
+    const sdp = message.sdp.split(/\r?\n/).filter(line =>
+      !line.startsWith("a=candidate:") || hostCandidate(line)).join("\r\n");
+    await peer.setRemoteDescription({type: message.type, sdp});
+    for (const ice of remoteIce.splice(0)) {
+      if (stopped) return;
+      await peer.addIceCandidate(ice);
+    }
+    if (!stopped && !caller) await describe();
+  }
+
+  async function drain() {
+    if (!ready || draining || stopped) return;
+    draining = true;
+    try {
+      while (incoming.length && !stopped) await consume(incoming.shift());
+    } finally {
+      draining = false;
+    }
+  }
+
+  function playRemote() {
+    remote.play().then(() => {
+      el("enableAudio").hidden = true;
+    }).catch(error => {
+      if (stopped || error.name === "AbortError") return;
+      el("enableAudio").hidden = false;
+    });
+  }
+
+  async function start(message) {
+    if (started || stopped) return;
+    started = true;
+    withVideo = message.video === true;
+    caller = message.caller === true;
+    voice.toggleAttribute("hidden", withVideo);
+    video.toggleAttribute("hidden", !withVideo);
+    el("title").textContent = withVideo ? "视频通话" : "语音通话";
+    camera.hidden = !withVideo;
+    status(withVideo ? "正在启用摄像头和麦克风…" : "正在启用麦克风…");
+    deadline();
+    // Capture starts only after the authenticated call has been accepted.
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true},
+      video: withVideo ? {width: {ideal: 1280}, height: {ideal: 720}, frameRate: {ideal: 24, max: 30}} : false
+    });
+    if (stopped) {
+      stream.getTracks().forEach(track => track.stop());
+      return;
+    }
+    capture = stream;
+    if (withVideo) {
+      preview.srcObject = stream;
+      el("preview").hidden = false;
+      camera.disabled = false;
+    }
+    mic.disabled = false;
+    el("level").hidden = false;
+    startMeter();
+    status("正在连接…");
+    peer = new RTCPeerConnection({iceServers: []});
+    const received = new MediaStream();
+    remote.srcObject = received;
+    peer.ontrack = ({track}) => {
+      if (stopped || (!withVideo && track.kind !== "audio")) {
+        track.stop();
+        return;
+      }
+      received.addTrack(track);
+      playRemote();
+    };
+    peer.onconnectionstatechange = connectionChanged;
+    peer.onicecandidate = ({candidate}) => {
+      if (stopped || !candidate || !hostCandidate(candidate.candidate)) return;
+      const data = {type: "ice", candidate: candidate.candidate, sdpMid: candidate.sdpMid ?? "",
+                    sdpMLineIndex: candidate.sdpMLineIndex};
+      if (sentDescription) post(data);
+      else localIce.push(data);
+    };
+    for (const track of stream.getTracks()) {
+      track.onended = () => finish("通话设备已断开");
+      peer.addTrack(track, stream);
+    }
+    monitor = setInterval(() => inspect().catch(fail), 400);
+    if (caller) await describe();
+    ready = true;
+    await drain();
+  }
+
+  function receive({data}) {
+    if (stopped || !data || typeof data !== "object") return;
+    switch (data.type) {
+      case "start":
+        start(data).catch(fail);
+        break;
+      case "ice":
+      case "offer":
+      case "answer":
+        if (incoming.length >= 256) return fail();
+        incoming.push(data);
+        drain().catch(fail);
+        break;
+      case "level":
+        if (capture?.getAudioTracks()[0]?.enabled) level(data.level);
+        break;
+      case "stop":
+        finish("通话已结束", false);
+        break;
+    }
+  }
+
+  mic.onclick = () => {
+    const track = capture.getAudioTracks()[0];
+    track.enabled = !track.enabled;
+    mic.setAttribute("aria-pressed", String(!track.enabled));
+    el("micLabel").textContent = track.enabled ? "静音" : "取消静音";
+    el("level").hidden = !track.enabled;
+    if (!track.enabled) level(0);
+  };
+  camera.onclick = () => {
+    const track = capture.getVideoTracks()[0];
+    track.enabled = !track.enabled;
+    camera.setAttribute("aria-pressed", String(!track.enabled));
+    el("cameraLabel").textContent = track.enabled ? "关闭摄像头" : "打开摄像头";
+    preview.hidden = !track.enabled;
+    el("noCamera").toggleAttribute("hidden", track.enabled);
+  };
+  el("end").onclick = () => finish("通话已结束");
+  el("enableAudio").onclick = playRemote;
+  window.addEventListener("pointerdown", () => {
+    if (context?.state === "suspended") context.resume().catch(() => {});
+  });
+  window.addEventListener("pagehide", () => finish("通话已结束"));
+  window.addEventListener("dragover", event => event.preventDefault());
+  window.addEventListener("drop", event => event.preventDefault());
+  if (!bridge) {
+    finish("通话组件不可用", false);
+    return;
+  }
+  bridge.addEventListener("message", receive);
+  post({type: "ready"});
+})();
+</script>
+</body>
+</html>

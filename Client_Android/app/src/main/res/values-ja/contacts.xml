@@ -10,7 +10,6 @@
   <string name="contact_waiting">承認待ち</string>
   <string name="contact_review">%1$s（ID %2$s）を連絡先に追加しますか？</string>
   <string name="contact_search_title">連絡先を検索</string>
-  <string name="contact_search_hint">右上の検索をタップし、ユーザー ID を入力して Enter を押してください。</string>
   <string name="contact_searching">検索中…</string>
   <string name="contact_add_person">%1$s を連絡先に追加</string>
   <string name="qr_scan">スキャン</string>
@@ -39,4 +38,11 @@
   <string name="contact_requests_empty">申請はありません</string>
   <string name="contact_badge">新しい友だち申請 %1$d 件</string>
   <string name="private_failed">チャットを更新できません。再試行してください。</string>
+  <string name="contact_search_name">名前、別名または ID</string>
+  <string name="contact_search_hint">名前や別名で検索できます。新しい友だちを探すには ID を入力して検索を押してください。</string>
+  <string name="contact_remark">別名を設定</string>
+  <string name="contact_original_name">ニックネーム · %1$s</string>
+  <string name="contact_remark_hint">別名は自分にだけ表示されます。空欄にすると相手のニックネームに戻ります。</string>
+  <string name="contact_remark_invalid">制御文字や文字方向を変える記号を使わず、32 文字以内で入力してください。</string>
+  <string name="contact_remark_failed">別名を保存できませんでした。もう一度お試しください。</string>
 </resources>

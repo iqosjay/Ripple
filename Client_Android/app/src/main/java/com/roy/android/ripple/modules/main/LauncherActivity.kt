@@ -209,6 +209,21 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
     }
     Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
   }
+  private val callPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+    chat.calls.permissionsGranted(grants.isNotEmpty() && grants.values.all { it })
+  }
+
+  private fun prepareCall(): Boolean {
+    if (isFinishing || isDestroyed || null != recordingActivity) {
+      return false
+    }
+    return when (val page = activityLayout.currentActivity) {
+      is ScanActivity -> false
+      is ChatActivity -> page.prepareCall()
+      else            -> true
+    }
+  }
+
   private val debugAccess = DebugAccess(this)
 
   @Suppress("DEPRECATION")
@@ -738,6 +753,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
   override fun onStart() {
     super.onStart()
     scheduleLanguageRefresh()
+    chat.calls.attach(this, ::prepareCall) { callPermissions.launch(it) }
     chat.start(::showRoot)
     if (chat.signedIn != (RippleRoutes.DIALOGS == activityLayout.routes.firstOrNull())) {
       showRoot()
@@ -753,6 +769,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
   }
 
   override fun onStop() {
+    chat.calls.detach(isChangingConfigurations && !isFinishing)
     recordingActivity = null
     reveal.cancel()
     adaptive.stop()

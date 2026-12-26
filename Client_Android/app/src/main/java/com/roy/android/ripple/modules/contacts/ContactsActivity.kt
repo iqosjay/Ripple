@@ -61,7 +61,7 @@ internal class ContactsActivity(
       bar.enableSearch(
         R.id.bar_action,
         context.getString(R.string.bar_search),
-        context.getString(R.string.contact_id_hint),
+        context.getString(R.string.contact_search_name),
         context.getString(R.string.bar_search_clear),
         context.getString(R.string.bar_search_close)
       )
@@ -100,9 +100,15 @@ internal class ContactsActivity(
 
   private fun search(value: String) {
     query = value.trim()
+    if (query.any { it !in '0'..'9' } || query.isEmpty()) {
+      submitted = null
+      presenter.contacts.search(0)
+      latest?.let(::render)
+      return
+    }
     val id = query.toIntOrNull()?.takeIf { 0 < it && it.toString() == query && it != presenter.userId } ?: 0
     submitted = id
-    presenter.contacts.search(id)
+    presenter.contacts.search(if (null == presenter.contacts.friend(id)) { id } else { 0 })
     latest?.let(::render)
   }
 
@@ -219,6 +225,7 @@ internal class ContactsActivity(
     val profile = sync.found
     contacts.submitList(when {
       !filtering                                   -> rows.filter { (it.contact?.pending ?: false) == strangers }
+      null == target                               -> rows.filter { row -> row.contact?.let { !it.pending && it.matchesContact(query) } ?: false }
       null != match                                -> listOf(match)
       null != profile && profile.data.id == target -> listOf(
         DialogSummary(state.userId, profile.data.id, null, "", 0, profile, canAdd = online && !sync.busy)

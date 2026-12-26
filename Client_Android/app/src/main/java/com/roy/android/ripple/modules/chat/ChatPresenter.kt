@@ -5,6 +5,7 @@ import com.roy.android.ripple.core.RippleClient
 import com.roy.android.ripple.core.SessionController
 import com.roy.android.ripple.core.sqlite.SQLiteException
 import com.roy.android.ripple.modules.auth.LoginPresenter
+import com.roy.android.ripple.modules.call.CallController
 import com.roy.android.ripple.modules.chat.message.ChatMessage
 import com.roy.android.ripple.modules.chat.message.Outbox
 import com.roy.android.ripple.modules.chat.message.Outgoing
@@ -107,6 +108,8 @@ internal class ChatPresenter(
     private set
   var contacts = newContacts()
     private set
+  val calls = CallController(scope, ::retry, { id -> contacts.friend(id)?.nickname }, { id -> profile(id)?.photo })
+
   private fun newDirect() = DirectSync(::retry, deleted = ::forgetMessage, outbox = outbox, drafts = history.drafts, onMedia = { peer, row, media ->
     history.saveAttachment(peer, row, media.data)
   }) { renderViews(state) }
@@ -503,6 +506,10 @@ internal class ChatPresenter(
 
   // Only this loop touches the authenticated link. Reuse the message UUID if the reply was lost.
   private suspend fun exchange(link: RippleClient, catchUp: Boolean): Int {
+    val callResult = calls.exchange(link)
+    if (RippleClient.OK != callResult) {
+      return callResult
+    }
     val message = pending
     if (null != message) {
       val media = checkNotNull(message.media)
@@ -526,7 +533,11 @@ internal class ChatPresenter(
     }
     // Give new messages a turn between downloads, even with an entire screen of images to fetch.
     val groupWork = history.drafts.dialogs.hasWork || groups.hasWork || contacts.hasWork || direct.hasWork || profiles.hasWork
-    val request = downloads.firstOrNull { !it.prefetch } ?: downloads.firstOrNull()?.takeUnless { groupWork }
+    val request = if (calls.active || calls.hasWork) {
+      null
+    } else {
+      downloads.firstOrNull { !it.prefetch } ?: downloads.firstOrNull()?.takeUnless { groupWork }
+    }
     if (null != request && !catchUp && null == message) {
       val (data, status) = withContext(Dispatchers.IO) { link.download(request.peer, request.message) to link.downloadStatus }
       if (RippleClient.OK != status && RippleClient.UNAVAILABLE != status && !terminalActionError(status)) {
@@ -538,14 +549,20 @@ internal class ChatPresenter(
       }
       request.result.complete(data)
     }
+    val poll = catchUp || null != message || null != request || groupWork || calls.hasWork
+    val timeout = groups.timeoutMs
     val result = withContext(Dispatchers.IO) {
-      if (catchUp || null != message || null != request || groupWork) {
+      if (poll) {
         link.poll(0)
       } else {
-        link.awaitUpdates(0, groups.timeoutMs)
+        link.awaitUpdates(0, timeout)
       }
     }
     if (RippleClient.OK == result) {
+      val afterPoll = calls.exchange(link)
+      if (RippleClient.OK != afterPoll) {
+        return afterPoll
+      }
       publish(state.copy(online = true, status = validation))
       val refresh = link.takeInboxChange() || catchUp
       val dialogs = history.drafts.dialogs
@@ -586,7 +603,7 @@ internal class ChatPresenter(
       if (profile(state.userId)?.data !== previous) {
         saveHome()
       }
-      return saved
+      return if (RippleClient.OK == saved) { calls.exchange(link) } else { saved }
     }
     return result
   }
@@ -600,6 +617,19 @@ internal class ChatPresenter(
       var restored = false
       while (isActive) {
         if (null == switchRoot) {
+          // End an active call and stop routing invitations to a background socket.
+          if (connected && calls.hasWork) {
+            val result = calls.exchange(link)
+            connected = RippleClient.OK == result
+            if (!connected) {
+              calls.disconnected()
+              if (RippleClient.REJECTED == result) {
+                controller.onRevoked()
+              }
+              controller.onTransportLost()
+              publish(state.copy(online = false, status = rpcError(result)))
+            }
+          }
           // A background transition may enqueue a draft just after the transport was woken.
           if (connected && history.drafts.dialogs.hasWork) {
             val result = history.drafts.dialogs.synchronize(link, false)
@@ -607,6 +637,8 @@ internal class ChatPresenter(
             if (connected) {
               continue
             }
+            calls.disconnected()
+            controller.onTransportLost()
           }
           wake.receive()
           catchUp = true
@@ -633,6 +665,7 @@ internal class ChatPresenter(
           null
         }
         if (RippleClient.OK != result) {
+          calls.disconnected()
           connected = false
           if (RippleClient.REJECTED == result) {
             controller.onRevoked()
@@ -714,6 +747,7 @@ internal class ChatPresenter(
   }
 
   private fun release(logout: Boolean, eraseHistory: Boolean = false) {
+    calls.disconnected()
     preparations.values.forEach { it.cancel() }
     preparations.clear()
     clearDownloads()

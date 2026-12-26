@@ -1,4 +1,4 @@
-"""Offline Windows login test. Use an empty, migrated loopback *_test schema only."""
+"""Offline Windows login test. Use an empty loopback *_test schema migrated through 0014."""
 
 import argparse
 import hashlib
@@ -117,6 +117,7 @@ def social(first, second, listener, binaries, folder, port, tls, connect):
     expect_error(second, "get_history", error.ERROR_CODE_PERMISSION_DENIED, conversation_id=direct)
     pending, = human_contacts(second)
     assert pending.applicant_id == owner and pending.target_id == member and pending.state == 1
+    expect_error(second, "set_contact_remark", error.ERROR_CODE_PERMISSION_DENIED, peer_id=owner, remark="Pending")
     cli(right, f"c\n/decline {owner}", b"[Incoming]", b"Contacts and requests (1)", login=True)
     assert not human_contacts(first)
     cli(right, f"add {owner}", b"[Outgoing]")
@@ -127,6 +128,13 @@ def social(first, second, listener, binaries, folder, port, tls, connect):
     accepted, = human_contacts(first)
     assert accepted.state == 2 and accepted.peer.user_id == member
     assert accepted.peer == found
+    before, = human_contacts(second)
+    first.call("set_contact_remark", peer_id=member, remark="  Private 🌊  ")
+    changed, = human_contacts(first)
+    assert changed.remark == "Private 🌊" and changed.peer == found
+    assert human_contacts(second) == [before]
+    first.call("set_contact_remark", peer_id=member, remark="")
+    assert human_contacts(first) == [accepted]
     assert not first.call("get_history", conversation_id=direct).messages
     second.call("list_contacts", watch_changes=True)
     sent = first.call("send_message", **message)
@@ -305,7 +313,7 @@ def run(folder, binaries, url, listener, replacement, social_only=False, suite=N
             line = process.stderr.readline()
             match = re.search(rb"Ripple listening on 127\.0\.0\.1:(\d+)", line)
             if not match:
-                raise RuntimeError("Email service startup failed. Check the isolated DB and key.")
+                raise RuntimeError("Email service startup failed. Check the isolated DB, migrations through 0014 and key.")
             yield int(match[1])
         finally:
             process.kill()
@@ -455,7 +463,7 @@ def main(suite=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binaries", type=Path, default=ROOT / "target/release")
     parser.add_argument("--replacement", action="store_true", help="wait for a fresh code and check duplicate registration and replacement")
-    parser.add_argument("--social-only", action="store_true", help="use isolated email accounts with migrations 0001, 0003, 0004, 0006 through 0013")
+    parser.add_argument("--social-only", action="store_true", help="use isolated email accounts with migrations 0001 through 0004 and 0006 through 0014")
     args = parser.parse_args()
     url = os.environ.pop("RIPPLE_MYSQL_URL", "")
     if not __debug__ or not re.fullmatch(r"mysql://[^@\s/?#\\]+@127\.0\.0\.1:[1-9][0-9]{0,4}/[A-Za-z0-9_]+_test", url):

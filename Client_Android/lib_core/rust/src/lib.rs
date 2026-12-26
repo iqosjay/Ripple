@@ -15,6 +15,7 @@ use std::{
 };
 
 mod auth;
+mod calls;
 mod debug_password;
 mod debug_password_data;
 #[cfg(any(target_os = "android", feature = "host-sqlite"))]

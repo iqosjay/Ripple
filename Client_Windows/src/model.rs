@@ -34,6 +34,24 @@ pub const PIN: i32 = 1;
 pub const MUTE: i32 = 2;
 pub const ARCHIVE: i32 = 4;
 pub const HIDE: i32 = 16;
+
+// Only an opaque identity and display state cross onto the UI thread. Calls are never cached.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CallInfo {
+    pub id: [u8; 16],
+    pub peer: Room,
+    pub video: bool,
+    pub outgoing: bool,
+    pub accepted: bool,
+}
+
+#[derive(Clone, Copy)]
+pub enum CallAction {
+    Dial(Room, bool),
+    Answer([u8; 16]),
+    HangUp([u8; 16]),
+}
+
 pub fn peer(uid: i32, conversation: i64) -> Room {
     let hi = (conversation >> 32) as i32;
     let lo = conversation as i32;
@@ -103,6 +121,16 @@ impl Snapshot {
             .iter()
             .find(|v| v.peer.as_ref().is_some_and(|u| u.user_id == r))
     }
+    pub fn friend(&self, r: Room) -> Option<&pb::Contact> {
+        if r <= BOT || r == self.uid() {
+            return None;
+        }
+        self.contact(r)
+            .filter(|contact| contact.state() == pb::ContactState::Accepted)
+    }
+    pub fn remark(&self, r: Room) -> &str {
+        self.friend(r).map_or("", |contact| contact.remark.trim())
+    }
     pub fn user(&self, r: Room) -> Option<&pb::User> {
         if r == self.uid() {
             self.me.as_ref()
@@ -114,6 +142,10 @@ impl Snapshot {
         self.groups.iter().find(|v| v.group_id == -r)
     }
     pub fn name(&self, r: Room) -> String {
+        let remark = self.remark(r);
+        if !remark.is_empty() {
+            return remark.to_owned();
+        }
         if let Some(g) = self.group(r) {
             g.name.clone()
         } else {
@@ -202,6 +234,9 @@ impl Snapshot {
             shown
                 && (needle.is_empty()
                     || self.name(r).to_lowercase().contains(&needle)
+                    || self
+                        .user(r)
+                        .is_some_and(|u| u.nickname.to_lowercase().contains(&needle))
                     || r.abs().to_string().contains(&needle)
                     || msg.is_some_and(|m| summary(m).to_lowercase().contains(&needle)))
         });
@@ -238,6 +273,8 @@ pub struct SendItem {
 }
 #[derive(Clone)]
 pub enum UserAction {
+    Call(CallAction),
+    Remark(Room, String),
     Code(String),
     Auth(String, Zeroizing<String>, Option<String>),
     Logout,
@@ -267,6 +304,8 @@ pub struct Photo {
     pub pixels: Vec<u8>,
 }
 pub enum Event {
+    Call(Option<CallInfo>),
+    RemarkSaved(Room, String),
     Settings(Settings),
     Login,
     Online(bool),
@@ -305,6 +344,34 @@ mod tests {
             ..Default::default()
         }
     }
+    #[test]
+    fn private_remarks_survive_cache_and_search_keeps_the_real_name() {
+        let mut home = data();
+        home.contacts[0].remark = "ignore this robot alias".into();
+        home.contacts.push(pb::Contact {
+            state: pb::ContactState::Accepted as i32,
+            peer: Some(pb::User {
+                user_id: 10002,
+                nickname: "Alice".into(),
+                ..Default::default()
+            }),
+            remark: "姐姐 🌻".into(),
+            ..Default::default()
+        });
+        let mut cached = Snapshot::decode(home.encode_to_vec().as_slice()).unwrap();
+        assert_eq!(cached.name(10002), "姐姐 🌻");
+        assert_eq!(cached.rooms(true, false, "姐姐"), [10002]);
+        assert_eq!(cached.rooms(true, false, "ALICE"), [10002]);
+        assert_eq!(cached.name(BOT), "Ripple Bot");
+        assert!(cached.friend(BOT).is_none());
+        cached.contacts[1].state = pb::ContactState::Pending as i32;
+        assert!(cached.friend(10002).is_none());
+        assert_eq!(cached.name(10002), "Alice");
+        cached.contacts[1].state = pb::ContactState::Accepted as i32;
+        cached.contacts[1].remark.clear();
+        assert_eq!(cached.name(10002), "Alice");
+    }
+
     #[test]
     fn identity() {
         let s = data();

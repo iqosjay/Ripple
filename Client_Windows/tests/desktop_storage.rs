@@ -1,6 +1,8 @@
 //! Exercise the real encrypted Windows profile with disposable loopback credentials.
 #![cfg(all(windows, debug_assertions))]
 #![allow(dead_code)]
+#[path = "../src/calls_media.rs"]
+mod calls_media;
 #[path = "../src/media.rs"]
 mod media;
 #[path = "../src/model.rs"]

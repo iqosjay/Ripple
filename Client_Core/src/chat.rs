@@ -83,6 +83,20 @@ fn valid_ids(ids: &[i64]) -> bool {
 }
 
 impl Client {
+    pub fn set_contact_remark(&mut self, peer: i32, remark: &str) -> Result<()> {
+        let remark = remark.trim();
+        ensure(
+            self.id > 0 && peer > 1 && peer != self.id && (remark.is_empty() || nickname(remark)),
+        )?;
+        match self.call(Input::SetContactRemark(pb::SetContactRemarkRequest {
+            peer_id: peer,
+            remark: remark.into(),
+        }))? {
+            Output::SetContactRemark(_) => Ok(()),
+            _ => Err(Status::Protocol),
+        }
+    }
+
     pub fn contacts(&mut self, method: i32, id: i64, op: &[u8], accept: bool) -> Result<Output> {
         ensure(self.id > 0)?;
         let operation_id = op.to_vec();
@@ -119,7 +133,9 @@ impl Client {
                         } else {
                             return false;
                         };
-                        c.application_id > 0
+                        (c.remark.is_empty()
+                            || (c.state() == pb::ContactState::Accepted && nickname(&c.remark)))
+                            && c.application_id > 0
                             && peer > 0
                             && peer != self.id
                             && matches!(

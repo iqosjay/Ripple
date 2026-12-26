@@ -1,4 +1,4 @@
-//! Private chat requires an accepted contact and a canonical conversation ID.
+//! Text chat uses the same message RPCs for accepted contacts and joined groups.
 use super::{
     home::{message, Home, Relation},
     *,
@@ -22,11 +22,25 @@ pub(super) struct Line {
     pub read: bool,
 }
 
-fn pair(a: i32, b: i32) -> i64 {
-    (i64::from(a.max(b)) << 32) | i64::from(a.min(b))
+pub(super) fn conversation(uid: i32, room: i32) -> i64 {
+    if room > 0 {
+        (i64::from(uid.max(room)) << 32) | i64::from(uid.min(room))
+    } else {
+        -i64::from(room)
+    }
 }
 
 impl Home {
+    fn can_chat(&self, room: i32) -> bool {
+        if room < 0 {
+            self.groups
+                .iter()
+                .any(|g| Some(g.group_id) == room.checked_neg() && !g.dissolved)
+        } else {
+            self.friend(room)
+        }
+    }
+
     pub fn friend(&self, id: i32) -> bool {
         self.contacts
             .iter()
@@ -54,7 +68,7 @@ impl Home {
                     };
                     if id == self.uid
                         || (id < 10000 && id != 1)
-                        || entry.conversation_id != pair(self.uid, id)
+                        || entry.conversation_id != conversation(self.uid, id)
                     {
                         return Err(unexpected());
                     }
@@ -76,11 +90,12 @@ impl Home {
         peer: i32,
     ) -> io::Result<()> {
         self.direct = Default::default();
-        if !self.friend(peer) {
-            self.notice = "仅可向已通过申请的好友发送消息".into();
+        if !self.can_chat(peer) {
+            self.notice = "仅可向好友或已加入的群聊发送消息".into();
             return Ok(());
         }
         self.direct.peer = peer;
+        self.pull_drafts(client, vault).await?;
         self.history(client, vault, false).await
     }
 
@@ -91,10 +106,10 @@ impl Home {
         earlier: bool,
     ) -> io::Result<()> {
         let peer = self.direct.peer;
-        if !self.friend(peer) || (earlier && self.direct.cursor.is_empty()) {
+        if !self.can_chat(peer) || (earlier && self.direct.cursor.is_empty()) {
             return Ok(());
         }
-        let id = pair(self.uid, peer);
+        let id = conversation(self.uid, peer);
         let cursor = if earlier {
             self.direct.cursor.clone()
         } else {
@@ -103,9 +118,12 @@ impl Home {
         let request = Request::GetHistory(pb::GetHistoryRequest {
             seek: None,
             conversation_id: id,
-            include_media: true,
+            include_media: peer > 0,
             pagination: Some(pb::SnapshotPage {
-                page: Some(pb::PageRequest { limit: 64, cursor }),
+                page: Some(pb::PageRequest {
+                    limit: if peer > 0 { 64 } else { 40 },
+                    cursor,
+                }),
                 ..Default::default()
             }),
         });
@@ -123,6 +141,7 @@ impl Home {
                                 t.text.split('\n').map(clean).collect::<Vec<_>>().join("\n"),
                                 None,
                             ),
+                            _ if peer < 0 => return Err(unexpected()),
                             media => {
                                 let (file, _) = attachment::describe(media)?;
                                 let label = match file.mime_type.as_str() {
@@ -142,7 +161,8 @@ impl Home {
                         };
                     if key.conversation_id != id
                         || key.message_id <= rows.last().map_or(0, |line: &Line| line.id)
-                        || (m.sender_id != peer && m.sender_id != self.uid)
+                        || m.sender_id <= 0
+                        || (peer > 0 && m.sender_id != peer && m.sender_id != self.uid)
                     {
                         return Err(unexpected());
                     }
@@ -182,8 +202,8 @@ impl Home {
         text: &str,
     ) -> io::Result<()> {
         let peer = self.direct.peer;
-        if !self.friend(peer) {
-            self.notice = "请先选择一位好友".into();
+        if !self.can_chat(peer) {
+            self.notice = "请先选择好友或群聊".into();
             return Ok(());
         }
         let text = text.replace("\r\n", "\n");
@@ -254,7 +274,7 @@ impl Home {
             }
         }
         let source = pb::download_chunk_request::Source::Message(pb::MessageKey {
-            conversation_id: pair(self.uid, self.direct.peer),
+            conversation_id: conversation(self.uid, self.direct.peer),
             message_id: id,
         });
         match attachment::download(&file, source, async |method, payload| {
@@ -290,7 +310,9 @@ impl Home {
         vault: &mut Vault,
         content: Content,
     ) -> io::Result<()> {
-        let id = pair(self.uid, self.direct.peer);
+        let room = self.direct.peer;
+        let id = conversation(self.uid, room);
+        let sends_draft = matches!(&content, Content::Text(t) if t.text == self.drafts.text(room).replace("\r\n", "\n"));
         let request = Request::SendMessage(pb::SendMessageRequest {
             conversation_id: id,
             client_message_id: operation(),
@@ -307,6 +329,10 @@ impl Home {
                     .key
                     .is_some_and(|k| k.conversation_id == id && k.message_id > 0) =>
             {
+                if sends_draft {
+                    self.edit_draft(room, "");
+                    self.save_draft(client, vault, room).await?;
+                }
                 self.history(client, vault, false).await?;
             }
             Response::Error(e) => self.notice = message(&e),
@@ -321,10 +347,10 @@ impl Home {
         vault: &mut Vault,
         ids: Vec<i64>,
     ) -> io::Result<()> {
-        if ids.is_empty() {
+        if ids.is_empty() || self.direct.peer <= 0 {
             return Ok(());
         }
-        let id = pair(self.uid, self.direct.peer);
+        let id = conversation(self.uid, self.direct.peer);
         let request = Request::ReportRead(pb::ReportReadRequest {
             conversation_id: id,
             message_ids: ids.clone(),

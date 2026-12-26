@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="call_choose">发起通话</string>
+  <string name="call_voice">语音通话</string>
+  <string name="call_video">视频通话</string>
+  <string name="call_incoming_video">视频通话邀请</string>
+  <string name="call_incoming_voice">语音通话邀请</string>
+  <string name="call_incoming_hint">正在呼叫你…</string>
+  <string name="call_accept">接听</string>
+  <string name="call_decline">拒绝</string>
+  <string name="call_end">挂断</string>
+  <string name="call_flip">切换镜头</string>
+  <string name="call_mute">静音</string>
+  <string name="call_unmute">解除静音</string>
+  <string name="call_speaker">免提</string>
+  <string name="call_earpiece">关闭免提</string>
+  <string name="call_permission">等待授权…</string>
+  <string name="call_dialing">正在呼叫…</string>
+  <string name="call_ringing">等待对方接听…</string>
+  <string name="call_connecting">正在连接…</string>
+  <string name="call_busy">通话忙，请稍后再试。</string>
+  <string name="call_failed">通话连接失败。</string>
+  <string name="call_lost">连接中断，通话已结束。</string>
+  <string name="call_ended">通话已结束</string>
+  <string name="call_missed">无人接听</string>
+  <string name="call_declined">对方拒绝了通话</string>
+  <string name="call_offline">对方不在线。</string>
+  <string name="call_unavailable">暂时无法发起通话。</string>
+  <string name="call_unsupported">当前服务器不支持通话。</string>
+  <string name="call_voice_permission">语音通话需要麦克风权限。</string>
+  <string name="call_video_permission">视频通话需要麦克风和相机权限。</string>
+</resources>

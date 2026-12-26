@@ -17,7 +17,6 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.appcompat.content.res.AppCompatResources
 import androidx.appcompat.widget.AppCompatImageButton
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
@@ -210,10 +209,11 @@ internal class ChatMessageAdapter(
   }
 
   private fun senderName(context: Context, id: Int): String {
+    presenter.contacts.friend(id)?.let { return it.nickname }
     if (null != groupId) {
       return roster[id]?.takeIf { it.isNotBlank() } ?: id.toString()
     }
-    return presenter.profile(id)?.name ?: presenter.contacts.friend(id)?.nickname ?: context.getString(R.string.profile_name_unavailable)
+    return presenter.profile(id)?.name ?: context.getString(R.string.profile_name_unavailable)
   }
 
   private fun bindStamp(holder: Holder, position: Int, row: ChatMessage) {
@@ -342,12 +342,8 @@ internal class ChatMessageAdapter(
             }
           }
           row.isAudio                -> {
-            val wave = AppCompatResources.getDrawable(context, R.drawable.ic_voice_wave)?.mutate()
-            wave?.setTint(currentTextColor)
-            setCompoundDrawablesRelativeWithIntrinsicBounds(bubble.voiceIcon, null, wave, null)
-            compoundDrawablePadding = 6.dpi
             val duration = audioTime(row.durationMs)
-            text = duration
+            bubble.voice(duration)
             contentDescription = context.getString(R.string.chat_sender, name, context.getString(R.string.voice_play, duration))
             setOnClickListener { playback.toggle(this, row.durationMs, holder.bubble) { presenter.download(row) } }
           }
@@ -502,6 +498,7 @@ internal class ChatMessageAdapter(
     stopLoading(holder)
     holder.run {
       row = null
+      bubble.clearVoice()
       photo.let {
         it.setImageDrawable(null)
         it.isVisible = false
