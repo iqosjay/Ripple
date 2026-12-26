@@ -15,9 +15,9 @@ public final class DirectReply {
     public final int peer;
     public final long revision;
     public final int unread;
-    public final DemoClient.Message last;
+    public final RippleClient.Message last;
 
-    private Dialog(final int peer, final long revision, final int unread, final DemoClient.Message last) {
+    private Dialog(final int peer, final long revision, final int unread, final RippleClient.Message last) {
       this.peer = peer;
       this.revision = revision;
       this.unread = unread;
@@ -25,12 +25,12 @@ public final class DirectReply {
     }
   }
 
-  public int status = DemoClient.INVALID;
+  public int status = RippleClient.INVALID;
   public byte[] cursor = new byte[0];
-  public final List<DemoClient.Message> messages = new ArrayList<>();
+  public final List<RippleClient.Message> messages = new ArrayList<>();
   public final List<Dialog> dialogs = new ArrayList<>();
 
-  private void add(final int peer, final long revision, final int unread, final DemoClient.Message message) {
+  private void add(final int peer, final long revision, final int unread, final RippleClient.Message message) {
     if (0 < revision) {
       dialogs.add(new Dialog(peer, revision, unread, message));
     } else {
@@ -38,7 +38,10 @@ public final class DirectReply {
     }
   }
 
-  private void next(final byte[] value) {
+  public boolean hasNewer;
+
+  private void next(final byte[] value, final boolean newer) {
+    hasNewer = newer;
     cursor = value;
   }
 }

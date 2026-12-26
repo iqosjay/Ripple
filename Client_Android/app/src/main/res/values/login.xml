@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <string name="login_hosted_intro">Choose Alice or Bob and use the fixed demo code. No email will be sent.</string>
-  <string name="login_hosted_instructions">Enter the fixed demo code within 75 seconds. You have three attempts.</string>
   <string name="login_title">Sign in</string>
   <string name="login_intro">Sign in with your email and password.</string>
   <string name="login_password">Password</string>
@@ -19,26 +17,18 @@
   <string name="registration_done">Account created. Tap Sign in to continue.</string>
   <string name="login_email">Email address</string>
   <string name="login_invalid_email">Enter a valid email address.</string>
-  <string name="login_use_demo">Use demo accounts</string>
-  <string name="login_use_email">Use email</string>
-  <string name="login_demo_intro">Choose an account. Run launch_server.cmd on your computer to see the sign-in code. No email is sent.</string>
   <string name="login_endpoint">Server · %1$s</string>
   <string name="login_setup">Tap the version number at the bottom 5 times within 1.2 seconds. Enter the debug password to set up and test the server.</string>
   <string name="login_return">Back to sign-in</string>
-  <string name="login_request">Get sign-in code</string>
   <string name="login_confirm">Sign in</string>
   <string name="login_code">6-digit code</string>
   <string name="login_resend">Get a new code</string>
-  <string name="login_instructions">Check your inbox and enter the six-digit code.</string>
-  <string name="login_demo_instructions">Enter the code from the server window within 75 seconds. You have three attempts.</string>
   <string name="login_countdown">Request another code in %1$d s</string>
   <string name="login_invalid_code">Incorrect or expired code. Try again or get a new code.</string>
   <string name="login_throttled">Too many requests. Try again later.</string>
   <string name="login_unsupported">This server does not support this sign-in method.</string>
-  <string name="login_demo_unavailable">Demo accounts are unavailable on this server.</string>
   <string name="login_expired">Your session has expired. Sign in again.</string>
-  <string name="demo_unavailable">The server is temporarily unavailable.</string>
-  <string name="demo_invalid_message">Enter a message up to 4,096 UTF-8 bytes. Only line breaks are allowed as control characters.</string>
-  <string name="demo_storage">Cannot access the secure session. Unlock this device and try again.</string>
-  <string name="login_enter_code">Enter your code</string>
+  <string name="service_unavailable">The server is temporarily unavailable.</string>
+  <string name="message_invalid">Enter a message up to 4,096 UTF-8 bytes. Only line breaks are allowed as control characters.</string>
+  <string name="account_storage">Cannot access the secure session. Unlock this device and try again.</string>
 </resources>

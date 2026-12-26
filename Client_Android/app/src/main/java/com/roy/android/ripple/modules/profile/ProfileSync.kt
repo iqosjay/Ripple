@@ -3,15 +3,14 @@ package com.roy.android.ripple.modules.profile
 import android.graphics.Bitmap
 import android.os.SystemClock
 import com.roy.android.ripple.R
-import com.roy.android.ripple.core.DemoClient
+import com.roy.android.ripple.core.RippleClient
 import com.roy.android.ripple.modules.chat.ChatAttachment
-import com.roy.android.ripple.modules.chat.demoPeer
 import com.roy.android.ripple.modules.chat.newOperationId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.time.Duration.Companion.seconds
 
-internal class UserProfile(val data: DemoClient.Profile, val photo: Bitmap?) {
+internal class UserProfile(val data: RippleClient.Profile, val photo: Bitmap?) {
   val name get() = data.nickname
 }
 
@@ -44,8 +43,20 @@ internal class ProfileSync {
   private var edit: Edit? = null
   private var refreshedAt = 0L
   private val requested = linkedSetOf<Int>()
+  private val previews = linkedMapOf<Int, RippleClient.Profile>()
   var state = Profiles()
     private set
+
+  val hasWork get() = null != edit || requested.isNotEmpty() || previews.isNotEmpty()
+
+  // Contact replies already include the metadata. Only visible rows need their JPEG.
+  fun preview(profile: RippleClient.Profile): Boolean {
+    val cached = state.entries[profile.id]
+    if ((null == cached && !profile.hasAvatar()) || (null != cached && cached.data.revision >= profile.revision)) {
+      return false
+    }
+    return null == previews.put(profile.id, profile)
+  }
 
   fun request(id: Int) {
     requested.add(id)
@@ -53,7 +64,7 @@ internal class ProfileSync {
 
   fun save(nickname: String?, avatar: ByteArray?): Boolean {
     if (null != edit || (null == avatar && null == nickname) || (null != nickname && !validNickname(nickname)) ||
-      (null != avatar && DemoClient.MAX_AVATAR_BYTES < avatar.size)) {
+      (null != avatar && RippleClient.MAX_AVATAR_BYTES < avatar.size)) {
       return false
     }
     edit = Edit(nickname, avatar)
@@ -62,25 +73,25 @@ internal class ProfileSync {
   }
 
   private fun failed(code: Int) = when (code) {
-    DemoClient.INVALID, DemoClient.NOT_FOUND, DemoClient.PERMISSION_DENIED, DemoClient.UNSUPPORTED -> true
+    RippleClient.RATE_LIMITED, RippleClient.INVALID, RippleClient.NOT_FOUND, RippleClient.PERMISSION_DENIED, RippleClient.UNSUPPORTED -> true
     else                                                                                          -> false
   }
 
-  suspend fun synchronize(link: DemoClient, account: Int, reconnect: Boolean): Int {
+  suspend fun synchronize(link: RippleClient, account: Int, reconnect: Boolean): Int {
     val now = SystemClock.elapsedRealtime()
     if (reconnect || 20.seconds.inWholeMilliseconds <= now - refreshedAt) {
       refreshedAt = now
       requested.add(account)
-      demoPeer(account)?.let(requested::add)
     }
-    if (null == edit && requested.isEmpty()) {
-      return DemoClient.OK
+    if (!hasWork) {
+      return RippleClient.OK
     }
     if (!withContext(Dispatchers.IO) { link.supportsProfiles() }) {
       edit = null
       requested.clear()
+      previews.clear()
       state = state.copy(available = false, saving = false)
-      return DemoClient.OK
+      return RippleClient.OK
     }
     state = state.copy(available = true)
     val pending = edit
@@ -88,42 +99,51 @@ internal class ProfileSync {
       val result = withContext(Dispatchers.IO) {
         link.updateProfile(pending.operation, pending.nickname, pending.avatar)
       }
-      if (DemoClient.OK != result && !failed(result)) {
+      if (RippleClient.OK != result && !failed(result)) {
         return result
       }
       edit = null
-      state = state.copy(saving = false, error = if (DemoClient.OK == result) { 0 } else { R.string.profile_update_failed })
-      if (DemoClient.OK == result) {
+      state = state.copy(saving = false, error = if (RippleClient.OK == result) { 0 } else { R.string.profile_update_failed })
+      if (RippleClient.OK == result) {
         requested.remove(account)
         val code = applyProfile(link, account)
-        if (DemoClient.OK != code) {
+        if (RippleClient.OK != code) {
           return code
         }
       }
     }
     for (id in requested.toList()) {
+      previews.remove(id)
       requested.remove(id)
       val result = withContext(Dispatchers.IO) { link.findUser(id) }
       if (failed(result)) {
         state = state.copy(entries = state.entries - id)
         continue
       }
-      if (DemoClient.OK != result) {
+      if (RippleClient.OK != result) {
         return result
       }
       val code = applyProfile(link, id)
-      if (DemoClient.OK != code) {
+      if (RippleClient.OK != code) {
         return code
       }
     }
-    return DemoClient.OK
+    // Interleave a single thumbnail with pending chat work on the serialized connection.
+    val source = previews.values.firstOrNull() ?: return RippleClient.OK
+    previews.remove(source.id)
+    return accept(link, source, 160)
   }
 
-  private suspend fun applyProfile(link: DemoClient, id: Int): Int {
-    val profile = withContext(Dispatchers.IO) { link.profile } ?: return DemoClient.PROTOCOL_ERROR
+  private suspend fun applyProfile(link: RippleClient, id: Int): Int {
+    val profile = withContext(Dispatchers.IO) { link.profile } ?: return RippleClient.PROTOCOL_ERROR
     if (id != profile.id) {
-      return DemoClient.PROTOCOL_ERROR
+      return RippleClient.PROTOCOL_ERROR
     }
+    return accept(link, profile, 512)
+  }
+
+  private suspend fun accept(link: RippleClient, profile: RippleClient.Profile, size: Int): Int {
+    val id = profile.id
     val cached = state.entries[id]
     var photo = cached?.takeIf { profile.idAvatar.contentEquals(it.data.idAvatar) }?.photo
     if (profile.hasAvatar() && null == photo) {
@@ -131,18 +151,18 @@ internal class ProfileSync {
       if (null != bytes) {
         photo = withContext(Dispatchers.Default) {
           try {
-            ChatAttachment.decode(bytes, 512)
+            ChatAttachment.decode(bytes, size)
           } catch (x: Throwable) {
             null
           }
         }
-      } else if (!failed(status) && DemoClient.OK != status) {
+      } else if (!failed(status) && RippleClient.OK != status) {
         return status
       }
     }
     if (null == cached || cached.data.revision < profile.revision || (cached.data.revision == profile.revision && cached.photo !== photo)) {
       state = state.copy(entries = state.entries + (id to UserProfile(profile, photo)))
     }
-    return DemoClient.OK
+    return RippleClient.OK
   }
 }

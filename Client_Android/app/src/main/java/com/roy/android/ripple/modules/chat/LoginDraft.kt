@@ -22,7 +22,7 @@ internal class LoginDraft(
   fun consume(target: LoginState, registering: Boolean, restore: (CharArray, CharArray?, CharArray?) -> Unit) {
     try {
       if (consumed || registering != (null != repeated) || R.string.registration_done == target.status ||
-        source.server != target.server || source.selected != target.selected || source.email != target.email) {
+        source.server != target.server || source.email != target.email) {
         return
       }
       // A resend or rejected code can replace the challenge while the host is being recreated.

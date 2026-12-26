@@ -22,6 +22,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.widget.AppCompatEditText
 import androidx.core.graphics.ColorUtils
+import androidx.core.view.doOnLayout
 import androidx.core.view.isVisible
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -34,7 +35,6 @@ import com.roy.android.ripple.modules.chat.friendChat
 import com.roy.android.ripple.modules.chat.ChatAttachment
 import com.roy.android.ripple.modules.chat.ChatPresenter
 import com.roy.android.ripple.modules.chat.ChatState
-import com.roy.android.ripple.modules.chat.demoPeer
 import com.roy.android.ripple.modules.scan.QRCodeActivity
 import com.roy.android.ripple.modules.scan.RippleCode
 import com.roy.android.ripple.modules.theme.palette
@@ -68,11 +68,12 @@ internal class ProfileActivity(
   // IDs must keep the same ungrouped ASCII digits when displayed and copied.
   private val idText = userId.toString()
   private val self = userId == chat.userId
-  private val editable = self && null != demoPeer(userId)
+  private val editable = self
   private val scope = MainScope()
   private var editing: Job? = null
   private var started = false
   private var selected: Uri? = null
+  private var temporary: java.io.File? = null
   private var current = chat.profile(userId)
   private lateinit var avatar: AvatarView
   private lateinit var name: TextView
@@ -121,6 +122,11 @@ internal class ProfileActivity(
         this.contentDescription = context.getString(R.string.profile_change_photo)
         this.isFocusable = true
         this.addView(icon, FrameLayout.LayoutParams(36.dpi, 36.dpi, Gravity.BOTTOM or Gravity.END))
+        // Center the scale on the badge, not the larger touch target.
+        this.doOnLayout {
+          it.pivotX = icon.left + icon.width / 2f
+          it.pivotY = icon.top + icon.height / 2f
+        }
         this.setOnClickListener { choosePhoto() }
       }
       portrait.addView(camera, FrameLayout.LayoutParams(48.dpi, 48.dpi, Gravity.BOTTOM or Gravity.END))
@@ -192,8 +198,8 @@ internal class ProfileActivity(
     }
     val scroll = ScrollView(context).apply {
       this.addView(details, MATCH_PARENT, WRAP_CONTENT)
-      if (fromChat) {
-        actionbar.profileAvatar = ProfileAvatar(presenter.userId, this, avatar)
+      if (fromChat || self) {
+        actionbar.profileAvatar = ProfileAvatar(presenter.userId, this, avatar, if (editable) { camera } else { null })
       }
     }
     return LinearLayout(context).apply {
@@ -260,11 +266,17 @@ internal class ProfileActivity(
     started = true
     chat.attach(this)
     chat.refreshProfile(presenter.userId)
-    selected?.let(::receiveAvatar)
+    selected?.let { receiveAvatar(it, temporary) }
   }
 
   override fun onStop() {
     started = false
+    actionbar.profileAvatar?.camera?.let {
+      it.animate().cancel()
+      it.scaleX = 1f
+      it.scaleY = 1f
+      it.isVisible = true
+    }
     chat.detach(this)
     editing?.cancel()
     editing = null
@@ -274,6 +286,7 @@ internal class ProfileActivity(
 
   override fun onDestroy() {
     scope.cancel()
+    temporary?.delete()
   }
 
   override fun render(state: ChatState) {
@@ -326,7 +339,8 @@ internal class ProfileActivity(
     }
   }
 
-  fun receiveAvatar(uri: Uri) {
+  fun receiveAvatar(uri: Uri, file: java.io.File? = null) {
+    temporary = file
     if (!editable) {
       return
     }
@@ -344,6 +358,9 @@ internal class ProfileActivity(
         currentCoroutineContext().ensureActive()
         Toast.makeText(context, R.string.media_invalid, Toast.LENGTH_SHORT).show()
         return@edit
+      } finally {
+        file?.delete()
+        temporary = null
       }
       val image = AvatarView(context).apply {
         this.bind(presenter.userId, current?.name, attachment.preview)

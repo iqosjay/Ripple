@@ -2,31 +2,28 @@
 -keep class com.roy.android.ripple.core.RippleCore {
     public static native <methods>;
 }
--keep class com.roy.android.ripple.core.DemoClient {
+-keep class com.roy.android.ripple.core.RippleClient {
     private static native <methods>;
 }
 # The native bridge looks up these classes and exact constructors by name.
 -keep class com.roy.android.ripple.core.DirectReply {
-    private void add(int, long, int, com.roy.android.ripple.core.DemoClient$Message);
-    private void next(byte[]);
+    private void add(int, long, int, com.roy.android.ripple.core.RippleClient$Message);
+    private void next(byte[], boolean);
 }
 -keep class com.roy.android.ripple.core.ContactReply {
-    private void add(long, int, byte[], boolean, boolean);
+    private void add(long, com.roy.android.ripple.core.RippleClient$Profile, boolean, boolean);
 }
 -keep class com.roy.android.ripple.core.GroupReply {
     private void addGroup(int, int, byte[], long, byte[], byte[], byte[]);
     private void addMember(int, byte[]);
     private void settings(boolean, int[]);
     private void addMessage(long, long, int, byte[]);
-    private void next(byte[]);
+    private void next(byte[], boolean);
 }
--keep class com.roy.android.ripple.core.DemoClient$Message {
+-keep class com.roy.android.ripple.core.RippleClient$Message {
     public <init>(long, long, int, byte[], byte[], int, int, long, long, byte[], byte[], boolean);
 }
--keep class com.roy.android.ripple.core.DemoClient$Update {
-    public <init>(long, com.roy.android.ripple.core.DemoClient$Message, long, int, long[]);
-}
--keep class com.roy.android.ripple.core.DemoClient$Profile {
+-keep class com.roy.android.ripple.core.RippleClient$Profile {
     public <init>(int, byte[], long, byte[], byte[], int);
 }
 -keep class com.roy.android.ripple.core.SessionController {

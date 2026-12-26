@@ -2,6 +2,7 @@ package com.roy.android.ripple.modules.scan
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import androidx.core.graphics.ColorUtils
 import android.graphics.drawable.BitmapDrawable
 import android.view.Gravity
 import android.view.View
@@ -58,8 +59,9 @@ internal class QRCodeActivity(override val presenter: RippleCode, private val ad
       scope.launch {
         val bitmap = withContext(Dispatchers.Default) {
           val bits = presenter.matrix(address)
+          val foreground = if (personal) { moduleColor(colors.primary) } else { Color.BLACK }
           val pixels = IntArray(bits.width * bits.height) { index ->
-            if (bits.get(index % bits.width, index / bits.width)) { Color.BLACK } else { Color.WHITE }
+            if (bits.get(index % bits.width, index / bits.width)) { foreground } else { Color.WHITE }
           }
           Bitmap.createBitmap(pixels, bits.width, bits.height, Bitmap.Config.ARGB_8888)
         }
@@ -76,6 +78,23 @@ internal class QRCodeActivity(override val presenter: RippleCode, private val ad
       this.setBackgroundColor(colors.surface)
       this.addView(content, MATCH_PARENT, WRAP_CONTENT)
     }
+  }
+
+  // Match MFA's smallest black overlay that keeps the code legible on white.
+  private fun moduleColor(primary: Int): Int {
+    val opaque = ColorUtils.setAlphaComponent(primary, 255)
+    var low = 0
+    var high = 255
+    while (low < high) {
+      val middle = (low + high) / 2
+      val color = ColorUtils.compositeColors(ColorUtils.setAlphaComponent(Color.BLACK, middle), opaque)
+      if (7.0 <= ColorUtils.calculateContrast(color, Color.WHITE)) {
+        high = middle
+      } else {
+        low = middle + 1
+      }
+    }
+    return ColorUtils.compositeColors(ColorUtils.setAlphaComponent(Color.BLACK, low), opaque)
   }
 
   override fun onDestroy() {

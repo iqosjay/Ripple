@@ -33,11 +33,7 @@ void check_login_identity() {
   require(!valid_recipient(std::string(65, 'a') + "@b.c") && !valid_recipient("a@" + label + "b.c"), "component length");
   require(valid_account(10000, kAddress, kAddress) && valid_account(10001, kAddress, {}), "login and restore");
   require(!valid_account(10000, kAddress, "other@example.test") && !valid_account(0, kAddress, {}), "unexpected account");
-  for (const auto id : {kIdAlice, kIdBob}) {
-    const auto fixture = demo_email(id);
-    require(valid_account(id, fixture, fixture) && !valid_recipient(fixture), "demo sign-in");
-    require(!valid_account(id, kAddress, kAddress) && !valid_account(10000, fixture, fixture), "demo separation");
-  }
+  require(!valid_account(9999, kAddress, kAddress), "reserved ID range");
 }
 
 }

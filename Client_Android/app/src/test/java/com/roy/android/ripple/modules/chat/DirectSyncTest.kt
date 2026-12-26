@@ -1,6 +1,6 @@
 package com.roy.android.ripple.modules.chat
 
-import com.roy.android.ripple.core.DemoClient
+import com.roy.android.ripple.core.RippleClient
 import com.roy.android.ripple.core.DirectReply
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
@@ -13,7 +13,7 @@ class DirectSyncTest {
   private val sync = DirectSync({}, { 0L }) {}
 
   private fun success(vararg rows: ChatMessage) = DirectReply().apply {
-    this.status = DemoClient.OK
+    this.status = RippleClient.OK
     this.messages.addAll(rows)
   }
 
@@ -30,9 +30,9 @@ class DirectSyncTest {
       assertEquals(DirectReply.SEND, it.method)
       assertEquals("a\nb", it.text)
       operation = it.operation.copyOf()
-      DirectReply().apply { this.status = DemoClient.TIMEOUT }
+      DirectReply().apply { this.status = RippleClient.TIMEOUT }
     }
-    assertEquals(DemoClient.TIMEOUT, result)
+    assertEquals(RippleClient.TIMEOUT, result)
     assertTrue(sync.sending)
     assertEquals(16, operation.size)
     sync.edit(2, "next")
@@ -126,7 +126,7 @@ class DirectSyncTest {
         success()
       }
     }
-    assertEquals(DemoClient.PROTOCOL_ERROR, result)
+    assertEquals(RippleClient.PROTOCOL_ERROR, result)
     assertEquals(listOf(2L, 3L, 4L), sync.messages.map { it.id })
   }
 }

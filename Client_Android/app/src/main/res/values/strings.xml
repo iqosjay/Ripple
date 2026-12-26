@@ -55,4 +55,15 @@
   <string name="help_delete_answer">No. Permanently deleting a message removes your copy from the server and all devices on your account. Offline devices remove it when they next sync. You cannot restore it by signing in again or download its attachments through that message. By default, others keep their copies. When you delete a private message you sent, you can also delete it for the recipient. This cannot erase screenshots or saved copies.</string>
   <string name="help_privacy_question">Where are my messages stored?</string>
   <string name="help_privacy_answer">The server keeps messages, media, files and read receipts indefinitely so you can sync across devices. Messages are encrypted in transit. End-to-end encryption is unavailable, so the server can read message content.</string>
+  <string name="section_developer">Developer</string>
+  <string name="contact_developer">Contact developer</string>
+  <string name="section_open_source">Open source</string>
+  <string name="repository_label">Project repository</string>
+  <string name="license_summary">View third-party licenses</string>
+  <string name="section_general">General</string>
+  <string name="section_support">Support</string>
+  <string name="connection_lost">Disconnected · Retry</string>
+  <string name="photo_camera">Take a photo</string>
+  <string name="photo_gallery">Choose from gallery</string>
+  <string name="camera_permission">Allow camera access to take a profile photo.</string>
 </resources>

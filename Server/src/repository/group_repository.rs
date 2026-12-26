@@ -323,7 +323,7 @@ impl Store<'_> {
                 .collect()),
             Self::Mysql(tx, _) => tx
                 .exec_map(
-                    "SELECT user_id,nickname,joined_ms,muted FROM ripple_group_periods
+                    "SELECT g.user_id,COALESCE(p.nickname,g.nickname),g.joined_ms,g.muted FROM ripple_group_periods g LEFT JOIN ripple_profiles p ON p.user_id=g.user_id
                  WHERE group_id=? AND until_id IS NULL ORDER BY period_id",
                     (id,),
                     |(user, nickname, time, muted)| Member {
@@ -437,15 +437,24 @@ impl Store<'_> {
         id: i32,
         uid: i32,
         before: i64,
+        newer: bool,
         limit: usize,
     ) -> Result<Vec<pb::ChatMessage>> {
         match self {
             Self::Memory(data) => {
                 let periods = data.periods.get(&id).ok_or(ErrorCode::NotMember)?;
-                Ok(data
-                    .messages
-                    .range((id, 1)..(id, before))
-                    .rev()
+                let range = if newer {
+                    (id, before.saturating_add(1))..(id, i64::MAX)
+                } else {
+                    (id, 1)..(id, before)
+                };
+                let rows = data.messages.range(range);
+                let iter: Box<dyn Iterator<Item = _>> = if newer {
+                    Box::new(rows)
+                } else {
+                    Box::new(rows.rev())
+                };
+                Ok(iter
                     .filter(|((_, n), _)| {
                         periods.iter().any(|p| {
                             p.member.user == uid
@@ -458,13 +467,14 @@ impl Store<'_> {
                     .collect())
             }
             Self::Mysql(tx, _) => {
+                let (op, order) = if newer { (">", "ASC") } else { ("<", "DESC") };
                 let rows: Vec<MessageRow> = tx.exec(
-                    "SELECT message_id,sender_id,client_id,sent_ms,body FROM ripple_group_messages m
-                     WHERE group_id=? AND message_id<? AND EXISTS (
+                    format!("SELECT message_id,sender_id,client_id,sent_ms,body FROM ripple_group_messages m
+                     WHERE group_id=? AND message_id{op}? AND EXISTS (
                        SELECT 1 FROM ripple_group_periods p WHERE p.group_id=m.group_id AND p.user_id=?
                        AND p.first_id<=m.message_id
                        AND (p.until_id IS NULL OR m.message_id<p.until_id))
-                     ORDER BY message_id DESC LIMIT ?",(id,before,uid,limit as u64)).map_err(unavailable)?;
+                     ORDER BY message_id {order} LIMIT ?"),(id,before,uid,limit as u64)).map_err(unavailable)?;
                 rows.into_iter()
                     .map(|(number, sender_id, client_message_id, created_at, body)| {
                         Ok(pb::ChatMessage {

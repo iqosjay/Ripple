@@ -1,8 +1,8 @@
 # 涟音 · Ripple
 
-涟音是一款可自建服务的即时通信应用。Android 和 Windows 命令行客户端都支持实时私聊、逐条已读、未读计数、删除、撤回和个人资料编辑。手机可按住录制语音和圆形视频，电脑可从本地发送图片、音频和 MP4，并将收到的附件另存为文件。
+涟音是可自建服务的即时通信应用。Android 与 Windows CLI 共用 Rust 服务端，支持邮箱注册、密码登录、好友申请、私聊、逐条已读和群文字消息。Android 支持昵称与头像编辑、语音和圆形视频录制、表情输入以及恢复阅读位置。
 
-首次安装 Android 默认使用 Alice 和 Bob 的演示服务。在登录页点「使用邮箱登录」可切换至独立的邮箱服务，使用内置服务时无需手动导入证书。本机服务默认使用内存，重启后清空。启用 [MySQL 8.4 持久化](Docs/Database.md) 后，重新登录可取回仍有权访问的历史和附件。[邮箱注册、登录与会话恢复](Docs/Email.md) 使用独立服务端入口，Android 和云端两套服务均已支持[开放群聊](Docs/Groups.md)，建群时可选头像和填写介绍。邮箱账号可按用户 ID 添加联系人。演示账号和邮箱账号的群聊彼此独立。邮箱账号之间的私聊仍待接入。
+两个客户端默认连接正式服务，内置公开 CA。验证码只用于注册。已登录设备会在下次启动时尝试恢复会话。
 
 **接手开发请先读 [开发交接](Docs/Handoff.md) 和 [工程约定](AGENTS.md)。**
 
@@ -12,38 +12,12 @@ Windows x64 首次打开 Android 工程前，在仓库根目录运行以下命�
 powershell.exe -NoProfile -File .\Client_Android\tools\restore_native_deps.ps1
 ```
 
-## Windows CLI 启动入口
+## 开始使用
 
-独立邮箱版解压后双击 `Ripple.exe`，内置服务器地址和公开 CA。登录后按 F3 选好友，Enter 聊天，Ctrl+O 发送附件，F6 选择附件后按 Enter 确认打开。打包和快捷键见[邮箱版说明](Client_Windows/README.md#邮箱账号)。
-
-使用包含服务端的 Windows x64 包时先完整解压，再运行对应脚本。使用源码时先按[联调说明](Docs/Connection.md#在-windows-上运行-alice-与-bob)构建。旧版本不支持邮箱密码登录。
-
-| 环境 | 启动方式 | 验证方式 |
-| --- | --- | --- |
-| 云端邮箱 | [launch_client_email.cmd](launch_client_email.cmd) | 按 R 注册，邮件仅用于注册。登录用邮箱和密码，Q 保留会话，L 退出登录 |
-| 腾讯云 | [launch_client_remote.cmd](launch_client_remote.cmd)，无需在本机开服 | 申请后输入[固定演示码](Docs/HostedDemo.md) |
-| 本地 | 先开启 [launch_server.cmd](launch_server.cmd)，再运行 [launch_client_local.cmd](launch_client_local.cmd) | 在本机服务端窗口查看 |
-
-两个演示入口均可选择 Alice 或 Bob。手机使用默认账户 Alice 时，电脑选 Bob 即可互聊。改过昵称后仍按原账号登录。只检查连接可运行 `.\launch_client_remote.cmd probe` 或 `.\launch_client_local.cmd probe`，无需验证码。
-
-登录后在「最近会话」按 **Enter** 打开私聊，输入文字后按 **Enter** 发送。**F1** 打开帮助，**F3** 查看联系人，**F4** 编辑自己的昵称和头像。聊天中按 **Ctrl+O** 输入附件路径，按 **↑** 选择消息，按 **Delete** 仅为自己删除，按 **u** 为双方撤回自己发出的消息。详见[快捷键和命令](Docs/Connection.md#终端快捷键和命令)。
-
-## Android 与 Windows 双账号演示
-
-全新安装的 Android 已预设[共享主机演示环境](Docs/HostedDemo.md)，无需 SSH 接收窗口。本版[演示服务](Server/src/demo.rs)的 Alice 和 Bob 共用固定测试码，仍须先申请验证码。旧版服务按终端实际显示的数字登录。下列步骤用于改连本机 Windows 服务。
-
-1. 手机和电脑接入同一局域网。在电脑运行 [launch_server.cmd](launch_server.cmd)，保留服务端窗口。
-2. 手机首次打开涟音，在登录页版本号上 1.2 秒内连点 5 次，输入[六位调试密码](Docs/Android.md#调试入口与会话边界)进入调试页，按窗口提示填写地址和端口，导入公开的 `ca.pem`，核对指纹并测试连接，成功后点击「保存」。
-3. 手机登录页切换至演示账号并选择 Alice，电脑运行 [launch_client_local.cmd](launch_client_local.cmd) 选择 Bob。分别申请验证码，按服务端窗口提示登录。手机点对方会话，电脑在「最近会话」按回车进入聊天。
-4. 手机点笑脸打开表情面板，点回形针选图。输入为空时，轻点右侧按钮切换语音和圆形视频，按住录制，松手发送，左滑取消，上滑锁定。首次授权后需重新按住。电脑收到附件后使用 `/save 消息号 新文件路径` 保存，例如 `/save 2 photo.jpg`。请使用本次更新的服务端和客户端。
-5. 手机点侧栏头像可编辑自己的昵称和头像，点聊天顶部栏头像可查看对方资料。私聊进入和返回资料页时，只有头像使用共享元素动画。
-6. 收到消息时先停留在会话列表，检查未读数。打开聊天看到消息后，发送端应显示双勾。长按气泡选择「删除」并确认，默认清除本账号的服务器副本，自己的其他设备同步移除。本人发送的消息还可勾选「同时为对方删除」。
-
-在线时服务端向双方推送消息。Android 返回前台会补齐遗漏消息。会话列表左上角的三横线按钮打开侧栏，可切换应用主题、进入系统设置或查看开源许可。点击「退出登录」后需确认才会注销。详见 [跨端联调和版本兼容](Docs/Connection.md)。
-
-## 仅用 Windows 演示
-
-先运行 `launch_server.cmd`，再从同一目录打开两次 `launch_client_local.cmd`，分别选 Alice 和 Bob。按服务端窗口提示输入演示验证码。两边分别按回车打开聊天。按 **F10** 并确认可退出客户端。本地开服需要 Git for Windows 或 OpenSSL 3。
+- **Android**　首次打开可注册或登录。点侧栏头像编辑资料。点会话进入聊天，点顶栏头像查看对方或群资料。连接断开时点顶栏重试。
+- **Windows**　解压独立邮箱版后运行 `Ripple.exe`。从源码构建后也可运行 [launch_client_email.cmd](launch_client_email.cmd)。按 R 注册，F3 选联系人，Enter 开始聊天，F1 查看快捷键。
+- **跨端联调**　使用两个邮箱账号。根据对方 ID 申请好友，对方通过后打开私聊。停留在列表观察未读，打开会话核对逐条已读。手机可选图或按住录音，电脑可用 Ctrl+O 选附件、F6 预览。
+- **自建服务**　按[连接与运行](Docs/Connection.md)准备 MySQL、TLS 和发信配置，再使用 [launch_server.cmd](launch_server.cmd)。[部署记录](Docs/Deployment.md)列出当前端口及停用的旧服务。
 
 ## 产品目标
 
@@ -60,7 +34,7 @@ powershell.exe -NoProfile -File .\Client_Android\tools\restore_native_deps.ps1
 | [Protocol](Protocol/) | Protobuf v1 契约、Rust 共享帧编解码、TLS 和静态检查 |
 | [Server](Server/) | Rust/Tokio 服务端、连接测试和 MySQL 8.4 私聊存储 |
 | [Client_Android](Client_Android/) | Android 7.0 起，Material Design 2、MVP、Kotlin 布局和 C++17 核心 |
-| [Client_Windows](Client_Windows/) | Rust 命令行客户端，提供 `probe` 连接检查、`demo` 交互式私聊与行命令、`login` 邮箱好友聊天和 `ripple-email` 独立分发入口 |
+| [Client_Windows](Client_Windows/) | Rust 命令行客户端，提供 `probe` 连接检查、`login` 邮箱账号和 `ripple-email` 独立分发入口 |
 | [Docs](Docs/) | 交接、设计、验收和已确认的产品决策 |
 
 [架构](Docs/Architecture.md) · [通信协议](Docs/Protocol.md) · [消息语义](Docs/Message.md) · [同步](Docs/Synchronization.md) · [安全](Docs/Security.md) · [数据库](Docs/Database.md) · [Android](Docs/Android.md)

@@ -36,23 +36,18 @@ v1 Ping 示例，版本 1，请求号 1，类型 4，方法为 0，Ping 为空�
 - [ListContactsRequest.watch_changes](../Protocol/ripple/v1/contact.proto) 字段 2 订阅联系人和好友私聊变动。重新绑定会话后重新订阅。`Event.inbox_changed` 字段 5 是不含业务数据的合并通知。收到后刷新联系人和会话，需要时再取历史。
 - [Conversation](../Protocol/ripple/v1/conversation.proto) 字段 9 `revision` 表示本人视角的最新变更序号。字段 10 `last_message` 是最近可见消息的预览，媒体按类型给出图标。会话列表最多 128 项。已读按实际可见消息 ID 单独上报。
 - [GetHistoryRequest](../Protocol/ripple/v1/message.proto) 字段 3 `include_media` 让支持媒体的客户端取得真实的附件描述，默认只返回文字和类型图标。历史按会话内消息 ID 升序返回，每次最多 64 条，向前分页使用与账号和会话绑定的 20 字节游标。
-- 邮箱和演示私聊复用分块上传、下载、回执与删除 RPC。邮箱操作须处于有效好友关系。下载逐块验证消息键、可见副本和文件引用。完整文件 SHA-256 由客户端校验。详见[邮箱服务](Email.md#好友私聊与媒体)。
+- 好友私聊使用分块上传、下载、回执与删除 RPC。服务端逐块校验可见消息及文件引用，客户端校验完整文件摘要。
 
-### 演示聊天能力协商
+### 资料与阅读位置
 
-| 字段 | 编号 | 含义 |
-| --- | --- | --- |
-| `HelloRequest.supports_message_events` | 4 | 客户端会分别处理账号序号和消息号，能消费回执、删除与占位事件。 |
-| `HelloResponse.supports_message_events` | 5 | 服务端支持逐条回执和服务器副本删除。 |
-| `HelloResponse.supports_profiles` | 6 | 服务端支持演示资料查询、昵称与头像更新。 |
-
-以上均为 proto3 布尔字段，缺省为假。新版演示服务在登录前拒绝未声明消息事件能力的客户端，返回 `UNSUPPORTED_VERSION` 后断开，避免旧端跳过删除事件。能力协商成功后，客户端版本 `0.1.1` 和 `0.1.2` 可以接收实时推送，其他版本使用 `GetUpdates`。连接旧服务器时，缺失的能力应视为不可用。仅握手模式和正式邮箱入口不开放演示聊天功能。
+- `HelloResponse.supports_profiles`（6）声明支持正式账号资料。`User.revision`（4）标识资料版本。`UpdateProfile` 只允许修改本人，写入和重试使用同一操作 ID。新头像必须引用本人上传的合法 JPEG，最大 1 MiB。已登录用户仅能按资料 ID 读取当前头像。
+- `GetHistoryRequest.seek` 在 `around_message_id`（4，定位）与 `after_message_id`（5，向后翻页）中选一。向前翻页沿用原游标。`GetHistoryResponse.has_newer`（3）表示还有后续可见消息。每一页都受好友关系或群成员可见区间限制。用户滚动位置和逐条已读分开处理。
 
 ## RPC 目录
 
 | 方法号 | 契约 | 功能 |
 | --- | --- | --- |
-| 10–15 | [auth](../Protocol/ripple/v1/auth.proto) | Hello、演示验证码与演示登录（11、12）、会话恢复、续期、退出 |
+| 10、13–15 | [auth](../Protocol/ripple/v1/auth.proto) | Hello、会话恢复、续期、退出。11 和 12 及原名称保留，不再分派 |
 | 16 | Register | 验证注册挑战并设置首个密码。返回空成功响应，不签发会话 |
 | 17 | PasswordLogin | 邮箱和密码登录，返回账号会话 |
 | 18 | RegistrationCode | 申请仅用于注册的邮件验证码，复用 SendEmailCode 的消息结构 |
@@ -68,9 +63,9 @@ v1 Ping 示例，版本 1，请求号 1，类型 4，方法为 0，Ping 为空�
 
 ### 私聊和资料字段
 
-目录列出全部协议，具体可用范围见[服务端说明](../Server/README.md)。当前演示私聊使用 `GetUpdates` 重放历史，未实现 `BeginSnapshot` 和 `GetHistory`。
+目录包含预留协议，可用范围见[服务端说明](../Server/README.md)。当前客户端以列表变更事件触发拉取，读取会话摘要和授权历史。通用同步序号属于协议设计。
 
-- 同步事件使用 `SyncEvent.sync_seq` 作为账号序号，`message`、`receipt`、`deleted`、`suppressed` 分别占字段 10、11、12、17。每个事件都占一个序号。消息所含 `MessageKey.message_id` 只在所在会话内排序。[补拉](Synchronization.md)以 `through_seq` 返回本页最后覆盖的连续序号。
+- 协议定义的同步事件使用 `SyncEvent.sync_seq` 作为账号序号，`message`、`receipt`、`deleted`、`suppressed` 分别占字段 10、11、12、17。每个事件都占一个序号。消息所含 `MessageKey.message_id` 只在所在会话内排序。[补拉](Synchronization.md)以 `through_seq` 返回本页最后覆盖的连续序号。
 - `ChatMessage.my_receipt` 供接收者使用，`ChatMessage.author_summary` 供作者使用。逐条回执及未读计数见[消息说明](Message.md#回执)。删除时 `DeleteMessagesRequest.for_everyone` 占字段 4，默认为假。设为真时只允许作者撤回自己的消息。
 - `User.avatar_file_id` 保留字段 3。`User.avatar` 在字段 5 返回当前头像的 `FileInfo`，支持下载后校验大小和摘要。上传用途为 `USER_AVATAR`，下载来源为 `DownloadChunkRequest.user_id`。更新时 `UpdateProfileRequest.avatar_file_id` 省略表示保留，空字节串表示移除。
 

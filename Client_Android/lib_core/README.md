@@ -1,6 +1,6 @@
 # Android 原生核心
 
-应用在工作线程调用 [RippleCore.probe](src/main/java/com/roy/android/ripple/core/RippleCore.java)。传入单播 IPv4、1–65535 的端口、仅含一张 CA 公钥证书的 PEM（最多 64 KiB）和按网络字节序排列的 16 字节 UUIDv4 设备标识。局域网联调默认端口为 7443。
+应用在工作线程调用 [RippleCore.probe](src/main/java/com/roy/android/ripple/core/RippleCore.java)。传入单播 IPv4、1–65535 的端口、仅含一张 CA 公钥证书的 PEM（最多 64 KiB）和按网络字节序排列的 16 字节 UUIDv4 设备标识。局域网联调默认端口为 7444。
 
 连接使用非阻塞 TCP 与 epoll ET。TCP 和 TLS 共用 10 秒超时，Hello 和 Ping 分别有 15 秒的完整请求与响应期限。仅信任本次导入的 CA，校验服务端证书链、有效期及 [IP SAN](https://docs.openssl.org/3.5/man3/X509_VERIFY_PARAM_set_flags/)，只允许 TLS 1.3 的 TLS_AES_256_GCM_SHA384。探测连接不携带登录凭证，收到匹配的 Pong 后关闭。会话控制器已纳入原生构建目标，探测不会启动、替换或清除用户会话。
 
@@ -22,7 +22,7 @@
 | Java 类 | 头文件 | 实现 |
 | --- | --- | --- |
 | RippleCore | [jni_ripple_core.h](src/main/cpp/jni_ripple_core.h) | [jni_ripple_core.cpp](src/main/cpp/jni_ripple_core.cpp) |
-| DemoClient | [jni_demo_client.h](src/main/cpp/session/jni_demo_client.h) | [jni_demo_client.cpp](src/main/cpp/session/jni_demo_client.cpp) |
+| RippleClient | [jni_ripple_client.h](src/main/cpp/session/jni_ripple_client.h) | [jni_ripple_client.cpp](src/main/cpp/session/jni_ripple_client.cpp) |
 | SessionController | [jni_session_controller.h](src/main/cpp/session/jni_session_controller.h) | [jni_session_controller.cpp](src/main/cpp/session/jni_session_controller.cpp) |
 
 ## 调试页密码
@@ -35,7 +35,7 @@
 
 ## 原生传输分层
 
-连接检查和演示会话共用以下传输实现，每条连接由一个工作线程串行操作。
+连接检查和邮箱会话共用以下传输实现，每条连接由一个工作线程串行操作。
 
 | 层 | 职责 |
 | --- | --- |
@@ -47,21 +47,19 @@
 
 每条连接独享一个 [codec](src/main/cpp/transport/codec.h)。长度只计算正文，默认上限为 1 MiB，Hello 协商后可调低。`input()` 仅提供当前帧头或正文尚缺的缓冲区。每次读到数据后，`decode()` 接收实际字节数，收齐并校验后才交付帧。非法长度、无效 Protobuf 或不匹配的帧字段会终止该连接的编解码。详见 [帧格式](../../Docs/Protocol.md)。
 
-其他线程可用 `DemoClient.wake()` 唤醒空闲等待，用 `cancelTransfer()` 请求停止当前连接上的媒体传输。两者都不会中断正在进行的 RPC。唤醒后即使先发送新请求，也会从原偏移继续读取尚未收齐的帧。收到首字节后，当前帧的 15 秒期限不会因分段或唤醒而延长。销毁会话时先取消传输并唤醒等待，再由工作线程关闭连接、释放原生对象。
+其他线程可用 `RippleClient.wake()` 唤醒空闲等待，用 `cancelTransfer()` 请求停止当前连接上的媒体传输。两者都不会中断正在进行的 RPC。唤醒后即使先发送新请求，也会从原偏移继续读取尚未收齐的帧。收到首字节后，当前帧的 15 秒期限不会因分段或唤醒而延长。销毁会话时先取消传输并唤醒等待，再由工作线程关闭连接、释放原生对象。
 
-## 邮箱与演示会话
+## 邮箱会话
 
-[DemoClient](src/main/java/com/roy/android/ripple/core/DemoClient.java) 的演示验证码申请和提交使用同一条 TLS 连接。[邮箱模式](../../Docs/Email.md) 使用 ASCII 邮箱和服务端分配的账号 ID，邮件挑战仅用于注册，绑定同一平台与设备，连接中断时可用原操作 ID 重试。注册响应不含会话。登录使用独立的邮箱与密码接口。演示会话支持一对一文字、图片、音频和圆形视频消息。Java 和 C++ 之间用 UTF-8 字节数组传输文本和 MIME 类型。
+[RippleClient](src/main/java/com/roy/android/ripple/core/RippleClient.java) 在已校验证书的连接上执行 [邮箱注册与密码登录](../../Docs/Email.md)。注册响应不含会话。登录后可操作资料、联系人、好友私聊、群聊和媒体。
 
-Hello 保留客户端版本 `0.1.1` 以兼容旧版推送，并声明 `supports_message_events`。仅在服务端确认同一能力后才允许上报已读和请求删除。旧服务器继续支持消息收发，不会将双向删除降级为仅删除自己一侧。
-
-[chat_sync](src/main/cpp/session/chat_sync.cpp) 按账号核对消息、回执、删除和内容已隐藏的事件。`getUpdates()` 返回的每个事件独占一个连续同步序号。消息 ID 仅用于标识会话内的消息，不能用来推进同步进度。`reportRead(ids)` 和 `deleteMessages(operation, ids, forEveryone)` 分别指定 1 至 256 个不同的消息 ID。删除重试沿用同一 UUIDv4，最终以账号事件为准。当前账号无权操作或目标不存在时分别返回 `PERMISSION_DENIED` 和 `NOT_FOUND`，不清除登录凭证。
+[direct_rpc](src/main/cpp/session/direct_rpc.cpp) 与 [group_rpc](src/main/cpp/session/group_rpc.cpp) 都支持按锚点定位、向前翻页和读取更近的消息。定位使用会话内消息 ID，不改变逐条已读状态。
 
 ## 个人资料
 
-服务端声明 `supports_profiles` 后，演示账号可用 `findUser(id)` 查询公开资料，或用 `updateProfile(operation, nickname, avatar)` 更新本人资料。成功后读取 `getProfile()`。昵称支持 1 至 32 个 Unicode 码点。传入 `null` 保持对应字段，空头像字节数组表示移除。头像使用独立的 `FILE_PURPOSE_USER_AVATAR`，仅接受不超过 1 MiB 的 JPEG。用 `downloadAvatar(profile)` 下载时每块以用户 ID 和当前头像文件 ID 鉴权，完整校验 SHA-256 后交给应用。
+服务端声明 `supports_profiles` 后，登录用户可用 `findUser(id)` 查询公开资料，或用 `updateProfile(operation, nickname, avatar)` 更新本人资料。成功后读取 `getProfile()`。昵称支持 1 至 32 个 Unicode 码点。传入 `null` 保持对应字段，空头像字节数组表示移除。头像使用独立的 `FILE_PURPOSE_USER_AVATAR`，仅接受不超过 1 MiB 的 JPEG。用 `downloadAvatar(profile)` 下载时每块以用户 ID 和当前头像文件 ID 鉴权，完整校验 SHA-256 后交给应用。
 
-首次同步和重新连接后使用 `poll(after)` 分页拉取历史。追平后调用 `awaitUpdates(after, timeoutMs)` 等待推送，按已处理的连续同步序号去重。序号跳跃、队列溢出或空闲超时时使用 `GetUpdates` 补齐。应用将空闲等待设为 20 秒。主动唤醒返回空页，不推进同步进度。
+列表订阅通过变更通知触发刷新。重连后重新读取可见状态，消息、文件和资料均沿用当前会话的权限。
 
 [SessionController](src/main/java/com/roy/android/ripple/core/SessionController.java) 的生命周期独立于网络连接。由 [ChatPresenter](../app/src/main/java/com/roy/android/ripple/modules/chat/ChatPresenter.kt) 控制恢复、刷新和重试。设备端与服务端的凭证处理见 [安全说明](../../Docs/Security.md)。
 
@@ -79,7 +77,7 @@ Hello 保留客户端版本 `0.1.1` 以兼容旧版推送，并声明 `supports_
 
 - 上传使用通用文件名和完整数据的 SHA-256。重连重试时须传入相同的消息 UUIDv4、字节及元数据。`BeginUpload` 复用同一上传操作，通过 `GetUpload` 确认已有进度或已完成的文件。分块上传并完成后，核对服务端返回的文件信息再发送消息。
 - `download(message)` 每块都附带原会话和消息 ID。收齐后校验偏移、长度、结束标记及 SHA-256，成功时返回字节数组。失败返回 `null`，在同一工作线程读取 `getDownloadStatus()`。原生层不落盘。
-- 参数、类型、大小或上传摘要有误返回 `INVALID`。不支持的方法返回 `UNSUPPORTED`，演示服务容量不足返回 `UNAVAILABLE`。仅明确且不可重试的鉴权拒绝返回 `REJECTED`。连接中断、超时、TLS 或协议错误会关闭连接。
+- 参数、类型、大小或上传摘要有误返回 `INVALID`。不支持的方法返回 `UNSUPPORTED`，服务容量不足返回 `UNAVAILABLE`。仅明确且不可重试的鉴权拒绝返回 `REJECTED`。连接中断、超时、TLS 或协议错误会关闭连接。
 - `cancelTransfer()` 用于退出或销毁会话。取消标记保持到下次打开连接，在分块之间生效。若上传尚未完成，会尝试发送 `CancelUpload`。已经发出的消息不会撤回。
 
 ## 外部构建输入
@@ -241,7 +239,7 @@ CMake 和 CTest 只记录文件路径。[测试程序](src/test/cpp/debug_passwo
 
 ## 宿主登录与 SQLite 检查
 
-CMake 的 `ripple_login_identity_test` 目标验证邮箱规范、测试账号隔离和用户 ID。使用上述宿主测试工程时，设置 `-DRIPPLE_TEST_SQLITE_JNI=ON` 并提供 JDK 的 JNI 头文件，构建 `ripple_sqlite_jni`。运行 Android 单元测试前把环境变量 `RIPPLE_TEST_SQLITE_LIBRARY` 设为生成的宿主动态库绝对路径，以验证真实 SQLite 的事务回滚、重启恢复和损坏处理。旧版依赖压缩包没有 SQLite，需单独补齐上表中的 SQLite 源码包。
+CMake 的 `ripple_login_identity_test` 目标验证邮箱规范和用户 ID。使用上述宿主测试工程时，设置 `-DRIPPLE_TEST_SQLITE_JNI=ON` 并提供 JDK 的 JNI 头文件，构建 `ripple_sqlite_jni`。运行 Android 单元测试前把环境变量 `RIPPLE_TEST_SQLITE_LIBRARY` 设为生成的宿主动态库绝对路径，以验证真实 SQLite 的事务回滚、重启恢复和损坏处理。旧版依赖压缩包没有 SQLite，需单独补齐上表中的 SQLite 源码包。
 
 ## 联调验收
 

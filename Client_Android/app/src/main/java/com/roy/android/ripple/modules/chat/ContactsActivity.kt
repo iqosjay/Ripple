@@ -44,7 +44,7 @@ internal class ContactsActivity(
   private val scope = MainScope()
   private var review: Job? = null
   private var online = false
-  private val contacts = DialogListAdapter(contacts = true, addContact = if (strangers) { null } else { ::add }, openChat = ::select)
+  private val contacts = DialogListAdapter(presenter::previewProfile, contacts = true, addContact = if (strangers) { null } else { ::add }, openChat = ::select)
 
   override fun configureActionbar() {
     super.configureActionbar()
@@ -84,9 +84,6 @@ internal class ContactsActivity(
       this.addItemDecoration(DialogListAdapter.Divider(colors))
       this.adapter = contacts
     }
-    if (null != demoPeer(presenter.userId)) {
-      actionbar.rowAvatar = { (list.findViewHolderForAdapterPosition(0) as? DialogListAdapter.Holder)?.avatar }
-    }
     return LinearLayout(context).apply {
       this.orientation = LinearLayout.VERTICAL
       this.setBackgroundColor(colors.surface)
@@ -99,9 +96,7 @@ internal class ContactsActivity(
     query = value.trim()
     val id = query.toIntOrNull()?.takeIf { 0 < it && it.toString() == query && it != presenter.userId } ?: 0
     submitted = id
-    if (null == demoPeer(presenter.userId)) {
-      presenter.contacts.search(id)
-    }
+    presenter.contacts.search(id)
     latest?.let(::render)
   }
 
@@ -113,10 +108,8 @@ internal class ContactsActivity(
 
   private fun select(row: DialogSummary) {
     val person = row.contact
-    if (null == person && null == demoPeer(presenter.userId)) {
+    if (null == person) {
       presentActivity(ProfileActivity(row.peerId, presenter, choose = choose))
-    } else if (null == person) {
-      presenter.privateChat(context)?.let { presentActivity(ChatActivity(presenter, it, choose)) }
     } else if (person.incoming && person.pending) {
       if (online && !presenter.contacts.busy && null == review) {
         review = scope.launch {
@@ -157,7 +150,7 @@ internal class ContactsActivity(
       presenter.contacts.search(0)
     }
     presenter.contacts.review(strangers)
-    presenter.contacts.show(null == demoPeer(presenter.userId))
+    presenter.contacts.show(true)
     presenter.attach(this)
     if (lookupPending) {
       lookupPending = false
@@ -183,22 +176,18 @@ internal class ContactsActivity(
 
   override fun onDestroy() {
     scope.cancel()
-    actionbar.rowAvatar = null
     list.adapter = null
   }
 
   override fun render(state: ChatState) {
     latest = state
     online = state.online
-    val id = demoPeer(state.userId)
     val sync = presenter.contacts
     val target = submitted
     val filtering = query.isNotEmpty() || null != target
     val hint = when {
       0 == target                             -> R.string.contact_id_hint
       filtering && null == target             -> 0
-      filtering && null != id && target != id -> R.string.contact_not_found
-      null != id                              -> 0
       !online                                 -> R.string.chat_connecting
       sync.searching                          -> R.string.contact_searching
       else                                    -> sync.message
@@ -206,7 +195,7 @@ internal class ContactsActivity(
     list.isEmptyViewEnabled = 0 == hint
     list.emptyState = if (strangers) {
       RecyclerListView.EmptyState(R.drawable.ic_contact_new, context.getText(R.string.contact_requests_empty), context.getText(R.string.list_contacts_hint))
-    } else if (null == id || filtering) {
+    } else if (filtering) {
       RecyclerListView.EmptyState(R.drawable.ic_bar_search, context.getText(R.string.contact_search_title), context.getText(R.string.contact_search_hint))
     } else {
       RecyclerListView.EmptyState(R.drawable.ic_group_people, context.getText(R.string.chat_no_contacts), context.getText(R.string.list_contacts_hint))
@@ -217,10 +206,8 @@ internal class ContactsActivity(
         it.setText(hint)
       }
     }
-    val rows = if (null == id) {
-      sync.contacts.map { DialogSummary(state.userId, it.id, null, "", 0, null, contact = it) }
-    } else {
-      listOf(DialogSummary(state.userId, id, null, "", 0, state.profiles.entries[id]))
+    val rows = sync.contacts.map {
+      DialogSummary(state.userId, it.id, null, "", 0, state.profiles.entries[it.id], contact = it)
     }
     val match = rows.firstOrNull { it.peerId == target }
     val profile = sync.found

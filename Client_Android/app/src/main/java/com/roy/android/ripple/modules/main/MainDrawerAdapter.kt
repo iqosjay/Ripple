@@ -19,7 +19,6 @@ import androidx.core.graphics.ColorUtils
 import androidx.recyclerview.widget.RecyclerView
 import com.roy.android.ripple.R
 import com.roy.android.ripple.common.BaseListAdapter
-import com.roy.android.ripple.modules.chat.demoPeer
 import com.roy.android.ripple.widgets.RequestBadge
 import com.roy.android.ripple.modules.profile.ProfilePresenter
 import com.roy.android.ripple.modules.profile.UserProfile
@@ -50,6 +49,7 @@ internal class MainDrawerAdapter(
     root: View,
     val button: View,
     val badge: RequestBadge? = null,
+    val avatar: AvatarView? = null,
     val bindProfile: ((UserProfile?) -> Unit)? = null
   ) : RecyclerView.ViewHolder(root)
 
@@ -73,7 +73,7 @@ internal class MainDrawerAdapter(
   }
 
   init {
-    submitList(DrawerEntry.entries.filter { DrawerEntry.REQUESTS != it || null == demoPeer(account) })
+    submitList(DrawerEntry.entries)
   }
 
   // Each entry has fixed artwork and spacing for the lifetime of this account and palette.
@@ -141,7 +141,7 @@ internal class MainDrawerAdapter(
         this.topMargin = 12.dpi
       })
     }
-    return Holder(root, toggle) { user ->
+    return Holder(root, toggle, avatar = avatar) { user ->
       val display = user?.name ?: name ?: context.getString(R.string.profile_name_unavailable)
       nickname.text = display
       avatar.bind(account, display, user?.photo) { openProfile(account) }
@@ -149,15 +149,13 @@ internal class MainDrawerAdapter(
   }
 
   private fun action(context: Context, item: DrawerEntry): Holder {
-    val logout = DrawerEntry.LOGOUT == item
-    val danger = if (colors.dark) { 0xFFFF9381.toInt() } else { 0xFFC82D15.toInt() }
     val icon = AppCompatResources.getDrawable(context, item.icon)?.mutate()?.apply {
-      this.setTint(if (logout) { danger } else { colors.muted })
+      this.setTint(colors.actionIcon)
     }
     val button = TextView(context).apply {
       this.setText(item.label)
       this.textSize = 16f
-      this.setTextColor(if (logout) { danger } else { colors.text })
+      this.setTextColor(colors.text)
       this.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, null, null, null)
       this.compoundDrawablePadding = 24.dpi
       this.setPaddingRelative(20.dpi, 8.dpi, 20.dpi, 8.dpi)

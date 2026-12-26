@@ -9,7 +9,6 @@
   <string name="contact_incoming">收到聯絡人申請 · 點選處理</string>
   <string name="contact_waiting">等待對方同意</string>
   <string name="contact_review">要將 %1$s（ID %2$s）加入聯絡人嗎？</string>
-  <string name="contact_demo">示範帳號已互為聯絡人，輸入對方 ID 或點選下方聯絡人即可聊天。</string>
   <string name="contact_search_title">尋找聯絡人</string>
   <string name="contact_search_hint">點選右上角搜尋，輸入使用者 ID 後按下 Enter。</string>
   <string name="contact_searching">正在尋找…</string>

@@ -28,7 +28,7 @@ pub(crate) struct DurableFiles {
     pool: Pool,
     root: PathBuf,
     _directory_lock: File,
-    // One demo server owns this directory. Serialize quota checks and reservations.
+    // One server owns this directory. Serialize quota checks and reservations.
     reservations: Mutex<()>,
 }
 

@@ -40,10 +40,10 @@ enum PacketType {
 
 // Match method numbers to request and success payload tags. Never reuse published numbers.
 enum Method {
+  reserved 11, 12;
+  reserved "METHOD_SEND_EMAIL_CODE", "METHOD_LOGIN";
   METHOD_UNSPECIFIED = 0;
   METHOD_HELLO = 10;
-  METHOD_SEND_EMAIL_CODE = 11;
-  METHOD_LOGIN = 12;
   METHOD_RESUME_SESSION = 13;
   METHOD_REFRESH_SESSION = 14;
   METHOD_LOGOUT = 15;
@@ -88,10 +88,10 @@ enum Method {
 }
 
 message Request {
+  reserved 11, 12;
+  reserved "send_email_code", "login";
   oneof payload {
     HelloRequest hello = 10;
-    SendEmailCodeRequest send_email_code = 11;
-    LoginRequest login = 12;
     ResumeSessionRequest resume_session = 13;
     RefreshSessionRequest refresh_session = 14;
     LogoutRequest logout = 15;
@@ -138,11 +138,11 @@ message Request {
 
 // On failure preserve Frame.method and request_id and set only the error branch.
 message Response {
+  reserved 11, 12;
+  reserved "send_email_code", "login";
   oneof payload {
     Error error = 1;
     HelloResponse hello = 10;
-    SendEmailCodeResponse send_email_code = 11;
-    LoginResponse login = 12;
     ResumeSessionResponse resume_session = 13;
     RefreshSessionResponse refresh_session = 14;
     LogoutResponse logout = 15;

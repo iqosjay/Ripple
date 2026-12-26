@@ -4,9 +4,9 @@ Ripple 使用 [Telegram for Android 的固定版本](https://github.com/Telegram
 
 ## 使用范围
 
-在聊天页打开表情面板，点顶部图标可以跳到人物、动物、饮食、活动、地点、物品、符号和旗帜八个分区。带小三角的项目可长按选肤色，握手可以选择两种不同肤色。单击退格删除选区或前一个字符，长按可连续删除。插入时替换选区，选区落在组合表情内部时扩展到完整边界。
+未点击笑脸时不初始化面板和表情目录，文本可用系统字形显示。首次点击先展开面板，展开后异步加载目录和资源。打开表情面板后，点顶部图标可以跳到人物、动物、饮食、活动、地点、物品、符号和旗帜八个分区。带小三角的项目可长按选肤色，握手可以选择两种不同肤色。单击退格删除选区或前一个字符，长按可连续删除。插入时替换选区，选区落在组合表情内部时扩展到完整边界。
 
-输入框、消息和会话摘要保留 Unicode 文本，复制、草稿和发送都沿用原有文本逻辑。[EmojiText](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/emoji/EmojiText.kt) 只给匹配的字符范围添加显示用的 span。映射忽略 VS16，明确指定文本样式的 VS15 留给系统。[EmojiIcon](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/emoji/EmojiIcon.kt) 直接绘制面板、分类栏和肤色选项的图片。选中分类使用圆角矩形。加载中的图片先预留等宽位置，解码完成后按帧刷新，避免先闪过系统字形。仅解码失败或未收录时回退到系统字形。自定义表情、动画、贴纸和在线表情包不在这个静态资源包内。
+输入框、消息和会话摘要保留 Unicode 文本，复制、草稿和发送都沿用原有文本逻辑。[EmojiText](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/emoji/EmojiText.kt) 只给匹配的字符范围添加显示用的 span。映射忽略 VS16，明确指定文本样式的 VS15 留给系统。[EmojiIcon](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/emoji/EmojiIcon.kt) 直接绘制面板、分类栏和肤色选项的图片。选中分类使用圆角矩形。加载中的图片先预留等宽位置，解码完成后按帧刷新，避免先闪过系统字形。解码失败或未收录时使用系统字形。自定义表情、动画、贴纸和在线表情包不在这个静态资源包内。
 
 ## 文件与来源
 

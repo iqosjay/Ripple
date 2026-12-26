@@ -2,33 +2,20 @@ use std::io;
 
 use tokio::{net::TcpListener, signal};
 
-use crate::{config::Config, demo, gateway::Gateway, network};
+use crate::{config::Config, gateway::Gateway, network};
 
 pub(crate) async fn run(config: Config) -> io::Result<()> {
     let acceptor = network::tls_acceptor(&config.cert, &config.key)?;
     let listener = TcpListener::bind(config.bind).await?;
-    let services = if config.demo {
-        Some(
-            tokio::task::spawn_blocking(move || demo::start(config.media_dir, config.demo_direct))
-                .await
-                .map_err(io::Error::other)??,
-        )
-    } else {
-        None
-    };
     let gateway = if config.email {
         tokio::task::spawn_blocking(Gateway::email)
             .await
             .map_err(io::Error::other)??
     } else {
-        Gateway::new(services)
+        Gateway::default()
     };
     let mode = if config.email {
         "email authentication"
-    } else if config.mysql {
-        "DEMO, MySQL Alice/Bob chat"
-    } else if config.demo {
-        "DEMO, volatile Alice/Bob chat"
     } else {
         "Hello and Ping only"
     };

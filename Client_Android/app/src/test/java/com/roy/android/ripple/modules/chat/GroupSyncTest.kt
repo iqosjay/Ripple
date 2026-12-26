@@ -1,6 +1,6 @@
 package com.roy.android.ripple.modules.chat
 
-import com.roy.android.ripple.core.DemoClient
+import com.roy.android.ripple.core.RippleClient
 import com.roy.android.ripple.core.GroupReply
 import com.roy.android.ripple.modules.group.validGroupName
 import kotlinx.coroutines.flow.first
@@ -13,7 +13,7 @@ import org.junit.Test
 
 class GroupSyncTest {
   private fun message(id: Long) = ChatMessage(id, 10 + id, 2, "text".toByteArray(), null, 0, 0, 0, 0, null, null, false)
-  private fun result() = GroupReply().apply { this.status = DemoClient.OK }
+  private fun result() = GroupReply().apply { this.status = RippleClient.OK }
 
   @Test
   fun groupNamesCountUnicodeScalarsAndRejectMalformedInput() {
@@ -102,7 +102,7 @@ class GroupSyncTest {
     sync.synchronize(1, true) { call ->
       when (call.method) {
         GroupReply.LIST -> listing(ByteArray(16) { 1 })
-        GroupReply.GET  -> result().apply { this.status = DemoClient.PERMISSION_DENIED }
+        GroupReply.GET  -> result().apply { this.status = RippleClient.PERMISSION_DENIED }
         else            -> error("Access lost during refresh")
       }
     }
@@ -176,9 +176,9 @@ class GroupSyncTest {
     var operation = byteArrayOf()
     val failure = sync.synchronize(1, false) {
       operation = it.operation
-      result().apply { this.status = DemoClient.TIMEOUT }
+      result().apply { this.status = RippleClient.TIMEOUT }
     }
-    assertEquals(DemoClient.TIMEOUT, failure)
+    assertEquals(RippleClient.TIMEOUT, failure)
     assertTrue(sync.sending(7))
     assertEquals(16, operation.size)
     sync.edit(7, "newer draft")

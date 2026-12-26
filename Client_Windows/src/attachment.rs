@@ -6,9 +6,7 @@ use std::{
 };
 
 use aws_lc_rs::digest;
-use image::{
-    codecs::jpeg::JpegEncoder, imageops::FilterType, DynamicImage, ImageReader, Limits, RgbImage,
-};
+use image::{codecs::jpeg::JpegEncoder, imageops::FilterType, DynamicImage, ImageReader, Limits};
 use lofty::{file::AudioFile, probe::Probe};
 use pb::message_body::Content;
 use ripple_wire::pb::{
@@ -28,7 +26,6 @@ enum Kind {
     Image(u32, u32),
     Voice(u64),
     Round,
-    Avatar,
 }
 
 pub(crate) struct Upload {
@@ -50,20 +47,9 @@ pub(crate) fn decode(data: &[u8], max: u32) -> Option<DynamicImage> {
     reader.decode().ok()
 }
 
-pub(crate) fn thumbnail(data: &[u8]) -> Option<RgbImage> {
-    Some(
-        decode(data, 2048)?
-            .resize_exact(16, 16, FilterType::Triangle)
-            .to_rgb8(),
-    )
-}
-
-fn picture(data: &[u8], avatar: bool) -> Prepared {
+fn picture(data: &[u8]) -> Prepared {
     let photo = decode(data, 8192).ok_or("无法读取图片，请选用 JPEG、PNG 或 WebP")?;
-    let photo = if avatar {
-        let size = 512.min(photo.width()).min(photo.height());
-        photo.resize_to_fill(size, size, FilterType::Lanczos3)
-    } else if photo.width() > 4096 || photo.height() > 4096 {
+    let photo = if photo.width() > 4096 || photo.height() > 4096 {
         photo.resize(4096, 4096, FilterType::Lanczos3)
     } else {
         photo
@@ -72,22 +58,18 @@ fn picture(data: &[u8], avatar: bool) -> Prepared {
     JpegEncoder::new_with_quality(&mut bytes, 88)
         .encode_image(&photo.to_rgb8())
         .map_err(|_| "JPEG 编码失败")?;
-    if bytes.len() as u64 > MAX || avatar && bytes.len() > 1024 * 1024 {
+    if bytes.len() as u64 > MAX {
         return Err("编码后的图片过大");
     }
     Ok(Upload {
         data: bytes,
         mime: "image/jpeg",
-        name: if avatar { "avatar.jpg" } else { "photo.jpg" },
-        kind: if avatar {
-            Kind::Avatar
-        } else {
-            Kind::Image(photo.width(), photo.height())
-        },
+        name: "photo.jpg",
+        kind: Kind::Image(photo.width(), photo.height()),
     })
 }
 
-fn prepare(path: &Path, avatar: bool) -> Prepared {
+fn prepare(path: &Path) -> Prepared {
     let file = File::open(path).map_err(|_| "无法打开本地文件")?;
     let meta = file.metadata().map_err(|_| "无法读取文件信息")?;
     if !meta.is_file() || !(1..=MAX).contains(&meta.len()) {
@@ -100,8 +82,8 @@ fn prepare(path: &Path, avatar: bool) -> Prepared {
     if data.len() as u64 != meta.len() {
         return Err("文件已改变，请重试");
     }
-    if avatar || image::guess_format(&data).is_ok() {
-        return picture(&data, avatar);
+    if image::guess_format(&data).is_ok() {
+        return picture(&data);
     }
     let ext = path
         .extension()
@@ -142,35 +124,20 @@ fn prepare(path: &Path, avatar: bool) -> Prepared {
     })
 }
 
-pub(crate) async fn load(path: &str, avatar: bool) -> io::Result<Prepared> {
+pub(crate) async fn load(path: &str) -> io::Result<Prepared> {
     let path = path.trim().trim_matches('"').to_owned();
-    Ok(tokio::task::spawn_blocking(move || prepare(Path::new(&path), avatar)).await?)
-}
-
-impl Upload {
-    pub(crate) fn preview(&self) -> Option<RgbImage> {
-        thumbnail(&self.data)
-    }
+    Ok(tokio::task::spawn_blocking(move || prepare(Path::new(&path))).await?)
 }
 
 fn unexpected() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "Invalid attachment response")
 }
 
-pub(crate) enum Publication {
-    Avatar(Vec<u8>),
-    Message(Content),
-}
-
 pub(crate) async fn publish(
     item: Upload,
     mut call: impl AsyncFnMut(Method, Request) -> io::Result<Response>,
-) -> io::Result<Result<Publication, pb::Error>> {
-    let purpose = if matches!(item.kind, Kind::Avatar) {
-        pb::FilePurpose::UserAvatar
-    } else {
-        pb::FilePurpose::Chat
-    };
+) -> io::Result<Result<Content, pb::Error>> {
+    let purpose = pb::FilePurpose::Chat;
     let size = item.data.len() as u64;
     let hash = digest::digest(&digest::SHA256, &item.data)
         .as_ref()
@@ -224,7 +191,6 @@ pub(crate) async fn publish(
         _ => return Err(unexpected()),
     };
     let content = match item.kind {
-        Kind::Avatar => return Ok(Ok(Publication::Avatar(file.file_id))),
         Kind::Image(width, height) => Content::Image(pb::ImageContent {
             image: Some(file),
             thumbnail: None,
@@ -237,7 +203,7 @@ pub(crate) async fn publish(
         }),
         Kind::Round => Content::File(file),
     };
-    Ok(Ok(Publication::Message(content)))
+    Ok(Ok(content))
 }
 
 const CHUNK_BYTES: u64 = 65_536;
@@ -337,15 +303,14 @@ pub(crate) async fn download(
 mod tests {
     use super::*;
     #[test]
-    fn centers_a_square_and_checks_inbound_image_bounds() {
+    fn checks_inbound_image_bounds() {
         let mut jpeg = Vec::new();
         JpegEncoder::new(&mut jpeg)
-            .encode_image(&RgbImage::new(96, 48))
+            .encode_image(&image::RgbImage::new(96, 48))
             .unwrap();
-        let upload = picture(&jpeg, true).unwrap();
-        assert_eq!(upload.preview().unwrap().dimensions(), (16, 16));
-        assert_eq!(decode(&upload.data, 48).unwrap().width(), 48);
+        let upload = picture(&jpeg).unwrap();
+        assert_eq!(decode(&upload.data, 96).unwrap().width(), 96);
         assert!(decode(&upload.data, 47).is_none());
-        assert!(picture(b"not a picture", true).is_err());
+        assert!(picture(b"not a picture").is_err());
     }
 }

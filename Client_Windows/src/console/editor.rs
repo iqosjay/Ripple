@@ -1,5 +1,5 @@
 use crossterm::event::{KeyCode as Key, KeyEvent, KeyModifiers as Mods};
-use ripple_wire::demo::MAX_TEXT_BYTES;
+use ripple_wire::message_text::MAX_TEXT_BYTES;
 use unicode_segmentation::UnicodeSegmentation;
 
 #[derive(Default)]

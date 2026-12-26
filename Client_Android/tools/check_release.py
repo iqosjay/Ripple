@@ -19,12 +19,11 @@ GROUP_CALLBACKS = {
     "addMember": "(I[B)V",
     "settings": "(Z[I)V",
     "addMessage": "(JJI[B)V",
-    "next": "([B)V",
+    "next": "([BZ)V",
 }
 CONSTRUCTORS = {
-    "DemoClient$Profile": "(I[BJ[B[BI)V",
-    "DemoClient$Message": "(JJI[B[BIIJJ[B[BZ)V",
-    "DemoClient$Update": "(JLcom/roy/android/ripple/core/DemoClient$Message;JI[J)V",
+    "RippleClient$Profile": "(I[BJ[B[BI)V",
+    "RippleClient$Message": "(JJI[B[BIIJJ[B[BZ)V",
     "sqlite/SQLiteException": "(I)V",
 }
 
@@ -52,7 +51,7 @@ def main():
     contact_callback = False
     with ZipFile(OUTPUT / "apk/release/app-release.apk") as apk, tempfile.TemporaryDirectory() as temp:
         check(apk.getinfo("assets/emoji/emoji.pack").compress_type == ZIP_STORED, "Compressed emoji pack")
-        for certificate in ("email_ca.crt", "demo_ca.crt"):
+        for certificate in ("email_ca.crt",):
             ca = (ROOT / "app/src/main/res/raw" / certificate).read_bytes()
             check(any(apk.read(item) == ca for item in apk.infolist() if item.file_size == len(ca)), f"Missing {certificate}")
         libraries = {}
@@ -80,7 +79,7 @@ def main():
                         constructors.add(clazz)
                     if clazz == "GroupReply" and GROUP_CALLBACKS.get(method) == signature:
                         callbacks.add(method)
-                    if clazz == "ContactReply" and method == "add" and signature == "(JI[BZZ)V":
+                    if clazz == "ContactReply" and method == "add" and signature == "(JLcom/roy/android/ripple/core/RippleClient$Profile;ZZ)V":
                         contact_callback = True
         for abi in sorted(expected):
             for name in libraries:

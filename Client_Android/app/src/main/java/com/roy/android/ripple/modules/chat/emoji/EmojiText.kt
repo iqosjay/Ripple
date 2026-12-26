@@ -33,6 +33,10 @@ internal object EmojiText {
 
   fun show(view: TextView, text: CharSequence) {
     release(view)
+    if (null == EmojiCatalog.instance) {
+      view.text = text
+      return
+    }
     val styled = SpannableString(text)
     decorate(view, styled)
     view.text = styled
@@ -59,6 +63,7 @@ internal object EmojiText {
     if (text.isEmpty()) {
       return
     }
+    val catalog = EmojiCatalog.instance ?: return
     // Keep unaffected glyphs and never clear the IME's selection or composing spans.
     val spans = text.getSpans(0, text.length, Glyph::class.java)
     val previous = if (spans.isEmpty()) {
@@ -71,7 +76,7 @@ internal object EmojiText {
     while (start < content.length) {
       val end = EmojiEditing.next(content, start)
       if ('\u00a9' <= content[start] || 1 < end - start) {
-        val key = EmojiCatalog.get(owner.context).image(content.substring(start, end))
+        val key = catalog.image(content.substring(start, end))
         if (null != key) {
           val glyph = previous?.remove(start)
           if (null == glyph || !glyph.matches(owner, key) || end != text.getSpanEnd(glyph)) {

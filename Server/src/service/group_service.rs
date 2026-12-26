@@ -7,8 +7,8 @@ use crate::{
 use aws_lc_rs::digest::{digest, SHA256};
 use prost::Message;
 use ripple_wire::{
-    demo::MAX_TEXT_BYTES,
     message_text,
+    message_text::MAX_TEXT_BYTES,
     pb::{self, request::Payload as Request, response::Payload as Response, ErrorCode},
 };
 
@@ -417,10 +417,12 @@ fn read(store: &mut Store<'_>, uid: i32, request: Request) -> Result<Response> {
             let id = group_id(input.conversation_id)?;
             check(store, id, uid, false)?;
             let (limit, before) = bounds(live(input.pagination)?, uid, id, 64, i64::MAX)?;
-            let mut messages = store.history(id, uid, before, limit + 1)?;
-            let has_more = messages.len() > limit;
-            messages.truncate(limit);
-            messages.reverse();
+            let (messages, has_more, has_newer) = crate::repository::history::window(
+                input.seek,
+                (before != i64::MAX).then_some(before),
+                limit,
+                |pos, newer, n| store.history(id, uid, pos, newer, n),
+            )?;
             let next_cursor = if has_more {
                 cursor(
                     uid,
@@ -431,6 +433,7 @@ fn read(store: &mut Store<'_>, uid: i32, request: Request) -> Result<Response> {
                 vec![]
             };
             Ok(Response::GetHistory(pb::GetHistoryResponse {
+                has_newer,
                 messages,
                 page: Some(pb::PageInfo {
                     next_cursor,

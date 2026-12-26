@@ -7,7 +7,6 @@ import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.text.format.DateFormat
 import android.text.format.DateUtils
-import android.util.LruCache
 import android.view.ActionMode
 import android.view.Gravity
 import android.view.Menu
@@ -45,6 +44,7 @@ internal class ChatMessageAdapter(
   private val presenter: ChatPresenter,
   private val playback: ChatPlayback,
   private val groupId: Int?,
+  chatId: Int,
   private val preview: (ChatMessage) -> Unit,
   private val menu: (View, ChatMessage, Boolean) -> Unit
 ) : BaseListAdapter<ChatMessage, ChatMessageAdapter.Holder>({ it.id }) {
@@ -56,9 +56,8 @@ internal class ChatMessageAdapter(
   private var selection: ActionMode? = null
   private var selectedHolder: Holder? = null
   private var submitted = emptyList<ChatMessage>()
-  private val thumbnails = object : LruCache<Long, Bitmap>(8 * 1024 * 1024) {
-    override fun sizeOf(key: Long, value: Bitmap) = value.allocationByteCount
-  }
+  private val thumbnails get() = presenter.thumbnails
+  private val peer = groupId?.let { -it } ?: chatId
   var userId = 0
 
   class Holder(
@@ -224,7 +223,7 @@ internal class ChatMessageAdapter(
     if (null != groupId) {
       return roster[id]?.takeIf { it.isNotBlank() } ?: id.toString()
     }
-    return presenter.profile(id)?.name ?: context.getString(demoName(id))
+    return presenter.profile(id)?.name ?: presenter.contacts.friend(id)?.nickname ?: context.getString(R.string.profile_name_unavailable)
   }
 
   private fun bindStamp(holder: Holder, position: Int, row: ChatMessage) {
@@ -342,11 +341,11 @@ internal class ChatMessageAdapter(
     }
     holder.loading = scope.launch {
       val bitmap = try {
-        thumbnails.get(row.id) ?: run {
+        thumbnails.get(peer to row.id) ?: run {
           val data = requireNotNull(presenter.download(row))
           withContext(Dispatchers.Default) {
             if (row.isVideo) { ChatAttachment.videoFrame(data) } else { ChatAttachment.decode(data, 640, row) }
-          }.also { thumbnails.put(row.id, it) }
+          }.also { thumbnails.put(peer to row.id, it) }
         }
       } catch (x: Throwable) {
         currentCoroutineContext().ensureActive()
@@ -384,13 +383,12 @@ internal class ChatMessageAdapter(
       stopLoading(holder)
       holder.photo.setImageDrawable(null)
     }
-    thumbnails.evictAll()
   }
 
   fun show(list: RecyclerView, rows: List<ChatMessage>, committed: Runnable) {
-    for (id in thumbnails.snapshot().keys) {
-      if (null == rows.message(id)) {
-        thumbnails.remove(id)
+    for (key in thumbnails.snapshot().keys) {
+      if (peer == key.first && null == rows.message(key.second)) {
+        thumbnails.remove(key)
       }
     }
     for (index in 0 until list.childCount) {
@@ -407,6 +405,7 @@ internal class ChatMessageAdapter(
       val removed = previous.indices.firstOrNull { previous[it] !== rows.getOrNull(it) }
       if (null != removed && (removed until rows.size).all { previous[it + 1] === rows[it] }) {
         removeItem(removed)
+        committed.run()
         return
       }
     }
@@ -485,6 +484,5 @@ internal class ChatMessageAdapter(
   fun close() {
     finishSelection()
     scope.cancel()
-    thumbnails.evictAll()
   }
 }

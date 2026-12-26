@@ -70,10 +70,10 @@ mod tests {
     #[test]
     fn rejects_ambiguous_or_remote_targets_without_echoing_the_url() {
         for url in [
-            "mysql://tester@192.0.2.1/demo",
+            "mysql://tester@192.0.2.1/test",
             "mysql://tester@127.0.0.1/",
-            "mysql://127.0.0.1/demo",
-            "mysql://tester@127.0.0.1/demo?socket=x",
+            "mysql://127.0.0.1/test",
+            "mysql://tester@127.0.0.1/test?socket=x",
         ] {
             let Err(error) = options(url) else {
                 panic!("Invalid URL accepted")

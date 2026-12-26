@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <string name="demo_alice" translatable="false">Alice</string>
-  <string name="demo_bob" translatable="false">Bob</string>
   <string name="chat_dialogs">Chats</string>
   <string name="chat_no_dialogs">No chats yet</string>
   <string name="chat_logout">Sign out</string>

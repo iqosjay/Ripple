@@ -2,7 +2,7 @@ package com.roy.android.ripple.modules.chat
 
 import android.os.SystemClock
 import com.roy.android.ripple.R
-import com.roy.android.ripple.core.DemoClient
+import com.roy.android.ripple.core.RippleClient
 import com.roy.android.ripple.core.DirectReply
 
 internal class DirectCall(
@@ -12,7 +12,9 @@ internal class DirectCall(
   val operation: ByteArray = byteArrayOf(),
   val cursor: ByteArray = byteArrayOf(),
   val ids: LongArray = longArrayOf(),
-  val everyone: Boolean = false
+  val everyone: Boolean = false,
+  val around: Long = 0,
+  val after: Long = 0
 )
 
 // All work is serialized by ChatPresenter. Only the visible conversation owns a history window.
@@ -51,20 +53,60 @@ internal class DirectSync(
     }
   }
 
-  fun select(peer: Int) {
+  private data class Window(val rows: List<ChatMessage>, val cursor: ByteArray, val revision: Long, val newer: Boolean)
+  private val windows = object : LinkedHashMap<Int, Window>(8, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, Window>?) = 6 < size
+  }
+  var newer = false
+    private set
+  private var around = 0L
+  private var after = 0L
+  var anchor = 0L
+
+  fun select(peer: Int, saved: Long = 0L) {
     if (active == peer) {
       return
     }
+    if (0 < active && messages.isNotEmpty() && messages.size <= 512) {
+      windows[active] = Window(messages, cursor, revision, newer)
+    }
     ++selection
     active = peer
-    revision = -1L
-    messages = emptyList()
-    cursor = byteArrayOf()
+    val cached = windows.remove(peer)?.takeIf {
+      if (0L == saved) { !it.newer } else { null != it.rows.message(saved) }
+    }
+    revision = cached?.revision ?: -1L
+    messages = cached?.rows.orEmpty()
+    cursor = cached?.cursor ?: byteArrayOf()
+    newer = cached?.newer ?: false
+    anchor = saved
+    around = if (null == cached) { saved } else { 0L }
+    after = 0L
     loading = false
     stale = 0 < peer
     if (stale) {
       wake()
     }
+  }
+
+  fun moreRecent() {
+    if (!loading && newer && messages.isNotEmpty()) {
+      after = messages.last().id
+      loading = true
+      stale = true
+      wake()
+    }
+  }
+
+  fun latest() {
+    ++selection
+    after = 0L
+    anchor = 0L
+    around = 0L
+    revision = -1L
+    loading = false
+    stale = true
+    wake()
   }
 
   private fun enqueue(call: DirectCall) {
@@ -80,7 +122,7 @@ internal class DirectSync(
     }
     val text = MessageText.normalize(draft(peer))
     if (!MessageText.valid(text)) {
-      errors[peer] = R.string.demo_invalid_message
+      errors[peer] = R.string.message_invalid
       changed()
       return
     }
@@ -94,7 +136,7 @@ internal class DirectSync(
     val pending = queue.filter { it.peer == peer && DirectReply.READ == it.method }.flatMap { it.ids.asList() }.toSet()
     val unread = messages.filter { it.sender == peer && !it.isRead && it.id in ids && it.id !in pending }
     if (unread.isNotEmpty()) {
-      enqueue(DirectCall(DirectReply.READ, peer, ids = unread.take(DemoClient.MAX_MESSAGE_IDS).map { it.id }.toLongArray()))
+      enqueue(DirectCall(DirectReply.READ, peer, ids = unread.take(RippleClient.MAX_MESSAGE_IDS).map { it.id }.toLongArray()))
     }
   }
 
@@ -113,14 +155,14 @@ internal class DirectSync(
   }
 
   private fun retryable(code: Int) = when (code) {
-    DemoClient.IO_ERROR, DemoClient.TIMEOUT, DemoClient.TLS_ERROR,
-    DemoClient.PROTOCOL_ERROR, DemoClient.REJECTED -> true
+    RippleClient.IO_ERROR, RippleClient.TIMEOUT, RippleClient.TLS_ERROR,
+    RippleClient.PROTOCOL_ERROR, RippleClient.REJECTED -> true
     else                                          -> false
   }
 
   suspend fun synchronize(force: Boolean, request: suspend (DirectCall) -> DirectReply): Int {
     if (!force && !hasWork && now() < nextRefresh) {
-      return DemoClient.OK
+      return RippleClient.OK
     }
     val command = queue.firstOrNull()
     if (null != command) {
@@ -129,10 +171,13 @@ internal class DirectSync(
         return response.status
       }
       queue.removeFirst()
-      if (DemoClient.OK != response.status) {
+      if (RippleClient.OK != response.status) {
         errors[command.peer] = if (DirectReply.DELETE == command.method) { R.string.chat_delete_failed } else { R.string.private_failed }
       } else if (DirectReply.SEND == command.method && command.text == MessageText.normalize(draft(command.peer))) {
         edit(command.peer, "")
+        if (active == command.peer) {
+          latest()
+        }
       }
       changed()
     }
@@ -141,56 +186,69 @@ internal class DirectSync(
     if (retryable(list.status)) {
       return list.status
     }
-    if (DemoClient.OK != list.status) {
+    if (RippleClient.OK != list.status) {
       if (0 < active) {
         errors[active] = R.string.private_failed
       }
       nextRefresh = now() + 15_000
       changed()
-      return DemoClient.OK
+      return RippleClient.OK
     }
     nextRefresh = now() + 60_000
     dialogs = list.dialogs.associateBy { it.peer }
+    windows.keys.retainAll(dialogs.keys)
     val peer = active
     val generation = selection
     val latest = dialogs[peer]?.revision ?: 0L
     if (0 < peer && (revision != latest || loading || null != command)) {
-      // A receipt or a deletion can change an earlier page. Re-read the loaded window on revision changes.
-      val prepend = loading && revision == latest
-      var token = if (prepend) { cursor } else { byteArrayOf() }
-      val lowerBound = messages.firstOrNull()?.id
-      val rows = ArrayDeque<ChatMessage>()
-      do {
-        val reply = request(DirectCall(DirectReply.HISTORY, peer, cursor = token))
-        if (retryable(reply.status)) {
-          return reply.status
+      val append = 0L < after
+      val prepend = loading && !append
+      val center = when {
+        loading       -> 0L
+        0L < around   -> around
+        0L < anchor   -> anchor
+        else          -> 0L
+      }
+      val call = DirectCall(DirectReply.HISTORY, peer, cursor = if (prepend) { cursor } else { byteArrayOf() }, around = center, after = after)
+      val reply = request(call)
+      if (retryable(reply.status)) {
+        stale = true
+        return reply.status
+      }
+      if (generation != selection) {
+        return RippleClient.OK
+      }
+      after = 0L
+      around = 0L
+      loading = false
+      if (RippleClient.OK != reply.status) {
+        errors[peer] = R.string.private_failed
+        if (RippleClient.PERMISSION_DENIED == reply.status) {
+          messages = emptyList()
+          cursor = byteArrayOf()
+          newer = false
         }
-        if (selection != generation) {
-          changed()
-          return DemoClient.OK
-        }
-        if (DemoClient.OK != reply.status) {
-          errors[peer] = R.string.private_failed
-          if (DemoClient.PERMISSION_DENIED == reply.status) {
-            messages = emptyList()
-            cursor = byteArrayOf()
-          }
-          loading = false
-          changed()
-          return DemoClient.OK
-        }
-        if (reply.cursor.isNotEmpty() && (token.contentEquals(reply.cursor) || reply.messages.isEmpty())) {
-          return DemoClient.PROTOCOL_ERROR
-        }
-        reply.messages.asReversed().forEach { rows.addFirst(it) }
-        token = reply.cursor
-      } while (!prepend && token.isNotEmpty() && null != lowerBound && rows.first().id > lowerBound && 1024 > rows.size)
-      messages = if (prepend) { rows + messages } else { rows.toList() }
-      cursor = token
+        changed()
+        return RippleClient.OK
+      }
+      if (reply.cursor.isNotEmpty() && (call.cursor.contentEquals(reply.cursor) || reply.messages.isEmpty())) {
+        return RippleClient.PROTOCOL_ERROR
+      }
+      messages = when {
+        append  -> messages + reply.messages.filter { it.id > call.after }
+        prepend -> reply.messages.filter { it.id < messages.first().id } + messages
+        else    -> reply.messages.toList()
+      }
+      if (!append) {
+        cursor = reply.cursor
+      }
+      if (!prepend) {
+        newer = reply.hasNewer
+      }
       revision = latest
       loading = false
     }
     changed()
-    return DemoClient.OK
+    return RippleClient.OK
   }
 }

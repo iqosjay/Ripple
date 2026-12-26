@@ -9,7 +9,6 @@
   <string name="contact_incoming">連絡先の申請 · タップして確認</string>
   <string name="contact_waiting">承認待ち</string>
   <string name="contact_review">%1$s（ID %2$s）を連絡先に追加しますか？</string>
-  <string name="contact_demo">デモ用の連絡先は登録済みです。相手の ID を入力するか、下の連絡先を選んでください。</string>
   <string name="contact_search_title">連絡先を検索</string>
   <string name="contact_search_hint">右上の検索をタップし、ユーザー ID を入力して Enter を押してください。</string>
   <string name="contact_searching">検索中…</string>

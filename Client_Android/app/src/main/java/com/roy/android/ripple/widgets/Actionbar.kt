@@ -105,6 +105,15 @@ internal class ActionbarContent(private val context: Context, navigation: ImageV
     }
     contents.setPaddingRelative(inset, 0, 4.dpi, 0)
     title.let {
+      val retry = owner.retryConnection
+      it.setOnClickListener(if (null == retry) { null } else { View.OnClickListener { retry() } })
+      it.isClickable = null != retry
+      it.isFocusable = null != retry
+      if (it.text != owner.title && it.isShown && it.isLaidOut && null != owner.retryConnection) {
+        it.animate().cancel()
+        it.alpha = 0f
+        it.animate().alpha(1f).setDuration(160L).start()
+      }
       it.text = owner.title
       it.setTextColor(foreground)
     }

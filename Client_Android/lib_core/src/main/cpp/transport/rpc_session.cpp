@@ -303,7 +303,7 @@ rpc_result rpc_session::call(v1::Request& request, v1::Response& response) {
     return result;
   }
   response.Swap(incoming.mutable_response());
-  if (response.has_login() || response.has_password_login() || response.has_resume_session() || response.has_refresh_session()) {
+  if (response.has_password_login() || response.has_resume_session() || response.has_refresh_session()) {
     authenticated_ = true;
   } else if (response.has_logout()) {
     authenticated_ = false;

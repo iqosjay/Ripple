@@ -1,4 +1,4 @@
-//! Email contact requests use public account IDs only. Demo peers are predefined.
+//! Email contact requests use public account IDs only.
 use crate::{
     common::{clock::unix_millis, valid_id},
     repository::database::{connection, unavailable},
@@ -27,7 +27,10 @@ fn contact(
         target_id,
         state,
         updated_at,
-        peer: Some(super::email_auth::public_user(user_id)),
+        peer: Some(pb::User {
+            user_id,
+            ..Default::default()
+        }),
     }
 }
 
@@ -199,7 +202,7 @@ pub(super) fn request(pool: &Pool, uid: i32, request: Request) -> Result<Respons
     let mut tx = conn
         .start_transaction(TxOpts::default())
         .map_err(unavailable)?;
-    let reply = match request {
+    let mut reply = match request {
         Request::ListContacts(input) => list(&mut tx, uid, input)?,
         Request::RequestContact(input) => Response::RequestContact(pb::RequestContactResponse {
             contact: Some(contact(uid, submit(&mut tx, uid, input)?)),
@@ -209,6 +212,34 @@ pub(super) fn request(pool: &Pool, uid: i32, request: Request) -> Result<Respons
         }),
         _ => return Err(ErrorCode::UnsupportedMethod),
     };
+    // Fetch bounded contact pages in one query instead of one lookup per person.
+    let list: &mut [pb::Contact] = match &mut reply {
+        Response::ListContacts(page) => &mut page.contacts,
+        Response::RequestContact(r) => r.contact.as_mut_slice(),
+        Response::DecideContact(r) => r.contact.as_mut_slice(),
+        _ => unreachable!(),
+    };
+    if !list.is_empty() {
+        let ids: Vec<i32> = list
+            .iter()
+            .filter_map(|c| c.peer.as_ref().map(|p| p.user_id))
+            .collect();
+        let marks = vec!["?"; ids.len()].join(",");
+        let rows: Vec<(i32, Vec<u8>)> = tx
+            .exec(
+                format!("SELECT user_id,profile FROM ripple_profiles WHERE user_id IN ({marks})"),
+                ids,
+            )
+            .map_err(unavailable)?;
+        let mut map: std::collections::HashMap<_, _> = rows.into_iter().collect();
+        for row in list {
+            let id = row.peer.as_ref().ok_or(ErrorCode::Internal)?.user_id;
+            row.peer = Some(crate::repository::profile_repository::decode(
+                id,
+                map.remove(&id),
+            )?);
+        }
+    }
     tx.commit().map_err(unavailable)?;
     Ok(reply)
 }

@@ -42,20 +42,30 @@ internal class ChatComposer(
   private val ink = colors.text
   private val size = 48.dpi
   private val mode = RecordModeDrawable(24.dpi, colors.muted)
-  val overlay = RecordOverlay(context)
-  val camera = RecordingCamera(context)
+  private val face = EmojiKeyboardDrawable(24.dpi, colors.muted)
+  private val action = SendDrawable(mode, checkNotNull(context.getDrawable(R.drawable.ic_chat_send)).mutate().apply {
+    this.setTint(colors.actionIcon)
+  })
+  val layers = FrameLayout(context)
+  private val overlay = lazy(LazyThreadSafetyMode.NONE) {
+    RecordOverlay(context).also { layers.addView(it, MATCH_PARENT, MATCH_PARENT) }
+  }
+  private val camera = lazy(LazyThreadSafetyMode.NONE) {
+    RecordingCamera(context).also { layers.addView(it.root, 0, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)) }
+  }
+  val covered get() = (camera.isInitialized() && camera.value.root.isVisible) || (overlay.isInitialized() && overlay.value.isVisible)
   private var state = ChatState(presenter.userId)
   private var draft: String
     get() = when {
       null != friendId -> presenter.direct.draft(friendId)
       null != groupId  -> presenter.groups.draft(groupId)
-      else             -> presenter.draft
+      else             -> ""
     }
     set(value) {
       when {
         null != friendId -> presenter.direct.edit(friendId, value)
         null != groupId  -> presenter.groups.edit(groupId, value)
-        else             -> presenter.draft = value
+        else             -> Unit
       }
     }
 
@@ -71,7 +81,8 @@ internal class ChatComposer(
   }
 
   private val send: AppCompatImageButton = button(R.drawable.ic_chat_send, R.string.chat_send).apply {
-    this.setColorFilter(colors.actionIcon)
+    this.clearColorFilter()
+    this.setImageDrawable(action)
     this.setOnClickListener {
       if (null != groupId) {
         presenter.groups.send(groupId)
@@ -88,6 +99,8 @@ internal class ChatComposer(
     }
   }
   private val emoji = button(R.drawable.ic_chat_emoji, R.string.emoji_open).apply {
+    this.clearColorFilter()
+    this.setImageDrawable(face)
     this.setOnClickListener { togglePanel() }
   }
   private val attach = button(R.drawable.ic_chat_attach, R.string.media_image).apply {
@@ -141,7 +154,7 @@ internal class ChatComposer(
 
   private val keyboard = ChatKeyboard(context, input) { show ->
     emoji.let {
-      it.setImageResource(if (show) { R.drawable.ic_chat_keyboard } else { R.drawable.ic_chat_emoji })
+      face.transition.change(show, it.isShown)
       it.contentDescription = context.getString(if (show) { R.string.emoji_keyboard } else { R.string.emoji_open })
     }
   }
@@ -192,9 +205,11 @@ internal class ChatComposer(
   private fun beginRecording() {
     playback.stop()
     val offset = keyboard.space.height
-    overlay.translationY = -offset.toFloat()
-    camera.root.updateLayoutParams<FrameLayout.LayoutParams> {
-      bottomMargin = offset + bar.height + 12.dpi
+    overlay.value.translationY = -offset.toFloat()
+    if (record.video) {
+      camera.value.root.updateLayoutParams<FrameLayout.LayoutParams> {
+        bottomMargin = offset + bar.height + 12.dpi
+      }
     }
   }
 
@@ -235,18 +250,8 @@ internal class ChatComposer(
     send.let {
       it.isEnabled = enabled
       it.alpha = if (enabled) { 1f } else { 0.38f }
-      if (idle) {
-        val attached = it.drawable === mode
-        if (!attached) {
-          it.setColorFilter(colors.muted)
-          it.setImageDrawable(mode)
-        }
-        mode.setVideo(record.video, attached && it.isShown)
-      } else if (it.drawable === mode) {
-        mode.jumpToCurrentState()
-        it.setColorFilter(colors.actionIcon)
-        it.setImageResource(R.drawable.ic_chat_send)
-      }
+      mode.setVideo(record.video, idle && it.isShown)
+      action.transition.change(!idle, it.isShown && it.isLaidOut)
       val description = when {
         !idle        -> R.string.chat_send
         record.video -> R.string.video_hold
@@ -326,6 +331,8 @@ internal class ChatComposer(
   fun stop() {
     record.cancel()
     keyboard.stop()
+    action.transition.finish()
+    face.transition.finish()
     mode.jumpToCurrentState()
   }
 

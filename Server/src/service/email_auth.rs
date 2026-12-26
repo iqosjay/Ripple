@@ -1,4 +1,4 @@
-//! The live mail path has its own accounts and never grants access to demo conversations.
+//! Registration and authenticated RPC dispatch for email accounts.
 use std::{io, net::IpAddr, sync::Arc};
 
 use super::password;
@@ -10,7 +10,8 @@ use subtle::ConstantTimeEq;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use super::{auth_service::random_code, mailer::Mailer};
+use super::mailer::Mailer;
+use crate::repository::profile_repository as profiles;
 use crate::{
     common::{clock::unix_millis, valid_id},
     repository::database::{self, connection, unavailable},
@@ -39,22 +40,19 @@ pub(crate) struct EmailClient {
     inbox_watch: Option<super::change_events::ChangeWatch>,
 }
 
-pub(super) fn public_user(user_id: i32) -> pb::User {
-    pb::User {
-        user_id,
-        nickname: format!("Ripple {user_id}"),
-        revision: 1,
-        ..Default::default()
+fn random_code() -> Result<String, ErrorCode> {
+    loop {
+        let value = getrandom::u32().map_err(|_| ErrorCode::Internal)? & 0x000f_ffff;
+        if value < 1_000_000 {
+            return Ok(format!("{value:06}"));
+        }
     }
 }
 
 fn normalize(input: &str) -> Result<String, ErrorCode> {
     let address = input.trim().to_ascii_lowercase();
     let (name, host) = address.split_once('@').ok_or(ErrorCode::InvalidArgument)?;
-    if ripple_wire::demo::USERS
-        .iter()
-        .any(|user| user.email == address)
-        || address.len() > 254
+    if address.len() > 254
         || name.len() > 64
         || !host.contains('.')
         || !name.split('.').all(|s| {
@@ -107,7 +105,7 @@ type Challenge = (Vec<u8>, Vec<u8>, u8, Option<Vec<u8>>);
 impl EmailAuth {
     pub(crate) fn load() -> io::Result<Arc<Self>> {
         let mailer = Mailer::load()?;
-        let store = DurableSessions::open(database::open()?, false)?;
+        let store = DurableSessions::open(database::open()?)?;
         let mut conn = store
             .pool
             .get_conn()
@@ -117,6 +115,7 @@ impl EmailAuth {
              FROM ripple_accounts a, ripple_challenges c, ripple_mail_limits l LIMIT 0",
         )
         .map_err(|_| io::Error::other("Apply MySQL email migrations 0003 and 0008"))?;
+        conn.query_drop("SELECT p.profile,o.request_digest FROM ripple_profiles p, ripple_profile_operations o LIMIT 0").map_err(|_|io::Error::other("Apply account profiles 0011"))?;
         let groups = super::Groups::mysql(store.pool.clone(), true);
         let files = std::env::var_os("RIPPLE_EMAIL_MEDIA_DIR")
             .map(|path| {
@@ -347,7 +346,7 @@ impl EmailAuth {
             .map_err(unavailable)?;
         tx.commit().map_err(unavailable)?;
         Ok(Response::FindUser(pb::FindUserResponse {
-            user: Some(public_user(found.ok_or(ErrorCode::NotFound)?)),
+            user: Some(profiles::get(&mut conn, found.ok_or(ErrorCode::NotFound)?)?),
         }))
     }
 
@@ -403,7 +402,7 @@ impl EmailAuth {
         }
         let account = pb::Account {
             email,
-            profile: Some(public_user(user_id)),
+            profile: Some(profiles::get(&mut connection(&self.store.pool)?, user_id)?),
         };
         let session = Session::new(device.clone(), account)?;
         let mut conn = connection(&self.store.pool)?;
@@ -451,7 +450,6 @@ impl EmailClient {
 
     pub(crate) fn request(&mut self, request: Request) -> Result<Response, ErrorCode> {
         match request {
-            Request::SendEmailCode(_) | Request::Login(_) => Err(ErrorCode::UnsupportedMethod),
             Request::RegistrationCode(input) if self.bound.is_none() => {
                 self.service.issue(&self.device, self.peer, input)
             }
@@ -468,11 +466,18 @@ impl EmailClient {
                 }))
             }
             Request::ResumeSession(_) | Request::RefreshSession(_) => {
-                let session = self.service.store.recover(
+                let mut session = self.service.store.recover(
                     &self.device,
                     self.bound.as_ref().map(|(identity, _)| identity),
                     &request,
                 )?;
+                if let Some(account) = session.current.account.as_mut() {
+                    let id = account.profile.as_ref().ok_or(ErrorCode::Internal)?.user_id;
+                    account.profile = Some(profiles::get(
+                        &mut connection(&self.service.store.pool)?,
+                        id,
+                    )?);
+                }
                 self.bind(&session)?;
                 if matches!(request, Request::ResumeSession(_)) {
                     Ok(Response::ResumeSession(pb::ResumeSessionResponse {
@@ -506,9 +511,9 @@ impl EmailClient {
                     );
                 }
                 if super::group_service::handles(&other) {
-                    let user = account.profile.as_ref().ok_or(ErrorCode::Internal)?;
+                    let user = profiles::get(&mut connection(&self.service.store.pool)?, uid)?;
                     return self.service.groups.request(
-                        user,
+                        &user,
                         other,
                         &self.service.group_events,
                         &mut self.group_watch,
@@ -538,9 +543,29 @@ impl EmailClient {
                             .publish(&[record.applicant_id, record.target_id]);
                         Ok(reply)
                     }
-                    Request::GetProfile(_) => Ok(Response::GetProfile(pb::GetProfileResponse {
-                        account: Some(account.clone()),
-                    })),
+                    Request::GetProfile(_) => {
+                        let mut current = account.clone();
+                        current.profile = Some(profiles::get(
+                            &mut connection(&self.service.store.pool)?,
+                            uid,
+                        )?);
+                        Ok(Response::GetProfile(pb::GetProfileResponse {
+                            account: Some(current),
+                        }))
+                    }
+                    Request::UpdateProfile(input) => {
+                        let change = super::profile_service::update(
+                            &self.service.store.pool,
+                            self.service.files.as_ref(),
+                            uid,
+                            input,
+                        )?;
+                        self.service.inbox_events.publish(&change.contacts);
+                        self.service.group_events.publish(&change.members);
+                        Ok(Response::UpdateProfile(pb::UpdateProfileResponse {
+                            profile: Some(change.profile),
+                        }))
+                    }
                     Request::GetUpdates(input) if input.after_seq == 0 && input.limit <= 256 => {
                         Ok(Response::GetUpdates(pb::GetUpdatesResponse::default()))
                     }
@@ -595,8 +620,6 @@ mod tests {
     fn only_one_canonical_ascii_recipient_is_allowed() {
         assert_eq!(normalize(" A+b@Example.Test ").unwrap(), "a+b@example.test");
         for input in [
-            "ALICE@example.test",
-            "bob@example.test",
             "a@b",
             "a..b@example.test",
             "x@-bad.test",

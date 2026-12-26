@@ -65,18 +65,6 @@ message PasswordLoginResponse {
   Session session = 1;
 }
 
-// Only a demo challenge may be used here.
-message LoginRequest {
-  bytes operation_id = 1;
-  bytes challenge_id = 2;
-  string code = 3;
-}
-
-message LoginResponse {
-  Session session = 1;
-  bool registered = 2;
-}
-
 // Show cached dialogs immediately. Only an explicit credential rejection triggers refresh.
 message ResumeSessionRequest {
   bytes access_token = 1;

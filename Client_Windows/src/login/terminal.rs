@@ -1,4 +1,4 @@
-//! The interactive email client shares the demo console, editor, palette and shortcuts.
+//! The interactive email client uses the shared console, editor, palette and shortcuts.
 use super::{
     home::{Action, Home, Relation, Tab},
     *,

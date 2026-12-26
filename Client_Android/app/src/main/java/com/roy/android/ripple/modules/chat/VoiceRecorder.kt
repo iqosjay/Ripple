@@ -9,7 +9,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.WorkerThread
-import com.roy.android.ripple.core.DemoClient
+import com.roy.android.ripple.core.RippleClient
 import java.io.File
 import java.io.RandomAccessFile
 import java.util.concurrent.atomic.AtomicReference
@@ -99,7 +99,7 @@ internal class VoiceRecorder(
           setAudioSamplingRate(44100)
           setAudioEncodingBitRate(96000)
           setMaxDuration(5.minutes.inWholeMilliseconds.toInt())
-          setMaxFileSize(DemoClient.MAX_MEDIA_BYTES.toLong())
+          setMaxFileSize(RippleClient.MAX_MEDIA_BYTES.toLong())
           setOutputFile(checkNotNull(capture.output).fd)
           setOnInfoListener { _, what, _ ->
             if (MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED == what || MediaRecorder.MEDIA_RECORDER_INFO_MAX_FILESIZE_REACHED == what) {
@@ -173,7 +173,7 @@ internal class VoiceRecorder(
         }
         capture.releaseRecorder()
         val length = output.length()
-        if (0L >= length || DemoClient.MAX_MEDIA_BYTES < length) {
+        if (0L >= length || RippleClient.MAX_MEDIA_BYTES < length) {
           return null
         }
         val metadata = MediaMetadataRetriever()

@@ -1,6 +1,5 @@
 package com.roy.android.ripple.core;
 
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -11,24 +10,26 @@ public final class ContactReply {
 
   public static final class Contact {
     public final long applicationId;
+    public final RippleClient.Profile profile;
     public final int id;
     public final String nickname;
     public final boolean incoming;
     public final boolean pending;
 
-    public Contact(final long applicationId, final int id, final String nickname, final boolean incoming, final boolean pending) {
+    public Contact(final long applicationId, final RippleClient.Profile profile, final boolean incoming, final boolean pending) {
       this.applicationId = applicationId;
-      this.id = id;
-      this.nickname = nickname;
+      this.profile = profile;
+      this.id = profile.id;
+      this.nickname = profile.nickname;
       this.incoming = incoming;
       this.pending = pending;
     }
   }
 
   public final List<Contact> entries = new ArrayList<>();
-  public int status = DemoClient.INVALID;
+  public int status = RippleClient.INVALID;
 
-  private void add(final long applicationId, final int id, final byte[] name, final boolean incoming, final boolean pending) {
-    entries.add(new Contact(applicationId, id, new String(name, StandardCharsets.UTF_8), incoming, pending));
+  private void add(final long applicationId, final RippleClient.Profile profile, final boolean incoming, final boolean pending) {
+    entries.add(new Contact(applicationId, profile, incoming, pending));
   }
 }

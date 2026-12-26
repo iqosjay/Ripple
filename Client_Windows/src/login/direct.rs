@@ -98,6 +98,7 @@ impl Home {
             vec![]
         };
         let request = Request::GetHistory(pb::GetHistoryRequest {
+            seek: None,
             conversation_id: id,
             include_media: true,
             pagination: Some(pb::SnapshotPage {
@@ -183,7 +184,7 @@ impl Home {
             return Ok(());
         }
         let text = text.replace("\r\n", "\n");
-        if !ripple_wire::message_text::valid(&text, ripple_wire::demo::MAX_TEXT_BYTES) {
+        if !ripple_wire::message_text::valid(&text, ripple_wire::message_text::MAX_TEXT_BYTES) {
             self.notice = "请输入有效消息，最多 4096 个 UTF-8 字节".into();
             return Ok(());
         }
@@ -208,7 +209,7 @@ impl Home {
             self.notice = "请先选择一位好友".into();
             return Ok(());
         }
-        let item = match attachment::load(path, false).await? {
+        let item = match attachment::load(path).await? {
             Ok(item) => item,
             Err(reason) => {
                 self.notice = reason.to_owned();
@@ -220,10 +221,7 @@ impl Home {
         })
         .await?
         {
-            Ok(attachment::Publication::Message(content)) => {
-                self.send_content(client, vault, content).await?
-            }
-            Ok(_) => return Err(unexpected()),
+            Ok(content) => self.send_content(client, vault, content).await?,
             Err(e) => self.notice = message(&e),
         }
         Ok(())

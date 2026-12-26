@@ -4,7 +4,7 @@ namespace ripple {
 
 constexpr int kLimitPemBytes = 64 * 1024;
 
-// Keep these values in sync with RippleCore and DemoClient.
+// Keep these values in sync with RippleCore and RippleClient.
 enum class rpc_result {
   kOk = 0,
   kInvalid = 1,

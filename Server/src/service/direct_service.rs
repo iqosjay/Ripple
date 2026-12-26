@@ -3,10 +3,7 @@ use super::file_service::FileService;
 use super::{
     change_events::ChangeEvents, conversation_service::PrivateChat, receipt_service::validate_ids,
 };
-use crate::repository::{
-    database::{connection, unavailable},
-    message_repository::MessageRepository,
-};
+use crate::repository::database::{connection, unavailable};
 use crate::{
     common::valid_id,
     repository::{message_state::Action, mysql_messages::MysqlMessages},
@@ -14,8 +11,8 @@ use crate::{
 use mysql::{prelude::Queryable, Pool};
 use pb::{download_chunk_request::Source, message_body::Content};
 use ripple_wire::{
-    demo::MAX_TEXT_BYTES,
     message_text,
+    message_text::MAX_TEXT_BYTES,
     pb::{self, request::Payload as Request, response::Payload as Response, ErrorCode},
 };
 
@@ -58,6 +55,9 @@ pub(super) fn request(
     let storage = || files.ok_or(ErrorCode::UnsupportedMethod);
     let id = match &request {
         Request::BeginUpload(r) => {
+            if r.purpose == pb::FilePurpose::UserAvatar as i32 {
+                return storage()?.upload(uid, request);
+            }
             if r.purpose != pb::FilePurpose::Chat as i32 {
                 return Err(ErrorCode::InvalidArgument);
             }
@@ -77,11 +77,21 @@ pub(super) fn request(
             return storage()?.upload(uid, request);
         }
         Request::DownloadChunk(r) => {
+            if let Some(Source::UserId(owner)) = r.source {
+                let profile =
+                    crate::repository::profile_repository::get(&mut connection(pool)?, owner)?;
+                if r.file_id.is_empty() || profile.avatar_file_id != r.file_id {
+                    return Err(ErrorCode::PermissionDenied);
+                }
+                return storage()?
+                    .download_avatar(r.clone())
+                    .map(Response::DownloadChunk);
+            }
             let Some(Source::Message(key)) = r.source else {
                 return Err(ErrorCode::PermissionDenied);
             };
             let chat = pair(uid, key.conversation_id)?;
-            let messages = MessageRepository::friends(pool.clone(), chat);
+            let messages = MysqlMessages::friends(pool.clone(), chat);
             return storage()?.download(&messages, &chat, uid, r.clone());
         }
         Request::ListConversations(r) => return MysqlMessages::inbox(pool, uid, r),

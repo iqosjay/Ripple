@@ -9,7 +9,7 @@ import androidx.camera.video.FileDescriptorOutputOptions
 import androidx.camera.video.FileOutputOptions
 import androidx.camera.video.PendingRecording
 import androidx.camera.video.Recorder
-import com.roy.android.ripple.core.DemoClient
+import com.roy.android.ripple.core.RippleClient
 import java.io.DataInputStream
 import java.io.File
 import java.io.IOException
@@ -20,7 +20,7 @@ import kotlinx.coroutines.Dispatchers
 // This object never owns the preview or the activity. Cleanup can outlive a cancelled camera session.
 internal class RoundVideoOutput(private val app: Context) {
   private val duration = 60.seconds.inWholeMilliseconds
-  private val maxBytes = DemoClient.MAX_MEDIA_BYTES.toLong()
+  private val maxBytes = RippleClient.MAX_MEDIA_BYTES.toLong()
   private var path: File? = null
   private var descriptor: ParcelFileDescriptor? = null
   private var discarded = false

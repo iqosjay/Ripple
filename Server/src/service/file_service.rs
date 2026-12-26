@@ -4,15 +4,15 @@ use ripple_wire::pb::{
     self, download_chunk_request::Source, message_body::Content, request::Payload as Request,
     response::Payload as Response, ErrorCode,
 };
-use std::{io, path::PathBuf, sync::RwLock};
+use std::{io, path::PathBuf};
 
 use super::conversation_service::PrivateChat;
 use crate::{
     common::valid_id,
     repository::{
         durable_files::DurableFiles,
-        file_repository::{avatar::MAX_AVATAR_BYTES, FileRepository, CHUNK_BYTES, MAX_FILE_BYTES},
-        message_repository::MessageRepository,
+        file_repository::{avatar::MAX_AVATAR_BYTES, CHUNK_BYTES, MAX_FILE_BYTES},
+        mysql_messages::MysqlMessages,
     },
 };
 
@@ -34,38 +34,18 @@ fn media_kind(mime: &str, name: &str) -> Option<MediaKind> {
     }
 }
 
-pub(super) enum FileService {
-    Memory(RwLock<FileRepository>),
-    Mysql(DurableFiles),
-}
-
-impl Default for FileService {
-    fn default() -> Self {
-        Self::Memory(RwLock::default())
-    }
-}
+pub(super) struct FileService(DurableFiles);
 
 impl FileService {
     pub(super) fn mysql(pool: mysql::Pool, directory: PathBuf) -> io::Result<Self> {
-        DurableFiles::new(pool, directory).map(Self::Mysql)
+        DurableFiles::new(pool, directory).map(Self)
     }
 
     pub(super) fn upload(&self, owner: i32, request: Request) -> Result<Response, ErrorCode> {
         if let Request::BeginUpload(input) = &request {
             Self::validate_declaration(input)?;
         }
-        let mut files = match self {
-            Self::Mysql(store) => return store.upload(owner, request),
-            Self::Memory(repository) => repository.write().map_err(|_| ErrorCode::Internal)?,
-        };
-        match request {
-            Request::BeginUpload(input) => files.reserve_upload(owner, input),
-            Request::UploadChunk(input) => files.append(owner, input),
-            Request::GetUpload(input) => files.progress(owner, input),
-            Request::FinishUpload(input) => files.finish(owner, input),
-            Request::CancelUpload(input) => files.cancel(owner, input),
-            _ => Err(ErrorCode::UnsupportedMethod),
-        }
+        self.0.upload(owner, request)
     }
 
     fn validate_declaration(input: &pb::BeginUploadRequest) -> Result<(), ErrorCode> {
@@ -98,14 +78,7 @@ impl FileService {
         file_id: &[u8],
         purpose: pb::FilePurpose,
     ) -> Result<pb::FileInfo, ErrorCode> {
-        let (actual_owner, actual_purpose, stored) = match self {
-            Self::Mysql(store) => store.metadata(file_id)?,
-            Self::Memory(repository) => {
-                let files = repository.read().map_err(|_| ErrorCode::Internal)?;
-                let upload = files.completed(file_id)?;
-                (upload.owner, upload.purpose, upload.info.clone())
-            }
-        };
+        let (actual_owner, actual_purpose, stored) = self.0.metadata(file_id)?;
         if owner != actual_owner || purpose != actual_purpose {
             return Err(ErrorCode::PermissionDenied);
         }
@@ -152,7 +125,7 @@ impl FileService {
 
     pub(super) fn download(
         &self,
-        messages: &MessageRepository,
+        messages: &MysqlMessages,
         chat: &PrivateChat,
         viewer: i32,
         input: pb::DownloadChunkRequest,
@@ -205,23 +178,6 @@ impl FileService {
         if input.length == 0 || input.length as u64 > CHUNK_BYTES {
             return Err(ErrorCode::InvalidArgument);
         }
-        let files = match self {
-            Self::Mysql(store) => return store.download(input, owner, purpose),
-            Self::Memory(repository) => repository.read().map_err(|_| ErrorCode::Internal)?,
-        };
-        let file = files.completed(&input.file_id)?;
-        if owner != file.owner || purpose != file.purpose {
-            return Err(ErrorCode::PermissionDenied);
-        }
-        if input.offset > file.data.len() as u64 {
-            return Err(ErrorCode::ChunkOffset);
-        }
-        let start = input.offset as usize;
-        let end = (start + input.length as usize).min(file.data.len());
-        Ok(pb::DownloadChunkResponse {
-            offset: input.offset,
-            data: file.data[start..end].to_vec(),
-            eof: end == file.data.len(),
-        })
+        self.0.download(input, owner, purpose)
     }
 }

@@ -20,7 +20,7 @@ internal class SessionVault(context: Context) {
   private val preferences = context.getSharedPreferences(KEY, Context.MODE_PRIVATE)
 
   // The account marker alone can select the first screen but cannot unlock history.
-  val account: Int get() = preferences.getInt(ACCOUNT, 0)
+  val account: Int get() = preferences.getInt(ACCOUNT, 0).takeIf { 10000 <= it } ?: 0
 
   private fun key(create: Boolean): SecretKey {
     val store = KeyStore.getInstance(PROVIDER).apply { this.load(null) }

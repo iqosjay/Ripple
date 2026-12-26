@@ -7,8 +7,11 @@ internal data class EmojiGroup(val category: Int, val choices: List<String>)
 internal class EmojiCatalog(lines: Sequence<String>) {
   companion object {
     const val MIRRORED = 0x10000
-    private var instance: EmojiCatalog? = null
+    @Volatile
+    var instance: EmojiCatalog? = null
+      private set
 
+    @Synchronized
     fun get(context: Context) = instance ?: context.assets.open("emoji/index.tsv").bufferedReader()
       .useLines { EmojiCatalog(it) }
       .also { instance = it }

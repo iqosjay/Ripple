@@ -15,9 +15,7 @@ type PreviousSend = (i64, i64, i64, Vec<u8>, bool);
 
 impl MysqlMessages {
     fn lock(&self, tx: &mut impl Queryable) -> Result<i64, ErrorCode> {
-        if self.require_friendship {
-            self.lock_friends(tx)?;
-        }
+        self.lock_friends(tx)?;
         tx.exec_first_opt(
             "SELECT last_message_id FROM ripple_conversations WHERE conversation_id = ? FOR UPDATE",
             (self.chat.id,),

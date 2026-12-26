@@ -13,7 +13,7 @@ import com.roy.android.ripple.R
 internal class ActionbarState(@param:IdRes internal val menuButtonId: Int) {
   internal data class Avatar(val id: Int, val nickname: String, val openProfile: () -> Unit, val photo: Bitmap? = null)
   var avatar: Avatar? = null
-  var rowAvatar: (() -> AvatarView?)? = null
+  var retryConnection: (() -> Unit)? = null
   var profileAvatar: ProfileAvatar? = null
   var privateChatBody: View? = null
   internal data class Navigation(val icon: MenuDrawable.Icon, val description: String, val click: () -> Unit)

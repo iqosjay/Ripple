@@ -51,6 +51,7 @@ internal data class DialogSummary(
 }
 
 internal class DialogListAdapter(
+  private val previewProfile: (com.roy.android.ripple.core.RippleClient.Profile) -> Unit,
   private val contacts: Boolean = false,
   private val addContact: ((Int) -> Unit)? = null,
   private val openChat: (DialogSummary) -> Unit
@@ -171,7 +172,8 @@ internal class DialogListAdapter(
   override fun onBindViewHolder(holder: Holder, position: Int) {
     val row = getItem(position)
     val context = holder.itemView.context
-    val peer = row.groupName ?: row.contact?.nickname ?: row.profile?.name ?: context.getString(demoName(row.peerId))
+    val peer = row.groupName ?: row.contact?.nickname ?: row.profile?.name ?: context.getString(R.string.profile_name_unavailable)
+    row.contact?.profile?.let(previewProfile)
     val last = row.last
     holder.run {
       avatar.bind(row.key, peer, row.groupPhoto ?: row.profile?.photo)

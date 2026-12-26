@@ -1,11 +1,8 @@
 mod durable;
-mod online_registry;
 mod protection;
-mod session_manager;
 mod token_manager;
 
 pub(crate) use durable::DurableSessions;
-pub(crate) use session_manager::SessionManager;
 
 use ripple_wire::pb::{self, ErrorCode};
 use uuid::Uuid;
@@ -40,11 +37,7 @@ impl Session {
             },
             previous_refresh: None,
         };
-        // Demo CLI sessions remain connection-only. Email accounts use durable tokens on both platforms.
-        let email_account = session.identity()?.key.user_id >= 10_000;
-        if session.device.platform() == pb::Platform::Android || email_account {
-            session.rotate()?;
-        }
+        session.rotate()?;
         Ok(session)
     }
 }

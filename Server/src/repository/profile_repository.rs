@@ -1,101 +1,99 @@
-//! Keep authentication identities immutable. Store the latest public profile and retry digests.
-use std::{collections::HashMap, io};
-
+//! Serialize each user's edits on the account row, including the first edit.
+use super::database::{connection, unavailable};
 use aws_lc_rs::digest;
 use mysql::{prelude::Queryable, Pool, TxOpts};
 use prost::Message;
 use ripple_wire::pb::{ErrorCode, UpdateProfileRequest, User};
 
-use super::database::{connection, unavailable};
+type Result<T> = std::result::Result<T, ErrorCode>;
 
-#[derive(Default)]
-pub(crate) struct Profiles {
-    current: HashMap<i32, User>,
-    operations: HashMap<(i32, Vec<u8>), Vec<u8>>,
-    database: Option<Pool>,
-}
-
-fn replay(saved: &[u8], digest: &[u8], current: &User) -> Result<User, ErrorCode> {
-    if saved != digest {
-        return Err(ErrorCode::IdempotencyMismatch);
-    }
-    // A late retry must never put an obsolete avatar back on screen.
-    Ok(current.clone())
-}
-
-impl Profiles {
-    pub(crate) fn open(database: Pool) -> io::Result<Self> {
-        let mut conn = database
-            .get_conn()
-            .map_err(|_| io::Error::other("Profile database unavailable"))?;
-        let rows: Vec<(i32, Vec<u8>)> = conn
-            .query("SELECT user_id, profile FROM ripple_demo_profiles")
-            .map_err(|_| io::Error::other("Check demo profile migration 0005"))?;
-        let mut current = HashMap::new();
-        for (id, data) in rows {
-            let user =
-                User::decode(&*data).map_err(|_| io::Error::other("Invalid profile data"))?;
-            if user.user_id != id || user.revision < 1 {
-                return Err(io::Error::other("Invalid profile identity or revision"));
-            }
-            current.insert(id, user);
-        }
-        Ok(Self {
-            current,
-            database: Some(database),
+pub(crate) fn decode(id: i32, data: Option<Vec<u8>>) -> Result<User> {
+    let Some(bytes) = data else {
+        return Ok(User {
+            user_id: id,
+            nickname: format!("Ripple {id}"),
+            revision: 1,
             ..Default::default()
-        })
+        });
+    };
+    let profile = User::decode(&*bytes).map_err(|_| ErrorCode::Internal)?;
+    if profile.user_id != id || profile.revision < 1 {
+        return Err(ErrorCode::Internal);
     }
+    Ok(profile)
+}
 
-    pub(crate) fn get<'a>(&'a self, initial: &'a User) -> &'a User {
-        self.current.get(&initial.user_id).unwrap_or(initial)
-    }
+pub(crate) fn get(conn: &mut impl Queryable, id: i32) -> Result<User> {
+    decode(
+        id,
+        conn.exec_first("SELECT profile FROM ripple_profiles WHERE user_id=?", (id,))
+            .map_err(unavailable)?,
+    )
+}
 
-    // A single demo server owns this store. The caller holds its exclusive lock through commit.
-    pub(crate) fn save(
-        &mut self,
-        input: &UpdateProfileRequest,
-        mut next: User,
-    ) -> Result<User, ErrorCode> {
-        let id = next.user_id;
-        let key = (id, input.operation_id.clone());
-        let digest = digest::digest(&digest::SHA256, &input.encode_to_vec());
-        next.revision = next.revision.checked_add(1).ok_or(ErrorCode::Internal)?;
-        if let Some(pool) = &self.database {
-            let mut conn = connection(pool)?;
-            let mut tx = conn
-                .start_transaction(TxOpts::default())
-                .map_err(unavailable)?;
-            let prior: Option<Vec<u8>> = tx.exec_first(
-                "SELECT request_digest FROM ripple_profile_operations WHERE user_id=? AND operation_id=?", (id, &input.operation_id)
-            ).map_err(unavailable)?;
-            if let Some(saved) = prior {
-                return replay(
-                    &saved,
-                    digest.as_ref(),
-                    self.current.get(&id).ok_or(ErrorCode::Internal)?,
-                );
-            }
-            tx.exec_drop(
-                "INSERT INTO ripple_demo_profiles (user_id,profile) VALUES (?,?) AS incoming
-                 ON DUPLICATE KEY UPDATE profile=incoming.profile",
-                (id, next.encode_to_vec()),
-            )
-            .map_err(unavailable)?;
-            tx.exec_drop("INSERT INTO ripple_profile_operations (user_id,operation_id,request_digest) VALUES (?,?,?)",
-                (id, &input.operation_id, digest.as_ref())).map_err(unavailable)?;
-            tx.commit().map_err(unavailable)?;
-        } else {
-            if let Some(saved) = self.operations.get(&key) {
-                return replay(
-                    saved,
-                    digest.as_ref(),
-                    self.current.get(&id).ok_or(ErrorCode::Internal)?,
-                );
-            }
-            self.operations.insert(key, digest.as_ref().to_vec());
+pub(crate) struct Change {
+    pub profile: User,
+    pub contacts: Vec<i32>,
+    pub members: Vec<i32>,
+}
+
+pub(crate) fn save(
+    pool: &Pool,
+    id: i32,
+    input: &UpdateProfileRequest,
+    image: Option<ripple_wire::pb::FileInfo>,
+) -> Result<Change> {
+    let hash = digest::digest(&digest::SHA256, &input.encode_to_vec());
+    let mut conn = connection(pool)?;
+    let mut tx = conn
+        .start_transaction(TxOpts::default())
+        .map_err(unavailable)?;
+    let _: i32 = tx
+        .exec_first(
+            "SELECT user_id FROM ripple_accounts WHERE user_id=? FOR UPDATE",
+            (id,),
+        )
+        .map_err(unavailable)?
+        .ok_or(ErrorCode::Unauthenticated)?;
+    let mut profile = get(&mut tx, id)?;
+    let prior:Option<Vec<u8>>=tx.exec_first("SELECT request_digest FROM ripple_profile_operations WHERE user_id=? AND operation_id=?", (id,&input.operation_id)).map_err(unavailable)?;
+    if let Some(saved) = prior {
+        if saved != hash.as_ref() {
+            return Err(ErrorCode::IdempotencyMismatch);
         }
-        self.current.insert(id, next.clone());
-        Ok(next)
+        return Ok(Change {
+            profile,
+            contacts: vec![],
+            members: vec![],
+        });
     }
+    if let Some(name) = &input.nickname {
+        profile.nickname = name.trim().to_owned();
+    }
+    if let Some(file) = &input.avatar_file_id {
+        profile.avatar_file_id.clone_from(file);
+        profile.avatar = image;
+    }
+    profile.revision = profile.revision.checked_add(1).ok_or(ErrorCode::Internal)?;
+    tx.exec_drop(
+        "INSERT INTO ripple_profiles(user_id,nickname,profile) VALUES(?,?,?) AS n
+                  ON DUPLICATE KEY UPDATE nickname=n.nickname,profile=n.profile",
+        (id, &profile.nickname, profile.encode_to_vec()),
+    )
+    .map_err(unavailable)?;
+    tx.exec_drop(
+        "INSERT INTO ripple_profile_operations(user_id,operation_id,request_digest) VALUES(?,?,?)",
+        (id, &input.operation_id, hash.as_ref()),
+    )
+    .map_err(unavailable)?;
+    let mut contacts=tx.exec("SELECT IF(applicant_id=?,target_id,applicant_id) FROM ripple_contacts WHERE (applicant_id=? OR target_id=?) AND state IN (1,2)",(id,id,id)).map_err(unavailable)?;
+    contacts.push(id);
+    let members=tx.exec("SELECT DISTINCT b.user_id FROM ripple_group_periods a JOIN ripple_group_periods b ON a.group_id=b.group_id
+                         WHERE a.user_id=? AND a.until_id IS NULL AND b.until_id IS NULL",(id,)).map_err(unavailable)?;
+    tx.commit().map_err(unavailable)?;
+    Ok(Change {
+        profile,
+        contacts,
+        members,
+    })
 }

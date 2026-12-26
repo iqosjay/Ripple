@@ -54,4 +54,15 @@
   <string name="help_delete_answer">いいえ。完全に削除すると、サーバー上の自分の履歴と同じアカウントのすべての端末から消えます。オフラインの端末では次の同期時に削除されます。再ログインしても復元できず、そのメッセージから添付ファイルをダウンロードすることもできません。通常は相手の履歴に残ります。自分が送信した個別チャットのメッセージは、相手の画面からも削除できます。保存されたコピーやスクリーンショットは削除できません。</string>
   <string name="help_privacy_question">メッセージはどこに保存されますか？</string>
   <string name="help_privacy_answer">端末間で同期できるよう、メッセージ、メディア、ファイル、既読情報は期限を設けずにサーバーに保存されます。通信は暗号化されますが、エンドツーエンド暗号化には対応していないため、サーバーはメッセージの内容を読み取れます。</string>
+  <string name="section_developer">開発者</string>
+  <string name="contact_developer">開発者に連絡</string>
+  <string name="section_open_source">オープンソース</string>
+  <string name="repository_label">プロジェクトのリポジトリ</string>
+  <string name="license_summary">サードパーティのライセンスを表示</string>
+  <string name="section_general">一般</string>
+  <string name="section_support">サポート</string>
+  <string name="connection_lost">接続が切れました · 再試行</string>
+  <string name="photo_camera">写真を撮る</string>
+  <string name="photo_gallery">ギャラリーから選択</string>
+  <string name="camera_permission">プロフィール写真を撮るにはカメラへのアクセスを許可してください。</string>
 </resources>

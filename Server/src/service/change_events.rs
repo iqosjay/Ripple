@@ -67,9 +67,6 @@ impl ChangeEvents {
 }
 
 impl ChangeWatch {
-    pub(super) fn notifier(&self) -> Arc<Notify> {
-        self.notice.clone()
-    }
     pub(super) async fn wait(&self) -> PendingChange<'_> {
         self.notice.notified().await;
         PendingChange(Some(&self.notice))

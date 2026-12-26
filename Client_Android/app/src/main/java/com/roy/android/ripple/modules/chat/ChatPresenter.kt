@@ -2,7 +2,7 @@ package com.roy.android.ripple.modules.chat
 
 import android.os.SystemClock
 import com.roy.android.ripple.R
-import com.roy.android.ripple.core.DemoClient
+import com.roy.android.ripple.core.RippleClient
 import com.roy.android.ripple.core.SessionController
 import com.roy.android.ripple.core.sqlite.SQLiteException
 import com.roy.android.ripple.modules.connection.Endpoint
@@ -25,29 +25,24 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration.Companion.seconds
 
-internal typealias ChatMessage = DemoClient.Message
+internal typealias ChatMessage = RippleClient.Message
 
 internal data class ChatState(
   val userId: Int,
   val messages: List<ChatMessage> = emptyList(),
-  val sequence: Long = 0,
   val unread: Int = 0,
-  val messageEvents: Boolean? = null,
   val profiles: Profiles = Profiles(),
   val online: Boolean = false,
   val sending: Boolean = false,
   val preparing: Boolean = false,
   val attachment: ChatAttachment? = null,
   val status: Int = 0
-) {
-  // A legacy server never returns receipts. Do not display a permanently increasing badge.
-  val visibleUnread get() = if (messageEvents ?: true) { unread } else { 0 }
-}
+)
 
 internal class ChatPresenter(
   private val servers: ServerStore,
   private val vault: SessionVault,
-  private val history: ChatHistory
+  val history: ChatHistory
 ) : AutoCloseable {
   interface View {
     fun render(state: ChatState)
@@ -57,7 +52,7 @@ internal class ChatPresenter(
     fun render(state: LoginState)
   }
 
-  private class Pending(val peer: Int, val text: String, val media: ChatAttachment?, val id: ByteArray = newOperationId())
+  private class Pending(val peer: Int, val media: ChatAttachment, val id: ByteArray = newOperationId())
   private class Download(val peer: Int, val message: ChatMessage, val result: CompletableDeferred<ByteArray?> = CompletableDeferred())
 
   private val scope = MainScope()
@@ -69,7 +64,7 @@ internal class ChatPresenter(
     private set
   private val handoff = RegistrationHandoff()
   private var state = ChatState(vault.account)
-  private var client = DemoClient()
+  private var client = RippleClient()
   private var controller = SessionController(
     if (0 == state.userId) { SessionController.NO_ACCOUNT } else { SessionController.SAVED_ACCOUNT }
   )
@@ -77,7 +72,9 @@ internal class ChatPresenter(
   private var pending: Pending? = null
   private var preparation: Job? = null
   private val downloads = ArrayDeque<Download>()
-  private val actions = MessageActions()
+  val thumbnails = object : android.util.LruCache<Pair<Int, Long>, android.graphics.Bitmap>(8 * 1024 * 1024) {
+    override fun sizeOf(key: Pair<Int, Long>, value: android.graphics.Bitmap) = value.allocationByteCount
+  }
   private var profiles = ProfileSync()
   var groups = GroupSync(::retry) { view?.render(state) }
     private set
@@ -87,26 +84,28 @@ internal class ChatPresenter(
     private set
   private fun newContacts() = ContactSync(::retry, vault::seenRequests, vault::markRequests) { view?.render(state) }
 
-  private var pendingDeletes = emptyList<PendingDelete>()
-  private var historyRevision = 0L
-  private val deleteJobs = mutableSetOf<Job>()
   private var validation = 0
-  var draft = ""
   var selectedGroup: ChatTarget.Group? = null
   val signedIn get() = SessionController.DIALOGS == controller.currentScreen()
   val userId get() = state.userId
   fun activeAddress() = servers.endpoint()?.let { "${it.ip}:${it.port}" }
   fun profile(id: Int) = state.profiles.entries[id]
 
+  fun previewProfile(profile: RippleClient.Profile) {
+    if (signedIn && profiles.preview(profile)) {
+      retry()
+    }
+  }
+
   fun refreshProfile(id: Int) {
-    if (signedIn && null != demoPeer(userId)) {
+    if (signedIn) {
       profiles.request(id)
       retry()
     }
   }
 
   fun updateProfile(id: Int, nickname: String? = null, avatar: ByteArray? = null): Boolean {
-    if (!signedIn || userId != id || null == demoPeer(userId) || !state.online || !(state.profiles.available ?: false) || !profiles.save(nickname, avatar)) {
+    if (!signedIn || userId != id || !state.online || !(state.profiles.available ?: false) || !profiles.save(nickname, avatar)) {
       return false
     }
     publish(state.copy(profiles = profiles.state))
@@ -153,7 +152,7 @@ internal class ChatPresenter(
   }
 
   fun resumeSignIn(): CharArray? {
-    if (null == login.selected && !login.busy) {
+    if (!login.busy) {
       val completed = R.string.registration_done == login.status
       if (login.challenge || 0L != login.resendAtMs || completed) {
         updateLogin(login.copy(pending = null, resendAtMs = 0L, status = 0))
@@ -173,20 +172,6 @@ internal class ChatPresenter(
     loginView?.render(next)
   }
 
-  fun select(account: DemoAccount?) {
-    if (signedIn) {
-      return
-    }
-    val next = login.select(account)
-    if (next !== login) {
-      if ((null == account) != (null == login.selected)) {
-        servers.selectHostedServer(demo = null != account)
-      }
-      val address = servers.endpoint()?.let { "${it.ip}:${it.port}" }
-      updateLogin(next.bindServer(address))
-    }
-  }
-
   fun editEmail(value: String) {
     val next = login.edit(value)
     if (next.challenge != login.challenge || next.resendAtMs != login.resendAtMs || next.status != login.status) {
@@ -202,10 +187,6 @@ internal class ChatPresenter(
     }
   }
 
-  fun returnToAccounts() {
-    updateLogin(login.cancelEntry())
-  }
-
   fun resetChallenge() {
     if (!login.busy) {
       updateLogin(login.copy(pending = null, resendAtMs = 0L, status = 0))
@@ -213,45 +194,34 @@ internal class ChatPresenter(
   }
 
   private fun error(code: Int): Int = when (code) {
-    DemoClient.INVALID_CODE   -> R.string.login_invalid_code
-    DemoClient.RATE_LIMITED   -> R.string.login_throttled
-    DemoClient.TIMEOUT        -> R.string.server_timeout
-    DemoClient.TLS_ERROR      -> R.string.server_tls_error
-    DemoClient.PROTOCOL_ERROR -> R.string.server_protocol_error
-    DemoClient.UNSUPPORTED    -> R.string.login_unsupported
-    DemoClient.UNAVAILABLE    -> R.string.demo_unavailable
-    DemoClient.INVALID        -> R.string.demo_invalid_message
+    RippleClient.INVALID_CODE   -> R.string.login_invalid_code
+    RippleClient.RATE_LIMITED   -> R.string.login_throttled
+    RippleClient.TIMEOUT        -> R.string.server_timeout
+    RippleClient.TLS_ERROR      -> R.string.server_tls_error
+    RippleClient.PROTOCOL_ERROR -> R.string.server_protocol_error
+    RippleClient.UNSUPPORTED    -> R.string.login_unsupported
+    RippleClient.UNAVAILABLE    -> R.string.service_unavailable
+    RippleClient.INVALID        -> R.string.message_invalid
     else                      -> R.string.server_network_error
   }
 
-  private fun DemoClient.connect(endpoint: Endpoint): Int = open(endpoint.ip, endpoint.port, endpoint.ca, endpoint.device)
+  private fun RippleClient.connect(endpoint: Endpoint): Int = open(endpoint.ip, endpoint.port, endpoint.ca, endpoint.device)
 
   fun requestCode() {
     if (signedIn || login.busy || 0L < login.remainingMs(SystemClock.elapsedRealtime())) {
       return
     }
-    if (null == login.selected && !DemoClient.validEmail(login.address)) {
+    if (!RippleClient.validEmail(login.address)) {
       return updateLogin(login.copy(status = R.string.login_invalid_email))
     }
     authenticate(null)
   }
 
-  fun verify(code: String) {
+  fun signIn(password: CharSequence) {
     if (signedIn || login.busy) {
       return
     }
-    if (null != login.selected && login.challenge && 6 == code.length && code.all { it in '0'..'9' }) {
-      authenticate(code)
-    } else {
-      updateLogin(login.copy(status = R.string.login_invalid_code))
-    }
-  }
-
-  fun signIn(password: CharSequence) {
-    if (signedIn || login.busy || null != login.selected) {
-      return
-    }
-    if (!DemoClient.validEmail(login.address)) {
+    if (!RippleClient.validEmail(login.address)) {
       return updateLogin(login.copy(status = R.string.login_invalid_email))
     }
     if (!validPassword(password)) {
@@ -261,7 +231,7 @@ internal class ChatPresenter(
   }
 
   fun register(code: String, password: CharSequence, confirmation: CharSequence) {
-    if (signedIn || login.busy || null != login.selected) {
+    if (signedIn || login.busy) {
       return
     }
     val error = when {
@@ -276,17 +246,13 @@ internal class ChatPresenter(
     authenticate(code, CharArray(password.length) { password[it] })
   }
 
-  private fun DemoClient.authenticate(endpoint: Endpoint, attempt: LoginState, code: String?, password: CharArray?): Int {
-    val account = attempt.selected
-    if (null != account && null != code) {
-      return login(code)
-    }
+  private fun RippleClient.authenticate(endpoint: Endpoint, attempt: LoginState, code: String?, password: CharArray?): Int {
     if (null != password) {
       val bytes = password.concatToString().encodeToByteArray()
       try {
         if (null == code) {
           val opened = connect(endpoint)
-          return if (DemoClient.OK == opened) { passwordLogin(attempt.address, bytes) } else { opened }
+          return if (RippleClient.OK == opened) { passwordLogin(attempt.address, bytes) } else { opened }
         }
         val challenge = checkNotNull(attempt.pending)
         return challenge.operation.run({ connect(endpoint) }) { register(attempt.address, code, challenge.id, it, bytes) }
@@ -296,12 +262,9 @@ internal class ChatPresenter(
     }
     if (!attempt.challenge) {
       val opened = connect(endpoint)
-      if (DemoClient.OK != opened) {
+      if (RippleClient.OK != opened) {
         return opened
       }
-    }
-    if (null != account) {
-      return requestCode(account.id)
     }
     return EmailOperation().run({ connect(endpoint) }) { requestCode(attempt.address, it) }
   }
@@ -325,19 +288,18 @@ internal class ChatPresenter(
       try {
         val result = withContext(Dispatchers.IO) { link.authenticate(endpoint, attempt, code, password) }
         val resendAt = if (requesting) { SystemClock.elapsedRealtime() + link.resendAfterMs } else { attempt.resendAtMs }
-        if (DemoClient.OK != result) {
-          val interrupted = null == attempt.selected && EmailOperation.transportFailure(result)
+        if (RippleClient.OK != result) {
+          val interrupted = EmailOperation.transportFailure(result)
           val challenge = when {
-            DemoClient.INVALID_CODE == result                -> attempt.pending?.let { LoginChallenge(it.id) }
-            DemoClient.RATE_LIMITED == result || interrupted -> attempt.pending
+            RippleClient.INVALID_CODE == result                -> attempt.pending?.let { LoginChallenge(it.id) }
+            RippleClient.RATE_LIMITED == result || interrupted -> attempt.pending
             else                                             -> null
           }
           val status = when {
-            DemoClient.REJECTED == result && null != password -> R.string.login_credentials
-            DemoClient.INVALID == result && registering       -> R.string.register_conflict
-            DemoClient.INVALID != result                      -> error(result)
+            RippleClient.REJECTED == result && null != password -> R.string.login_credentials
+            RippleClient.INVALID == result && registering       -> R.string.register_conflict
+            RippleClient.INVALID != result                      -> error(result)
             null != code                                      -> R.string.login_invalid_code
-            null != attempt.selected                          -> R.string.login_demo_unavailable
             else                                              -> R.string.login_unsupported
           }
           updateLogin(attempt.copy(pending = challenge, resendAtMs = resendAt, status = status))
@@ -348,7 +310,7 @@ internal class ChatPresenter(
           updateLogin(attempt.copy(pending = null, resendAtMs = 0L, status = R.string.registration_done))
         } else {
           val id = link.userId
-          check(0 < id && (null == attempt.selected || attempt.selected.id == id))
+          check(10000 <= id)
           save(link, id, endpoint)
           controller.close()
           controller = SessionController(SessionController.AUTHENTICATED)
@@ -359,14 +321,14 @@ internal class ChatPresenter(
         }
       } catch (x: Throwable) {
         currentCoroutineContext().ensureActive()
-        updateLogin(login.copy(busy = false, pending = null, status = R.string.demo_storage))
+        updateLogin(login.copy(busy = false, pending = null, status = R.string.account_storage))
       } finally {
         password?.fill('\u0000')
       }
     }
   }
 
-  private suspend fun save(link: DemoClient, id: Int, endpoint: Endpoint, credentials: Credentials? = null) {
+  private suspend fun save(link: RippleClient, id: Int, endpoint: Endpoint, credentials: Credentials? = null) {
     check(id == link.userId)
     val envelope = withContext(Dispatchers.IO) {
       vault.seal(id, endpoint, link.accessToken, link.refreshToken, credentials?.historyKey)
@@ -387,12 +349,12 @@ internal class ChatPresenter(
       state = state.copy(preparing = false, attachment = null, status = 0)
     }
     clearDownloads()
-    direct.select(peer)
+    direct.select(peer, history[peer]?.message ?: 0L)
   }
 
   fun prepareAttachment(sendWhenReady: Boolean = false, load: () -> ChatAttachment) {
     val peer = direct.peer
-    if (!signedIn || null != pending || state.preparing || direct.sending || (null == demoPeer(userId) && null == contacts.friend(peer))) {
+    if (!signedIn || null != pending || state.preparing || direct.sending || null == contacts.friend(peer)) {
       return
     }
     validation = 0
@@ -441,60 +403,17 @@ internal class ChatPresenter(
     }
   }
 
-  fun reportVisible(source: ChatActivity, ids: Collection<Long>) {
-    if (view === source && signedIn && actions.queueRead(state, ids) && state.online && (state.messageEvents ?: false)) {
-      retry()
-    }
-  }
-
-  fun delete(source: ChatActivity, id: Long, forEveryone: Boolean) {
-    if (view !== source || !signedIn) {
-      return
-    }
-    if (!(state.messageEvents ?: true)) {
-      validation = R.string.chat_server_update
-      publish(state.copy(status = validation))
-      return
-    }
-    if (actions.queueDelete(state, id, forEveryone)) {
-      validation = 0
-      // The history worker is independent of a slow TLS connect or media transfer.
-      val job = scope.launch {
-        try {
-          val saved = history.enqueueDelete(id, forEveryone)
-          showHistory(saved)
-          retry()
-        } catch (x: Throwable) {
-          currentCoroutineContext().ensureActive()
-          validation = R.string.chat_storage_error
-          publish(state.copy(status = validation))
-        } finally {
-          if (deleteJobs.remove(currentCoroutineContext().job)) {
-            actions.finishDelete(id)
-          }
-        }
-      }
-      deleteJobs.add(job)
-    }
-  }
-
   fun send() {
     if (!state.online || null != pending || state.preparing) {
       return
     }
     val media = state.attachment
     val peer = direct.peer
-    if (null == demoPeer(userId) && (null == media || null == contacts.friend(peer) || direct.sending)) {
-      return
-    }
-    val text = if (null == media) { MessageText.normalize(draft) } else { "" }
-    if (null == media && !MessageText.valid(text)) {
-      validation = R.string.demo_invalid_message
-      publish(state.copy(status = validation))
+    if (null == media || null == contacts.friend(peer) || direct.sending) {
       return
     }
     validation = 0
-    pending = Pending(peer, text, media)
+    pending = Pending(peer, media)
     publish(state.copy(sending = true, status = 0))
     retry()
   }
@@ -511,47 +430,21 @@ internal class ChatPresenter(
     }
   }
 
-  private fun showHistory(saved: HistorySnapshot, next: ChatState = state) {
-    // Queueing a deletion and committing a poll can finish on different main-loop turns.
-    if (historyRevision > saved.revision) {
-      publish(next)
-      return
-    }
-    historyRevision = saved.revision
-    val messages = saved.messages
-    pendingDeletes = saved.pendingDeletes
-    actions.reconcile(messages)
-    downloads.removeAll { request ->
-      val deleted = null == messages.message(request.message.id)
-      if (deleted) {
-        request.result.complete(null)
-      }
-      deleted
-    }
-    publish(next.copy(messages = messages, sequence = saved.sequence, unread = messages.unreadCount(next.userId)))
-  }
-
   private suspend fun restoreHistory(): Credentials {
     val endpoint = checkNotNull(servers.endpoint())
     val id = state.userId
     val credentials = withContext(Dispatchers.IO) { vault.load(id, endpoint) }
     credentials.upgrade?.let { vault.save(id, it) }
-    if (null != demoPeer(id)) {
-      val saved = history.restore(id, endpoint, credentials.historyKey)
-      clearDownloads()
-      showHistory(saved)
-    } else {
-      history.release(erase = true)
-    }
+    history.open(id, endpoint, credentials.historyKey)
     return credentials
   }
 
-  private suspend fun recover(link: DemoClient, restored: Credentials?): Int {
+  private suspend fun recover(link: RippleClient, restored: Credentials?): Int {
     val endpoint = checkNotNull(servers.endpoint())
     val id = state.userId
     val credentials = restored ?: withContext(Dispatchers.IO) { vault.load(id, endpoint) }
     val opened = withContext(Dispatchers.IO) { link.connect(endpoint) }
-    if (DemoClient.OK != opened) {
+    if (RippleClient.OK != opened) {
       return opened
     }
     var action = controller.onTransportReady()
@@ -564,160 +457,115 @@ internal class ChatPresenter(
           link.refresh(credentials.refresh, credentials.operation)
         }
       }
-      if (DemoClient.OK == result) {
+      if (RippleClient.OK == result) {
         if (id != link.userId) {
-          return DemoClient.PROTOCOL_ERROR
+          return RippleClient.PROTOCOL_ERROR
         }
         if (SessionController.REFRESH == action) {
           save(link, id, endpoint, credentials)
         }
       }
       val outcome = when (result) {
-        DemoClient.OK       -> SessionController.ACCEPTED
-        DemoClient.REJECTED -> SessionController.CREDENTIAL_REJECTED
+        RippleClient.OK       -> SessionController.ACCEPTED
+        RippleClient.REJECTED -> SessionController.CREDENTIAL_REJECTED
         else                -> SessionController.TEMPORARY_FAILURE
       }
       action = controller.onReply(attempt, outcome)
       if (SessionController.CLEAR_SESSION == action) {
         signOut(false)
-        return DemoClient.REJECTED
+        return RippleClient.REJECTED
       }
       if (SessionController.RETRY_LATER == action) {
         return result
       }
     }
     return if (SessionController.SYNCHRONIZE == action) {
-      DemoClient.OK
+      RippleClient.OK
     } else {
-      DemoClient.PROTOCOL_ERROR
+      RippleClient.PROTOCOL_ERROR
     }
   }
 
   private fun terminalActionError(result: Int) = when (result) {
-    DemoClient.INVALID, DemoClient.UNSUPPORTED, DemoClient.NOT_FOUND, DemoClient.PERMISSION_DENIED -> true
+    RippleClient.INVALID, RippleClient.UNSUPPORTED, RippleClient.NOT_FOUND, RippleClient.PERMISSION_DENIED -> true
     else                                                                                         -> false
   }
 
-  private suspend fun performAction(link: DemoClient, deletion: PendingDelete?): Int {
-    if (null != deletion) {
-      val result = withContext(Dispatchers.IO) {
-        link.deleteMessages(deletion.operation, longArrayOf(deletion.id), deletion.forEveryone)
-      }
-      if (!terminalActionError(result)) {
-        return result
-      }
-      validation = if (DemoClient.UNSUPPORTED == result) { R.string.chat_server_update } else { R.string.chat_delete_failed }
-      val saved = history.cancelDelete(deletion.id)
-      showHistory(saved, state.copy(status = validation))
-    } else {
-      val ids = actions.readBatch()
-      val result = withContext(Dispatchers.IO) { link.reportRead(ids) }
-      // An unsent message invalidates the whole batch. Poll and remove just the deleted IDs.
-      if (DemoClient.NOT_FOUND == result) {
-        actions.missingRead(ids)
-        return DemoClient.OK
-      }
-      if (DemoClient.OK != result && !terminalActionError(result)) {
-        return result
-      }
-      actions.finishReads(ids)
-    }
-    return DemoClient.OK
-  }
-
   // Only this loop touches the authenticated link. Reuse the message UUID if the reply was lost.
-  private suspend fun exchange(link: DemoClient, catchUp: Boolean): Int {
-    val (events, more) = withContext(Dispatchers.IO) { link.supportsMessageEvents() to link.hasMore() }
-    val deletion = pendingDeletes.firstOrNull()
-    val act = !catchUp && !more && (null != deletion || (events && actions.hasReads))
-    if (act) {
-      val result = performAction(link, deletion)
-      if (DemoClient.OK != result) {
-        return result
-      }
-    }
+  private suspend fun exchange(link: RippleClient, catchUp: Boolean): Int {
     val message = pending
     if (null != message) {
       val media = message.media
       val result = withContext(Dispatchers.IO) {
-        if (null == media) {
-          link.send(message.id, message.text)
-        } else {
-          link.sendMedia(message.peer, message.id, media.data, media.mimeType, media.width, media.height, media.durationMs)
-        }
+        link.sendMedia(message.peer, message.id, media.data, media.mimeType, media.width, media.height, media.durationMs)
       }
-      if (DemoClient.OK != result && DemoClient.UNAVAILABLE != result && !terminalActionError(result)) {
+      if (RippleClient.OK != result && RippleClient.UNAVAILABLE != result && !terminalActionError(result)) {
         return result
       }
       pending = null
-      if (DemoClient.OK == result && null == media && MessageText.normalize(draft) == message.text) {
-        draft = ""
+      if (RippleClient.OK == result && message.peer == direct.peer) {
+        direct.latest()
       }
       validation = when {
-        DemoClient.OK == result                       -> 0
-        null != media && DemoClient.INVALID == result -> R.string.media_invalid
+        RippleClient.OK == result                       -> 0
+        RippleClient.INVALID == result -> R.string.media_invalid
         else                                          -> error(result)
       }
       if (message.peer != direct.peer) {
         validation = 0
       }
-      val retained = media?.takeIf { DemoClient.OK != result && message.peer == direct.peer }
+      val retained = media?.takeIf { RippleClient.OK != result && message.peer == direct.peer }
       publish(state.copy(sending = false, attachment = retained, status = validation))
     }
     // Give new messages a turn between downloads, even with an entire screen of images to fetch.
     val request = downloads.firstOrNull()
-    if (null != request && !catchUp && !more && !act && null == message) {
+    if (null != request && !catchUp && null == message) {
       val (data, status) = withContext(Dispatchers.IO) { link.download(request.peer, request.message) to link.downloadStatus }
-      if (DemoClient.OK != status && DemoClient.UNAVAILABLE != status && !terminalActionError(status)) {
+      if (RippleClient.OK != status && RippleClient.UNAVAILABLE != status && !terminalActionError(status)) {
         return status
       }
       downloads.remove(request)
       request.result.complete(data)
     }
-    val after = state.sequence
-    val groupWork = groups.hasWork || contacts.hasWork || direct.hasWork
-    val timeoutMs = groups.timeoutMs
-    val (result, batch) = withContext(Dispatchers.IO) {
-      val status = if (catchUp || more || act || null != message || null != request || groupWork) {
-        link.poll(after)
+    val groupWork = groups.hasWork || contacts.hasWork || direct.hasWork || profiles.hasWork
+    val result = withContext(Dispatchers.IO) {
+      if (catchUp || null != message || null != request || groupWork) {
+        link.poll(0)
       } else {
-        link.awaitUpdates(after, timeoutMs)
+        link.awaitUpdates(0, groups.timeoutMs)
       }
-      status to if (DemoClient.OK == status) { link.updates } else { emptyArray<DemoClient.Update>() }
     }
-    if (DemoClient.OK == result) {
-      if (batch.isEmpty()) {
-        publish(state.copy(online = true, messageEvents = events, status = validation))
-      } else {
-        if (null == demoPeer(state.userId)) {
-          return DemoClient.PROTOCOL_ERROR
-        }
-        // A failed transaction must leave both the visible list and the next poll cursor untouched.
-        val saved = history.append(after, batch)
-        showHistory(saved, state.copy(online = true, messageEvents = events, status = validation))
-      }
+    if (RippleClient.OK == result) {
+      publish(state.copy(online = true, status = validation))
       val groupChanged = link.takeGroupChange()
       val groupResult = groups.synchronize(state.userId, catchUp || groupChanged) { call ->
-        withContext(Dispatchers.IO) { link.group(call.method, call.id, call.operation, call.text, call.cursor, call.description, call.avatar) }
+        withContext(Dispatchers.IO) { link.group(call.method, call.id, call.operation, call.text, call.cursor, call.description, call.avatar, call.around, call.after) }
       }
-      if (DemoClient.OK != groupResult) {
+      if (RippleClient.OK != groupResult) {
         return groupResult
       }
-      if (null == demoPeer(state.userId)) {
-        val refresh = catchUp || link.takeInboxChange()
-        val status = contacts.synchronize(link, refresh)
-        if (DemoClient.OK != status) {
-          return status
-        }
-        return direct.synchronize(refresh || null != message) { call ->
-          withContext(Dispatchers.IO) { link.direct(call.method, call.peer, call.operation, call.text, call.cursor, call.ids, call.everyone) }
+      val refresh = link.takeInboxChange() || catchUp
+      val status = contacts.synchronize(link, refresh)
+      if (RippleClient.OK != status) {
+        return status
+      }
+      if (contacts.loaded && groups.loaded) {
+        history.retain { if (0 < it) { null != contacts.friend(it) } else { -it in groups.threads } }
+        thumbnails.snapshot().keys.filter { null == contacts.friend(it.first) }.forEach { thumbnails.remove(it) }
+      }
+      val synced = direct.synchronize(refresh || null != message) { call ->
+        withContext(Dispatchers.IO) {
+          link.direct(call.method, call.peer, call.operation, call.text, call.cursor, call.ids, call.everyone, call.around, call.after)
         }
       }
-      val status = profiles.synchronize(link, state.userId, catchUp)
+      if (RippleClient.OK != synced) {
+        return synced
+      }
+      val saved = profiles.synchronize(link, state.userId, refresh)
       if (profiles.state != state.profiles) {
         publish(state.copy(profiles = profiles.state))
       }
-      return status
+      return saved
     }
     return result
   }
@@ -735,14 +583,14 @@ internal class ChatPresenter(
           catchUp = true
           continue
         }
-        var storageError = R.string.demo_storage
+        var storageError = R.string.account_storage
         val result = try {
           val credentials = if (restored) { null } else { restoreHistory() }
           restored = true
           if (!connected) {
             val recovery = recover(link, credentials)
             currentCoroutineContext().ensureActive()
-            connected = DemoClient.OK == recovery
+            connected = RippleClient.OK == recovery
             if (connected) { exchange(link, true) } else { recovery }
           } else {
             exchange(link, catchUp)
@@ -755,9 +603,9 @@ internal class ChatPresenter(
           restored = false
           null
         }
-        if (DemoClient.OK != result) {
+        if (RippleClient.OK != result) {
           connected = false
-          if (DemoClient.REJECTED == result) {
+          if (RippleClient.REJECTED == result) {
             controller.onRevoked()
           }
           controller.onTransportLost()
@@ -775,19 +623,17 @@ internal class ChatPresenter(
   fun logout() = signOut(true)
 
   private fun signOut(explicit: Boolean) {
-    val id = state.userId
     controller.onLogout()
     vault.clear()
     servers.activatePending()
     release(explicit && state.online, eraseHistory = true)
-    client = DemoClient()
+    client = RippleClient()
     controller = SessionController(SessionController.NO_ACCOUNT)
-    login = LoginState(selected = DemoAccount.forId(id), status = if (explicit) { 0 } else { R.string.login_expired })
+    login = LoginState(status = if (explicit) { 0 } else { R.string.login_expired })
     state = ChatState(0)
     selectedGroup = null
     pending = null
     validation = 0
-    draft = ""
     switchRoot?.invoke()
   }
 
@@ -800,21 +646,17 @@ internal class ChatPresenter(
     preparation?.cancel()
     preparation = null
     clearDownloads()
-    deleteJobs.toList().forEach { it.cancel() }
-    deleteJobs.clear()
-    actions.clear()
     groups.close()
     groups = GroupSync(::retry) { view?.render(state) }
     contacts = newContacts()
     direct = DirectSync(::retry) { view?.render(state) }
     profiles = ProfileSync()
-    pendingDeletes = emptyList()
-    historyRevision = 0L
     pending = null
     val old = client
     val job = work
     work = null
     job?.cancel()
+    thumbnails.evictAll()
     history.release(eraseHistory)
     old.cancelTransfer()
     old.wake()

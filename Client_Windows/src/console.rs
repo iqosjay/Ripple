@@ -12,7 +12,6 @@ use crossterm::{
         LeaveAlternateScreen,
     },
 };
-use image::RgbImage;
 use std::{
     io::{self, Write},
     time::Duration,
@@ -208,25 +207,6 @@ impl Canvas {
         let s = fit(text, self.width.saturating_sub(4) as usize);
         let pad = " ".repeat((self.width as usize).saturating_sub(s.width() + 2));
         self.label(0, y, fg, bg, &format!("  {s}{pad}"))
-    }
-    pub(crate) fn image(&mut self, photo: &RgbImage, y: u16) -> io::Result<()> {
-        let color = |p: &image::Rgb<u8>| Color::Rgb {
-            r: p[0],
-            g: p[1],
-            b: p[2],
-        };
-        for r in 0..8 {
-            for c in 0..16 {
-                self.label(
-                    3 + c as u16,
-                    y + r as u16,
-                    color(photo.get_pixel(c, r * 2)),
-                    color(photo.get_pixel(c, r * 2 + 1)),
-                    "▀",
-                )?;
-            }
-        }
-        Ok(())
     }
     pub(crate) fn input(&mut self, edit: &Editor) -> io::Result<()> {
         let row = self.height - 3;

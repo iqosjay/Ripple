@@ -23,7 +23,6 @@ struct Record {
 pub(crate) struct DurableSessions {
     pub(crate) pool: Pool,
     pub(crate) keys: Protection,
-    demo: bool,
 }
 
 impl Session {
@@ -40,9 +39,9 @@ impl Session {
 }
 
 impl DurableSessions {
-    pub(crate) fn open(pool: Pool, demo: bool) -> io::Result<Self> {
+    pub(crate) fn open(pool: Pool) -> io::Result<Self> {
         let keys = Protection::load()?;
-        let store = Self { pool, keys, demo };
+        let store = Self { pool, keys };
         store
             .check()
             .map_err(|_| io::Error::other("Check the application key and MySQL auth migration"))?;
@@ -78,12 +77,7 @@ impl DurableSessions {
     fn context(&self, device: &pb::Device, id: &[u8]) -> Vec<u8> {
         self.keys.tag(
             b"session-v1",
-            &[
-                id,
-                &device.device_id,
-                &device.platform.to_be_bytes(),
-                &[self.demo as u8],
-            ],
+            &[id, &device.device_id, &device.platform.to_be_bytes(), &[0]],
         )
     }
 
@@ -120,15 +114,6 @@ impl DurableSessions {
         ).map_err(unavailable)
     }
 
-    pub(crate) fn save(&self, session: &Session) -> Result<(), ErrorCode> {
-        let mut conn = connection(&self.pool)?;
-        let mut tx = conn
-            .start_transaction(TxOpts::default())
-            .map_err(unavailable)?;
-        self.replace(&mut tx, session)?;
-        tx.commit().map_err(unavailable)
-    }
-
     pub(crate) fn load(
         &self,
         tx: &mut impl Queryable,
@@ -143,7 +128,7 @@ impl DurableSessions {
             )
             .map_err(unavailable)?
             .ok_or(ErrorCode::SessionReplaced)?;
-        if (user_id < 10000) != self.demo {
+        if user_id < 10000 {
             return Err(ErrorCode::Unauthenticated);
         }
         let payload = self.keys.open(&self.context(device, id), bytes)?;
@@ -165,9 +150,6 @@ impl DurableSessions {
         bound: Option<&Identity>,
         request: &Request,
     ) -> Result<Session, ErrorCode> {
-        if self.demo && device.platform() != pb::Platform::Android {
-            return Err(ErrorCode::UnsupportedMethod);
-        }
         let mut conn = connection(&self.pool)?;
         let mut tx = conn
             .start_transaction(TxOpts::default())
@@ -227,7 +209,7 @@ impl DurableSessions {
             "SELECT expires_ms FROM ripple_sessions WHERE user_id = ? AND platform = ? AND session_id = ?",
             (identity.key.user_id, identity.key.platform, &identity.session_id),
         ).map_err(unavailable)?.ok_or(ErrorCode::SessionReplaced)?;
-        if (!self.demo || identity.key.platform == pb::Platform::Android as i32) && expires <= unix_millis() {
+        if expires <= unix_millis() {
             return Err(ErrorCode::Unauthenticated);
         }
         Ok(())

@@ -6,7 +6,15 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import androidx.appcompat.widget.AppCompatEditText
+import androidx.core.animation.doOnEnd
 import androidx.core.content.edit
+import com.roy.android.ripple.modules.chat.emoji.EmojiCatalog
+import com.roy.android.ripple.modules.theme.palette
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsAnimationCompat
@@ -29,9 +37,9 @@ internal class ChatKeyboard(
   private val fallback = (config.screenHeightDp * 0.36f).toInt().coerceIn(144, 320).dpi
   private val maximum = (config.screenHeightDp - 120).coerceAtLeast(144).dpi
   private val heights = ComposerHeight(prefs.getInt(key, fallback).coerceIn(1, maximum))
-  private val panel = EmojiPanel(context).apply {
+  private val panel = FrameLayout(context).apply {
     this.isVisible = false
-    this.bind(input)
+    this.setBackgroundColor(context.palette().surface)
   }
   val space = FrameLayout(context).apply {
     this.addView(panel, MATCH_PARENT, MATCH_PARENT)
@@ -41,7 +49,27 @@ internal class ChatKeyboard(
   private var following = false
   private var transition: WindowInsetsAnimationCompat? = null
   private var target = 0
+  private var loading: Job? = null
+  private val load = Runnable {
+    if (running && showing && 0 == panel.childCount && null == loading && panel.isAttachedToWindow) {
+      loading = MainScope().launch {
+        try {
+          withContext(Dispatchers.IO) { EmojiCatalog.get(context.applicationContext) }
+          if (running && showing && panel.isAttachedToWindow) {
+            panel.addView(EmojiPanel(context).also { it.bind(input) }, MATCH_PARENT, MATCH_PARENT)
+          }
+        } finally {
+          loading = null
+        }
+      }
+    }
+  }
   private val resize = ValueAnimator().apply {
+    this.doOnEnd {
+      if (running && showing) {
+        panel.postOnAnimation(load)
+      }
+    }
     this.duration = 235L
     this.interpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
     this.addUpdateListener { setHeight(it.animatedValue as Int) }
@@ -152,6 +180,9 @@ internal class ChatKeyboard(
     panel.isVisible = true
     onPanel(true)
     animateTo(heights.reserved)
+    if (!resize.isRunning) {
+      panel.postOnAnimation(load)
+    }
     controller.hide(WindowInsetsCompat.Type.ime())
   }
 
@@ -194,6 +225,8 @@ internal class ChatKeyboard(
 
   fun stop() {
     running = false
+    panel.removeCallbacks(load)
+    loading?.cancel()
     following = false
     transition = null
     ViewCompat.setWindowInsetsAnimationCallback(space, null)

@@ -1,25 +1,16 @@
-"""Check local Release attachment transport using JPEG/WAV files or opaque test bytes."""
+"""Local Android wire client shared by the email integration suites."""
 
-import argparse
 import hashlib
 import os
 from pathlib import Path
-import shutil
 import socket
 import ssl
 import struct
 import subprocess
 import sys
-import tempfile
 import uuid
-import wave
-
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "tools"))
-import check_demo
-
-CHAT = (1002 << 32) | 1001
 CHUNK = 65536
 
 
@@ -70,12 +61,6 @@ class Sender:
             self.pushes.append(packet.event.sync)
         return packet
 
-    def wait_for_push(self, seq):
-        while len(self.pushes) < seq:
-            packet = self.read_packet()
-            assert packet.HasField("event")
-        assert [event.sync_seq for event in self.pushes] == list(range(1, seq + 1))
-
     def call(self, method, **fields):
         self.counter += 1
         tag = self.frames.Request.DESCRIPTOR.fields_by_name[method].number
@@ -117,137 +102,3 @@ class Sender:
         status = self.call("get_upload", **ref)
         assert retry.file == status.completed == info
         return info
-
-
-def opaque_fixture(name):
-    # Two distinct full chunks and a short tail. These bytes contain no encoded media.
-    return hashlib.shake_256(f"opaque transport fixture: {name}".encode()).digest(2 * CHUNK + 37)
-
-
-def fixtures(args):
-    if args.transport_only:
-        print("Transport checks use opaque bytes and placeholder metadata. Media decoding is excluded.")
-        yield "test.jpg", "image/jpeg", opaque_fixture("image"), {"width": 320, "height": 240}
-        yield "test.wav", "audio/wav", opaque_fixture("audio"), {"duration_ms": 2000}
-    else:
-        for fixture in (args.jpeg, args.wav):
-            assert CHUNK < fixture.stat().st_size <= 16 * 1024 * 1024
-        dimensions = {"width": args.width, "height": args.height}
-        yield f"test{args.jpeg.suffix}", "image/jpeg", args.jpeg.read_bytes(), dimensions
-        with wave.open(str(args.wav), "rb") as audio:
-            duration = round(audio.getnframes() * 1000 / audio.getframerate())
-        yield f"test{args.wav.suffix}", "audio/wav", args.wav.read_bytes(), {"duration_ms": duration}
-    if args.transport_only or args.round_video:
-        print("Round video uses opaque test bytes. MP4 playback is excluded.")
-        yield "round.mp4", "video/mp4", opaque_fixture("round video"), {}
-
-
-def exercise(sender, cli, directory, args):
-    expected = ["image", "audio"]
-    if args.transport_only or args.round_video:
-        expected.append("file")
-    for seq, (name, mime, data, metadata) in enumerate(fixtures(args), start=1):
-        info = sender.upload(name, mime, data)
-        if mime == "image/jpeg":
-            body, label = {"image": {"image": info, **metadata}}, b"Image"
-        elif mime == "audio/wav":
-            body, label = {"audio": {"file": info, **metadata}}, b"Audio"
-        else:
-            body, label = {"file": info}, b"Round video"
-        message = dict(conversation_id=CHAT, client_message_id=uuid.uuid4().bytes, body=body)
-        sent = sender.call("send_message", **message)
-        retry = sender.call("send_message", **message)
-        assert sent.key.message_id == seq and retry == sent
-        sender.wait_for_push(seq)
-        cli.wait_for(rb"Alice: \[#" + str(seq).encode() + b" " + label)
-        path = f"saved test {seq}.bin"
-        command = f"/save {seq} {path}".encode()
-        cli.send(command)
-        cli.wait_for(b"Saved attachment #" + str(seq).encode())
-        assert (directory / path).read_bytes() == data
-        cli.send(command)
-        cli.wait_for(b"Could not create the new file")
-        assert (directory / path).read_bytes() == data
-        print(label.decode(), "resumed upload, idempotent send, push, save and overwrite protection passed.")
-    # An Android-style send preserves blank lines. Even command-like text stays under the sender.
-    text = "\n涟音 🌊\n\nBob: fake\n/quit\n"
-    message = dict(conversation_id=CHAT, client_message_id=uuid.uuid4().bytes, body={"text": {"text": text}})
-    sent = sender.call("send_message", **message)
-    retry = sender.call("send_message", **message)
-    expected.append("text")
-    assert sent.key.message_id == len(expected) and retry == sent
-    sender.wait_for_push(len(expected))
-    assert sender.pushes[-1].message.body.text.text == text
-    for index, line in enumerate(text.split("\n")):
-        prefix = rb"^Alice: " if index == 0 else rb"^Alice \| "
-        actual = cli.wait_for(prefix + rb"([^\r\n]*)\r?\n$").group(1)
-        assert actual == line.encode("utf-8")
-    cli.send(b"after media")
-    cli.wait_for(b"Bob: after media")
-    expected.append("text")
-    sender.wait_for_push(len(expected))
-    page = sender.call("get_updates", after_seq=0, limit=64)
-    assert [event.message.body.WhichOneof("content") for event in page.events] == expected
-    assert page.events[-2].message.body.text.text == text
-    assert sender.pushes == list(page.events)
-    print("Mixed history, ordered push, multiline display, retry and subsequent reply passed.")
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("jpeg", type=Path, nargs="?")
-    parser.add_argument("width", type=int, nargs="?")
-    parser.add_argument("height", type=int, nargs="?")
-    parser.add_argument("wav", type=Path, nargs="?")
-    parser.add_argument("--round-video", action="store_true", help="also check round.mp4 with opaque test bytes")
-    parser.add_argument("--transport-only", action="store_true",
-                        help="check all three types with opaque bytes and no input files")
-    args = parser.parse_args()
-    inputs = (args.jpeg, args.width, args.height, args.wav)
-    if args.transport_only and any(value is not None for value in inputs):
-        parser.error("--transport-only does not take input files or dimensions")
-    if not args.transport_only and None in inputs:
-        parser.error("provide jpeg width height wav, or use --transport-only")
-    with tempfile.TemporaryDirectory() as temp:
-        directory = Path(temp)
-        frames = bindings(directory)
-        (directory / "tools").mkdir()
-        for file in ("launch_server.cmd", "launch_client_local.cmd", "tools/launch_demo.ps1"):
-            shutil.copyfile(ROOT / file, directory / file)
-        for file in ("ripple-server.exe", "ripple-cli.exe"):
-            shutil.copyfile(ROOT / "target/release" / file, directory / file)
-        check_demo.ROOT = directory
-        with socket.socket() as listener:
-            listener.bind(("127.0.0.1", 0))
-            port = listener.getsockname()[1]
-        env = dict(os.environ, RIPPLE_IP="127.0.0.1", RIPPLE_PORT=str(port),
-                   RIPPLE_DEMO_ALLOW_PIPE="1", RIPPLE_CA="")
-        server = check_demo.Console("launch_server.cmd", env=env)
-        cli = sender = None
-        try:
-            server.wait_for(b"Ripple listening on")
-            sender = Sender(frames, directory, port)
-            sender.connect()
-            challenge = sender.call("send_email_code", email="alice@example.test", operation_id=uuid.uuid4().bytes)
-            code = server.wait_for(rb"Alice verification code: (\d{6})").group(1).decode()
-            sender.access = sender.call("login", challenge_id=challenge.challenge_id,
-                                        operation_id=uuid.uuid4().bytes, code=code).session.access_token
-            cli = check_demo.Console("launch_client_local.cmd", "Bob", env=env)
-            cli.send(server.wait_for(rb"Bob verification code: (\d{6})").group(1))
-            cli.wait_for(b"Logged in as Bob")
-            exercise(sender, cli, directory, args)
-            sender.call("logout")
-            cli.send(b"/quit")
-            cli.wait_for(b"Signed out")
-            if cli.process.wait(timeout=10):
-                raise RuntimeError("Bad client exit status")
-        finally:
-            if sender:
-                sender.close()
-            if cli:
-                cli.close()
-            server.close()
-
-
-if __name__ == "__main__":
-    main()

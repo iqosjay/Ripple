@@ -1,6 +1,6 @@
 package com.roy.android.ripple.modules.profile
 
-import com.roy.android.ripple.core.DemoClient
+import com.roy.android.ripple.core.RippleClient
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -24,7 +24,7 @@ class ProfileSyncTest {
     val sync = ProfileSync()
     assertFalse(sync.save(null, null))
     assertFalse(sync.save(" ", null))
-    assertFalse(sync.save(null, ByteArray(DemoClient.MAX_AVATAR_BYTES + 1)))
+    assertFalse(sync.save(null, ByteArray(RippleClient.MAX_AVATAR_BYTES + 1)))
     assertTrue(sync.save(null, ByteArray(0)))
     assertTrue(sync.state.saving)
     assertFalse(sync.save("New name", null))

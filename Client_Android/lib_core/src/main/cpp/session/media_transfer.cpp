@@ -95,7 +95,7 @@ bool media_transfer::valid(const v1::MessageBody& body) {
     return kMimeImage == info->mime_type() && valid_dimensions(image.width(), image.height());
   }
   if (body.has_file()) {
-    // The demo reserves this exact FileInfo pair for round videos. Other files are not playable media.
+    // The protocol reserves this exact FileInfo pair for round videos. Other files are not playable media.
     return kMimeVideo == info->mime_type() && kNameVideo == info->name();
   }
   const std::string_view mime = info->mime_type();

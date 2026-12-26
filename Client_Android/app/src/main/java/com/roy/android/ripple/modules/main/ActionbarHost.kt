@@ -26,22 +26,9 @@ internal class ActionbarHost(context: Context) {
       return false
     }
     val profile = ProfileTransition.create(bar, previous, state, forward)
-    val listActivity = if (forward) { previous } else { state }
-    val chatActivity = if (forward) { state } else { previous }
-    val candidate = listActivity.rowAvatar?.invoke()?.takeIf { it.isLaidOut && null != chatActivity.avatar }
-    bar.prepare(state, forward, null != profile || null != candidate)
+    val shared = null != profile
+    bar.prepare(state, forward, shared)
     profile?.prepare()
-    val avatar = bar.avatar
-    val row = candidate?.takeIf { it.transitionName == avatar.transitionName }
-    val start = IntArray(2)
-    val end = IntArray(2)
-    if (null != row) {
-      row.getLocationInWindow(start)
-      avatar.getLocationInWindow(end)
-      row.isInvisible = true
-      avatar.visibility = View.VISIBLE
-    }
-    val shared = null != row || null != profile
     val motion = ValueAnimator.ofFloat(0f, 1f)
     animation = motion
     motion.run {
@@ -51,32 +38,11 @@ internal class ActionbarHost(context: Context) {
         val progress = it.animatedFraction
         bar.progress(progress, shared)
         profile?.progress(progress)
-        if (null != row) {
-          // Track both centers in window coordinates, including insets and the list scroll offset.
-          val distance = if (forward) { 1f - progress } else { progress }
-          val offset = (row.width - avatar.width) / 2f
-          avatar.let { image ->
-            image.translationX = (start[0] - end[0] + offset) * distance
-            image.translationY = (start[1] - end[1] + offset) * distance
-            image.scaleX = 1f + distance * (row.width.toFloat() / image.width - 1f)
-            image.scaleY = image.scaleX
-          }
-        }
       }
       doOnEnd {
         if (animation === motion) {
           animation = null
           profile?.finish()
-          if (null != row) {
-            row.isInvisible = false
-            avatar.let {
-              it.translationX = 0f
-              it.translationY = 0f
-              it.scaleX = 1f
-              it.scaleY = 1f
-              it.isInvisible = null == state.avatar
-            }
-          }
           showCurrent(state)
         }
       }

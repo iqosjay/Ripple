@@ -3,7 +3,7 @@ package com.roy.android.ripple.modules.chat
 import android.os.SystemClock
 import com.roy.android.ripple.R
 import com.roy.android.ripple.core.ContactReply
-import com.roy.android.ripple.core.DemoClient
+import com.roy.android.ripple.core.RippleClient
 import com.roy.android.ripple.modules.profile.UserProfile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -32,6 +32,9 @@ internal class ContactSync(
 
   private var reviewing = false
   var unseen = 0
+    private set
+
+  var loaded = false
     private set
 
   fun friend(id: Int) = contacts.firstOrNull { it.id == id && !it.pending }
@@ -93,22 +96,22 @@ internal class ContactSync(
     }
   }
 
-  suspend fun synchronize(link: DemoClient, force: Boolean): Int {
+  suspend fun synchronize(link: RippleClient, force: Boolean): Int {
     val action = command
     if (null != action) {
       val result = withContext(Dispatchers.IO) { link.contacts(action.method, action.id, action.key, action.accept) }
       when (result.status) {
-        DemoClient.IO_ERROR, DemoClient.TIMEOUT, DemoClient.TLS_ERROR,
-        DemoClient.PROTOCOL_ERROR, DemoClient.REJECTED -> return result.status
+        RippleClient.IO_ERROR, RippleClient.TIMEOUT, RippleClient.TLS_ERROR,
+        RippleClient.PROTOCOL_ERROR, RippleClient.REJECTED -> return result.status
       }
       command = null
       refreshing = true
       refreshAt = 0
       status = when (result.status) {
-        DemoClient.OK           -> if (ContactReply.REQUEST == action.method) { R.string.contact_sent } else { 0 }
-        DemoClient.NOT_FOUND    -> R.string.contact_not_found
-        DemoClient.UNSUPPORTED  -> R.string.contact_unsupported
-        DemoClient.RATE_LIMITED -> R.string.login_throttled
+        RippleClient.OK           -> if (ContactReply.REQUEST == action.method) { R.string.contact_sent } else { 0 }
+        RippleClient.NOT_FOUND    -> R.string.contact_not_found
+        RippleClient.UNSUPPORTED  -> R.string.contact_unsupported
+        RippleClient.RATE_LIMITED -> R.string.login_throttled
         else                    -> R.string.contact_failed
       }
       changed()
@@ -117,21 +120,21 @@ internal class ContactSync(
     if (visible && null != query) {
       val (code, profile) = withContext(Dispatchers.IO) {
         val result = link.findUser(query.id)
-        result to if (DemoClient.OK == result) { link.profile } else { null }
+        result to if (RippleClient.OK == result) { link.profile } else { null }
       }
       when (code) {
-        DemoClient.IO_ERROR, DemoClient.TIMEOUT, DemoClient.TLS_ERROR,
-        DemoClient.PROTOCOL_ERROR, DemoClient.REJECTED -> return code
+        RippleClient.IO_ERROR, RippleClient.TIMEOUT, RippleClient.TLS_ERROR,
+        RippleClient.PROTOCOL_ERROR, RippleClient.REJECTED -> return code
       }
       // A new query, clearing the field or leaving search invalidates the old reply.
       if (query === lookup) {
         lookup = null
         found = profile?.let { UserProfile(it, null) }
         status = when (code) {
-          DemoClient.OK           -> 0
-          DemoClient.NOT_FOUND    -> R.string.contact_not_found
-          DemoClient.RATE_LIMITED -> R.string.login_throttled
-          DemoClient.UNSUPPORTED  -> R.string.contact_unsupported
+          RippleClient.OK           -> 0
+          RippleClient.NOT_FOUND    -> R.string.contact_not_found
+          RippleClient.RATE_LIMITED -> R.string.login_throttled
+          RippleClient.UNSUPPORTED  -> R.string.contact_unsupported
           else                    -> R.string.contact_unavailable
         }
         refreshAt = 0
@@ -140,22 +143,23 @@ internal class ContactSync(
       }
     }
     if (!force && SystemClock.elapsedRealtime() < refreshAt) {
-      return DemoClient.OK
+      return RippleClient.OK
     }
     val result = withContext(Dispatchers.IO) { link.contacts(ContactReply.LIST, 0, byteArrayOf(), false) }
     refreshAt = SystemClock.elapsedRealtime() + 15_000
-    listUnavailable = DemoClient.UNAVAILABLE == result.status
+    listUnavailable = RippleClient.UNAVAILABLE == result.status
     when (result.status) {
-      DemoClient.OK          -> {
+      RippleClient.OK          -> {
         refreshing = false
+        loaded = true
         contacts = result.entries.sortedByDescending { it.pending && it.incoming }
         updateUnseen()
       }
-      DemoClient.UNSUPPORTED -> status = R.string.contact_unsupported
-      DemoClient.UNAVAILABLE -> Unit
+      RippleClient.UNSUPPORTED -> status = R.string.contact_unsupported
+      RippleClient.UNAVAILABLE -> Unit
       else                   -> return result.status
     }
     changed()
-    return DemoClient.OK
+    return RippleClient.OK
   }
 }

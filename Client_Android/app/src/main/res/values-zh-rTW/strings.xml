@@ -54,4 +54,15 @@
   <string name="help_delete_answer">無法還原。永久刪除訊息後，伺服器和你帳號下的所有裝置都會移除你的這份記錄。離線裝置會在下次同步時移除。重新登入也無法還原，你也不能再透過這則訊息下載附件。預設保留對方的副本。刪除自己傳送的私訊時，可以勾選同時為對方刪除。無法一併清除對方已儲存的副本或螢幕截圖。</string>
   <string name="help_privacy_question">我的訊息儲存在哪裡？</string>
   <string name="help_privacy_answer">為了支援跨裝置同步，伺服器會持續儲存訊息、媒體、檔案和已讀回條，這些資料不會自動到期。訊息在傳輸時會加密，但目前未採用端對端加密，伺服器可以讀取訊息內容。</string>
+  <string name="section_developer">開發者</string>
+  <string name="contact_developer">聯絡開發者</string>
+  <string name="section_open_source">開源專案</string>
+  <string name="repository_label">專案原始碼網址</string>
+  <string name="license_summary">查看第三方開源授權</string>
+  <string name="section_general">一般</string>
+  <string name="section_support">支援</string>
+  <string name="connection_lost">已中斷連線 · 點選重試</string>
+  <string name="photo_camera">拍照</string>
+  <string name="photo_gallery">從相簿選取</string>
+  <string name="camera_permission">請允許使用相機拍攝頭像。</string>
 </resources>

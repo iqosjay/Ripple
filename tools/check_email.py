@@ -39,21 +39,39 @@ def receive(listener):
         return value
 
 
+def register(client, listener):
+    email = f"{uuid.uuid4().hex}@example.test"
+    password = secrets.token_urlsafe(20).encode()
+    challenge = client.call("registration_code", email=email, operation_id=uuid.uuid4().bytes)
+    client.call("register", email=email, password=password, challenge_id=challenge.challenge_id,
+                operation_id=uuid.uuid4().bytes, code=receive(listener))
+    reply = client.call("password_login", email=email, password=password)
+    client.access = reply.session.access_token
+    return reply.session.account.profile.user_id, email.encode(), password
+
+
 def social(first, second, listener, binaries, folder, port, tls):
     from ripple.v1 import error_pb2 as error
 
     expect_error(first, "find_user", error.ERROR_CODE_UNAUTHENTICATED, user_id=10001)
-    def register(client):
-        email = f"{uuid.uuid4().hex}@example.test"
-        password = secrets.token_urlsafe(20).encode()
-        challenge = client.call("registration_code", email=email, operation_id=uuid.uuid4().bytes)
-        client.call("register", email=email, password=password, challenge_id=challenge.challenge_id,
-                    operation_id=uuid.uuid4().bytes, code=receive(listener))
-        reply = client.call("password_login", email=email, password=password)
-        return reply.session.account.profile.user_id, email.encode(), password
-
-    left, right = register(first), register(second)
+    left, right = register(first, listener), register(second, listener)
     owner, member = left[0], right[0]
+    # The avatar is public to authenticated viewers only while it is the current profile photo.
+    jpeg = single_pixel_jpeg()
+    uploaded = second.upload("avatar.jpg", "image/jpeg", jpeg, "FILE_PURPOSE_USER_AVATAR")
+    change = dict(operation_id=uuid.uuid4().bytes, nickname="Profile 🌊", avatar_file_id=uploaded.file_id)
+    expect_error(first, "update_profile", error.ERROR_CODE_PERMISSION_DENIED, **change)
+    profile = second.call("update_profile", **change).profile
+    assert profile.revision == 2 and profile.nickname == change["nickname"] and profile.avatar == uploaded
+    assert second.call("update_profile", **change).profile == profile
+    expect_error(second, "update_profile", error.ERROR_CODE_IDEMPOTENCY_MISMATCH, **dict(change, nickname="Changed"))
+    assert second.call("get_profile").account.profile == profile
+    assert first.call("find_user", user_id=member).user == profile
+    photo = dict(file_id=uploaded.file_id, user_id=member, length=1024)
+    assert first.call("download_chunk", **photo).data == jpeg
+    second.call("update_profile", operation_id=uuid.uuid4().bytes, nickname=f"Ripple {member}", avatar_file_id=b"")
+    expect_error(first, "download_chunk", error.ERROR_CODE_PERMISSION_DENIED, **photo)
+    print("Profile update, ownership, retry, public display and revocation passed.")
     expect_error(first, "find_user", error.ERROR_CODE_NOT_FOUND, user_id=2147483647)
     expect_error(first, "find_user", error.ERROR_CODE_INVALID_ARGUMENT, user_id=0)
     found = first.call("find_user", user_id=member).user
@@ -103,7 +121,10 @@ def social(first, second, listener, binaries, folder, port, tls):
     item, = second.call("list_conversations").conversations
     assert item.user_id == owner and item.last_message.key == sent.key and item.unread_count == 1
     private = dict(conversation_id=direct)
-    keys = dict(**private, message_ids=[sent.key.message_id])
+    anchor = sent.key.message_id
+    assert second.call("get_history", **private, around_message_id=anchor).messages[0].key == sent.key
+    assert not second.call("get_history", **private, after_message_id=anchor).messages
+    keys = dict(**private, message_ids=[anchor])
     second.call("report_read", **keys)
     assert second.call("list_conversations").conversations[0].unread_count == 0
     assert first.call("get_history", **private).messages[0].author_summary.read == 1
@@ -154,8 +175,8 @@ def social(first, second, listener, binaries, folder, port, tls):
         expect_error(second, "download_chunk", error.ERROR_CODE_NOT_FOUND,
                      file_id=item.file_id, message=m.key, length=1024)
     print("Email photo, multi-chunk audio, MP4, download integrity, ownership and recall passed.")
-    # Two valid-format searches above, including one miss, used the same per-viewer bucket.
-    for _ in range(28):
+    # Three valid-format searches above, including one miss, used the same per-viewer bucket.
+    for _ in range(27):
         assert first.call("find_user", user_id=member).user == found
     expect_error(first, "find_user", error.ERROR_CODE_RATE_LIMITED, user_id=member)
     assert second.call("find_user", user_id=owner).user.user_id == owner
@@ -173,7 +194,7 @@ def social(first, second, listener, binaries, folder, port, tls):
     print("Offline email registration, contact approval, group notification and message history passed.")
 
 
-def run(folder, binaries, url, listener, replacement, social_only=False):
+def run(folder, binaries, url, listener, replacement, social_only=False, suite=None):
     frames = bindings(folder)
     from ripple.v1 import error_pb2 as error
     tls = prepare_tls(folder)
@@ -209,6 +230,9 @@ def run(folder, binaries, url, listener, replacement, social_only=False):
             client.connect()
             yield client
 
+    if suite:
+        suite(server, connect, listener, binaries=binaries, folder=folder, tls=tls)
+        return
     if social_only:
         with server() as port, connect(port) as first, connect(port) as second:
             social(first, second, listener, binaries, folder, port, tls)
@@ -218,8 +242,6 @@ def run(folder, binaries, url, listener, replacement, social_only=False):
     with server() as port, connect(port) as client:
         device = client.device
         expect_error(client, "get_profile", error.ERROR_CODE_UNAUTHENTICATED)
-        expect_error(client, "send_email_code", error.ERROR_CODE_UNSUPPORTED_METHOD,
-                     operation_id=uuid.uuid4().bytes, email=address)
         expect_error(client, "registration_code", error.ERROR_CODE_INVALID_ARGUMENT,
                      operation_id=uuid.uuid4().bytes, email="bad\nheader@example.test")
         expect_error(client, "registration_code", error.ERROR_CODE_UNAVAILABLE,
@@ -233,7 +255,6 @@ def run(folder, binaries, url, listener, replacement, social_only=False):
         expect_error(client, "registration_code", error.ERROR_CODE_RATE_LIMITED,
                      email=address, operation_id=uuid.uuid4().bytes)
         login = dict(challenge_id=challenge.challenge_id, operation_id=uuid.uuid4().bytes, code=code)
-        expect_error(client, "login", error.ERROR_CODE_UNSUPPORTED_METHOD, **login)
         password = secrets.token_urlsafe(25).encode()
         register = dict(login, email=address, password=password)
         with connect(port) as other:
@@ -254,7 +275,7 @@ def run(folder, binaries, url, listener, replacement, social_only=False):
         assert client.call("get_profile").account == auth.account
         assert not client.call("get_updates", after_seq=0).events
         expect_error(client, "send_message", error.ERROR_CODE_UNSUPPORTED_METHOD)
-    print("Offline delivery, validation, resend limit, registration and demo isolation passed.")
+    print("Offline delivery, validation, resend limit, registration and session isolation passed.")
     with server() as port, connect(port, device) as client:
         with connect(port, device) as retry:
             assert retry.call("register", **register) == reply
@@ -340,11 +361,11 @@ def run(folder, binaries, url, listener, replacement, social_only=False):
         print("CLI registration, confirmation, encrypted restart, password sign-in and explicit logout passed.")
 
 
-def main():
+def main(suite=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binaries", type=Path, default=ROOT / "target/release")
     parser.add_argument("--replacement", action="store_true", help="wait for a fresh code and check duplicate registration and replacement")
-    parser.add_argument("--social-only", action="store_true", help="use isolated email accounts with migrations 0001, 0003, 0004, 0006 through 0010")
+    parser.add_argument("--social-only", action="store_true", help="use isolated email accounts with migrations 0001, 0003, 0004, 0006 through 0011")
     args = parser.parse_args()
     url = os.environ.pop("RIPPLE_MYSQL_URL", "")
     if not __debug__ or not re.fullmatch(r"mysql://[^@\s/?#\\]+@127\.0\.0\.1:[1-9][0-9]{0,4}/[A-Za-z0-9_]+_test", url):
@@ -353,7 +374,7 @@ def main():
         listener.bind(("127.0.0.1", 0))
         listener.listen()
         listener.settimeout(12)
-        run(Path(folder), args.binaries.resolve(strict=True), url, listener, args.replacement, args.social_only)
+        run(Path(folder), args.binaries.resolve(strict=True), url, listener, args.replacement, args.social_only, suite)
 
 
 if __name__ == "__main__":

@@ -9,7 +9,6 @@
   <string name="contact_incoming">연락처 요청 · 눌러서 확인</string>
   <string name="contact_waiting">승인 대기 중</string>
   <string name="contact_review">%1$s(ID %2$s)님을 연락처에 추가할까요?</string>
-  <string name="contact_demo">데모 계정은 이미 서로의 연락처에 있습니다. 상대 ID를 입력하거나 아래 연락처를 누르세요.</string>
   <string name="contact_search_title">연락처 찾기</string>
   <string name="contact_search_hint">오른쪽 위 검색을 누르고 사용자 ID를 입력한 뒤 Enter를 누르세요.</string>
   <string name="contact_searching">검색 중…</string>

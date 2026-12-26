@@ -5,7 +5,6 @@ pub mod pb {
 }
 
 mod codec;
-pub mod demo;
 mod envelope;
 mod frame;
 pub mod message_text;

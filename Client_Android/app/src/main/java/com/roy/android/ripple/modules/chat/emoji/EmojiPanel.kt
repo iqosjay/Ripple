@@ -96,16 +96,6 @@ internal class EmojiPanel(context: Context, attrs: AttributeSet?, style: Int, re
     this.input = input
   }
 
-  override fun onAttachedToWindow() {
-    super.onAttachedToWindow()
-    // Warm a single viewport while the chat is opening, before the first panel animation.
-    fun warm(group: EmojiGroup) {
-      catalog.image(group.choices.first())?.let { EmojiImages.preload(context, it) }
-    }
-    starts.forEach { warm(groups[it]) }
-    groups.take(48).forEach(::warm)
-  }
-
   override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
     val columns = (MeasureSpec.getSize(widthMeasureSpec) / 48.dpi).coerceAtLeast(1)
     if (columns != gridLayout.spanCount) {

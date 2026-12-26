@@ -136,7 +136,7 @@ internal class RegisterActivity(override val presenter: ChatPresenter) : BaseAct
   }
 
   override fun render(state: LoginState) {
-    if (null != state.selected || R.string.registration_done == state.status) {
+    if (R.string.registration_done == state.status) {
       submit.removeCallbacks(returnToLogin)
       submit.post(returnToLogin)
       return

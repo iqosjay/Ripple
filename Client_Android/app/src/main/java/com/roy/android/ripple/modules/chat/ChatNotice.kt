@@ -18,8 +18,6 @@ import com.roy.android.ripple.modules.theme.palette
 import com.roy.android.ripple.utils.dpi
 import kotlin.math.roundToInt
 
-internal fun demoName(userId: Int) = DemoAccount.forId(userId)?.label ?: R.string.profile_name_unavailable
-
 internal val ChatState.connecting get() = !online && 0 == status
 
 internal fun ChatMessage.summary(context: Context) = when {

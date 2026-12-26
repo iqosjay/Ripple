@@ -38,14 +38,13 @@ internal class DialogListActivity(
   override val titleRes = R.string.app_brand
 
   private lateinit var menu: FloatingMenu
-  private var selectedKey = 0
   private var entering = 0
   private lateinit var list: RecyclerListView
   private var latest: ChatState? = null
-  private lateinit var notice: ChatNotice
-  private val dialogs = DialogListAdapter { row ->
+  private var lastError = 0
+  private val dialogs = DialogListAdapter(presenter::previewProfile) { row ->
     if (null == row.groupName) {
-      (presenter.friendChat(row.peerId) ?: presenter.privateChat(context))?.let(::openChat)
+      presenter.friendChat(row.peerId)?.let(::openChat)
     } else {
       presenter.groups.threads[row.peerId]?.let(::openGroup)
     }
@@ -91,7 +90,6 @@ internal class DialogListActivity(
   }
 
   fun groupCreate() = GroupCreateActivity(presenter) { id ->
-    // Let the row bind before starting the existing avatar transition.
     entering = id
     latest?.let(::filter)
   }
@@ -99,7 +97,6 @@ internal class DialogListActivity(
   fun openChat(target: ChatTarget) {
     if (presenter.signedIn) {
       presenter.selectedGroup = target as? ChatTarget.Group
-      selectedKey = if (target is ChatTarget.Group) { -target.id } else { target.id }
       presentActivity(ChatActivity(presenter, target, choose))
     }
   }
@@ -141,7 +138,6 @@ internal class DialogListActivity(
   }
 
   override fun createBody(): View {
-    notice = ChatNotice(context, presenter::retry)
     val colors = context.palette()
     list = RecyclerListView(context).apply {
       this.isEmptyViewEnabled = false
@@ -156,20 +152,8 @@ internal class DialogListActivity(
       this.addView(list, MATCH_PARENT, MATCH_PARENT)
     }
     menu = FloatingMenu(body, list, menuChanged, { openContacts() }, ::startGroup) { presentActivity(scanner()) }
-    actionbar.rowAvatar = {
-      val index = dialogs.currentList.indexOfFirst { it.key == selectedKey }
-      if (0 > index) {
-        null
-      } else {
-        (list.findViewHolderForAdapterPosition(index) as? DialogListAdapter.Holder)?.avatar
-      }
-    }
-    return LinearLayout(context).apply {
-      this.orientation = LinearLayout.VERTICAL
-      this.setBackgroundColor(colors.surface)
-      this.addView(notice.root, MATCH_PARENT, WRAP_CONTENT)
-      this.addView(body, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
-    }
+    body.setBackgroundColor(colors.surface)
+    return body
   }
 
   override fun onStart() {
@@ -183,11 +167,9 @@ internal class DialogListActivity(
     entering = 0
     menu.reset()
     presenter.detach(this)
-    notice.finishAnimation()
   }
 
   override fun onDestroy() {
-    actionbar.rowAvatar = null
     list.adapter = null
   }
 
@@ -197,27 +179,26 @@ internal class DialogListActivity(
     val requests = presenter.contacts.unseen
     actionbar.requests = requests
     updateRequests(requests)
-    val title = context.getString(if (state.connecting) { R.string.chat_connecting } else { titleRes })
+    val offline = !state.online && !state.connecting
+    val title = context.getString(when {
+      state.connecting -> R.string.chat_connecting
+      offline          -> R.string.connection_lost
+      else             -> titleRes
+    })
+    actionbar.retryConnection = if (offline) { presenter::retry } else { null }
     if (title != actionbar.title) {
       actionbar.title = title
     }
-    if (state.connecting) {
-      notice.hideImmediately()
-    } else {
-      notice.render(state)
+    if (state.online && 0 != state.status && state.status != lastError) {
+      Toast.makeText(context, state.status, Toast.LENGTH_SHORT).show()
     }
+    lastError = state.status
     filter(state)
   }
 
   private fun filter(state: ChatState) {
     val query = actionbar.searchText.trim()
-    val peer = demoPeer(state.userId)
-    val profile = peer?.let { state.profiles.entries[it] }
-    val name = peer?.let { profile?.name ?: context.getString(demoName(it)) }.orEmpty()
     val items = mutableListOf<DialogSummary>()
-    if (null != peer && (name.contains(query, ignoreCase = true) || peer.toString().contains(query))) {
-      items.add(DialogSummary(state.userId, peer, state.messages.lastOrNull(), presenter.draft, state.visibleUnread, profile))
-    }
     for (friend in presenter.contacts.contacts) {
       if (friend.pending || (!friend.nickname.contains(query, ignoreCase = true) && !friend.id.toString().contains(query))) {
         continue
@@ -225,12 +206,12 @@ internal class DialogListActivity(
       val dialog = presenter.direct.dialogs[friend.id]
       val draft = presenter.direct.draft(friend.id)
       if (null != dialog || draft.isNotBlank()) {
-        items.add(DialogSummary(state.userId, friend.id, dialog?.last, draft, dialog?.unread ?: 0, null, contact = friend))
+        items.add(DialogSummary(state.userId, friend.id, dialog?.last, draft, dialog?.unread ?: 0, state.profiles.entries[friend.id], contact = friend))
       }
     }
     for (group in presenter.groups.threads.values) {
       if (group.name.contains(query, ignoreCase = true) || group.id.toString().contains(query)) {
-        items.add(DialogSummary(state.userId, group.id, group.messages.lastOrNull(), presenter.groups.draft(group.id), 0, null, group.name, groupPhoto = group.photo))
+        items.add(DialogSummary(state.userId, group.id, group.recent ?: group.messages.lastOrNull(), presenter.groups.draft(group.id), 0, null, group.name, groupPhoto = group.photo))
       }
     }
     items.sortByDescending { it.last?.time ?: 0 }

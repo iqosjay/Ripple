@@ -1,23 +1,7 @@
 package com.roy.android.ripple.modules.chat
 
 import com.roy.android.ripple.R
-import com.roy.android.ripple.core.DemoClient
-import com.roy.android.ripple.modules.connection.HostedServer
-
-internal enum class DemoAccount(val id: Int, val label: Int) {
-  ALICE(1001, R.string.demo_alice),
-  BOB(1002, R.string.demo_bob);
-
-  companion object {
-    fun forId(id: Int) = entries.firstOrNull { it.id == id }
-  }
-}
-
-internal fun demoPeer(userId: Int): Int? = when (DemoAccount.forId(userId)) {
-  DemoAccount.ALICE -> DemoAccount.BOB.id
-  DemoAccount.BOB   -> DemoAccount.ALICE.id
-  null              -> null
-}
+import com.roy.android.ripple.core.RippleClient
 
 // A mailbox challenge can outlive the TLS connection. Keep only its opaque ID and operation ID in memory.
 internal class LoginChallenge(val id: ByteArray, val operation: EmailOperation = EmailOperation())
@@ -31,16 +15,15 @@ internal class EmailOperation {
       return result
     }
     val opened = reconnect()
-    return if (DemoClient.OK == opened) { send(id) } else { opened }
+    return if (RippleClient.OK == opened) { send(id) } else { opened }
   }
 
   companion object {
-    fun transportFailure(result: Int) = DemoClient.IO_ERROR == result || DemoClient.TIMEOUT == result || DemoClient.TLS_ERROR == result
+    fun transportFailure(result: Int) = RippleClient.IO_ERROR == result || RippleClient.TIMEOUT == result || RippleClient.TLS_ERROR == result
   }
 }
 
 internal data class LoginState(
-  val selected: DemoAccount? = null,
   val email: String = "",
   val server: String? = null,
   val pending: LoginChallenge? = null,
@@ -51,42 +34,20 @@ internal data class LoginState(
   // Check ASCII before case folding so Unicode lookalikes cannot turn into another mailbox.
   val address: String get() = email.trim().takeIf { it.all { c -> c in '!'..'~' } }?.lowercase().orEmpty()
   val challenge: Boolean get() = null != pending
-  val hostedDemo: Boolean get() = HostedServer.DEMO_ADDRESS == server
 
   fun bindServer(address: String?): LoginState {
     if (server == address) {
       return this
     }
-    val account = when {
-      HostedServer.DEMO_ADDRESS == address  -> selected ?: DemoAccount.ALICE
-      HostedServer.EMAIL_ADDRESS == address -> null
-      null == server                        -> selected
-      else                                  -> null
-    }
-    return LoginState(selected = account, server = address, status = if (null == server) { status } else { 0 })
+    return LoginState(server = address, status = if (null == server) { status } else { 0 })
   }
 
   fun edit(value: String): LoginState {
-    if (busy || null != selected || email == value) {
+    if (busy || email == value) {
       return this
     }
     val next = copy(email = value, status = 0)
     return if (address == next.address) { next } else { next.copy(pending = null, resendAtMs = 0L) }
-  }
-
-  fun select(account: DemoAccount?): LoginState {
-    if (busy || selected == account) {
-      return this
-    }
-    return LoginState(selected = account, server = server)
-  }
-
-  // Back abandons the challenge without letting the same account skip its resend cooldown.
-  fun cancelEntry(): LoginState {
-    if (busy || !challenge) {
-      return this
-    }
-    return copy(pending = null, status = 0)
   }
 
   fun remainingMs(now: Long): Long = (resendAtMs - now).coerceAtLeast(0L)
@@ -112,7 +73,7 @@ internal class RegistrationHandoff {
   }
 
   fun take(state: LoginState): CharArray? {
-    if (address != state.address || endpoint != state.server || null != state.selected) {
+    if (address != state.address || endpoint != state.server) {
       clear()
       return null
     }

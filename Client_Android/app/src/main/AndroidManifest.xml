@@ -20,6 +20,13 @@
     android:supportsRtl="true"
     android:theme="@style/Theme.Ripple"
     android:usesCleartextTraffic="false">
+    <provider
+      android:name="androidx.core.content.FileProvider"
+      android:authorities="com.roy.android.ripple.avatars"
+      android:exported="false"
+      android:grantUriPermissions="true">
+      <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/avatar_paths" />
+    </provider>
     <activity
       android:name=".modules.main.LauncherActivity"
       android:exported="true"

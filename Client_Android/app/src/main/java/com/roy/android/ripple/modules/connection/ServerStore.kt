@@ -16,14 +16,13 @@ import java.util.UUID
 
 internal data class ServerSettings(
   val ip: String = "",
-  val port: String = HostedServer.DEMO_PORT.toString(),
+  val port: String = HostedServer.EMAIL_PORT.toString(),
   val importedFingerprint: String? = null,
   val pending: Boolean = false,
-  val bundledFingerprint: String? = null,
   val emailFingerprint: String? = null
 ) {
   val fingerprint: String? get() = HostedServer.trustedCA(ip.trim(), port.toIntOrNull(), importedFingerprint) {
-    if (HostedServer.EMAIL_PORT == it) { emailFingerprint } else { bundledFingerprint }
+    emailFingerprint
   }
 }
 
@@ -42,20 +41,18 @@ internal class ServerStore(private val context: Context) {
   private val addresses by lazy {
     ServerAddresses(preferences) { Base64.encodeToString(newDevice(), Base64.NO_WRAP) }
   }
-  private val demoCA by lazy { readBundledCA(R.raw.demo_ca) }
   private val emailCA by lazy { readBundledCA(R.raw.email_ca) }
 
   private fun readBundledCA(resource: Int) = context.resources.openRawResource(resource).bufferedReader(Charsets.US_ASCII).use { it.readText().trim() }
 
   private fun trustedCA(ip: String, port: Int) = HostedServer.trustedCA(ip, port, preferences.getString(PREF_CA, null)) {
-    if (HostedServer.EMAIL_PORT == it) { emailCA } else { demoCA }
+    emailCA
   }
 
-  fun selectHostedServer(demo: Boolean) = addresses.selectHostedServer(demo)
 
   fun load(): ServerSettings {
     val imported = preferences.getString(PREF_CA, null)?.let(::fingerprint)
-    return addresses.load(imported).copy(bundledFingerprint = fingerprint(demoCA), emailFingerprint = fingerprint(emailCA))
+    return addresses.load(imported).copy(emailFingerprint = fingerprint(emailCA))
   }
 
   private fun fingerprint(pem: String): String {

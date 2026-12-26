@@ -10,7 +10,7 @@ import android.media.ExifInterface
 import android.media.MediaDataSource
 import android.media.MediaMetadataRetriever
 import android.net.Uri
-import com.roy.android.ripple.core.DemoClient
+import com.roy.android.ripple.core.RippleClient
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 
@@ -57,7 +57,7 @@ internal class ChatAttachment private constructor(
           if (0 >= size) {
             break
           }
-          if (DemoClient.MAX_MEDIA_BYTES - size < bytes.size()) {
+          if (RippleClient.MAX_MEDIA_BYTES - size < bytes.size()) {
             throw MediaTooLarge()
           }
           bytes.write(chunk, 0, size)
@@ -68,7 +68,7 @@ internal class ChatAttachment private constructor(
     }
 
     fun video(data: ByteArray): ChatAttachment {
-      require(data.size in 1..DemoClient.MAX_MEDIA_BYTES)
+      require(data.size in 1..RippleClient.MAX_MEDIA_BYTES)
       return ChatAttachment(data, "video/mp4", preview = videoFrame(data))
     }
 
@@ -87,7 +87,7 @@ internal class ChatAttachment private constructor(
     }
 
     fun audio(data: ByteArray): ChatAttachment {
-      require(data.size in 1..DemoClient.MAX_MEDIA_BYTES)
+      require(data.size in 1..RippleClient.MAX_MEDIA_BYTES)
       val reader = MediaMetadataRetriever()
       try {
         reader.setDataSource(AttachmentSource(data))
@@ -176,7 +176,7 @@ internal class ChatAttachment private constructor(
       }
       val compressed = ByteArrayOutputStream()
       check(output.compress(Bitmap.CompressFormat.JPEG, 88, compressed))
-      val limit = if (avatar) { DemoClient.MAX_AVATAR_BYTES } else { DemoClient.MAX_MEDIA_BYTES }
+      val limit = if (avatar) { RippleClient.MAX_AVATAR_BYTES } else { RippleClient.MAX_MEDIA_BYTES }
       if (limit < compressed.size()) {
         throw MediaTooLarge()
       }

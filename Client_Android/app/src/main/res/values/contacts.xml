@@ -9,7 +9,6 @@
   <string name="contact_incoming">Contact request · Tap to review</string>
   <string name="contact_waiting">Awaiting approval</string>
   <string name="contact_review">Add %1$s (ID %2$s) to your contacts?</string>
-  <string name="contact_demo">The two demo accounts are already contacts. Enter the other ID or tap the contact below.</string>
   <string name="contact_search_title">Find a contact</string>
   <string name="contact_search_hint">Tap Search, enter a user ID and press Enter.</string>
   <string name="contact_searching">Searching…</string>

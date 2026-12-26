@@ -3,7 +3,7 @@ package com.roy.android.ripple.modules.chat
 import android.graphics.Bitmap
 import android.os.SystemClock
 import com.roy.android.ripple.R
-import com.roy.android.ripple.core.DemoClient
+import com.roy.android.ripple.core.RippleClient
 import com.roy.android.ripple.core.GroupReply
 import com.roy.android.ripple.modules.group.GroupAction
 import com.roy.android.ripple.modules.group.GroupCreatePresenter
@@ -30,6 +30,8 @@ internal data class GroupThread(
   val revision: Long = 0,
   val messages: List<ChatMessage> = emptyList(),
   val earlier: ByteArray = byteArrayOf(),
+  val newer: Boolean = false,
+  val recent: ChatMessage? = null,
   val members: Map<Int, String> = emptyMap(),
   val muted: Boolean = false,
   val description: String = "",
@@ -65,7 +67,10 @@ internal class GroupCall(
   val operation: ByteArray = byteArrayOf(),
   val cursor: ByteArray = byteArrayOf(),
   val description: String = "",
-  val avatar: ByteArray = byteArrayOf()
+  val avatar: ByteArray = byteArrayOf(),
+  val around: Long = 0,
+  val after: Long = 0,
+  val latest: Boolean = false
 ) {
   val result = CompletableDeferred<GroupReply>()
 }
@@ -92,6 +97,8 @@ internal class GroupSync(
   var threads: Map<Int, GroupThread> = emptyMap()
     private set
 
+  var loaded = false
+    private set
   val hasWork get() = pending.isNotEmpty() || backlog
   val timeoutMs get() = when {
     watching || unsupported || threads.isEmpty() -> 20_000
@@ -108,10 +115,14 @@ internal class GroupSync(
     }
   }
 
-  fun select(id: Int) {
+  fun select(id: Int, saved: Long = 0L) {
     ++selection
     active = id
     if (0 < id) {
+      val room = threads[id]
+      if (null != room && !loading(id) && 0L < saved && null == room.messages.message(saved)) {
+        enqueue(GroupCall(GroupReply.HISTORY, id, around = saved))
+      }
       refreshMembers = true
       nextRefresh = 0
       wake()
@@ -137,11 +148,18 @@ internal class GroupSync(
     }
     val text = MessageText.normalize(draft(id))
     if (!MessageText.valid(text)) {
-      errors[id] = R.string.demo_invalid_message
+      errors[id] = R.string.message_invalid
       changed()
       return
     }
     enqueue(GroupCall(GroupReply.SEND, id, text, newOperationId()))
+  }
+
+  fun moreRecent(id: Int, latest: Boolean) {
+    val room = threads[id] ?: return
+    if (room.newer && !loading(id) && room.messages.isNotEmpty()) {
+      enqueue(GroupCall(GroupReply.HISTORY, id, after = if (latest) { 0L } else { room.messages.last().id }, latest = latest))
+    }
   }
 
   fun earlier(id: Int) {
@@ -163,7 +181,7 @@ internal class GroupSync(
       is GroupAction.DecideJoin -> error("Only open groups are supported")
     }
     enqueue(call)
-    check(DemoClient.OK == call.result.await().status)
+    check(RippleClient.OK == call.result.await().status)
   }
 
   fun close() {
@@ -205,14 +223,20 @@ internal class GroupSync(
     pending.removeFirst()
     val id = call.id
     val room = threads[id]
-    if (DemoClient.OK == reply.status) {
+    if (RippleClient.OK == reply.status) {
       when (call.method) {
         GroupReply.CREATE                         -> {
           val group = reply.groups.single()
           update(threads + (group.id to GroupThread(group.id, group.owner, group.name, description = group.description)))
         }
-        GroupReply.HISTORY                        -> if (null != room && call.cursor.contentEquals(room.earlier)) {
-          update(threads + (id to room.prepend(reply.messages, reply.cursor)))
+        GroupReply.HISTORY                        -> if (null != room) {
+          val result = when {
+            call.latest || 0L < call.around          -> room.copy(messages = reply.messages.toList(), earlier = reply.cursor, newer = reply.hasNewer)
+            0L < call.after                         -> room.copy(messages = room.messages + reply.messages.filter { it.id > call.after }, newer = reply.hasNewer)
+            call.cursor.contentEquals(room.earlier) -> room.prepend(reply.messages, reply.cursor)
+            else                                    -> room
+          }
+          update(threads + (id to result))
         }
         GroupReply.SEND                           -> if (call.text == MessageText.normalize(draft(id))) {
           edit(id, "")
@@ -231,8 +255,8 @@ internal class GroupSync(
   }
 
   private fun retryable(status: Int) = when (status) {
-    DemoClient.IO_ERROR, DemoClient.TIMEOUT, DemoClient.TLS_ERROR,
-    DemoClient.PROTOCOL_ERROR, DemoClient.REJECTED -> true
+    RippleClient.IO_ERROR, RippleClient.TIMEOUT, RippleClient.TLS_ERROR,
+    RippleClient.PROTOCOL_ERROR, RippleClient.REJECTED -> true
     else                                          -> false
   }
 
@@ -252,17 +276,17 @@ internal class GroupSync(
       nextRefresh = 0
     }
     if (!force && null == command && !backlog && (unsupported || now() < nextRefresh)) {
-      return DemoClient.OK
+      return RippleClient.OK
     }
     backlog = false
     val listing = request(GroupCall(GroupReply.LIST))
     if (retryable(listing.status)) {
       return listing.status
     }
-    unsupported = DemoClient.UNSUPPORTED == listing.status
-    if (DemoClient.OK != listing.status) {
+    unsupported = RippleClient.UNSUPPORTED == listing.status
+    if (RippleClient.OK != listing.status) {
       nextRefresh = now() + 20_000
-      return DemoClient.OK
+      return RippleClient.OK
     }
     watching = listing.watching
     val next = listing.groups.associate { group ->
@@ -276,6 +300,7 @@ internal class GroupSync(
     if (creation.listed(next.keys)) {
       changed()
     }
+    this.loaded = true
     update(next.toMap())
     val current = selection
     // Yield to private sends and incoming events between batches on accounts with many groups.
@@ -299,12 +324,12 @@ internal class GroupSync(
         if (retryable(reply.status)) {
           return reply.status
         }
-        if (DemoClient.PERMISSION_DENIED == reply.status || DemoClient.NOT_FOUND == reply.status) {
+        if (RippleClient.PERMISSION_DENIED == reply.status || RippleClient.NOT_FOUND == reply.status) {
           next.remove(id)
           continue
         }
         val data = reply.groups.singleOrNull()
-        if (DemoClient.OK == reply.status && null != data && data.id == id && data.avatarId.contentEquals(group.avatarId)) {
+        if (RippleClient.OK == reply.status && null != data && data.id == id && data.avatarId.contentEquals(group.avatarId)) {
           val image = try {
             withContext(Dispatchers.Default) { ChatAttachment.decode(data.avatar, 192) }
           } catch (x: Throwable) {
@@ -322,24 +347,29 @@ internal class GroupSync(
         if (retryable(history.status)) {
           return history.status
         }
-        if (DemoClient.OK != history.status) {
-          if (DemoClient.PERMISSION_DENIED == history.status || DemoClient.NOT_FOUND == history.status) {
+        if (RippleClient.OK != history.status) {
+          if (RippleClient.PERMISSION_DENIED == history.status || RippleClient.NOT_FOUND == history.status) {
             next.remove(id)
           } else {
             failed = true
           }
           continue
         }
-        room = room.latest(history.messages, history.cursor, group.revision)
+        val recent = history.messages.lastOrNull()
+        room = if (room.newer && command?.method != GroupReply.SEND) {
+          room.copy(revision = group.revision, recent = recent)
+        } else {
+          room.latest(history.messages, history.cursor, group.revision).copy(recent = recent, newer = false)
+        }
         next[id] = room
       }
-      if (active == id && (stale || refreshMembers || room.members.isEmpty())) {
+      if (active == id && (force || stale || refreshMembers || room.members.isEmpty())) {
         val members = request(GroupCall(GroupReply.MEMBERS, id))
         if (retryable(members.status)) {
           return members.status
         }
-        if (DemoClient.OK != members.status) {
-          if (DemoClient.PERMISSION_DENIED == members.status || DemoClient.NOT_FOUND == members.status) {
+        if (RippleClient.OK != members.status) {
+          if (RippleClient.PERMISSION_DENIED == members.status || RippleClient.NOT_FOUND == members.status) {
             next.remove(id)
           }
           continue
@@ -351,12 +381,13 @@ internal class GroupSync(
         next[id] = room
       }
     }
+    this.loaded = true
     update(next.toMap())
     // An activity can change while an older room is waiting for its history RPC.
     if (current != selection && 0 < active) {
       backlog = true
     }
     nextRefresh = now() + timeoutMs
-    return DemoClient.OK
+    return RippleClient.OK
   }
 }

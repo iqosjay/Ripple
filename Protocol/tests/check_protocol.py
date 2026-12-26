@@ -123,7 +123,7 @@ def check_frame(messages, enums):
         response = responses[name]
         check(request.oneof == response.oneof == "payload" and request.number == response.number,
               f"{name}: mismatched request/response payload or tag")
-        # The two code endpoints share a wire format, but are dispatched by distinct tags.
+        # Keep the registration payload type compatible with existing email clients.
         payload = "send_email_code" if name == "registration_code" else name
         operation = "".join(part.capitalize() for part in payload.split("_"))
         check(request.type == operation + "Request" and response.type == operation + "Response",
@@ -140,7 +140,9 @@ def check_frame(messages, enums):
 
 
 def check_auth(messages):
-    for tag, method in [(11, "send_email_code"), (12, "login"), (16, "register"),
+    for key in ("Request", "Response"):
+        check(not {11, 12}.intersection(field.number for field in messages[key].values()), "Retired RPC tags were reused")
+    for tag, method in [(16, "register"),
                         (17, "password_login"), (18, "registration_code")]:
         check(messages["Request"][method].number == tag, f"Changed authentication tag for {method}")
     check(messages["RegisterRequest"] == {

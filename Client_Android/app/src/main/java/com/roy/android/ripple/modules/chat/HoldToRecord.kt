@@ -23,8 +23,8 @@ import kotlin.time.Duration.Companion.milliseconds
 
 internal class HoldToRecord(
   private val button: View,
-  private val overlay: RecordOverlay,
-  private val camera: RecordingCamera,
+  private val overlayHolder: Lazy<RecordOverlay>,
+  private val cameraHolder: Lazy<RecordingCamera>,
   private val presenter: ChatPresenter,
   private val canRecord: () -> Boolean,
   private val permission: (MediaChoice) -> Unit,
@@ -33,6 +33,8 @@ internal class HoldToRecord(
   private val onClock: (Long) -> Unit
 ) {
   private val context = button.context
+  private val overlay by overlayHolder
+  private val camera by cameraHolder
   private val gesture = RecordGesture()
   private val scope = MainScope()
   private var capture: RecordingSession? = null
@@ -97,7 +99,7 @@ internal class HoldToRecord(
       // Consuming the touch bypasses View.onTouchEvent and its usual pressed-state feedback.
       button.drawableHotspotChanged(event.x, event.y)
       button.isPressed = true
-      val distance = (overlay.width * 0.56f).coerceIn(126.dpf, 210.dpf)
+      val distance = (button.rootView.width * 0.56f).coerceIn(126.dpf, 210.dpf)
       gesture.down(event.rawX, event.rawY, distance, 64.dpf)
       button.parent.requestDisallowInterceptTouchEvent(true)
       button.postDelayed(begin, 180L)
@@ -185,7 +187,9 @@ internal class HoldToRecord(
         while (isActive && capture === recorder && !finishing) {
           val elapsed = SystemClock.elapsedRealtime() - started
           if (recorder.video) {
-            camera.progress(elapsed)
+            if (video) {
+              camera.progress(elapsed)
+            }
           }
           if (locked) {
             onClock(elapsed)
@@ -279,11 +283,13 @@ internal class HoldToRecord(
     operation = null
     capture?.cancel()
     capture = null
-    camera.hide()
+    if (cameraHolder.isInitialized()) {
+      camera.hide()
+    }
     finishing = false
     if (discard) {
       overlay.discard()
-    } else {
+    } else if (overlayHolder.isInitialized()) {
       overlay.reset()
     }
     onMode()

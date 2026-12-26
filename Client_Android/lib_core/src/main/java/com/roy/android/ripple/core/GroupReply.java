@@ -50,9 +50,9 @@ public final class GroupReply {
   public final Map<Integer, String> members = new HashMap<>();
   public final Set<Integer> muted = new HashSet<>();
   public boolean watching;
-  public final List<DemoClient.Message> messages = new ArrayList<>();
+  public final List<RippleClient.Message> messages = new ArrayList<>();
   public byte[] cursor = new byte[0];
-  public int status = DemoClient.INVALID;
+  public int status = RippleClient.INVALID;
   public int groupId;
 
   private void addGroup(final int id, final int owner, final byte[] name, final long revision, final byte[] description, final byte[] avatarId, final byte[] avatar) {
@@ -72,10 +72,13 @@ public final class GroupReply {
   }
 
   private void addMessage(final long id, final long time, final int sender, final byte[] text) {
-    messages.add(new DemoClient.Message(id, time, sender, text, null, 0, 0, 0, 0, null, null, false));
+    messages.add(new RippleClient.Message(id, time, sender, text, null, 0, 0, 0, 0, null, null, false));
   }
 
-  private void next(final byte[] value) {
+  public boolean hasNewer;
+
+  private void next(final byte[] value, final boolean newer) {
+    hasNewer = newer;
     cursor = value;
   }
 }

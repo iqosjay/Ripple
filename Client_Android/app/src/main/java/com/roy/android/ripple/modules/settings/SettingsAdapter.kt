@@ -1,5 +1,8 @@
 package com.roy.android.ripple.modules.settings
 
+import android.graphics.Typeface
+import com.roy.android.ripple.modules.theme.palette
+import com.roy.android.ripple.utils.dpi
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.ViewGroup
@@ -16,6 +19,7 @@ internal data class SettingsRow(
   val title: Int,
   val summary: Int? = null,
   val selected: Boolean? = null,
+  val heading: Boolean = false,
   val action: (() -> Unit)? = null
 )
 
@@ -67,7 +71,18 @@ internal class SettingsAdapter(rows: List<SettingsRow>) : BaseListAdapter<Settin
   override fun onBindViewHolder(holder: Holder, position: Int) {
     val row = getItem(position)
     holder.run {
-      title.setText(row.title)
+      val colors = root.context.palette()
+      title.let {
+        it.setText(row.title)
+        it.setTextColor(if (row.heading) { colors.actionText } else { colors.text })
+        it.textSize = if (row.heading) { 14f } else { 16f }
+        it.typeface = if (row.heading) { Typeface.create("sans-serif-medium", Typeface.NORMAL) } else { Typeface.DEFAULT }
+        androidx.core.view.ViewCompat.setAccessibilityHeading(it, row.heading)
+      }
+      root.minimumHeight = if (row.heading) { 44.dpi } else { 56.dpi }
+      root.setPaddingRelative(20.dpi, if (row.heading) { 20.dpi } else { 12.dpi }, 20.dpi, if (row.heading) { 4.dpi } else { 12.dpi })
+      summary.textSize = 14f
+      summary.setTextColor(colors.muted)
       summary.let { label ->
         label.isVisible = null != row.summary
         row.summary?.let { label.setText(it) }

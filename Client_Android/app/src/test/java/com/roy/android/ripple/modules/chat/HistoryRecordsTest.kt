@@ -24,14 +24,13 @@ internal fun fixtureEndpoint(
 internal fun textMessage(id: Long, text: String) = ChatMessage(id, 1730000000000L + id, 1002, text.toByteArray(), null, 0, 0, 0, 0, null, null, false)
 
 class HistoryRecordsTest {
-  private fun seal(message: ChatMessage) = records.seal(HistoryRow(message))
   private val key = SecretKeySpec(ByteArray(32) { it.toByte() }, "AES")
   private val endpoint = fixtureEndpoint()
   private val account = 10502
   private val access = ByteArray(32) { 1 }
   private val refresh = ByteArray(32) { 2 }
   private val envelope = SessionEnvelope(key, account, endpoint)
-  private val records = HistoryRecords(key, account, endpoint)
+  private val cipher = StorageCipher(key, "positions.v1", account, endpoint)
 
   @Test
   fun oldEnvelopeUpgradeKeepsRefreshAttemptAndTokens() {
@@ -68,7 +67,7 @@ class HistoryRecordsTest {
   @Test
   fun historyAndCredentialsRejectAnotherScope() {
     val session = envelope.seal(access, refresh)
-    val sealed = seal(textMessage(42, "one"))
+    val sealed = cipher.seal(ByteArray(12), 42)
     val scopes = listOf(
       account + 1 to endpoint,
       account to fixtureEndpoint(ip = "127.0.0.2"),
@@ -78,50 +77,16 @@ class HistoryRecordsTest {
     )
     for ((other, address) in scopes) {
       assertThrows(BadPaddingException::class.java) { SessionEnvelope(key, other, address).load(session) }
-      assertThrows(BadPaddingException::class.java) { HistoryRecords(key, other, address).open(42, sealed) }
+      assertThrows(BadPaddingException::class.java) { StorageCipher(key, "positions.v1", other, address).open(sealed, 42) }
     }
   }
 
   @Test
-  fun rejectsTamperingReorderingAndCursorSubstitution() {
-    val message = textMessage(9, "合成\n🍏".repeat(128))
-    val sealed = seal(message)
-    assertEquals(message.text, records.open(9, sealed).message.text)
-    assertFalse(sealed.contentEquals(seal(message)))
-    assertThrows(BadPaddingException::class.java) { records.open(8, sealed) }
-    assertThrows(BadPaddingException::class.java) { records.state(sealed) }
-    assertThrows(BadPaddingException::class.java) { records.open(9, records.checkpoint(HistoryCheckpoint(9, 2, 20))) }
-    sealed[sealed.lastIndex] = sealed.last().inc()
-    assertThrows(BadPaddingException::class.java) { records.open(9, sealed) }
-    assertThrows(IllegalArgumentException::class.java) { records.open(9, ByteArray(10)) }
-  }
-
-  @Test
-  fun restoresOnlyValidatedTextAndMediaMetadata() {
-    val file = newOperationId()
-    val sha = ByteArray(32) { it.toByte() }
-    val messages = listOf(
-      ChatMessage(1, 12, account, null, "image/jpeg".toByteArray(), 4096, 128, 0, 100, file, sha, true),
-      ChatMessage(2, 12, account, null, "audio/mp4".toByteArray(), 0, 0, 899, 100, file, sha, true),
-      ChatMessage(3, 12, account, null, "video/mp4".toByteArray(), 0, 0, 0, 100, file, sha, true)
-    )
-    for (message in messages) {
-      val row = records.open(message.id, seal(message)).message
-      assertTrue(row.isRead)
-      assertEquals(account, row.sender)
-      assertEquals(message.time, row.time)
-      assertEquals(message.mimeType, row.mimeType)
-      assertEquals(message.width, row.width)
-      assertEquals(message.height, row.height)
-      assertEquals(message.durationMs, row.durationMs)
-      assertEquals(message.sizeBytes, row.sizeBytes)
-      assertArrayEquals(file, row.idFile)
-      assertArrayEquals(sha, row.sha256)
-    }
-    assertThrows(IllegalArgumentException::class.java) { seal(textMessage(0, "zero")) }
-    assertThrows(IllegalArgumentException::class.java) { seal(textMessage(1, "x".repeat(4097))) }
-    assertThrows(IllegalArgumentException::class.java) {
-      seal(ChatMessage(4, 12, account, null, "image/jpeg".toByteArray(), 10, 10, 0, 100, null, sha, false))
-    }
+  fun cursorRejectsTamperingAndSubstitution() {
+    val bytes = cipher.seal(ByteArray(12) { 2 }, 42)
+    assertEquals(40, bytes.size)
+    assertThrows(BadPaddingException::class.java) { cipher.open(bytes, -42) }
+    bytes[15] = (bytes[15].toInt() xor 1).toByte()
+    assertThrows(BadPaddingException::class.java) { cipher.open(bytes, 42) }
   }
 }

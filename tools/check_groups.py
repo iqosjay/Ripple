@@ -1,15 +1,11 @@
-"""Exercise Android v1 group RPCs and notifications on a disposable loopback MySQL server."""
+"""Verify group membership boundaries, notifications and restart on an isolated email server."""
 
-import argparse
-from contextlib import closing, contextmanager
-import os
-from pathlib import Path
-import tempfile
+import secrets
 import time
-from urllib.parse import urlsplit
 import uuid
 
-from check_mysql import LocalServer, ROOT, bindings, expect_error, login, prepare_tls, single_pixel_jpeg
+from check_email import main, receive
+from check_mysql import expect_error, single_pixel_jpeg
 
 
 def operation():
@@ -29,17 +25,20 @@ def check_notice(client):
     assert event.HasField("group_list_changed") and not event.group_list_changed.ByteSize()
 
 
-def exercise(directory, database, binary):
-    frames = bindings(directory)
-    tls = prepare_tls(directory)
+def exercise(server, connect, listener, **_):
+    def register(client):
+        email = f"{uuid.uuid4().hex}@example.test"
+        password = secrets.token_urlsafe(24).encode()
+        challenge = client.call("registration_code", operation_id=operation(), email=email)
+        client.call("register", email=email, password=password, code=receive(listener),
+                    operation_id=operation(), challenge_id=challenge.challenge_id)
+        session = client.call("password_login", email=email, password=password).session
+        client.user_id = session.account.profile.user_id
+        return session.access_token
 
-    @contextmanager
-    def server():
-        with closing(LocalServer(binary, tls, directory, database)) as instance:
-            instance.port = int(instance.wait_for(rb"Ripple listening on 127\.0\.0\.1:(\d+)").group(1))
-            yield instance
-
-    with server() as first, login(first, "Alice", frames, directory) as a, login(first, "Bob", frames, directory) as b:
+    with server() as port, connect(port) as a, connect(port) as b:
+        register(a)
+        token, device = register(b), b.device
         assert a.call("list_groups", watch_changes=True).watching
         jpeg = single_pixel_jpeg()
         description = "Local 🌊\nDescription"
@@ -70,7 +69,8 @@ def exercise(directory, database, binary):
         assert send(b, group_id, "back") == 47
         assert not b.call("get_updates", after_seq=0).events
 
-    with server() as second, login(second, "Bob", frames, directory) as b:
+    with server() as port, connect(port, device) as b:
+        b.call("resume_session", access_token=token)
         rows = b.call("list_groups", watch_changes=True).groups
         room = next(row for row in rows if row.group_id == group_id)
         assert room.avatar_file_id == created.group.avatar_file_id and room.description == description
@@ -88,18 +88,13 @@ def exercise(directory, database, binary):
             cursor = batch.page.next_cursor
             assert cursor and len(ids) <= 45
         assert ids == [*range(2, 46), 47]
-    print(f"Android v1 loopback passed. Notification, send retry and read took {elapsed:.1f} ms.")
-    print("After process restart, two history batches returned exactly 45 authorized messages.")
+        params = dict(conversation_id=group_id, pagination={"page": {"limit": 6}})
+        middle = b.call("get_history", **params, around_message_id=22)
+        assert middle.has_newer and middle.page.has_more and 22 in [m.key.message_id for m in middle.messages]
+        tail = b.call("get_history", **params, after_message_id=44)
+        assert [m.key.message_id for m in tail.messages] == [45, 47] and not tail.has_newer
+        print(f"Group notification, retry, restart and membership-scoped paging passed ({elapsed:.1f} ms).")
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--binaries", type=Path, default=ROOT / "target/debug")
-    options = parser.parse_args()
-    database = os.environ["RIPPLE_MYSQL_URL"]
-    parsed = urlsplit(database)
-    if parsed.hostname != "127.0.0.1" or parsed.path != "/ripple_group_test" or parsed.query or parsed.fragment:
-        raise RuntimeError("Use an isolated local ripple_group_test database")
-    os.environ.pop("RIPPLE_AUTH_KEY_FILE", None)
-    with tempfile.TemporaryDirectory() as temporary:
-        exercise(Path(temporary), database, options.binaries.resolve() / "ripple-server.exe")
+    main(exercise)

@@ -7,6 +7,9 @@ import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import androidx.core.content.FileProvider
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import java.io.File
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -44,7 +47,6 @@ import com.roy.android.ripple.modules.chat.RegisterActivity
 import com.roy.android.ripple.modules.chat.MediaChoice
 import com.roy.android.ripple.modules.chat.SessionVault
 import com.roy.android.ripple.modules.chat.friendChat
-import com.roy.android.ripple.modules.chat.privateChat
 import com.roy.android.ripple.modules.connection.ServerStore
 import com.roy.android.ripple.modules.debug.DebugAccess
 import com.roy.android.ripple.modules.debug.DebugActivity
@@ -109,8 +111,32 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
   private val image = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
     prepareImage(uri)
   }
+  private var avatarOwner = 0
+  private var avatarRoute: String? = null
+  private var capture: String? = null
+  private val shot get() = capture?.let { File(File(cacheDir, "avatar"), it) }
+  private fun avatarTarget() = chat.signedIn && chat.userId == avatarOwner && activityLayout.currentActivity?.route == avatarRoute
+  private val cameraPhoto = registerForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
+    val file = shot ?: return@registerForActivityResult
+    capture = null
+    val profile = activityLayout.currentActivity as? ProfileActivity
+    if (saved && null != profile && avatarTarget()) {
+      profile.receiveAvatar(FileProvider.getUriForFile(this, "$packageName.avatars", file), file)
+    } else {
+      file.delete()
+    }
+  }
+  private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+    if (avatarTarget()) {
+      if (granted) {
+        takeAvatar()
+      } else {
+        Toast.makeText(this, R.string.camera_permission, Toast.LENGTH_SHORT).show()
+      }
+    }
+  }
   private val avatar = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-    if (null != uri && chat.signedIn) {
+    if (null != uri && avatarTarget()) {
       when (val activity = activityLayout.currentActivity) {
         is ProfileActivity     -> activity.receiveAvatar(uri)
         is GroupCreateActivity -> activity.receiveAvatar(uri)
@@ -165,6 +191,9 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
   @Suppress("DEPRECATION")
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    avatarOwner = savedInstanceState?.getInt("avatar_owner") ?: 0
+    avatarRoute = savedInstanceState?.getString("avatar_route")
+    capture = savedInstanceState?.getString("avatar_capture")?.takeIf { File(it).name == it }
     enableEdgeToEdge()
     presenters = lastCustomNonConfigurationInstance as? Presenters ?: applicationContext.let { app ->
       val servers = ServerStore(app)
@@ -304,8 +333,8 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
         }
       }
       val sharedBar = bars.show(state, forward)
-      updateDrawer()
-      sharedBar
+      val sharedDrawer = updateDrawer(forward)
+      sharedDrawer || sharedBar
     }
     stage.addView(content, MATCH_PARENT, MATCH_PARENT)
     bindActivities(routes)
@@ -341,11 +370,16 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
     }
   }
 
-  private fun updateDrawer() {
+  private fun updateDrawer(forward: Boolean = false): Boolean {
     val current = activityLayout.currentActivity
     val enabled = current is DialogListActivity && !current.actionbar.searchOpen && !current.menuExpanded
     val account = if (chat.signedIn) { chat.userId } else { 0 }
-    drawer.bind(account, chat.profile(account), enabled)
+    val target = if (forward && current is ProfileActivity && 2 == activityLayout.routes.size) {
+      current.actionbar.profileAvatar
+    } else {
+      null
+    }
+    return drawer.bind(account, chat.profile(account), enabled, target)
   }
 
   private fun requestDebug() {
@@ -376,7 +410,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
 
   private fun bindActivities(routes: List<String>) {
     val root = if (chat.signedIn) {
-      DialogListActivity(chat, drawer::toggle, ::updateDrawer, ::chooseMedia, drawer::updateProfile, drawer::updateRequests)
+      DialogListActivity(chat, drawer::toggle, { updateDrawer() }, ::chooseMedia, drawer::updateProfile, drawer::updateRequests)
     } else {
       LoginActivity(chat, ::requestDebug)
     }
@@ -394,7 +428,6 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
   private fun restoreActivity(route: String, previous: VirtualActivity): VirtualActivity? {
     return when (route) {
       RippleRoutes.REGISTER     -> if (previous is LoginActivity && !chat.signedIn) { RegisterActivity(chat) } else { null }
-      RippleRoutes.CHAT         -> chat.privateChat(activityLayout.context)?.let { ChatActivity(chat, it, ::chooseMedia) }
       // Only a retained, verified presenter can reopen the debug activity.
       RippleRoutes.DEBUG        -> presenters.debug?.takeIf { it.signedIn == chat.signedIn }?.let(::debugActivity)
       RippleRoutes.CONTACTS     -> if (previous is DialogListActivity) { ContactsActivity(chat, ::chooseMedia) } else { null }
@@ -452,6 +485,39 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
     if (!chat.signedIn || (activity !is ProfileActivity && activity !is GroupCreateActivity)) {
       return
     }
+    avatarOwner = chat.userId
+    avatarRoute = activity.route
+    if (activity is GroupCreateActivity) {
+      galleryAvatar()
+      return
+    }
+    MaterialAlertDialogBuilder(this, R.style.DrawerDialog)
+      .setTitle(R.string.profile_change_photo)
+      .setItems(arrayOf(getString(R.string.photo_camera), getString(R.string.photo_gallery))) { _, index ->
+        if (avatarTarget()) {
+          when {
+            1 == index                                                                      -> galleryAvatar()
+            PackageManager.PERMISSION_GRANTED == checkSelfPermission(Manifest.permission.CAMERA) -> takeAvatar()
+            else                                                                            -> cameraPermission.launch(Manifest.permission.CAMERA)
+          }
+        }
+      }.show()
+  }
+
+  private fun takeAvatar() {
+    try {
+      val directory = File(cacheDir, "avatar").apply { this.mkdirs() }
+      val image = File.createTempFile("profile-", ".jpg", directory)
+      capture = image.name
+      cameraPhoto.launch(FileProvider.getUriForFile(this, "$packageName.avatars", image))
+    } catch (x: Throwable) {
+      shot?.delete()
+      capture = null
+      Toast.makeText(this, R.string.qr_camera_error, Toast.LENGTH_SHORT).show()
+    }
+  }
+
+  private fun galleryAvatar() {
     try {
       avatar.launch(arrayOf("image/*"))
     } catch (x: Throwable) {
@@ -556,6 +622,9 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
   }
 
   override fun onSaveInstanceState(outState: Bundle) {
+    outState.putInt("avatar_owner", avatarOwner)
+    outState.putString("avatar_route", avatarRoute)
+    outState.putString("avatar_capture", capture)
     outState.putStringArrayList(RippleRoutes.STATE_KEY, ArrayList(activityLayout.routes))
     if (debugAccess.requested) {
       outState.putString(DEBUG_PROMPT_SOURCE, activityLayout.currentActivity?.route)

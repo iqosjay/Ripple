@@ -3,7 +3,7 @@ package com.roy.android.ripple.core;
 import java.nio.charset.StandardCharsets;
 
 // Blocking calls, including close(), belong on the same worker. Reopen after a transport failure.
-public final class DemoClient implements AutoCloseable {
+public final class RippleClient implements AutoCloseable {
   public static final int OK = RippleCore.OK;
   public static final int INVALID = RippleCore.INVALID_INPUT;
   public static final int IO_ERROR = RippleCore.IO_ERROR;
@@ -140,38 +140,13 @@ public final class DemoClient implements AutoCloseable {
     }
   }
 
-  // A suppressed event (or a delivery without a read) still consumes one sequence number.
-  public static final class Update {
-    public final long sequence;
-    public final Message message;
-    public final long readId;
-    public final int readerId;
-    private final long[] deletedIds;
-
-    public Update(final long sequence, final Message message, final long readId, final int readerId, final long[] deletedIds) {
-      if (0 >= sequence || 0 > readId || 0 > readerId || (0 == readId) != (0 == readerId) || (null != message && 0 != readId) ||
-        (null != deletedIds && (null != message || 0 != readId || 0 == deletedIds.length || MAX_MESSAGE_IDS < deletedIds.length))) {
-        throw new IllegalArgumentException("Invalid sync event");
-      }
-      this.sequence = sequence;
-      this.message = message;
-      this.readId = readId;
-      this.readerId = readerId;
-      this.deletedIds = null == deletedIds ? null : deletedIds.clone();
-    }
-
-    public long[] getDeletedIds() {
-      return null == deletedIds ? null : deletedIds.clone();
-    }
-  }
-
   // Publish and detach under a separate lock so UI signals never wait for a blocking network call.
   private final Object lockSignal = new Object();
   private boolean wakePending;
   private long handle;
   private int statusDownload = UNAVAILABLE;
 
-  public DemoClient() {}
+  public RippleClient() {}
 
   public synchronized int open(final String ip, final int port, final byte[] pemCA, final byte[] idDevice) {
     close();
@@ -202,10 +177,10 @@ public final class DemoClient implements AutoCloseable {
   }
 
   public synchronized DirectReply direct(
-    final int method, final int peer, final byte[] operation, final String text, final byte[] cursor, final long[] ids, final boolean everyone
+    final int method, final int peer, final byte[] operation, final String text, final byte[] cursor, final long[] ids, final boolean everyone, final long around, final long after
   ) {
     final DirectReply reply = new DirectReply();
-    reply.status = check(nativeDirect(handle, method, peer, operation, text.getBytes(StandardCharsets.UTF_8), cursor, ids, everyone, reply));
+    reply.status = check(nativeDirect(handle, method, peer, operation, text.getBytes(StandardCharsets.UTF_8), cursor, ids, everyone, around, after, reply));
     return reply;
   }
 
@@ -222,12 +197,12 @@ public final class DemoClient implements AutoCloseable {
     final String text,
     final byte[] cursor,
     final String description,
-    final byte[] avatar
+    final byte[] avatar, final long around, final long after
   ) {
     final GroupReply reply = new GroupReply();
     reply.groupId = id;
     reply.status = check(nativeGroup(
-      handle, method, id, operation, text.getBytes(StandardCharsets.UTF_8), cursor, description.getBytes(StandardCharsets.UTF_8), avatar, reply
+      handle, method, id, operation, text.getBytes(StandardCharsets.UTF_8), cursor, description.getBytes(StandardCharsets.UTF_8), avatar, around, after, reply
     ));
     return reply;
   }
@@ -240,11 +215,7 @@ public final class DemoClient implements AutoCloseable {
     if (!validEmail(email)) {
       return INVALID;
     }
-    return check(nativeRequestCode(handle, 0, email.getBytes(StandardCharsets.UTF_8), idOperation));
-  }
-
-  public synchronized int requestCode(final int idUser) {
-    return check(nativeRequestCode(handle, idUser, null, null));
+    return check(nativeRequestCode(handle, email.getBytes(StandardCharsets.UTF_8), idOperation));
   }
 
   public synchronized byte[] getChallengeId() {
@@ -253,13 +224,6 @@ public final class DemoClient implements AutoCloseable {
 
   public synchronized long getResendAfterMs() {
     return 0 == handle ? 0 : nativeResendAfterMs(handle);
-  }
-
-  public synchronized int login(final String code) {
-    if (null == code || 6 != code.length()) {
-      return INVALID_CODE;
-    }
-    return check(nativeLogin(handle, code.getBytes(StandardCharsets.UTF_8)));
   }
 
   public synchronized int register(final String email, final String code, final byte[] idChallenge, final byte[] idOperation, final byte[] password) {
@@ -282,13 +246,6 @@ public final class DemoClient implements AutoCloseable {
 
   public synchronized int refresh(final byte[] tokenRefresh, final byte[] idOperation) {
     return check(nativeRefresh(handle, tokenRefresh, idOperation));
-  }
-
-  public synchronized int send(final byte[] idClientMessage, final String text) {
-    if (null == text || 4096 < text.length() || !StandardCharsets.UTF_8.newEncoder().canEncode(text)) {
-      return INVALID;
-    }
-    return check(nativeSend(handle, idClientMessage, text.getBytes(StandardCharsets.UTF_8)));
   }
 
   public synchronized boolean supportsProfiles() {
@@ -368,18 +325,6 @@ public final class DemoClient implements AutoCloseable {
     return check(nativePoll(handle, after));
   }
 
-  public synchronized int reportRead(final long[] ids) {
-    return check(nativeReportRead(handle, ids));
-  }
-
-  public synchronized int deleteMessages(final byte[] idOperation, final long[] ids, final boolean forEveryone) {
-    return check(nativeDeleteMessages(handle, idOperation, ids, forEveryone));
-  }
-
-  public synchronized boolean supportsMessageEvents() {
-    return 0 != handle && nativeSupportsMessageEvents(handle);
-  }
-
   // A wake returns an empty batch. Idle timeouts and gaps use GetUpdates from the last committed sequence.
   public synchronized int awaitUpdates(final long after, final int timeoutMs) {
     return check(nativeAwaitUpdates(handle, after, timeoutMs));
@@ -416,16 +361,8 @@ public final class DemoClient implements AutoCloseable {
     return 0 == handle ? new byte[0] : nativeToken(handle, true);
   }
 
-  public synchronized Update[] getUpdates() {
-    return 0 == handle ? new Update[0] : nativeUpdates(handle);
-  }
-
   public synchronized boolean takeGroupChange() {
     return 0 != handle && nativeTakeGroupChange(handle);
-  }
-
-  public synchronized boolean hasMore() {
-    return 0 != handle && nativeHasMore(handle);
   }
 
   @Override
@@ -445,7 +382,7 @@ public final class DemoClient implements AutoCloseable {
   private static native boolean nativeTakeInboxChange(final long handle);
   private static native int nativeDirect(
     final long handle, final int method, final int peer, final byte[] operation, final byte[] text,
-    final byte[] cursor, final long[] ids, final boolean everyone, final DirectReply reply
+    final byte[] cursor, final long[] ids, final boolean everyone, final long around, final long after, final DirectReply reply
   );
   private static native int nativeContacts(final long handle, final int method, final long id, final byte[] operation, final boolean accept, final ContactReply reply);
   private static native int nativeGroup(
@@ -457,17 +394,17 @@ public final class DemoClient implements AutoCloseable {
     final byte[] cursor,
     final byte[] description,
     final byte[] avatar,
+    final long around,
+    final long after,
     final GroupReply reply
   );
-  private static native int nativeRequestCode(final long handle, final int idDemo, final byte[] address, final byte[] idOperation);
+  private static native int nativeRequestCode(final long handle, final byte[] address, final byte[] idOperation);
   private static native byte[] nativeChallengeId(final long handle);
   private static native long nativeResendAfterMs(final long handle);
-  private static native int nativeLogin(final long handle, final byte[] code);
   private static native int nativeRegister(final long handle, final byte[] address, final byte[] code, final byte[] idChallenge, final byte[] idOperation, final byte[] password);
   private static native int nativePasswordLogin(final long handle, final byte[] address, final byte[] password);
   private static native int nativeResume(final long handle, final byte[] tokenAccess);
   private static native int nativeRefresh(final long handle, final byte[] tokenRefresh, final byte[] idOperation);
-  private static native int nativeSend(final long handle, final byte[] idClientMessage, final byte[] text);
   private static native boolean nativeSupportsProfiles(final long handle);
   private static native int nativeFindUser(final long handle, final int idUser);
   private static native int nativeUpdateProfile(final long handle, final byte[] idOperation, final byte[] nickname, final byte[] avatar);
@@ -498,11 +435,6 @@ public final class DemoClient implements AutoCloseable {
   private static native int nativeLogout(final long handle);
   private static native int nativeUserId(final long handle);
   private static native byte[] nativeToken(final long handle, final boolean refresh);
-  private static native int nativeReportRead(final long handle, final long[] ids);
-  private static native int nativeDeleteMessages(final long handle, final byte[] idOperation, final long[] ids, final boolean forEveryone);
-  private static native boolean nativeSupportsMessageEvents(final long handle);
-  private static native Update[] nativeUpdates(final long handle);
-  private static native boolean nativeHasMore(final long handle);
   private static native boolean nativeTakeGroupChange(final long handle);
   private static native void nativeClose(final long handle);
 }

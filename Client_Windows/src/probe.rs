@@ -33,7 +33,10 @@ pub(crate) async fn expect_reply<S: AsyncRead + Unpin>(
     reply.packet.ok_or_else(|| invalid("missing reply"))
 }
 
-pub async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(stream: &mut S, device: Uuid) -> io::Result<Report> {
+pub async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(
+    stream: &mut S,
+    device: Uuid,
+) -> io::Result<Report> {
     use pb::frame::Packet;
     use pb::response::Payload;
 
@@ -43,7 +46,7 @@ pub async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(stream: &mut S, device:
             device_id: device.as_bytes().to_vec(),
             platform: pb::Platform::WindowsCli as i32,
         }),
-        // Opt into interleaved demo SyncEvents only on clients equipped to consume them.
+        // Opt into interleaved SyncEvents only on clients equipped to consume them.
         client_version: "0.1.1".into(),
         supports_message_events: true,
     };

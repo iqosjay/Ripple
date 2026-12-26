@@ -2,22 +2,10 @@
 
 namespace ripple::login_identity {
 
-// Keep the public fixture addresses outside the ordinary registration path.
-std::string_view demo_email(int id_user) {
-  switch (id_user) {
-    case kIdAlice:
-      return "alice@example.test";
-    case kIdBob:
-      return "bob@example.test";
-    default:
-      return {};
-  }
-}
-
 bool valid_recipient(std::string_view address) {
   constexpr std::string_view kLocal = "abcdefghijklmnopqrstuvwxyz0123456789._%+-";
   constexpr std::string_view kLabel = "abcdefghijklmnopqrstuvwxyz0123456789-";
-  if (kLimitEmailBytes < address.size() || demo_email(kIdAlice) == address || demo_email(kIdBob) == address) {
+  if (kLimitEmailBytes < address.size()) {
     return false;
   }
   const auto at = address.find('@');
@@ -47,8 +35,7 @@ bool valid_account(int id_user, std::string_view address, std::string_view expec
   if (!expected.empty() && address != expected) {
     return false;
   }
-  const auto fixture = demo_email(id_user);
-  return fixture.empty() ? 10000 <= id_user && valid_recipient(address) : fixture == address;
+  return 10000 <= id_user && valid_recipient(address);
 }
 
 }

@@ -6,7 +6,7 @@ use ripple_wire::{
     VERSION,
 };
 
-use crate::{network::heartbeat, service::Services};
+use crate::network::heartbeat;
 
 mod dispatcher;
 mod middleware;
@@ -18,7 +18,6 @@ pub(crate) use request_context::RequestContext;
 
 #[derive(Clone, Default)]
 pub(crate) struct Gateway {
-    services: Option<Services>,
     email: Option<Arc<EmailAuth>>,
     peer: Option<IpAddr>,
 }
@@ -29,13 +28,6 @@ pub(crate) struct Reply {
 }
 
 impl Gateway {
-    pub(crate) fn new(services: Option<Services>) -> Self {
-        Self {
-            services,
-            ..Self::default()
-        }
-    }
-
     pub(crate) fn email() -> io::Result<Self> {
         Ok(Self {
             email: Some(EmailAuth::load()?),
@@ -53,9 +45,7 @@ impl Gateway {
         mut context: RequestContext,
         input: pb::Frame,
     ) -> io::Result<(RequestContext, Reply)> {
-        if (self.email.is_some() || self.services.as_ref().is_some_and(Services::persistent))
-            && matches!(input.packet, Some(Packet::Request(_)))
-        {
+        if self.email.is_some() && matches!(input.packet, Some(Packet::Request(_))) {
             let gateway = self.clone();
             return crate::repository::database::run(move || {
                 let reply = gateway.dispatch(&mut context, input)?;

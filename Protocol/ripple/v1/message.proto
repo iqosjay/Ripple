@@ -84,11 +84,17 @@ message GetHistoryRequest {
   SnapshotPage pagination = 2;
   // Email private chats return text previews unless the client can process attachments.
   bool include_media = 3;
+  // Mutually exclusive with the older-page cursor. An anchor need not still be visible.
+  oneof seek {
+    int64 around_message_id = 4;
+    int64 after_message_id = 5;
+  }
 }
 
 message GetHistoryResponse {
   repeated ChatMessage messages = 1;
   PageInfo page = 2;
+  bool has_newer = 3;
 }
 
 // An empty list must never mean delete all.

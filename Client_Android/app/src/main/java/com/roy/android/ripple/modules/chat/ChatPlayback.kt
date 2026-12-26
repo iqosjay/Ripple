@@ -53,7 +53,7 @@ internal class ChatPlayback(context: Context) {
           setDataSource(source)
           setOnCompletionListener {
             if (player === it) {
-              stop()
+              this@ChatPlayback.stop()
             }
           }
           setOnErrorListener { failed, _, _ ->
@@ -74,7 +74,7 @@ internal class ChatPlayback(context: Context) {
                 stop(true)
               }
             } else if (player === ready) {
-              stop()
+              this@ChatPlayback.stop()
             }
           }
           prepareAsync()

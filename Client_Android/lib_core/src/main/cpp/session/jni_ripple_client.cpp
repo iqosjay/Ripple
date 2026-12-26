@@ -1,4 +1,4 @@
-#include "jni_demo_client.h"
+#include "jni_ripple_client.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -12,7 +12,7 @@
 #include <vector>
 
 #include "chat_sync.h"
-#include "demo_client.h"
+#include "ripple_client.h"
 #include "direct_rpc.h"
 #include "group_rpc.h"
 #include "login_identity.h"
@@ -20,12 +20,12 @@
 
 namespace {
 
-using ripple::demo_client;
+using ripple::ripple_client;
 using ripple::media_transfer;
 using ripple::rpc_result;
 
-demo_client* client(jlong handle) {
-  return reinterpret_cast<demo_client*>(handle);
+ripple_client* client(jlong handle) {
+  return reinterpret_cast<ripple_client*>(handle);
 }
 
 // Copy bounded inputs before any network wait. No JNI reference is retained by the native session.
@@ -55,6 +55,28 @@ jbyteArray copy_bytes(JNIEnv* env, std::string_view bytes) {
     env->SetByteArrayRegion(array, 0, length, reinterpret_cast<const jbyte*>(bytes.data()));
   }
   return array;
+}
+
+jobject make_profile(JNIEnv* env, const ripple::v1::User& profile) {
+  if (0 == profile.user_id()) {
+    return nullptr;
+  }
+  const auto type = env->FindClass("com/roy/android/ripple/core/RippleClient$Profile");
+  if (nullptr == type) {
+    return nullptr;
+  }
+  const auto constructor = env->GetMethodID(type, "<init>", "(I[BJ[B[BI)V");
+  if (nullptr == constructor) {
+    return nullptr;
+  }
+  jvalue fields[6]{};
+  fields[0].i = static_cast<jint>(profile.user_id());
+  fields[1].l = copy_bytes(env, profile.nickname());
+  fields[2].j = static_cast<jlong>(profile.revision());
+  fields[3].l = copy_bytes(env, profile.avatar_file_id());
+  fields[4].l = copy_bytes(env, profile.avatar().sha256());
+  fields[5].i = static_cast<jint>(profile.avatar().size_bytes());
+  return env->ExceptionCheck() ? nullptr : env->NewObjectA(type, constructor, fields);
 }
 
 std::vector<std::int64_t> read_ids(JNIEnv* env, jlongArray array) {
@@ -95,45 +117,6 @@ jobject make_message(JNIEnv* env, jclass type, jmethodID constructor, const ripp
     fields[3].l = copy_bytes(env, body.text().text());
   }
   fields[11].z = message.my_receipt().has_read_at() || 0 < message.author_summary().read();
-  return env->ExceptionCheck() ? nullptr : env->NewObjectA(type, constructor, fields);
-}
-
-jobject make_update(
-  JNIEnv* env,
-  jclass type,
-  jmethodID constructor,
-  jclass type_message,
-  jmethodID constructor_message,
-  const ripple::v1::SyncEvent& event
-) {
-  jvalue fields[5]{};
-  fields[0].j = static_cast<jlong>(event.sync_seq());
-  if (event.has_message()) {
-    fields[1].l = make_message(env, type_message, constructor_message, event.message());
-    if (nullptr == fields[1].l) {
-      return nullptr;
-    }
-  } else if (event.has_receipt() && event.receipt().receipt().has_read_at()) {
-    const auto& receipt = event.receipt().receipt();
-    fields[2].j = static_cast<jlong>(receipt.key().message_id());
-    fields[3].i = static_cast<jint>(receipt.user_id());
-  } else if (event.has_deleted()) {
-    const auto& deleted = event.deleted();
-    const auto count = deleted.message_ids_size();
-    if (0 >= count || ripple::chat_sync::kLimitIds < count) {
-      return nullptr;
-    }
-    std::array<jlong, ripple::chat_sync::kLimitIds> ids;
-    for (int index = 0; index < count; ++index) {
-      ids[index] = static_cast<jlong>(deleted.message_ids(index));
-    }
-    const auto array = env->NewLongArray(count);
-    if (nullptr == array) {
-      return nullptr;
-    }
-    env->SetLongArrayRegion(array, 0, count, ids.data());
-    fields[4].l = array;
-  }
   return env->ExceptionCheck() ? nullptr : env->NewObjectA(type, constructor, fields);
 }
 
@@ -221,12 +204,12 @@ bool fill_group(JNIEnv* env, jobject output, const ripple::v1::Response& reply) 
         return false;
       }
     }
-    const auto next = env->GetMethodID(type, "next", "([B)V");
+    const auto next = env->GetMethodID(type, "next", "([BZ)V");
     const auto cursor = copy_bytes(env, reply.get_history().page().next_cursor());
     if (nullptr == next || nullptr == cursor) {
       return false;
     }
-    env->CallVoidMethod(output, next, cursor);
+    env->CallVoidMethod(output, next, cursor, reply.get_history().has_newer());
   }
   return !env->ExceptionCheck();
 }
@@ -245,7 +228,7 @@ jint run(jlong handle, operation invoke) {
 
 }
 
-FXN_DEMO_CLIENT(
+FXN_RIPPLE_CLIENT(
   jint,
   nativeGroup,
   jlong handle,
@@ -256,9 +239,11 @@ FXN_DEMO_CLIENT(
   jbyteArray cursor,
   jbyteArray description,
   jbyteArray avatar,
+  jlong around,
+  jlong after,
   jobject output
 ) {
-  return run(handle, [&](demo_client& instance) {
+  return run(handle, [&](ripple_client& instance) {
     const auto key = read_bytes(env, operation, 16);
     const auto content = read_bytes(env, text, ripple::message_text::kLimitBytes);
     const auto position = read_bytes(env, cursor, 128);
@@ -273,6 +258,16 @@ FXN_DEMO_CLIENT(
       return rpc_result::kInvalid;
     }
     ripple::v1::Response reply;
+    if (0 != around || 0 != after) {
+      if (!request.has_get_history() || !position.empty() || 0 > around || 0 > after || (0 != around && 0 != after)) {
+        return rpc_result::kInvalid;
+      }
+      if (0 < around) {
+        request.mutable_get_history()->set_around_message_id(around);
+      } else {
+        request.mutable_get_history()->set_after_message_id(after);
+      }
+    }
     const auto result = instance.call_authenticated(request, reply);
     if (rpc_result::kOk != result) {
       return result;
@@ -284,11 +279,11 @@ FXN_DEMO_CLIENT(
   });
 }
 
-FXN_DEMO_CLIENT(jboolean, nativeTakeInboxChange, jlong handle) {
+FXN_RIPPLE_CLIENT(jboolean, nativeTakeInboxChange, jlong handle) {
   return client(handle)->take_inbox_change();
 }
 
-FXN_DEMO_CLIENT(
+FXN_RIPPLE_CLIENT(
   jint,
   nativeDirect,
   jlong handle,
@@ -299,9 +294,11 @@ FXN_DEMO_CLIENT(
   jbyteArray cursor,
   jlongArray ids,
   jboolean everyone,
+  jlong around,
+  jlong after,
   jobject output
 ) {
-  return run(handle, [&](demo_client& instance) {
+  return run(handle, [&](ripple_client& instance) {
     namespace wire = ripple::v1;
     const auto key = read_bytes(env, operation, 16);
     const auto content = read_bytes(env, text, ripple::message_text::kLimitBytes);
@@ -314,6 +311,16 @@ FXN_DEMO_CLIENT(
       return rpc_result::kInvalid;
     }
     wire::Response reply;
+    if (0 != around || 0 != after) {
+      if (!request.has_get_history() || !position.empty() || 0 > around || 0 > after || (0 != around && 0 != after)) {
+        return rpc_result::kInvalid;
+      }
+      if (0 < around) {
+        request.mutable_get_history()->set_around_message_id(around);
+      } else {
+        request.mutable_get_history()->set_after_message_id(after);
+      }
+    }
     const auto result = instance.call_authenticated(request, reply);
     if (rpc_result::kOk != result) {
       return result;
@@ -328,11 +335,11 @@ FXN_DEMO_CLIENT(
     if (nullptr == type) {
       return rpc_result::kIo;
     }
-    const auto add = env->GetMethodID(type, "add", "(IJILcom/roy/android/ripple/core/DemoClient$Message;)V");
+    const auto add = env->GetMethodID(type, "add", "(IJILcom/roy/android/ripple/core/RippleClient$Message;)V");
     if (nullptr == add) {
       return rpc_result::kIo;
     }
-    const auto type_message = env->FindClass("com/roy/android/ripple/core/DemoClient$Message");
+    const auto type_message = env->FindClass("com/roy/android/ripple/core/RippleClient$Message");
     if (nullptr == type_message) {
       return rpc_result::kIo;
     }
@@ -364,7 +371,7 @@ FXN_DEMO_CLIENT(
           return rpc_result::kIo;
         }
       }
-      const auto next = env->GetMethodID(type, "next", "([B)V");
+      const auto next = env->GetMethodID(type, "next", "([BZ)V");
       if (nullptr == next) {
         return rpc_result::kIo;
       }
@@ -372,14 +379,14 @@ FXN_DEMO_CLIENT(
       if (nullptr == token) {
         return rpc_result::kIo;
       }
-      env->CallVoidMethod(output, next, token);
+      env->CallVoidMethod(output, next, token, reply.get_history().has_newer());
     }
     return env->ExceptionCheck() ? rpc_result::kIo : rpc_result::kOk;
   });
 }
 
-FXN_DEMO_CLIENT(jint, nativeContacts, jlong handle, jint method, jlong id, jbyteArray operation, jboolean accept, jobject output) {
-  return run(handle, [&](demo_client& instance) {
+FXN_RIPPLE_CLIENT(jint, nativeContacts, jlong handle, jint method, jlong id, jbyteArray operation, jboolean accept, jobject output) {
+  return run(handle, [&](ripple_client& instance) {
     namespace wire = ripple::v1;
     wire::Request request;
     const auto key = read_bytes(env, operation, 16);
@@ -423,7 +430,7 @@ FXN_DEMO_CLIENT(jint, nativeContacts, jlong handle, jint method, jlong id, jbyte
       return rpc_result::kProtocol;
     }
     const auto type = env->GetObjectClass(output);
-    const auto add = nullptr == type ? nullptr : env->GetMethodID(type, "add", "(JI[BZZ)V");
+    const auto add = nullptr == type ? nullptr : env->GetMethodID(type, "add", "(JLcom/roy/android/ripple/core/RippleClient$Profile;ZZ)V");
     if (nullptr == add) {
       return rpc_result::kProtocol;
     }
@@ -435,13 +442,18 @@ FXN_DEMO_CLIENT(jint, nativeContacts, jlong handle, jint method, jlong id, jbyte
           (!pending && wire::CONTACT_STATE_ACCEPTED != contact.state()) || 0 >= contact.application_id() || 128 < contact.peer().nickname().size()) {
         return rpc_result::kProtocol;
       }
-      const auto name = copy_bytes(env, contact.peer().nickname());
-      if (nullptr == name) {
+      if (0 > env->PushLocalFrame(8)) {
         return rpc_result::kProtocol;
       }
-      const auto application = static_cast<jlong>(contact.application_id());
-      env->CallVoidMethod(output, add, application, peer, name, static_cast<jboolean>(incoming), static_cast<jboolean>(pending));
-      env->DeleteLocalRef(name);
+      const auto profile = make_profile(env, contact.peer());
+      if (nullptr != profile) {
+        const auto application = static_cast<jlong>(contact.application_id());
+        env->CallVoidMethod(output, add, application, profile, static_cast<jboolean>(incoming), static_cast<jboolean>(pending));
+      }
+      env->PopLocalFrame(nullptr);
+      if (nullptr == profile) {
+        return rpc_result::kProtocol;
+      }
       if (env->ExceptionCheck()) {
         return rpc_result::kProtocol;
       }
@@ -450,7 +462,7 @@ FXN_DEMO_CLIENT(jint, nativeContacts, jlong handle, jint method, jlong id, jbyte
   });
 }
 
-FXN_DEMO_CLIENT(jint, nativeOpen, jlongArray connection, jbyteArray ip, jint port, jbyteArray pem_ca, jbyteArray id_device) {
+FXN_RIPPLE_CLIENT(jint, nativeOpen, jlongArray connection, jbyteArray ip, jint port, jbyteArray pem_ca, jbyteArray id_device) {
   try {
     const auto address = read_bytes(env, ip, 15);
     const auto pem = read_bytes(env, pem_ca, ripple::kLimitPemBytes);
@@ -458,7 +470,7 @@ FXN_DEMO_CLIENT(jint, nativeOpen, jlongArray connection, jbyteArray ip, jint por
     if (address.empty() || pem.empty() || id.empty() || 1 > port || 65535 < port) {
       return static_cast<jint>(rpc_result::kInvalid);
     }
-    auto instance = std::make_unique<demo_client>();
+    auto instance = std::make_unique<ripple_client>();
     const auto result = instance->open(address, static_cast<std::uint16_t>(port), pem, id);
     if (rpc_result::kOk == result) {
       const auto handle = reinterpret_cast<jlong>(instance.get());
@@ -473,7 +485,7 @@ FXN_DEMO_CLIENT(jint, nativeOpen, jlongArray connection, jbyteArray ip, jint por
   }
 }
 
-FXN_DEMO_CLIENT(jboolean, nativeValidEmail, jbyteArray address) {
+FXN_RIPPLE_CLIENT(jboolean, nativeValidEmail, jbyteArray address) {
   try {
     return ripple::login_identity::valid_recipient(read_bytes(env, address, ripple::login_identity::kLimitEmailBytes));
   } catch (...) {
@@ -481,28 +493,22 @@ FXN_DEMO_CLIENT(jboolean, nativeValidEmail, jbyteArray address) {
   }
 }
 
-FXN_DEMO_CLIENT(jint, nativeRequestCode, jlong handle, jint id_demo, jbyteArray address, jbyteArray id_operation) {
-  return run(handle, [&](demo_client& instance) {
-    return instance.request_code(id_demo, read_bytes(env, address, ripple::login_identity::kLimitEmailBytes), read_bytes(env, id_operation, 16));
+FXN_RIPPLE_CLIENT(jint, nativeRequestCode, jlong handle, jbyteArray address, jbyteArray id_operation) {
+  return run(handle, [&](ripple_client& instance) {
+    return instance.request_code(read_bytes(env, address, ripple::login_identity::kLimitEmailBytes), read_bytes(env, id_operation, 16));
   });
 }
 
-FXN_DEMO_CLIENT(jbyteArray, nativeChallengeId, jlong handle) {
+FXN_RIPPLE_CLIENT(jbyteArray, nativeChallengeId, jlong handle) {
   return copy_bytes(env, client(handle)->id_challenge());
 }
 
-FXN_DEMO_CLIENT(jlong, nativeResendAfterMs, jlong handle) {
+FXN_RIPPLE_CLIENT(jlong, nativeResendAfterMs, jlong handle) {
   return client(handle)->resend_after_ms();
 }
 
-FXN_DEMO_CLIENT(jint, nativeLogin, jlong handle, jbyteArray code) {
-  return run(handle, [&](demo_client& instance) {
-    return instance.login(read_bytes(env, code, 6));
-  });
-}
-
-FXN_DEMO_CLIENT(jint, nativeRegister, jlong handle, jbyteArray address, jbyteArray code, jbyteArray id_challenge, jbyteArray id_operation, jbyteArray password) {
-  return run(handle, [&](demo_client& instance) {
+FXN_RIPPLE_CLIENT(jint, nativeRegister, jlong handle, jbyteArray address, jbyteArray code, jbyteArray id_challenge, jbyteArray id_operation, jbyteArray password) {
+  return run(handle, [&](ripple_client& instance) {
     return instance.register_account(
       read_bytes(env, address, ripple::login_identity::kLimitEmailBytes), read_bytes(env, code, 6), read_bytes(env, id_challenge, 16),
       read_bytes(env, id_operation, 16), read_bytes(env, password, 512)
@@ -510,31 +516,25 @@ FXN_DEMO_CLIENT(jint, nativeRegister, jlong handle, jbyteArray address, jbyteArr
   });
 }
 
-FXN_DEMO_CLIENT(jint, nativePasswordLogin, jlong handle, jbyteArray address, jbyteArray password) {
-  return run(handle, [&](demo_client& instance) {
+FXN_RIPPLE_CLIENT(jint, nativePasswordLogin, jlong handle, jbyteArray address, jbyteArray password) {
+  return run(handle, [&](ripple_client& instance) {
     return instance.password_login(read_bytes(env, address, ripple::login_identity::kLimitEmailBytes), read_bytes(env, password, 512));
   });
 }
 
-FXN_DEMO_CLIENT(jint, nativeResume, jlong handle, jbyteArray token_access) {
-  return run(handle, [&](demo_client& instance) {
-    return instance.resume(read_bytes(env, token_access, demo_client::kSizeTokenBytes));
+FXN_RIPPLE_CLIENT(jint, nativeResume, jlong handle, jbyteArray token_access) {
+  return run(handle, [&](ripple_client& instance) {
+    return instance.resume(read_bytes(env, token_access, ripple_client::kSizeTokenBytes));
   });
 }
 
-FXN_DEMO_CLIENT(jint, nativeRefresh, jlong handle, jbyteArray token_refresh, jbyteArray id_operation) {
-  return run(handle, [&](demo_client& instance) {
-    return instance.refresh(read_bytes(env, token_refresh, demo_client::kSizeTokenBytes), read_bytes(env, id_operation, 16));
+FXN_RIPPLE_CLIENT(jint, nativeRefresh, jlong handle, jbyteArray token_refresh, jbyteArray id_operation) {
+  return run(handle, [&](ripple_client& instance) {
+    return instance.refresh(read_bytes(env, token_refresh, ripple_client::kSizeTokenBytes), read_bytes(env, id_operation, 16));
   });
 }
 
-FXN_DEMO_CLIENT(jint, nativeSend, jlong handle, jbyteArray id_message, jbyteArray text) {
-  return run(handle, [&](demo_client& instance) {
-    return instance.send(read_bytes(env, id_message, 16), read_bytes(env, text, ripple::message_text::kLimitBytes));
-  });
-}
-
-FXN_DEMO_CLIENT(
+FXN_RIPPLE_CLIENT(
   jint,
   nativeSendMedia,
   jlong handle,
@@ -546,7 +546,7 @@ FXN_DEMO_CLIENT(
   jint height,
   jlong duration_ms
 ) {
-  return run(handle, [&](demo_client& instance) {
+  return run(handle, [&](ripple_client& instance) {
     const auto id = read_bytes(env, id_message, 16);
     const auto mime = read_bytes(env, type_mime, 32);
     const auto bytes = read_bytes(env, data, media_transfer::kLimitBytes);
@@ -554,18 +554,18 @@ FXN_DEMO_CLIENT(
   });
 }
 
-FXN_DEMO_CLIENT(jboolean, nativeSupportsProfiles, jlong handle) {
+FXN_RIPPLE_CLIENT(jboolean, nativeSupportsProfiles, jlong handle) {
   return client(handle)->supports_profiles();
 }
 
-FXN_DEMO_CLIENT(jint, nativeFindUser, jlong handle, jint id_user) {
-  return run(handle, [id_user](demo_client& instance) {
+FXN_RIPPLE_CLIENT(jint, nativeFindUser, jlong handle, jint id_user) {
+  return run(handle, [id_user](ripple_client& instance) {
     return instance.find_user(id_user);
   });
 }
 
-FXN_DEMO_CLIENT(jint, nativeUpdateProfile, jlong handle, jbyteArray id_operation, jbyteArray nickname, jbyteArray avatar) {
-  return run(handle, [&](demo_client& instance) {
+FXN_RIPPLE_CLIENT(jint, nativeUpdateProfile, jlong handle, jbyteArray id_operation, jbyteArray nickname, jbyteArray avatar) {
+  return run(handle, [&](ripple_client& instance) {
     const auto id = read_bytes(env, id_operation, 16);
     const auto name = read_bytes(env, nickname, ripple::message_text::kLimitNicknameBytes);
     const auto data = read_bytes(env, avatar, media_transfer::kLimitAvatarBytes);
@@ -579,31 +579,12 @@ FXN_DEMO_CLIENT(jint, nativeUpdateProfile, jlong handle, jbyteArray id_operation
   });
 }
 
-FXN_DEMO_CLIENT(jobject, nativeProfile, jlong handle) {
-  const auto& profile = client(handle)->profile();
-  if (0 == profile.user_id()) {
-    return nullptr;
-  }
-  const auto type = env->FindClass("com/roy/android/ripple/core/DemoClient$Profile");
-  if (nullptr == type) {
-    return nullptr;
-  }
-  const auto constructor = env->GetMethodID(type, "<init>", "(I[BJ[B[BI)V");
-  if (nullptr == constructor) {
-    return nullptr;
-  }
-  jvalue fields[6]{};
-  fields[0].i = static_cast<jint>(profile.user_id());
-  fields[1].l = copy_bytes(env, profile.nickname());
-  fields[2].j = static_cast<jlong>(profile.revision());
-  fields[3].l = copy_bytes(env, profile.avatar_file_id());
-  fields[4].l = copy_bytes(env, profile.avatar().sha256());
-  fields[5].i = static_cast<jint>(profile.avatar().size_bytes());
-  return env->ExceptionCheck() ? nullptr : env->NewObjectA(type, constructor, fields);
+FXN_RIPPLE_CLIENT(jobject, nativeProfile, jlong handle) {
+  return make_profile(env, client(handle)->profile());
 }
 
-FXN_DEMO_CLIENT(jint, nativeDownload, jlong handle, jint peer, jlong id_message, jint id_user, jbyteArray id_file, jbyteArray digest, jbyteArray data) {
-  return run(handle, [&](demo_client& instance) {
+FXN_RIPPLE_CLIENT(jint, nativeDownload, jlong handle, jint peer, jlong id_message, jint id_user, jbyteArray id_file, jbyteArray digest, jbyteArray data) {
+  return run(handle, [&](ripple_client& instance) {
     if (nullptr == data || (0 == id_user) == (0 == id_message)) {
       return rpc_result::kInvalid;
     }
@@ -621,105 +602,44 @@ FXN_DEMO_CLIENT(jint, nativeDownload, jlong handle, jint peer, jlong id_message,
   });
 }
 
-FXN_DEMO_CLIENT(void, nativeCancelTransfer, jlong handle) {
+FXN_RIPPLE_CLIENT(void, nativeCancelTransfer, jlong handle) {
   client(handle)->cancel_transfer();
 }
 
-FXN_DEMO_CLIENT(jint, nativePoll, jlong handle, jlong after) {
-  return run(handle, [after](demo_client& instance) {
+FXN_RIPPLE_CLIENT(jint, nativePoll, jlong handle, jlong after) {
+  return run(handle, [after](ripple_client& instance) {
     return instance.poll(after);
   });
 }
 
-FXN_DEMO_CLIENT(jint, nativeAwaitUpdates, jlong handle, jlong after, jint timeout_ms) {
-  return run(handle, [after, timeout_ms](demo_client& instance) {
+FXN_RIPPLE_CLIENT(jint, nativeAwaitUpdates, jlong handle, jlong after, jint timeout_ms) {
+  return run(handle, [after, timeout_ms](ripple_client& instance) {
     return instance.await_updates(after, timeout_ms);
   });
 }
 
-FXN_DEMO_CLIENT(void, nativeWake, jlong handle) {
+FXN_RIPPLE_CLIENT(void, nativeWake, jlong handle) {
   client(handle)->wake();
 }
 
-FXN_DEMO_CLIENT(jint, nativeLogout, jlong handle) {
-  return run(handle, [](demo_client& instance) {
+FXN_RIPPLE_CLIENT(jint, nativeLogout, jlong handle) {
+  return run(handle, [](ripple_client& instance) {
     return instance.logout();
   });
 }
 
-FXN_DEMO_CLIENT(jint, nativeUserId, jlong handle) {
+FXN_RIPPLE_CLIENT(jint, nativeUserId, jlong handle) {
   return client(handle)->id_user();
 }
 
-FXN_DEMO_CLIENT(jbyteArray, nativeToken, jlong handle, jboolean refresh) {
+FXN_RIPPLE_CLIENT(jbyteArray, nativeToken, jlong handle, jboolean refresh) {
   return copy_bytes(env, client(handle)->token(refresh));
 }
 
-FXN_DEMO_CLIENT(jint, nativeReportRead, jlong handle, jlongArray ids) {
-  return run(handle, [&](demo_client& instance) {
-    return instance.report_read(read_ids(env, ids));
-  });
-}
-
-FXN_DEMO_CLIENT(jint, nativeDeleteMessages, jlong handle, jbyteArray id_operation, jlongArray ids, jboolean for_everyone) {
-  return run(handle, [&](demo_client& instance) {
-    const auto operation = read_bytes(env, id_operation, 16);
-    return instance.delete_messages(operation, read_ids(env, ids), JNI_TRUE == for_everyone);
-  });
-}
-
-FXN_DEMO_CLIENT(jboolean, nativeSupportsMessageEvents, jlong handle) {
-  return client(handle)->supports_message_events();
-}
-
-FXN_DEMO_CLIENT(jobjectArray, nativeUpdates, jlong handle) {
-  const auto type_message = env->FindClass("com/roy/android/ripple/core/DemoClient$Message");
-  if (nullptr == type_message) {
-    return nullptr;
-  }
-  const auto constructor_message = env->GetMethodID(type_message, "<init>", "(JJI[B[BIIJJ[B[BZ)V");
-  if (nullptr == constructor_message) {
-    return nullptr;
-  }
-  const auto type = env->FindClass("com/roy/android/ripple/core/DemoClient$Update");
-  if (nullptr == type) {
-    return nullptr;
-  }
-  const auto constructor = env->GetMethodID(type, "<init>", "(JLcom/roy/android/ripple/core/DemoClient$Message;JI[J)V");
-  if (nullptr == constructor) {
-    return nullptr;
-  }
-  const auto& batch = client(handle)->batch();
-  const auto array = env->NewObjectArray(batch.events_size(), type, nullptr);
-  if (nullptr == array) {
-    return nullptr;
-  }
-  for (int index = 0; index < batch.events_size(); ++index) {
-    // Release each message's temporary byte arrays before constructing the next entry.
-    if (0 > env->PushLocalFrame(8)) {
-      return nullptr;
-    }
-    const auto item = make_update(env, type, constructor, type_message, constructor_message, batch.events(index));
-    const bool created = nullptr != item && !env->ExceptionCheck();
-    if (created) {
-      env->SetObjectArrayElement(array, index, item);
-    }
-    env->PopLocalFrame(nullptr);
-    if (!created || env->ExceptionCheck()) {
-      return nullptr;
-    }
-  }
-  return array;
-}
-
-FXN_DEMO_CLIENT(jboolean, nativeTakeGroupChange, jlong handle) {
+FXN_RIPPLE_CLIENT(jboolean, nativeTakeGroupChange, jlong handle) {
   return client(handle)->take_group_change();
 }
 
-FXN_DEMO_CLIENT(jboolean, nativeHasMore, jlong handle) {
-  return client(handle)->batch().has_more();
-}
-
-FXN_DEMO_CLIENT(void, nativeClose, jlong handle) {
+FXN_RIPPLE_CLIENT(void, nativeClose, jlong handle) {
   delete client(handle);
 }

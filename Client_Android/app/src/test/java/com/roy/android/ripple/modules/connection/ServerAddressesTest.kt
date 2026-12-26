@@ -113,9 +113,9 @@ class ServerAddressesTest {
   fun freshInstallCanConnectWithoutSavingAndKeepsItsDeviceAcrossServerChanges() {
     values.clear()
     val store = openStore { "first-device" }
-    assertEquals(ServerSettings(HostedServer.IP, HostedServer.DEMO_PORT.toString()), store.load(null))
+    assertEquals(ServerSettings(HostedServer.IP, HostedServer.EMAIL_PORT.toString()), store.load(null))
     val active = checkNotNull(openStore().active())
-    assertEquals(HostedServer.DEMO_ADDRESS, "${active.ip}:${active.port}")
+    assertEquals(HostedServer.EMAIL_ADDRESS, "${active.ip}:${active.port}")
     assertEquals("first-device", active.device)
     assertFalse(store.saveAddress("192.0.2.1", 7443, signedIn = false))
     assertFalse(openStore().saveAddress("192.0.2.2", 8443, signedIn = false))
@@ -124,36 +124,16 @@ class ServerAddressesTest {
   }
 
   @Test
-  fun switchingLoginModesPersistsTheMatchingPortAndTrustRoot() {
-    values.clear()
-    val store = openStore { "first-device" }
-    store.selectHostedServer(demo = false)
-    val email = checkNotNull(openStore().active())
-    assertEquals(HostedServer.EMAIL_ADDRESS, "${email.ip}:${email.port}")
-    val settings = store.load(null).copy(bundledFingerprint = "demo", emailFingerprint = "email")
-    assertEquals("email", settings.fingerprint)
-    assertEquals("demo", settings.copy(port = HostedServer.DEMO_PORT.toString()).fingerprint)
-    assertNull(settings.copy(ip = "192.0.2.2").fingerprint)
-    assertEquals("manual", settings.copy(importedFingerprint = "manual").fingerprint)
-    store.selectHostedServer(demo = true)
-    val demo = checkNotNull(openStore().active())
-    assertEquals(HostedServer.DEMO_ADDRESS, "${demo.ip}:${demo.port}")
-    assertEquals(email.device, demo.device)
-  }
-
-  @Test
-  fun switchingLoginModesNeverOverridesManualTrustOrCustomAddresses() {
-    val store = openStore()
-    store.saveAddress(HostedServer.IP, HostedServer.DEMO_PORT, signedIn = false)
-    store.selectHostedServer(demo = false)
-    assertActive(store, HostedServer.IP, HostedServer.DEMO_PORT)
-    values.remove("ca_pem")
-    for ((ip, port) in listOf("192.0.2.1" to HostedServer.DEMO_PORT, HostedServer.IP to 8443)) {
-      store.saveAddress(ip, port, signedIn = false)
-      val before = values.toMap()
-      store.selectHostedServer(demo = false)
-      assertEquals(before, values)
-    }
+  fun onlyTheRetiredBuiltInEndpointMigratesToEmail() {
+    values["server_ip"] = HostedServer.IP
+    values["server_port"] = "7443"
+    assertActive(openStore(), HostedServer.IP, 7443)
+    values.remove(PREF_CA)
+    val active = checkNotNull(openStore().active())
+    assertEquals(HostedServer.IP, active.ip)
+    assertEquals(HostedServer.EMAIL_PORT, active.port)
+    assertEquals("original-device", active.device)
+    assertNull(values[PREF_CA])
   }
 
   @Test
@@ -166,21 +146,21 @@ class ServerAddressesTest {
 
   @Test
   fun builtInCertificateIsAvailableOnlyForTheExactDeployment() {
-    val settings = ServerSettings(HostedServer.IP, HostedServer.DEMO_PORT.toString(), bundledFingerprint = "bundled")
+    val settings = ServerSettings(HostedServer.IP, HostedServer.EMAIL_PORT.toString(), emailFingerprint = "bundled")
     assertEquals("bundled", settings.fingerprint)
     assertNull(settings.copy(ip = "192.0.2.1").fingerprint)
     assertNull(settings.copy(port = "8443").fingerprint)
     assertNull(settings.copy(port = "").fingerprint)
-    assertNull(HostedServer.trustedCA("192.0.2.1", HostedServer.DEMO_PORT, null) { error("Unexpected built-in trust") })
+    assertNull(HostedServer.trustedCA("192.0.2.1", HostedServer.EMAIL_PORT, null) { error("Unexpected built-in trust") })
     assertNull(HostedServer.trustedCA(HostedServer.IP, 8443, null) { error("Unexpected built-in trust") })
   }
 
   @Test
   fun explicitTrustTakesPrecedenceUntilRemoved() {
-    val settings = ServerSettings(HostedServer.IP, HostedServer.DEMO_PORT.toString(), "manual", bundledFingerprint = "bundled")
+    val settings = ServerSettings(HostedServer.IP, HostedServer.EMAIL_PORT.toString(), "manual", emailFingerprint = "bundled")
     assertEquals("manual", settings.fingerprint)
     assertEquals("manual", settings.copy(ip = "192.0.2.1").fingerprint)
-    assertEquals("manual", HostedServer.trustedCA(HostedServer.IP, HostedServer.DEMO_PORT, "manual") { error("Unexpected fallback") })
+    assertEquals("manual", HostedServer.trustedCA(HostedServer.IP, HostedServer.EMAIL_PORT, "manual") { error("Unexpected fallback") })
     assertEquals("bundled", settings.copy(importedFingerprint = null).fingerprint)
     assertNull(settings.copy(ip = "192.0.2.1", importedFingerprint = null).fingerprint)
   }

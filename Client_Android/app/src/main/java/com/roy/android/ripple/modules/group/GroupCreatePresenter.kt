@@ -2,7 +2,7 @@ package com.roy.android.ripple.modules.group
 
 import android.net.Uri
 import com.roy.android.ripple.R
-import com.roy.android.ripple.core.DemoClient
+import com.roy.android.ripple.core.RippleClient
 import com.roy.android.ripple.core.GroupReply
 import com.roy.android.ripple.modules.chat.ChatAttachment
 import com.roy.android.ripple.modules.chat.GroupCall
@@ -90,13 +90,13 @@ internal class GroupCreatePresenter(private val enqueue: (GroupCall) -> Unit) {
       return
     }
     pending = null
-    if (DemoClient.OK == result.status && 0 < result.groupId) {
+    if (RippleClient.OK == result.status && 0 < result.groupId) {
       destination = result.groupId
       return
     }
     error = when (result.status) {
-      DemoClient.NOT_FOUND   -> R.string.group_not_found
-      DemoClient.UNSUPPORTED -> if (call.description.isNotEmpty() || call.avatar.isNotEmpty()) {
+      RippleClient.NOT_FOUND   -> R.string.group_not_found
+      RippleClient.UNSUPPORTED -> if (call.description.isNotEmpty() || call.avatar.isNotEmpty()) {
         R.string.group_profile_unsupported
       } else {
         R.string.group_unsupported

@@ -16,6 +16,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import com.roy.android.ripple.R
 import com.roy.android.ripple.modules.debug.DebugVersion
 import com.roy.android.ripple.modules.profile.UserProfile
+import com.roy.android.ripple.widgets.ProfileAvatar
 import com.roy.android.ripple.modules.theme.palette
 import com.roy.android.ripple.modules.theme.toggleMode
 import com.roy.android.ripple.utils.dpf
@@ -80,6 +81,8 @@ internal class MainDrawer(
     }
   }
 
+  private val transition = DrawerProfileTransition(root, panel, menu)
+
   init {
     // DrawerLayout restores its own locks across recreation. The active activity decides access.
     root.doOnLayout {
@@ -92,6 +95,7 @@ internal class MainDrawer(
       override fun onViewAttachedToWindow(v: View) {}
 
       override fun onViewDetachedFromWindow(v: View) {
+        transition.finish()
         dismissDialogs()
       }
     })
@@ -115,12 +119,14 @@ internal class MainDrawer(
     (menu.adapter as? MainDrawerAdapter)?.updateProfile(profile)
   }
 
-  fun bind(userId: Int, profile: UserProfile?, allowOpen: Boolean) {
+  fun bind(userId: Int, profile: UserProfile?, allowOpen: Boolean, target: ProfileAvatar?): Boolean {
     val owner = userId.coerceAtLeast(0)
     val active = allowOpen && 0 < owner
     if (account == owner && enabled == active) {
-      return
+      return false
     }
+    transition.finish()
+    val opening = target?.takeIf { enabled && it.id == account && account == owner && root.isDrawerOpen(panel) }
     dismissDialogs()
     enabled = active
     // Locking the drawer should preserve scroll position within the same account.
@@ -130,12 +136,14 @@ internal class MainDrawer(
     } else if (enabled) {
       updateProfile(profile)
     }
-    updateLock()
+    opening?.let(transition::start)
+    updateLock(null != opening)
+    return null != opening
   }
 
-  private fun updateLock() {
+  private fun updateLock(animateClose: Boolean = false) {
     root.let {
-      if (!enabled) {
+      if (!enabled && !animateClose) {
         it.closeDrawer(panel, false)
       }
       it.setDrawerLockMode(if (enabled) { DrawerLayout.LOCK_MODE_UNLOCKED } else { DrawerLayout.LOCK_MODE_LOCKED_CLOSED }, panel)

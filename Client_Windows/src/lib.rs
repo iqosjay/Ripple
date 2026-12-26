@@ -14,7 +14,6 @@ use tokio_rustls::{rustls::pki_types::ServerName, TlsConnector};
 
 mod attachment;
 mod console;
-mod demo;
 mod login;
 mod probe;
 mod viewer;
@@ -30,7 +29,7 @@ struct Args {
 enum Command {
     /// Verify TLS and exchange Hello and Ping without logging in.
     Probe {
-        /// Server IP address and port, for example 192.168.1.10:7443.
+        /// Server IP address and port, for example 192.168.1.10:7444.
         #[arg(long)]
         server: SocketAddr,
         /// PEM certificate of the trusted CA for this server.
@@ -39,21 +38,12 @@ enum Command {
     },
     /// Register or sign in with email. Restore this Windows user’s saved session.
     Login {
-        /// Server IP address and port, for example 192.168.1.10:7443.
+        /// Server IP address and port, for example 192.168.1.10:7444.
         #[arg(long)]
         server: SocketAddr,
         /// PEM certificate of the trusted CA for this server.
         #[arg(long)]
         ca: PathBuf,
-    },
-    /// Sign in to an isolated demo server and chat with the other test account.
-    Demo {
-        #[arg(long)]
-        server: SocketAddr,
-        #[arg(long)]
-        ca: PathBuf,
-        #[arg(long, ignore_case = true, value_parser = ["Alice", "Bob"])]
-        user: String,
     },
 }
 
@@ -75,9 +65,7 @@ fn read_ca(path: &Path) -> io::Result<Vec<u8>> {
 pub async fn run_cli() -> io::Result<()> {
     let command = Args::parse().command;
     let (server, ca) = match &command {
-        Command::Probe { server, ca }
-        | Command::Login { server, ca }
-        | Command::Demo { server, ca, .. } => (*server, ca),
+        Command::Probe { server, ca } | Command::Login { server, ca } => (*server, ca),
     };
     if server.port() == 0
         || server.ip().is_unspecified()
@@ -93,7 +81,6 @@ pub async fn run_cli() -> io::Result<()> {
     let mode = match command {
         Command::Probe { .. } => Mode::Probe,
         Command::Login { .. } => Mode::Email,
-        Command::Demo { user, .. } => Mode::Demo(user),
     };
     connect(server, &ca, mode).await
 }
@@ -101,7 +88,6 @@ pub async fn run_cli() -> io::Result<()> {
 enum Mode {
     Probe,
     Email,
-    Demo(String),
 }
 
 pub async fn run_email() -> io::Result<()> {
@@ -161,7 +147,6 @@ async fn connect(server: SocketAddr, ca: &[u8], mode: Mode) -> io::Result<()> {
             )
             .await
         }
-        Mode::Demo(user) => demo::run(&mut stream, &user, report.hello).await,
     };
     let _ = timeout(Duration::from_secs(1), stream.shutdown()).await;
     result

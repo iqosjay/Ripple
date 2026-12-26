@@ -23,8 +23,6 @@ macro_rules! rpc_pairs {
 
 rpc_pairs! {
     Hello,
-    SendEmailCode,
-    Login,
     ResumeSession,
     RefreshSession,
     Logout,

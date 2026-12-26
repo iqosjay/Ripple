@@ -1,7 +1,7 @@
 package com.roy.android.ripple.modules.group
 
 import com.roy.android.ripple.R
-import com.roy.android.ripple.core.DemoClient
+import com.roy.android.ripple.core.RippleClient
 import com.roy.android.ripple.core.GroupReply
 import com.roy.android.ripple.modules.chat.GroupCall
 import com.roy.android.ripple.modules.chat.GroupSync
@@ -46,7 +46,7 @@ class GroupCreatePresenterTest {
     assertEquals(16, request.operation.size)
     form.reset()
     assertTrue(form.busy)
-    form.complete(request, GroupReply().apply { this.status = DemoClient.UNSUPPORTED })
+    form.complete(request, GroupReply().apply { this.status = RippleClient.UNSUPPORTED })
     assertEquals(R.string.group_profile_unsupported, form.error)
     assertFalse(form.busy)
     assertEquals("  Ripple  ", form.name)
@@ -68,7 +68,7 @@ class GroupCreatePresenterTest {
     assertEquals(GroupReply.JOIN, join.method)
     assertEquals(123456, join.id)
     assertTrue(join.text.isEmpty() && join.description.isEmpty() && join.avatar.isEmpty())
-    form.complete(join, GroupReply().apply { this.status = DemoClient.NOT_FOUND })
+    form.complete(join, GroupReply().apply { this.status = RippleClient.NOT_FOUND })
     assertEquals(R.string.group_not_found, form.error)
     assertEquals("Keep this text", form.description)
     form.submit(false, setOf(123456))
@@ -89,15 +89,15 @@ class GroupCreatePresenterTest {
     lateinit var original: ByteArray
     val first = sync.synchronize(11, true) {
       original = it.operation
-      GroupReply().apply { this.status = DemoClient.TIMEOUT }
+      GroupReply().apply { this.status = RippleClient.TIMEOUT }
     }
-    assertEquals(DemoClient.TIMEOUT, first)
+    assertEquals(RippleClient.TIMEOUT, first)
     assertTrue(form.busy)
     form.submit(true, emptySet())
     val room = GroupReply.Group(42, 11, "Room", 1, "Description", byteArrayOf(), byteArrayOf())
     var writes = 0
     sync.synchronize(11, true) { call ->
-      val reply = GroupReply().apply { this.status = DemoClient.OK }
+      val reply = GroupReply().apply { this.status = RippleClient.OK }
       if (GroupReply.CREATE == call.method) {
         ++writes
         assertArrayEquals(original, call.operation)

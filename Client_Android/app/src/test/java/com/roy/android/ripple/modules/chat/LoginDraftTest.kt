@@ -53,7 +53,6 @@ class LoginDraftTest {
       state.edit("second@example.test"),
       state.copy(server = "local"),
       state.copy(status = R.string.registration_done),
-      state.select(DemoAccount.BOB)
     )
     for (target in targets) {
       val saved = draft()
@@ -65,21 +64,15 @@ class LoginDraftTest {
   }
 
   @Test
-  fun demoAndPasswordLoginCanRotateWithoutAnyRegistrationFields() {
-    val demo = LoginState(selected = DemoAccount.ALICE, pending = LoginChallenge(newOperationId()))
+  fun passwordLoginCanRotateWithoutRegistrationFields() {
     var count = 0
-    LoginDraft(demo, "", null, "12", 2, 2, 2).consume(demo, false) { _, repeated, code ->
-      assertNull(repeated)
-      assertArrayEquals("12".toCharArray(), code)
-      ++count
-    }
-    val login = state.cancelEntry()
+    val login = state.copy(pending = null)
     LoginDraft(login, "first", null, "", 1, 1, 3).consume(login, false) { password, repeated, code ->
       assertFalse(password.isEmpty())
       assertNull(repeated)
       assertNull(code)
       ++count
     }
-    assertEquals(2, count)
+    assertEquals(1, count)
   }
 }

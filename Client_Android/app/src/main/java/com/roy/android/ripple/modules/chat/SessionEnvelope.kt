@@ -59,6 +59,7 @@ internal class Credentials(
 
 internal class SessionEnvelope(key: SecretKey, account: Int, endpoint: Endpoint) {
   companion object {
+    // Existing email sessions use this exact Keystore alias and authenticated binding.
     const val ALIAS = "ripple.demo.session.v1"
     private const val TOKEN_SIZE = 32
     private const val SESSION_SIZE = 2 * TOKEN_SIZE + 16

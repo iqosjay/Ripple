@@ -31,7 +31,9 @@ internal class SettingsPresenter {
     val tag = currentTag()
     val label = options.find { tag == it.first }?.second ?: R.string.language_system
     return listOf(
+      SettingsRow(R.string.section_general, heading = true),
       SettingsRow(R.string.language_title, label, action = language),
+      SettingsRow(R.string.section_support, heading = true),
       SettingsRow(HelpCenter.title, HelpCenter.summary, action = help)
     )
   }

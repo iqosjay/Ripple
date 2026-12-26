@@ -1,4 +1,6 @@
 /// LF is the only wire line break. Validate without trimming or rewriting the stored UTF-8 bytes.
+pub const MAX_TEXT_BYTES: usize = 4096;
+
 pub fn valid(text: &str, max_bytes: usize) -> bool {
     text.len() <= max_bytes
         && !text.trim().is_empty()
@@ -8,7 +10,7 @@ pub fn valid(text: &str, max_bytes: usize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::valid;
-    use crate::demo::MAX_TEXT_BYTES;
+    use super::MAX_TEXT_BYTES;
 
     #[test]
     fn only_lf_is_allowed_among_controls() {

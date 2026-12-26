@@ -1,4 +1,9 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
-call "%~dp0launch_client_remote.cmd" email
+set "client=%~dp0target\release\ripple-email.exe"
+if not exist "%client%" (
+  echo Build ripple-email first with cargo build --locked --release -p ripple-cli --bin ripple-email
+  exit /b 1
+)
+"%client%"
 exit /b %ERRORLEVEL%

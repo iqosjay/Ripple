@@ -95,11 +95,7 @@ fn display_body(bytes: &[u8], include_media: bool) -> Result<pb::MessageBody> {
 
 impl MysqlMessages {
     pub(crate) fn friends(pool: Pool, chat: PrivateChat) -> Self {
-        Self {
-            pool,
-            chat,
-            require_friendship: true,
-        }
+        Self { pool, chat }
     }
 
     fn authorize(&self, tx: &mut impl Queryable) -> Result<()> {
@@ -165,27 +161,26 @@ impl MysqlMessages {
             .start_transaction(TxOpts::default())
             .map_err(unavailable)?;
         self.authorize(&mut tx)?;
-        let mut rows = tx.exec_opt::<Fields,_,_>(
-            format!("SELECT {STATE},m.client_message_id,m.created_at_ms,m.body {COPIES}
+        let (rows, more, has_newer) = crate::repository::history::window(
+            input.seek,
+            (before != 0).then_some(before),
+            limit,
+            |pos, newer, n| {
+                let (op, order) = if newer { (">", "ASC") } else { ("<", "DESC") };
+                tx.exec::<Fields,_,_>(
+                format!("SELECT {STATE},m.client_message_id,m.created_at_ms,m.body {COPIES}
                 JOIN ripple_message_copies v ON v.conversation_id=m.conversation_id AND v.message_id=m.message_id
                 WHERE v.user_id=? AND v.conversation_id=? AND v.deleted_at_ms IS NULL
-                AND (?=0 OR v.message_id<?) AND NOT m.body_erased
-                ORDER BY v.message_id DESC LIMIT ?"),
-            (uid,self.chat.id,before,before,(limit+1) as u64)
-        ).map_err(unavailable)?;
+                AND v.message_id{op}? AND NOT m.body_erased
+                ORDER BY v.message_id {order} LIMIT ?"),
+                (uid,self.chat.id,pos,n as u64)
+            ).map_err(unavailable)
+            },
+        )?;
         tx.commit().map_err(unavailable)?;
-        let more = rows.len() > limit;
-        rows.truncate(limit);
         let messages = rows
             .into_iter()
-            .rev()
-            .map(|r| {
-                self.project(
-                    uid,
-                    unpack(r.map_err(|_| ErrorCode::Internal)?),
-                    input.include_media,
-                )
-            })
+            .map(|r| self.project(uid, unpack(r), input.include_media))
             .collect::<Result<Vec<_>>>()?;
         let pos = if more {
             messages.first().and_then(|m| m.key).map(|k| k.message_id)
@@ -193,6 +188,7 @@ impl MysqlMessages {
             None
         };
         Ok(Response::GetHistory(pb::GetHistoryResponse {
+            has_newer,
             messages,
             page: Some(page(uid, self.chat.id, pos)),
         }))

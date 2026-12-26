@@ -5,14 +5,11 @@ use ripple_wire::{
     VERSION,
 };
 
-use crate::service::Client;
-
 const MAX_REQUEST_IDS: usize = 65_536;
 
 /// State shared by requests and pushes on one negotiated transport.
 #[derive(Default)]
 pub(crate) struct RequestContext {
-    pub(super) client: Option<Client>,
     pub(super) email: Option<crate::service::email_auth::EmailClient>,
     pub(super) negotiated: bool,
     // IDs may arrive out of order. Rotate the connection before this set grows unbounded.
@@ -29,9 +26,7 @@ impl RequestContext {
     }
 
     pub(crate) async fn next_event(&mut self) -> io::Result<pb::Frame> {
-        let payload = if let Some(client) = &mut self.client {
-            client.next_payload().await?
-        } else if let Some(client) = &self.email {
+        let payload = if let Some(client) = &self.email {
             client.next_event().await?
         } else {
             return std::future::pending().await;

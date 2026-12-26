@@ -4,7 +4,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.view.View
 
-internal class ProfileAvatar(val id: Int, private val root: View, val image: AvatarView) {
+internal class ProfileAvatar(val id: Int, private val root: View, val image: AvatarView, val camera: View? = null) {
   var returning: RectF? = null
     private set
 

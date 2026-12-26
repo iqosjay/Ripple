@@ -10,6 +10,7 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.appcompat.widget.AppCompatImageButton
+import androidx.core.view.doOnPreDraw
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -42,7 +43,15 @@ internal class ChatActivity(override val presenter: ChatPresenter, private val t
   private lateinit var latest: AppCompatImageButton
   private lateinit var composer: ChatComposer
   private lateinit var playback: ChatPlayback
-  private lateinit var preview: ChatMediaPreview
+  private lateinit var stage: FrameLayout
+  private var preview: ChatMediaPreview? = null
+  private val previewing get() = preview?.root?.isVisible ?: false
+
+  private fun mediaPreview() = preview ?: ChatMediaPreview(context, presenter) { id -> messages.thumbnail(list, id) }.also {
+    preview = it
+    stage.addView(it.root, MATCH_PARENT, MATCH_PARENT)
+  }
+
   private val scope = MainScope()
   private var menu: Job? = null
   private var selected: Long? = null
@@ -53,8 +62,13 @@ internal class ChatActivity(override val presenter: ChatPresenter, private val t
   private var online = false
   private var displayed = emptyList<ChatMessage>()
   private val groupId = (target as? ChatTarget.Group)?.id
-  private val friendId = (target as? ChatTarget.Private)?.takeIf { it.email }?.id
+  private val friendId = (target as? ChatTarget.Private)?.id
   private var earlier: MaterialButton? = null
+  private val key = groupId?.let { -it } ?: target.id
+  private var restore = presenter.history[key]
+  private var awaitingLayout = false
+  private var jump = false
+  private val newer get() = if (null != groupId) { presenter.groups.threads[groupId]?.newer ?: false } else { presenter.direct.newer }
 
   override fun configureActionbar() {
     actionbar.navigation(MenuDrawable.Icon.BACK, context.getString(R.string.back)) {
@@ -95,19 +109,16 @@ internal class ChatActivity(override val presenter: ChatPresenter, private val t
   override fun createBody(): View {
     notice = ChatNotice(context, presenter::retry)
     playback = ChatPlayback(context)
-    messages = ChatMessageAdapter(context, presenter, playback, groupId, ::showMedia, ::showMenu)
+    messages = ChatMessageAdapter(context, presenter, playback, groupId, target.id, ::showMedia, ::showMenu)
     val history = historyView()
-    preview = ChatMediaPreview(context, presenter) { id -> messages.thumbnail(list, id) }
     composer = ChatComposer(context, presenter, playback, choose, ::scrollToLatest, groupId, friendId) { data ->
       playback.stop()
       messages.finishSelection()
-      preview.openDraft(data)
+      mediaPreview().openDraft(data)
     }
     visible = VisibleMessages(list, target.id, ::uncovered) {
       if (null != friendId) {
         presenter.direct.visible(friendId, it)
-      } else {
-        presenter.reportVisible(this, it)
       }
     }
     val chat = LinearLayout(context).apply {
@@ -132,19 +143,18 @@ internal class ChatActivity(override val presenter: ChatPresenter, private val t
       this.addView(history, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
       this.addView(composer.root, MATCH_PARENT, WRAP_CONTENT)
     }
-    return FrameLayout(context).apply {
+    stage = FrameLayout(context).apply {
       this.addView(chat, MATCH_PARENT, MATCH_PARENT)
-      this.addView(composer.camera.root, MATCH_PARENT, MATCH_PARENT)
-      this.addView(composer.overlay, MATCH_PARENT, MATCH_PARENT)
-      this.addView(preview.root, MATCH_PARENT, MATCH_PARENT)
+      this.addView(composer.layers, MATCH_PARENT, MATCH_PARENT)
       if (null == groupId) {
         actionbar.privateChatBody = this
       }
     }
+    return stage
   }
 
-  private fun uncovered() = started && !leaving && 0 < unread && null == selected && 1f <= (actionbar.privateChatBody?.alpha ?: 0f) &&
-    !preview.root.isVisible && !composer.camera.root.isVisible && !composer.overlay.isVisible
+  private fun uncovered() = null == restore && !awaitingLayout && started && !leaving && 0 < unread && null == selected && 1f <= (actionbar.privateChatBody?.alpha ?: 0f) &&
+    !previewing && !composer.covered
 
   fun backGesture(active: Boolean) {
     if (null == groupId && started && leaving != active) {
@@ -164,8 +174,6 @@ internal class ChatActivity(override val presenter: ChatPresenter, private val t
         if (MessageMenu.DELETE == action || MessageMenu.FOR_EVERYONE == action) {
           if (null != friendId) {
             presenter.direct.delete(friendId, row.id, MessageMenu.FOR_EVERYONE == action)
-          } else {
-            presenter.delete(this@ChatActivity, row.id, MessageMenu.FOR_EVERYONE == action)
           }
         }
       } finally {
@@ -207,7 +215,20 @@ internal class ChatActivity(override val presenter: ChatPresenter, private val t
       this.setPadding(0, 8.dpi, 0, 8.dpi)
       this.addOnScrollListener(object : RecyclerView.OnScrollListener() {
         override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
-          latest.isVisible = recyclerView.canScrollVertically(1)
+          latest.isVisible = newer || recyclerView.canScrollVertically(1)
+          if (0 < dy && newer && !awaitingLayout && !recyclerView.canScrollVertically(1)) {
+            if (null != groupId) {
+              presenter.groups.moreRecent(groupId, false)
+            } else {
+              presenter.direct.moreRecent()
+            }
+          }
+        }
+
+        override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+          if (RecyclerView.SCROLL_STATE_IDLE == newState) {
+            remember()
+          }
         }
       })
     }
@@ -222,25 +243,58 @@ internal class ChatActivity(override val presenter: ChatPresenter, private val t
   }
 
   fun consumeBack(): Boolean {
-    if (preview.root.isVisible) {
-      preview.dismiss()
+    if (previewing) {
+      preview?.dismiss()
       return true
     }
     return messages.finishSelection() || composer.consumeBack()
   }
 
   private fun showMedia(row: ChatMessage) {
-    if (!started || preview.root.isVisible || null == displayed.message(row.id)) {
+    if (!started || previewing || null == displayed.message(row.id)) {
       return
     }
     list.stopScroll()
     messages.finishSelection()
     composer.hideKeyboard()
     playback.stop()
-    preview.open(row)
+    mediaPreview().open(row)
+  }
+
+  private fun remember() {
+    if (!started || null != restore || awaitingLayout || !presenter.signedIn || 0 == list.childCount || displayed.isEmpty()) {
+      return
+    }
+    val layout = list.layoutManager as LinearLayoutManager
+    val index = layout.findFirstVisibleItemPosition()
+    val row = messages.currentList.getOrNull(index) ?: return
+    val view = layout.findViewByPosition(index) ?: return
+    val saved = if (newer || list.canScrollVertically(1)) {
+      ReadingPosition(row.id, layout.getDecoratedTop(view) - list.paddingTop)
+    } else {
+      null
+    }
+    presenter.history.remember(key, saved)
+    if (null != friendId && presenter.direct.peer == friendId) {
+      presenter.direct.anchor = saved?.message ?: 0L
+    }
   }
 
   private fun scrollToLatest() {
+    restore = null
+    presenter.history.remember(key, null)
+    if (newer) {
+      jump = true
+      if (null != groupId) {
+        presenter.groups.moreRecent(groupId, true)
+      } else {
+        presenter.direct.latest()
+      }
+      return
+    }
+    if (null != friendId) {
+      presenter.direct.anchor = 0L
+    }
     if (0 < messages.itemCount) {
       list.scrollToPosition(messages.itemCount - 1)
     }
@@ -249,8 +303,11 @@ internal class ChatActivity(override val presenter: ChatPresenter, private val t
   override fun onStart() {
     started = true
     composer.start()
-    presenter.groups.select(groupId ?: 0)
+    presenter.groups.select(groupId ?: 0, restore?.message ?: 0L)
     presenter.selectDirect(friendId ?: 0)
+    if (null != friendId && null == presenter.profile(friendId)) {
+      presenter.refreshProfile(friendId)
+    }
     presenter.attach(this)
     messages.resume(list)
     if (null == groupId) {
@@ -259,6 +316,7 @@ internal class ChatActivity(override val presenter: ChatPresenter, private val t
   }
 
   override fun onStop() {
+    remember()
     started = false
     leaving = false
     if (null == groupId) {
@@ -269,7 +327,7 @@ internal class ChatActivity(override val presenter: ChatPresenter, private val t
     selected = null
     presenter.detach(this)
     notice.finishAnimation()
-    preview.hide()
+    preview?.hide()
     composer.stop()
     playback.stop()
     messages.pause(list)
@@ -282,13 +340,21 @@ internal class ChatActivity(override val presenter: ChatPresenter, private val t
     list.adapter = null
     messages.close()
     playback.close()
-    preview.close()
+    preview?.close()
   }
 
   override fun render(state: ChatState) {
     if (null != friendId) {
       val direct = presenter.direct
       val contact = presenter.contacts.friend(friendId)
+      val photo = presenter.profile(friendId)?.photo
+      if (null != contact && (nickname != contact.nickname || actionbar.avatar?.photo !== photo)) {
+        nickname = contact.nickname
+        actionbar.let {
+          it.avatar = ActionbarState.Avatar(friendId, nickname, ::openDetails, photo)
+          it.title = nickname
+        }
+      }
       val status = when {
         !state.online || 0 != state.status -> state.status
         null == contact                    -> R.string.private_failed
@@ -335,26 +401,11 @@ internal class ChatActivity(override val presenter: ChatPresenter, private val t
       notice.render(group)
       messages.members(thread?.members.orEmpty())
       composer.render(group)
-      showMessages(group)
+      if (null == restore || !groups.loading(groupId)) {
+        showMessages(group)
+      }
       return
     }
-    notice.render(state)
-    composer.render(state)
-    if (state.online && !online) {
-      messages.retryVisibleMedia(list)
-    }
-    online = state.online
-    unread = state.visibleUnread
-    val profile = state.profiles.entries[target.id]
-    val name = profile?.name ?: context.getString(demoName(target.id))
-    if (nickname != name || actionbar.avatar?.photo !== profile?.photo) {
-      nickname = name
-      actionbar.let {
-        it.avatar = ActionbarState.Avatar(target.id, name, ::openDetails, profile?.photo)
-        it.title = name
-      }
-    }
-    showMessages(state)
   }
 
   private fun showMessages(state: ChatState) {
@@ -364,25 +415,41 @@ internal class ChatActivity(override val presenter: ChatPresenter, private val t
       )
       it.isEmptyViewEnabled = state.online && state.messages.isEmpty()
     }
-    if (displayed == state.messages) {
+    latest.isVisible = newer || list.canScrollVertically(1)
+    if (displayed == state.messages && !jump) {
       return
     }
     if (selected?.let { null == state.messages.message(it) } ?: false) {
       menu?.cancel()
     }
-    if (preview.messageId?.let { null == state.messages.message(it) } ?: false) {
-      preview.hide()
+    if (preview?.messageId?.let { null == state.messages.message(it) } ?: false) {
+      preview?.hide()
     }
-    // A receipt or deletion must not pull a reader away from earlier history.
-    val last = state.messages.lastOrNull()
+    // Restore before the next layout so the first visible frame already has the correct offset.
+    val rows = state.messages
+    val last = rows.lastOrNull()
     val appended = null != last && (displayed.lastOrNull()?.id ?: 0L) < last.id
-    val follow = appended && !preview.root.isVisible && (displayed.isEmpty() || !list.canScrollVertically(1) || last?.sender == state.userId)
-    displayed = state.messages
-    messages.let {
-      it.userId = state.userId
-      it.show(list, displayed) {
-        if (started && follow && list.isAttachedToWindow && list.isShown) {
-          scrollToLatest()
+    val follow = !newer && (jump || (appended && !previewing && (displayed.isEmpty() || !list.canScrollVertically(1))))
+    displayed = rows
+    messages.userId = state.userId
+    messages.show(list, rows) {
+      if (!started || rows !== displayed || rows.isEmpty()) {
+        return@show
+      }
+      val saved = restore
+      if (null != saved || follow) {
+        awaitingLayout = true
+        if (null != saved) {
+          val index = saved.resolve(rows.map { it.id })
+          (list.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(index, saved.offset)
+        } else {
+          list.scrollToPosition(rows.lastIndex)
+        }
+        list.doOnPreDraw {
+          awaitingLayout = false
+          restore = null
+          jump = false
+          remember()
         }
       }
     }
