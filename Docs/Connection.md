@@ -1,6 +1,6 @@
 # 连接与联调
 
-Android 与 Windows CLI 通过 TCP、TLS 1.3 和 Protobuf RPC 连接同一个服务。[正式部署](Deployment.md)使用 7444。自研 RPC 不经过 HTTP。服务端调用云邮件服务的流程见[邮箱](Email.md)。
+Android 与 Windows CLI 通过 TCP、TLS 1.3 和 Protobuf RPC 连接同一个服务。[正式部署](Deployment.md)使用 7444。这两个客户端的自研 RPC 直接走 TLS 连接。未来 Web 客户端的[握手约定](#websocket-握手约定)仅适用于浏览器。服务端调用云邮件服务的流程见[邮箱](Email.md)。
 
 ## 使用内置服务
 
@@ -30,3 +30,15 @@ Android 默认使用内置地址和公开 CA。Windows 可使用已解压的 `Ri
 | `python -B tools/check_email.py --social-only` | 公开资料、头像引用、好友、媒体、历史和已读 |
 | `python -B tools/check_groups.py` | 群通知、重启、成员期与分页 |
 | `python -B Client_CLI/tests/check_terminal.py` | Windows 伪终端登录、未读、聊天、资料和退出 |
+
+## WebSocket 握手约定
+
+**2026-12-26 已确认。** 未来 `Client_Web` 可以使用 WebSocket 建连所需的 HTTP 握手。此例外仅限建连。握手成功后仍使用 Ripple 的 Protobuf RPC 处理 Hello、会话鉴权、收发消息、推送、回执、同步和附件传输，不为这些业务另设 HTTP 接口。
+
+普通网页无法像原生客户端一样直接打开任意 TCP 连接。Chrome 的 [Direct Sockets](https://developer.chrome.com/docs/iwa/direct-sockets) 需要隔离式 Web 应用环境。采用 [RFC 6455 第 1.3 节](https://www.rfc-editor.org/rfc/rfc6455#section-1.3) 描述的 HTTP/1.1 流程时，浏览器先建立 TLS 连接，再发出 HTTP Upgrade 请求。服务端返回 `101 Switching Protocols` 只表示协议切换成功，客户端仍需发送 Ripple Hello 并完成鉴权。
+
+**后续接入建议，尚未实施。**
+
+- 浏览器使用 `wss://`，建议由 Rust 服务端提供独立入口，端口可选 443。Android 和 Windows CLI 继续使用现有 TCP + TLS 1.3 入口。当前 7444 不接受 WebSocket 握手。
+- 每条 [WebSocket 二进制消息](https://developer.mozilla.org/en-US/docs/Web/API/WebSocket/send)承载一个完整的 [Ripple v1 数据帧](Protocol.md#数据帧)，保留 4 字节大端长度 N 和 N 字节 Protobuf 正文。按[现有编解码器](../Protocol/rust/src/codec.rs)限制 N 为 1 至 1,048,576。接收时限制整条消息的大小，在 [WebSocket 分片](https://www.rfc-editor.org/rfc/rfc6455#section-5.4)重组后核对总长度等于 `4 + N`。
+- 在 [Rust 传输层](../Server/src/network/transport.rs)适配消息边界，在[连接处理](../Server/src/network/connection.rs)中复用现有网关与会话逻辑。立项时需补充 [Platform](../Protocol/ripple/v1/common.proto) 的 Web 枚举和相应校验。当前仅预留 `Client_Web/`，没有新增监听端口或修改协议。

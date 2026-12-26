@@ -21,6 +21,8 @@ v1 Ping 示例，版本 1，请求号 1，类型 4，方法为 0，Ping 为空�
 
 [Rust 编解码器](../Protocol/rust/src/codec.rs) 与 [Android 编解码器](../Client_Android/lib_core/src/main/cpp/transport/codec.cpp) 采用同一测试向量。[Rust 帧读写](../Protocol/rust/src/frame.rs) 保留完整帧读取任务，Android 在连接级对象里保留读偏移。两端在半帧期间都允许独立发送。协商错误由服务端网关应答，Android 收到不匹配的帧版本时终止连接。
 
+未来浏览器接入允许使用 WebSocket 所需的 HTTP 握手。握手完成后仍由 Ripple 处理 Hello、鉴权与业务 RPC。详见[握手范围和二进制消息封装建议](Connection.md#websocket-握手约定)。
+
 ## 分派规则
 
 - `Frame.version` 为主版本，v1 握手使用 1。首个业务请求为 Hello，包含支持版本、设备 ID、平台和客户端版本。选择无交集时返回 UNSUPPORTED_VERSION 并断开。协商值不得提高本地帧上限。
