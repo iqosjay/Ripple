@@ -1,6 +1,8 @@
 package com.roy.android.ripple.core;
 
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.UUID;
 
 // Blocking calls, including close(), belong on the same worker. Reopen after a transport failure.
 public final class RippleClient implements AutoCloseable {
@@ -42,6 +44,14 @@ public final class RippleClient implements AutoCloseable {
       return idAvatar.clone();
     }
 
+    public byte[] getSha256() {
+      return sha256.clone();
+    }
+
+    public int getSizeBytes() {
+      return sizeBytes;
+    }
+
     public boolean hasAvatar() {
       return 0 < sizeBytes;
     }
@@ -62,6 +72,8 @@ public final class RippleClient implements AutoCloseable {
     private final byte[] idFile;
     private final byte[] sha256;
     private final boolean read;
+    public final boolean delivered;
+    public final UUID clientId;
 
     public Message(
       final long id,
@@ -77,6 +89,32 @@ public final class RippleClient implements AutoCloseable {
       final byte[] sha256,
       final boolean read
     ) {
+      this(id, time, sender, text, mimeType, width, height, durationMs, sizeBytes, idFile, sha256, read, read, null);
+    }
+
+    public Message(
+      final long id,
+      final long time,
+      final int sender,
+      final byte[] text,
+      final byte[] mimeType,
+      final int width,
+      final int height,
+      final long durationMs,
+      final long sizeBytes,
+      final byte[] idFile,
+      final byte[] sha256,
+      final boolean read,
+      final boolean delivered,
+      final byte[] operation
+    ) {
+      if (null != operation && 16 == operation.length) {
+        final ByteBuffer buffer = ByteBuffer.wrap(operation);
+        this.clientId = new UUID(buffer.getLong(), buffer.getLong());
+      } else {
+        this.clientId = null;
+      }
+      this.delivered = delivered || read;
       this.id = id;
       this.time = time;
       this.sender = sender;
@@ -104,6 +142,8 @@ public final class RippleClient implements AutoCloseable {
       idFile = source.idFile;
       sha256 = source.sha256;
       read = true;
+      delivered = true;
+      clientId = source.clientId;
     }
 
     // In a private conversation this is the state of the sole recipient.
@@ -113,6 +153,14 @@ public final class RippleClient implements AutoCloseable {
 
     public Message asRead() {
       return read ? this : new Message(this);
+    }
+
+    public boolean sameContent(final Message other) {
+      return null != other && id == other.id && time == other.time && sender == other.sender && read == other.read &&
+        delivered == other.delivered && java.util.Objects.equals(clientId, other.clientId) &&
+        width == other.width && height == other.height && durationMs == other.durationMs && sizeBytes == other.sizeBytes &&
+        text.equals(other.text) && mimeType.equals(other.mimeType) &&
+        java.util.Arrays.equals(idFile, other.idFile) && java.util.Arrays.equals(sha256, other.sha256);
     }
 
     public boolean sameAttachment(final Message other) {

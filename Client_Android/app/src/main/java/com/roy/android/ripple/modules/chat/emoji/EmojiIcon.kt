@@ -16,6 +16,7 @@ internal class EmojiIcon(context: Context, attrs: AttributeSet?, style: Int, res
   private val bounds = RectF()
   private var symbol: String? = null
   private var key: Int? = null
+  private var ready: (() -> Unit)? = null
   private val fallback by lazy(LazyThreadSafetyMode.NONE) {
     Paint(Paint.ANTI_ALIAS_FLAG).apply { this.textAlign = Paint.Align.CENTER }
   }
@@ -33,11 +34,27 @@ internal class EmojiIcon(context: Context, attrs: AttributeSet?, style: Int, res
     invalidate()
   }
 
+  fun whenReady(callback: (() -> Unit)?) {
+    val image = key
+    ready = callback
+    if (null != callback && (null == image || EmojiImages.failed(image) || null != EmojiImages.bitmap(image, this))) {
+      imageChanged()
+    }
+  }
+
+  fun imageChanged() {
+    val callback = ready
+    ready = null
+    invalidate()
+    callback?.invoke()
+  }
+
   private fun requestImage() {
     key?.let { EmojiImages.bitmap(it, this) }
   }
 
   private fun release() {
+    ready = null
     key?.let { EmojiImages.release(this, it) }
   }
 

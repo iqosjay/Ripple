@@ -16,6 +16,7 @@ abstract class VirtualActivity {
   protected open fun onDestroy() {}
 
   protected fun presentActivity(activity: VirtualActivity) = owner.present(this, activity)
+  protected fun deferUntilTransitionEnds(action: () -> Unit) = owner.deferUntilTransitionEnds(this, action)
   protected fun finish() = owner.pop(this)
 
   internal fun attach(layout: ActivityLayout): View {

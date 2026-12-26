@@ -83,7 +83,7 @@ endif()
 if(NOT ANDROID)
   if(RIPPLE_TEST_SQLITE_JNI)
     find_package(JNI REQUIRED)
-    add_library(ripple_sqlite_jni SHARED src/main/cpp/sqlite/jni_sqlite.cpp)
+    add_library(ripple_sqlite_jni SHARED src/main/cpp/jni_sqlite.cpp)
     target_include_directories(ripple_sqlite_jni PRIVATE ${JNI_INCLUDE_DIRS})
     target_link_libraries(ripple_sqlite_jni PRIVATE ripple_sqlite)
   endif()
@@ -129,18 +129,18 @@ endif()
 
 add_library(ripple SHARED
   src/main/cpp/debug_password.cpp
+  src/main/cpp/jni_ripple_client.cpp
   src/main/cpp/jni_ripple_core.cpp
+  src/main/cpp/jni_session_controller.cpp
+  src/main/cpp/jni_sqlite.cpp
   src/main/cpp/session/chat_sync.cpp
   src/main/cpp/session/ripple_client.cpp
   src/main/cpp/session/group_rpc.cpp
   src/main/cpp/session/direct_rpc.cpp
-  src/main/cpp/session/jni_ripple_client.cpp
-  src/main/cpp/session/jni_session_controller.cpp
   src/main/cpp/session/login_identity.cpp
   src/main/cpp/session/media_transfer.cpp
   src/main/cpp/session/message_text.cpp
   src/main/cpp/session/session_controller.cpp
-  src/main/cpp/sqlite/jni_sqlite.cpp
   src/main/cpp/transport/channel.cpp
   src/main/cpp/transport/codec.cpp
   src/main/cpp/transport/connection.cpp

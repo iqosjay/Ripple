@@ -15,15 +15,16 @@
 
 ## JNI 桥接
 
-宿主 [App.onCreate](../app/src/main/java/com/roy/android/ripple/App.kt) 是应用内唯一的 `System.loadLibrary("ripple")` 入口。三个 Java 类不自行加载。独立测试宿主需在调用原生方法前准备好库。
+宿主 [App.onCreate](../app/src/main/java/com/roy/android/ripple/App.kt) 是应用内唯一的 `System.loadLibrary("ripple")` 入口。Java 桥接类不自行加载。独立测试宿主需在调用原生方法前准备好库。
 
-每个 Java 类对应一对同名的 `jni_xxx.h` 和 `jni_xxx.cpp`，头文件声明导出函数，实现在同目录下。
+所有 `jni_xxx.h` 和 `jni_xxx.cpp` 都直接放在 [C++ 源码根目录](src/main/cpp/)。头文件声明导出函数，配套实现通过相对路径引用各功能目录下的头文件。沿用 Reader 的 SQLite 封装，三个数据库类共用一组 JNI 文件。
 
 | Java 类 | 头文件 | 实现 |
 | --- | --- | --- |
 | RippleCore | [jni_ripple_core.h](src/main/cpp/jni_ripple_core.h) | [jni_ripple_core.cpp](src/main/cpp/jni_ripple_core.cpp) |
-| RippleClient | [jni_ripple_client.h](src/main/cpp/session/jni_ripple_client.h) | [jni_ripple_client.cpp](src/main/cpp/session/jni_ripple_client.cpp) |
-| SessionController | [jni_session_controller.h](src/main/cpp/session/jni_session_controller.h) | [jni_session_controller.cpp](src/main/cpp/session/jni_session_controller.cpp) |
+| RippleClient | [jni_ripple_client.h](src/main/cpp/jni_ripple_client.h) | [jni_ripple_client.cpp](src/main/cpp/jni_ripple_client.cpp) |
+| SessionController | [jni_session_controller.h](src/main/cpp/jni_session_controller.h) | [jni_session_controller.cpp](src/main/cpp/jni_session_controller.cpp) |
+| SQLiteDatabase、SQLiteStatement、SQLiteCursor | [jni_sqlite.h](src/main/cpp/jni_sqlite.h) | [jni_sqlite.cpp](src/main/cpp/jni_sqlite.cpp) |
 
 ## 调试页密码
 

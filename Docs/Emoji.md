@@ -6,7 +6,15 @@ Ripple 使用 [Telegram for Android 的固定版本](https://github.com/Telegram
 
 未点击笑脸时不初始化面板和表情目录，文本可用系统字形显示。首次点击先展开面板，展开后异步加载目录和资源。打开表情面板后，点顶部图标可以跳到人物、动物、饮食、活动、地点、物品、符号和旗帜八个分区。带小三角的项目可长按选肤色，握手可以选择两种不同肤色。单击退格删除选区或前一个字符，长按可连续删除。插入时替换选区，选区落在组合表情内部时扩展到完整边界。
 
+每个聊天页首次展开面板时，[EmojiEntrance](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/emoji/EmojiEntrance.kt) 等首屏可见图标加载完成或确定使用后备字形后，按屏幕坐标从左到右、从上到下逐个弹出。相邻表情间隔 10 ms，单个表情共 160 ms，用 96 ms 从 0 放大到 1.2 倍，再用 64 ms 回到原尺寸。全屏共用一个动画时钟。滚动、切换分类、关闭或回收视图时结束动画。重新打开同一面板和列表复用不重播。
+
 输入框、消息和会话摘要保留 Unicode 文本，复制、草稿和发送都沿用原有文本逻辑。[EmojiText](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/emoji/EmojiText.kt) 只给匹配的字符范围添加显示用的 span。映射忽略 VS16，明确指定文本样式的 VS15 留给系统。[EmojiIcon](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/emoji/EmojiIcon.kt) 直接绘制面板、分类栏和肤色选项的图片。选中分类使用圆角矩形。加载中的图片先预留等宽位置，解码完成后按帧刷新，避免先闪过系统字形。解码失败或未收录时使用系统字形。自定义表情、动画、贴纸和在线表情包不在这个静态资源包内。
+
+## 聊天页面的调用顺序
+
+1. [ChatActivity.createBody](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/ChatActivity.kt) 创建 [ChatComposer](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/composer/ChatComposer.kt)。笑脸按钮调用 `togglePanel()`。
+2. [ChatKeyboard.toggle](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/composer/ChatKeyboard.kt) 同步切换图标、预留高度并隐藏输入法。展开后通过 `postOnAnimation(load)` 调度异步读取目录，然后回到主线程创建面板。再次点击调用 `showKeyboard()`。
+3. [EmojiPanel](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/emoji/EmojiPanel.kt) 绑定输入框。`EmojiEntrance.start()` 等待首屏图标就绪，`ValueAnimator` 匀速计时，`EmojiPop.scale()` 计算各项缩放。选择表情走 `choose() → edit() → EmojiEditing.replace()`。
 
 ## 文件与来源
 

@@ -4,6 +4,9 @@
   <string name="media_audio_time">音訊 · %1$s</string>
   <string name="media_play">▶  播放 · %1$s</string>
   <string name="media_stop">■  停止 · %1$s</string>
+  <string name="voice_play">播放 · %1$s</string>
+  <string name="voice_stop">停止 · %1$s</string>
+  <string name="media_seek">語音訊息播放進度</string>
   <string name="media_cancel">取消附件</string>
   <string name="media_close">關閉圖片</string>
   <string name="media_sending">傳送中…</string>

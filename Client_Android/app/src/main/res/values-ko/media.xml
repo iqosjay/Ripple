@@ -4,6 +4,9 @@
   <string name="media_audio_time">오디오 · %1$s</string>
   <string name="media_play">▶  재생 · %1$s</string>
   <string name="media_stop">■  정지 · %1$s</string>
+  <string name="voice_play">재생 · %1$s</string>
+  <string name="voice_stop">정지 · %1$s</string>
+  <string name="media_seek">음성 메시지 재생 위치</string>
   <string name="media_cancel">첨부 취소</string>
   <string name="media_close">사진 닫기</string>
   <string name="media_sending">보내는 중…</string>

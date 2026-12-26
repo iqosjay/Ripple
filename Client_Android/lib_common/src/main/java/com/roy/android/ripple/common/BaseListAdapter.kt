@@ -19,13 +19,13 @@ abstract class BaseListAdapter<T : Any, VH : RecyclerView.ViewHolder>(
     super.submitList(latest, commitCallback)
   }
 
-  fun removeItem(position: Int) {
+  fun removeItem(position: Int, committed: Runnable? = null) {
     // A previous diff may still be running. Remove the visible key from the newest snapshot.
     val visible = currentList.getOrNull(position) ?: return
     val id = key(visible)
     val index = latest.indexOfFirst { id == key(it) }
     if (0 <= index) {
-      submitList(latest.toMutableList().apply { this.removeAt(index) })
+      submitList(latest.toMutableList().apply { this.removeAt(index) }, committed)
     }
   }
 }

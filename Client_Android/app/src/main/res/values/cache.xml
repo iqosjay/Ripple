@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="cache_title">Manage cache</string>
+  <string name="cache_summary">View and clear cached media and conversation summaries</string>
+  <string name="cache_storage">On this device</string>
+  <string name="cache_audio">Voice messages</string>
+  <string name="cache_image">Photos and avatars</string>
+  <string name="cache_video">Videos</string>
+  <string name="cache_file">Files</string>
+  <string name="cache_messages">Text and chat summaries</string>
+  <string name="cache_memory">Temporary previews in memory · %1$s</string>
+  <string name="cache_note">The bar shows stored data. In-memory previews are counted separately. Text includes the latest message and details for each chat.</string>
+  <string name="cache_measuring">Calculating…</string>
+  <string name="cache_clear">Clear selected cache</string>
+  <string name="cache_confirm">Clear selected cache?</string>
+  <string name="cache_warning">%1$s\n\nThis removes local copies and their previews. Server messages, your account, and reading positions are kept. Items may be downloaded again.</string>
+  <string name="cache_clearing">Clearing…</string>
+  <string name="cache_retry">Retry</string>
+  <string name="cache_failed">Could not access the cache. Try again.</string>
+  <string name="cache_done">Cache cleared</string>
+</resources>

@@ -9,6 +9,11 @@
   <string name="chat_no_messages">タップしてチャットを開始</string>
   <string name="chat_outgoing">自分：%1$s</string>
   <string name="chat_draft">下書き：%1$s</string>
+  <string name="chat_draft_photo">[写真]</string>
+  <string name="chat_draft_audio">[ボイスメッセージ]</string>
+  <string name="chat_draft_video">[動画]</string>
+  <string name="chat_draft_error">下書きを保存または読み込めません。端末の空き容量を確認してください。</string>
+  <string name="chat_draft_mixed">%1$s %2$s</string>
   <string name="chat_empty">%1$s にあいさつしてみましょう</string>
   <string name="chat_hint">メッセージ</string>
   <string name="chat_send">メッセージを送信</string>
@@ -32,4 +37,7 @@
   <string name="chat_no_contacts">連絡先はありません</string>
   <string name="chat_new">チャットを開始</string>
   <string name="chat_today">今日</string>
+  <string name="chat_sending">%1$s、送信中</string>
+  <string name="chat_delivered">%1$s、配信済み</string>
+  <string name="chat_retry_send">送信失敗。タップして再試行</string>
 </resources>

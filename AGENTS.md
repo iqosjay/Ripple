@@ -16,13 +16,15 @@
 - 本工程所有自研代码注释统一使用英文，包括源代码、协议、SQL、脚本、配置、测试、文档注释与行尾注释。保留界面本地化文本、测试数据和项目说明文档原有语言。
 - Android 界面沿用 Reader 的 VirtualActivity、MVP、纯 Kotlin 布局和 Material Design 2，优先于全局 Android MVVM 与 DataBinding 默认约定。所有界面文案放在本地化资源中。
 - Android 普通页面统一使用 VirtualActivity 公共转场。进入时渐显并水平滑入，返回时渐隐并水平滑出。会话列表进入聊天和返回均使用公共转场。侧栏头像进入本人资料时使用共享元素，返回使用公共转场并保持侧栏关闭。私聊顶栏头像与对方资料、消息图片或视频封面与预览保留共享元素动画。明确指定的共享元素、从下到上、揭露等特殊动画优先，避免重复叠加。
-- Android 应用包名固定为 `com.roy.android.ripple`。创建 app 模块时保持 namespace、applicationId 与主包名一致。
-- Android 的 Java 桥接文件按 `jni_xxx.h` 和 `jni_xxx.cpp` 成对命名。自研协议的 `*.pb.cc` 和 `*.pb.h` 统一生成到 `Client_Android/lib_core/src/main/cpp/pb/`。
+- Android 应用包名固定为 `com.roy.android.ripple`。保持 namespace、applicationId 与主包名一致。app 下 `modules` 按功能组织，登录注册放在 `auth`，首页放在 `main`，联系人放在 `contacts`，会话凭据放在 `session`，本地缓存放在 `storage`，聊天输入、消息行、录制和表情分别放在 `chat/composer`、`chat/message`、`chat/recording`、`chat/emoji`。测试与源代码的包结构一致。
+- Android 的 JNI 桥接类使用 Java，配套的 `jni_xxx.h` 和 `jni_xxx.cpp` 一律直接放在 C++ 源码根目录 `Client_Android/lib_core/src/main/cpp/`，不得放入功能子目录。自研协议的 `*.pb.cc` 和 `*.pb.h` 统一生成到 `Client_Android/lib_core/src/main/cpp/pb/`。
 - 已登录用户冷启动直接进主界面，后台静默恢复。除首次登录外，只有用户主动退出、或服务端明确拒绝鉴权且静默重试也被明确拒绝才返回登录页。临时网络或服务故障不得清除会话。
+- 需随 Git 分发的构建产物统一放入 `Builds/`，使用 Git LFS 跟踪。调试日志、混淆映射、部署配置和私密凭据不得放入该目录。
 - 不得重新引入已取消的一小时过期规则或依赖旧设备的历史迁移方案。服务器持久化授权历史，逐条已读与同步进度分开。
 
 ## 客户端架构方向（已确认，暂不实施）
 
+- iOS 客户端已确认采用 Swift + UIKit，见 [iOS 调研](Docs/iOS.md)。目前只保留调研结论，等用户明确要求后再启动开发。
 - 未来各客户端共用一套 Rust IM 核心，集中处理通信协议与 RPC、网络传输、会话管理、消息同步和本地存储。各平台使用原生 UI，负责界面呈现、用户交互和系统集成。
 - 当前 Android 继续维护 C++17 的 `lib_core`，保留 epoll ET、JNI 和单一 `libripple.so` 的约定。Windows CLI 继续沿用现有 Rust 实现。
 - 等用户明确要求启动共享核心开发后再实施。在此之前，不为该规划新建模块、添加依赖或迁移现有代码。开发平台范围仍按下节执行。
@@ -32,11 +34,11 @@
 除非用户明确要求开发其他平台，否则客户端开发范围仅限于：
 
 - Android（Client_Android）
-- Windows CLI 命令行客户端（Client_Windows）
+- Windows CLI 命令行客户端（Client_CLI）
 
 以下客户端暂不开发：
 
-- Windows Desktop 图形界面客户端
+- Windows Desktop 图形界面客户端（`Client_Windows/` 仅预留 `.gitkeep`）
 - iOS
 - macOS
 - Linux

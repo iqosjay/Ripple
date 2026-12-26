@@ -1,6 +1,7 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
 set "server=%~dp0target\release\ripple-server.exe"
+if not exist "%server%" set "server=%~dp0Builds\Windows\ripple-server.exe"
 if not exist "%server%" (
   echo Build the server first with cargo build --locked --release -p ripple-server
   exit /b 1

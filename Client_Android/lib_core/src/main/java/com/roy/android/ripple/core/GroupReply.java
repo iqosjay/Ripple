@@ -71,8 +71,8 @@ public final class GroupReply {
     }
   }
 
-  private void addMessage(final long id, final long time, final int sender, final byte[] text) {
-    messages.add(new RippleClient.Message(id, time, sender, text, null, 0, 0, 0, 0, null, null, false));
+  private void addMessage(final long id, final long time, final int sender, final byte[] text, final byte[] operation) {
+    messages.add(new RippleClient.Message(id, time, sender, text, null, 0, 0, 0, 0, null, null, false, false, operation));
   }
 
   public boolean hasNewer;

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="cache_title">캐시 관리</string>
+  <string name="cache_summary">미디어 및 대화 요약의 용량을 확인하고 삭제합니다</string>
+  <string name="cache_storage">기기 캐시</string>
+  <string name="cache_audio">음성 메시지</string>
+  <string name="cache_image">사진 및 프로필 이미지</string>
+  <string name="cache_video">동영상</string>
+  <string name="cache_file">파일</string>
+  <string name="cache_messages">텍스트 및 대화 요약</string>
+  <string name="cache_memory">임시 미리보기 메모리 · %1$s</string>
+  <string name="cache_note">막대는 기기 저장 공간 사용량을 나타냅니다. 미리보기 메모리는 별도로 집계합니다. 텍스트에는 대화별 최근 메시지와 목록 정보만 포함됩니다.</string>
+  <string name="cache_measuring">계산 중…</string>
+  <string name="cache_clear">선택한 캐시 삭제</string>
+  <string name="cache_confirm">선택한 캐시를 삭제할까요?</string>
+  <string name="cache_warning">%1$s\n\n기기의 캐시와 관련 미리보기만 삭제합니다. 서버의 메시지, 로그인 상태, 읽던 위치는 유지됩니다. 다시 볼 때 다운로드가 필요할 수 있습니다.</string>
+  <string name="cache_clearing">삭제 중…</string>
+  <string name="cache_retry">다시 시도</string>
+  <string name="cache_failed">캐시에 접근할 수 없습니다. 다시 시도해 주세요.</string>
+  <string name="cache_done">캐시를 삭제했습니다</string>
+</resources>

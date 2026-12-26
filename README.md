@@ -14,6 +14,8 @@ powershell.exe -NoProfile -File .\Client_Android\tools\restore_native_deps.ps1
 
 ## 开始使用
 
+[Builds/Android/Ripple.apk](Builds/Android/Ripple.apk) 可直接安装。[Builds/Windows](Builds/Windows/) 提供 `ripple-cli.exe`、`ripple-email.exe` 和 `ripple-server.exe`。克隆后若看到的是 LFS 指针文件，安装 [Git LFS](https://git-lfs.com/) 并执行 `git lfs pull --include="Builds/**"`。自建服务需另外配置数据库、TLS 和发信服务。
+
 - **Android**　首次打开可注册或登录。点侧栏头像编辑资料。点会话进入聊天，点顶栏头像查看对方或群资料。连接断开时点顶栏重试。
 - **Windows**　解压独立邮箱版后运行 `Ripple.exe`。从源码构建后也可运行 [launch_client_email.cmd](launch_client_email.cmd)。按 R 注册，F3 选联系人，Enter 开始聊天，F1 查看快捷键。
 - **跨端联调**　使用两个邮箱账号。根据对方 ID 申请好友，对方通过后打开私聊。停留在列表观察未读，打开会话核对逐条已读。手机可选图或按住录音，电脑可用 Ctrl+O 选附件、F6 预览。
@@ -34,7 +36,9 @@ powershell.exe -NoProfile -File .\Client_Android\tools\restore_native_deps.ps1
 | [Protocol](Protocol/) | Protobuf v1 契约、Rust 共享帧编解码、TLS 和静态检查 |
 | [Server](Server/) | Rust/Tokio 服务端、连接测试和 MySQL 8.4 私聊存储 |
 | [Client_Android](Client_Android/) | Android 7.0 起，Material Design 2、MVP、Kotlin 布局和 C++17 核心 |
-| [Client_Windows](Client_Windows/) | Rust 命令行客户端，提供 `probe` 连接检查、`login` 邮箱账号和 `ripple-email` 独立分发入口 |
+| [Client_CLI](Client_CLI/) | Rust 命令行客户端，提供 `probe` 连接检查、`login` 邮箱账号和 `ripple-email` 独立分发入口 |
+| [Client_Windows](Client_Windows/) | 预留 Windows 桌面客户端目录，仅含 `.gitkeep` |
+| [Builds](Builds/) | Git LFS 托管的四架构 Android Release APK 和 Windows 版 CLI、服务端程序 |
 | [Docs](Docs/) | 交接、设计、验收和已确认的产品决策 |
 
 [架构](Docs/Architecture.md) · [通信协议](Docs/Protocol.md) · [消息语义](Docs/Message.md) · [同步](Docs/Synchronization.md) · [安全](Docs/Security.md) · [数据库](Docs/Database.md) · [Android](Docs/Android.md)

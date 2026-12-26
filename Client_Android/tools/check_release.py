@@ -18,12 +18,12 @@ GROUP_CALLBACKS = {
     "addGroup": "(II[BJ[B[B[B)V",
     "addMember": "(I[B)V",
     "settings": "(Z[I)V",
-    "addMessage": "(JJI[B)V",
+    "addMessage": "(JJI[B[B)V",
     "next": "([BZ)V",
 }
 CONSTRUCTORS = {
     "RippleClient$Profile": "(I[BJ[B[BI)V",
-    "RippleClient$Message": "(JJI[B[BIIJJ[B[BZ)V",
+    "RippleClient$Message": "(JJI[B[BIIJJ[B[BZZ[B)V",
     "sqlite/SQLiteException": "(I)V",
 }
 

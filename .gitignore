@@ -25,6 +25,8 @@ __pycache__/
 *.pyc
 *.apk
 *.aab
+!/Builds/**/*.apk
+!/Builds/**/*.aab
 *.log
 
 # Local credentials, private keys, databases and uploads

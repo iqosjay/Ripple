@@ -125,10 +125,10 @@ internal object EmojiImages {
       val views = changed.keys.toList()
       changed.clear()
       for (view in views) {
-        if (view is TextView) {
-          EmojiText.refresh(view)
-        } else {
-          view.invalidate()
+        when (view) {
+          is TextView  -> EmojiText.refresh(view)
+          is EmojiIcon -> view.imageChanged()
+          else         -> view.invalidate()
         }
       }
     }

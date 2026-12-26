@@ -56,6 +56,14 @@ def social(first, second, listener, binaries, folder, port, tls):
     expect_error(first, "find_user", error.ERROR_CODE_UNAUTHENTICATED, user_id=10001)
     left, right = register(first, listener), register(second, listener)
     owner, member = left[0], right[0]
+    # Exercise the first nickname edit without an avatar or account-table UPDATE privileges.
+    rename = dict(operation_id=uuid.uuid4().bytes, nickname="涟音 🌊")
+    edited = first.call("update_profile", **rename).profile
+    assert edited.revision == 2 and edited.nickname == rename["nickname"] and not edited.avatar_file_id
+    assert first.call("update_profile", **rename).profile == edited
+    assert first.call("get_profile").account.profile == edited
+    assert second.call("find_user", user_id=owner).user == edited
+    print("Nickname-only first edit, retry, readback and public lookup passed.")
     # The avatar is public to authenticated viewers only while it is the current profile photo.
     jpeg = single_pixel_jpeg()
     uploaded = second.upload("avatar.jpg", "image/jpeg", jpeg, "FILE_PURPOSE_USER_AVATAR")
@@ -69,6 +77,9 @@ def social(first, second, listener, binaries, folder, port, tls):
     assert first.call("find_user", user_id=member).user == profile
     photo = dict(file_id=uploaded.file_id, user_id=member, length=1024)
     assert first.call("download_chunk", **photo).data == jpeg
+    renamed = second.call("update_profile", operation_id=uuid.uuid4().bytes, nickname="Renamed").profile
+    assert renamed.revision == 3 and renamed.avatar == uploaded
+    assert second.call("update_profile", **change).profile == renamed
     second.call("update_profile", operation_id=uuid.uuid4().bytes, nickname=f"Ripple {member}", avatar_file_id=b"")
     expect_error(first, "download_chunk", error.ERROR_CODE_PERMISSION_DENIED, **photo)
     print("Profile update, ownership, retry, public display and revocation passed.")

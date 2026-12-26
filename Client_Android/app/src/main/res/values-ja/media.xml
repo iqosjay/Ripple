@@ -4,6 +4,9 @@
   <string name="media_audio_time">音声 · %1$s</string>
   <string name="media_play">▶  再生 · %1$s</string>
   <string name="media_stop">■  停止 · %1$s</string>
+  <string name="voice_play">再生 · %1$s</string>
+  <string name="voice_stop">停止 · %1$s</string>
+  <string name="media_seek">音声メッセージの再生位置</string>
   <string name="media_cancel">添付を取り消す</string>
   <string name="media_close">画像を閉じる</string>
   <string name="media_sending">送信中…</string>

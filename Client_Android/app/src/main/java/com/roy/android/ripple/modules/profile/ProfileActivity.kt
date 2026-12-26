@@ -30,11 +30,11 @@ import com.roy.android.ripple.R
 import com.roy.android.ripple.RippleRoutes
 import com.roy.android.ripple.base.BaseActivity
 import com.roy.android.ripple.modules.chat.ChatActivity
-import com.roy.android.ripple.modules.chat.MediaChoice
-import com.roy.android.ripple.modules.chat.friendChat
-import com.roy.android.ripple.modules.chat.ChatAttachment
 import com.roy.android.ripple.modules.chat.ChatPresenter
 import com.roy.android.ripple.modules.chat.ChatState
+import com.roy.android.ripple.modules.chat.composer.MediaChoice
+import com.roy.android.ripple.modules.chat.friendChat
+import com.roy.android.ripple.modules.media.ChatAttachment
 import com.roy.android.ripple.modules.scan.QRCodeActivity
 import com.roy.android.ripple.modules.scan.RippleCode
 import com.roy.android.ripple.modules.theme.palette

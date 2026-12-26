@@ -17,7 +17,7 @@ public final class DirectReply {
     public final int unread;
     public final RippleClient.Message last;
 
-    private Dialog(final int peer, final long revision, final int unread, final RippleClient.Message last) {
+    public Dialog(final int peer, final long revision, final int unread, final RippleClient.Message last) {
       this.peer = peer;
       this.revision = revision;
       this.unread = unread;

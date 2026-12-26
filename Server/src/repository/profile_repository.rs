@@ -1,4 +1,4 @@
-//! Serialize each user's edits on the account row, including the first edit.
+//! Serialize each user's edits on the public profile, including the first edit.
 use super::database::{connection, unavailable};
 use aws_lc_rs::digest;
 use mysql::{prelude::Queryable, Pool, TxOpts};
@@ -50,13 +50,27 @@ pub(crate) fn save(
         .map_err(unavailable)?;
     let _: i32 = tx
         .exec_first(
-            "SELECT user_id FROM ripple_accounts WHERE user_id=? FOR UPDATE",
+            "SELECT user_id FROM ripple_accounts WHERE user_id=? FOR SHARE",
             (id,),
         )
         .map_err(unavailable)?
         .ok_or(ErrorCode::Unauthenticated)?;
+    // The service has no UPDATE privilege on credentials. Upsert before the first
+    // consistent read so concurrent first edits also lock the same profile row.
+    let initial = decode(id, None)?;
+    tx.exec_drop(
+        "INSERT INTO ripple_profiles(user_id,nickname,profile) VALUES(?,?,?)
+         ON DUPLICATE KEY UPDATE user_id=user_id",
+        (id, &initial.nickname, initial.encode_to_vec()),
+    )
+    .map_err(unavailable)?;
     let mut profile = get(&mut tx, id)?;
-    let prior:Option<Vec<u8>>=tx.exec_first("SELECT request_digest FROM ripple_profile_operations WHERE user_id=? AND operation_id=?", (id,&input.operation_id)).map_err(unavailable)?;
+    let prior: Option<Vec<u8>> = tx
+        .exec_first(
+            "SELECT request_digest FROM ripple_profile_operations WHERE user_id=? AND operation_id=?",
+            (id, &input.operation_id),
+        )
+        .map_err(unavailable)?;
     if let Some(saved) = prior {
         if saved != hash.as_ref() {
             return Err(ErrorCode::IdempotencyMismatch);
@@ -76,9 +90,8 @@ pub(crate) fn save(
     }
     profile.revision = profile.revision.checked_add(1).ok_or(ErrorCode::Internal)?;
     tx.exec_drop(
-        "INSERT INTO ripple_profiles(user_id,nickname,profile) VALUES(?,?,?) AS n
-                  ON DUPLICATE KEY UPDATE nickname=n.nickname,profile=n.profile",
-        (id, &profile.nickname, profile.encode_to_vec()),
+        "UPDATE ripple_profiles SET nickname=?,profile=? WHERE user_id=?",
+        (&profile.nickname, profile.encode_to_vec(), id),
     )
     .map_err(unavailable)?;
     tx.exec_drop(
@@ -86,10 +99,22 @@ pub(crate) fn save(
         (id, &input.operation_id, hash.as_ref()),
     )
     .map_err(unavailable)?;
-    let mut contacts=tx.exec("SELECT IF(applicant_id=?,target_id,applicant_id) FROM ripple_contacts WHERE (applicant_id=? OR target_id=?) AND state IN (1,2)",(id,id,id)).map_err(unavailable)?;
+    let mut contacts = tx
+        .exec(
+            "SELECT IF(applicant_id=?,target_id,applicant_id) FROM ripple_contacts
+             WHERE (applicant_id=? OR target_id=?) AND state IN (1,2)",
+            (id, id, id),
+        )
+        .map_err(unavailable)?;
     contacts.push(id);
-    let members=tx.exec("SELECT DISTINCT b.user_id FROM ripple_group_periods a JOIN ripple_group_periods b ON a.group_id=b.group_id
-                         WHERE a.user_id=? AND a.until_id IS NULL AND b.until_id IS NULL",(id,)).map_err(unavailable)?;
+    let members = tx
+        .exec(
+            "SELECT DISTINCT b.user_id FROM ripple_group_periods a
+             JOIN ripple_group_periods b ON a.group_id=b.group_id
+             WHERE a.user_id=? AND a.until_id IS NULL AND b.until_id IS NULL",
+            (id,),
+        )
+        .map_err(unavailable)?;
     tx.commit().map_err(unavailable)?;
     Ok(Change {
         profile,

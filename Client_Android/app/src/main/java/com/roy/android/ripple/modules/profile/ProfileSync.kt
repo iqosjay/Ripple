@@ -4,11 +4,12 @@ import android.graphics.Bitmap
 import android.os.SystemClock
 import com.roy.android.ripple.R
 import com.roy.android.ripple.core.RippleClient
-import com.roy.android.ripple.modules.chat.ChatAttachment
-import com.roy.android.ripple.modules.chat.newOperationId
+import com.roy.android.ripple.modules.connection.newOperationId
+import com.roy.android.ripple.modules.media.ChatAttachment
+import com.roy.android.ripple.modules.storage.ChatHistory
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlin.time.Duration.Companion.seconds
 
 internal class UserProfile(val data: RippleClient.Profile, val photo: Bitmap?) {
   val name get() = data.nickname
@@ -38,7 +39,10 @@ internal fun validNickname(value: String): Boolean {
 }
 
 // Kept for one authenticated presenter only. No profile may leak across logouts or endpoint changes.
-internal class ProfileSync {
+internal class ProfileSync(
+  private val history: ChatHistory? = null,
+  private val cacheProfile: (Int) -> Boolean = { false }
+) {
   private class Edit(val nickname: String?, val avatar: ByteArray?, val operation: ByteArray = newOperationId())
   private var edit: Edit? = null
   private var refreshedAt = 0L
@@ -46,6 +50,10 @@ internal class ProfileSync {
   private val previews = linkedMapOf<Int, RippleClient.Profile>()
   var state = Profiles()
     private set
+
+  fun restore(entries: Map<Int, UserProfile>) {
+    state = state.copy(entries = entries + state.entries)
+  }
 
   val hasWork get() = null != edit || requested.isNotEmpty() || previews.isNotEmpty()
 
@@ -147,6 +155,9 @@ internal class ProfileSync {
     val cached = state.entries[id]
     var photo = cached?.takeIf { profile.idAvatar.contentEquals(it.data.idAvatar) }?.photo
     if (profile.hasAvatar() && null == photo) {
+      photo = history?.photo(id, profile.idAvatar, size)
+    }
+    if (profile.hasAvatar() && null == photo) {
       val (bytes, status) = withContext(Dispatchers.IO) { link.downloadAvatar(profile) to link.downloadStatus }
       if (null != bytes) {
         photo = withContext(Dispatchers.Default) {
@@ -155,6 +166,9 @@ internal class ProfileSync {
           } catch (x: Throwable) {
             null
           }
+        }
+        if (null != photo && cacheProfile(id)) {
+          history?.savePhoto(id, profile.idAvatar, bytes)
         }
       } else if (!failed(status) && RippleClient.OK != status) {
         return status

@@ -96,6 +96,25 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
     }
   }
 
+  internal fun deferUntilTransitionEnds(source: VirtualActivity, action: () -> Unit): Boolean {
+    val motion = pageMotion ?: return false
+    if (!started || source !== currentActivity) {
+      return false
+    }
+    motion.addListener(object : AnimatorListenerAdapter() {
+      override fun onAnimationCancel(animation: Animator) {
+        animation.removeListener(this)
+      }
+
+      override fun onAnimationEnd(animation: Animator) {
+        if (started && source === currentActivity) {
+          action()
+        }
+      }
+    })
+    return true
+  }
+
   internal fun pop(source: VirtualActivity): Boolean {
     if (!started || 1 >= activities.size || source !== activities.last().activity) {
       return false

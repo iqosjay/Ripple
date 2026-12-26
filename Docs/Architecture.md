@@ -2,6 +2,8 @@
 
 本页描述目标架构。实现进度以 [开发交接](Handoff.md) 为准，字段以 [Protobuf 契约](../Protocol/ripple/v1/) 为准。
 
+[iOS 技术调研](iOS.md)已确认未来采用 Swift + UIKit。当前未启动 iOS 开发。
+
 ## 组件
 
 | 组件 | 责任与边界 |

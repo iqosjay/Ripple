@@ -38,11 +38,18 @@ internal class EmojiPanel(context: Context, attrs: AttributeSet?, style: Int, re
     this.isVisible = false
     this.setBackgroundColor(colors.background)
   }
+  private var entrance: EmojiEntrance? = null
   private val grid = RecyclerListView(context).apply {
     this.layoutManager = gridLayout
     this.itemAnimator = null
     this.adapter = EmojiAdapter(::choose, ::expand).also { it.submitList(groups) }
     this.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+      override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+        if (RecyclerView.SCROLL_STATE_IDLE != newState) {
+          entrance?.finish()
+        }
+      }
+
       override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
         val first = gridLayout.findFirstVisibleItemPosition()
         if (0 <= first) {
@@ -90,6 +97,7 @@ internal class EmojiPanel(context: Context, attrs: AttributeSet?, style: Int, re
     addView(controls, MATCH_PARENT, 46.dpi)
     addView(variants, MATCH_PARENT, 46.dpi)
     addView(grid, LayoutParams(MATCH_PARENT, 0, 1f))
+    entrance = EmojiEntrance(grid).also { it.start() }
   }
 
   fun bind(input: EditText) {
@@ -133,6 +141,7 @@ internal class EmojiPanel(context: Context, attrs: AttributeSet?, style: Int, re
   }
 
   private fun jump(group: EmojiGroup) {
+    entrance?.finish()
     variants.isVisible = false
     grid.stopScroll()
     selectCategory(group.category)
@@ -142,12 +151,14 @@ internal class EmojiPanel(context: Context, attrs: AttributeSet?, style: Int, re
   override fun onVisibilityAggregated(isVisible: Boolean) {
     super.onVisibilityAggregated(isVisible)
     if (!isVisible) {
+      entrance?.finish()
       backspace.removeCallbacks(repeatDelete)
       variants.isVisible = false
     }
   }
 
   override fun onDetachedFromWindow() {
+    entrance?.finish()
     backspace.removeCallbacks(repeatDelete)
     super.onDetachedFromWindow()
   }

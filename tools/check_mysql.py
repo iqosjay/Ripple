@@ -6,7 +6,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "Client_Windows/tests"))
+sys.path.insert(0, str(ROOT / "Client_CLI/tests"))
 from check_media import Sender, bindings
 
 

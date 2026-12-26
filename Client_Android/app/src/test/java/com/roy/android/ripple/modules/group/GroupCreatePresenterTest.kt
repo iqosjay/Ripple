@@ -1,10 +1,8 @@
 package com.roy.android.ripple.modules.group
 
 import com.roy.android.ripple.R
-import com.roy.android.ripple.core.RippleClient
 import com.roy.android.ripple.core.GroupReply
-import com.roy.android.ripple.modules.chat.GroupCall
-import com.roy.android.ripple.modules.chat.GroupSync
+import com.roy.android.ripple.core.RippleClient
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals

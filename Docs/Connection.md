@@ -29,4 +29,4 @@ Android 默认使用内置地址和公开 CA。Windows 可使用已解压的 `Ri
 | `python -B tools/check_email.py --replacement` | 注册、登录、会话替换及恢复 |
 | `python -B tools/check_email.py --social-only` | 公开资料、头像引用、好友、媒体、历史和已读 |
 | `python -B tools/check_groups.py` | 群通知、重启、成员期与分页 |
-| `python -B Client_Windows/tests/check_terminal.py` | Windows 伪终端登录、未读、聊天、资料和退出 |
+| `python -B Client_CLI/tests/check_terminal.py` | Windows 伪终端登录、未读、聊天、资料和退出 |

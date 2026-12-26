@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="cache_title">快取管理</string>
+  <string name="cache_summary">查看和清除媒體與對話摘要佔用的空間</string>
+  <string name="cache_storage">本機快取</string>
+  <string name="cache_audio">語音訊息</string>
+  <string name="cache_image">圖片與大頭貼</string>
+  <string name="cache_video">影片</string>
+  <string name="cache_file">檔案</string>
+  <string name="cache_messages">文字與對話摘要</string>
+  <string name="cache_memory">暫時預覽佔用記憶體 · %1$s</string>
+  <string name="cache_note">長條圖顯示本機儲存空間用量，暫時預覽的記憶體另計。文字與對話摘要僅包括每個對話的最新訊息及清單資料。</string>
+  <string name="cache_measuring">正在統計…</string>
+  <string name="cache_clear">清除所選快取</string>
+  <string name="cache_confirm">清除所選快取？</string>
+  <string name="cache_warning">%1$s\n\n只會清除本機快取與相關預覽。伺服器訊息、登入狀態及閱讀位置都會保留。再次查看時可能需要重新下載。</string>
+  <string name="cache_clearing">正在清除…</string>
+  <string name="cache_retry">重試</string>
+  <string name="cache_failed">無法存取快取，請重試。</string>
+  <string name="cache_done">已清除所選快取</string>
+</resources>

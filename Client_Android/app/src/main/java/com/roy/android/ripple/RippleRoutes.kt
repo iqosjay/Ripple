@@ -14,6 +14,7 @@ internal object RippleRoutes {
   const val CHAT = "chat"                       // Current private conversation.
   const val DEBUG = "debug"                     // Server settings after local verification.
   const val SETTINGS = "settings"               // Language and help entry points.
+  const val CACHE = "settings/cache"          // Local media and conversation summaries.
   const val LANGUAGE = "language"               // App language selection.
   const val HELP = "help"                       // Help topics and answers.
   const val ABOUT = "about"                     // App version, project links and contact information.

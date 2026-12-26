@@ -9,6 +9,11 @@
   <string name="chat_no_messages">点击开始聊天</string>
   <string name="chat_outgoing">我：%1$s</string>
   <string name="chat_draft">草稿：%1$s</string>
+  <string name="chat_draft_photo">[图片]</string>
+  <string name="chat_draft_audio">[语音]</string>
+  <string name="chat_draft_video">[视频]</string>
+  <string name="chat_draft_error">无法保存或读取草稿，请检查设备存储空间。</string>
+  <string name="chat_draft_mixed">%1$s %2$s</string>
   <string name="chat_empty">和 %1$s 打个招呼吧</string>
   <string name="chat_hint">输入消息</string>
   <string name="chat_send">发送消息</string>
@@ -32,4 +37,7 @@
   <string name="chat_no_contacts">暂无联系人</string>
   <string name="chat_new">发起聊天</string>
   <string name="chat_today">今天</string>
+  <string name="chat_sending">%1$s，发送中</string>
+  <string name="chat_delivered">%1$s，已送达</string>
+  <string name="chat_retry_send">发送失败，点击重试</string>
 </resources>

@@ -1,7 +1,8 @@
 package com.roy.android.ripple.modules.chat
 
-import com.roy.android.ripple.core.RippleClient
 import com.roy.android.ripple.core.DirectReply
+import com.roy.android.ripple.core.RippleClient
+import com.roy.android.ripple.modules.chat.message.ChatMessage
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -24,7 +25,7 @@ class DirectSyncTest {
   fun retryKeepsSendIdAndPreservesLaterDraft() = runBlocking {
     sync.select(2)
     sync.edit(2, "a\r\nb")
-    sync.send(2)
+    sync.send(2, 1)
     var operation = byteArrayOf()
     val result = sync.synchronize(false) {
       assertEquals(DirectReply.SEND, it.method)
@@ -128,5 +129,32 @@ class DirectSyncTest {
     }
     assertEquals(RippleClient.PROTOCOL_ERROR, result)
     assertEquals(listOf(2L, 3L, 4L), sync.messages.map { it.id })
+  }
+
+  @Test
+  fun onlyConfirmedDeletePurgesTheOriginalPeerEvenIfRefreshFails() = runBlocking {
+    val removed = mutableListOf<Pair<Int, Long>>()
+    val direct = DirectSync({}, { 0L }, { peer, id -> removed.add(peer to id) }) {}
+    direct.select(2)
+    direct.synchronize(true) {
+      if (DirectReply.HISTORY == it.method) { success(row(1), row(2)) } else { success() }
+    }
+    val first = direct.messages.first()
+    direct.delete(2, 2L, false)
+    direct.synchronize(false) {
+      when (it.method) {
+        DirectReply.DELETE  -> DirectReply().apply { this.status = RippleClient.PERMISSION_DENIED }
+        DirectReply.HISTORY -> success(row(1), row(2))
+        else                -> success()
+      }
+    }
+    assertTrue(removed.isEmpty())
+    assertTrue(first === direct.messages.first())
+    direct.delete(2, 2L, true)
+    direct.synchronize(false) {
+      if (DirectReply.DELETE == it.method) { success() } else { DirectReply().apply { this.status = RippleClient.TIMEOUT } }
+    }
+    assertEquals(listOf(2 to 2L), removed)
+    assertEquals(listOf(1L), direct.messages.map { it.id })
   }
 }

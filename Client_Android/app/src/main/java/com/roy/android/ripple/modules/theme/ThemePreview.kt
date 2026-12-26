@@ -20,7 +20,7 @@ internal class ThemePreview(context: Context, attrs: AttributeSet?, style: Int, 
   private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
   private val frame = Path()
   private val title = context.getString(R.string.app_brand)
-  private val users = listOf(context.getString(R.string.profile_default_name, 1), context.getString(R.string.profile_default_name, 2))
+  private val users = (1..2).map { context.getString(R.string.profile_default_name, it.toString()) }
   private val previews = listOf(context.getString(R.string.theme_sample_one), context.getString(R.string.theme_sample_two))
   private val search = AppCompatResources.getDrawable(context, R.drawable.ic_bar_search)?.mutate()
   var palette = context.palette()

@@ -2,11 +2,10 @@ package com.roy.android.ripple.modules.group
 
 import android.net.Uri
 import com.roy.android.ripple.R
-import com.roy.android.ripple.core.RippleClient
 import com.roy.android.ripple.core.GroupReply
-import com.roy.android.ripple.modules.chat.ChatAttachment
-import com.roy.android.ripple.modules.chat.GroupCall
-import com.roy.android.ripple.modules.chat.newOperationId
+import com.roy.android.ripple.core.RippleClient
+import com.roy.android.ripple.modules.connection.newOperationId
+import com.roy.android.ripple.modules.media.ChatAttachment
 import com.roy.android.ripple.modules.profile.validNickname
 
 internal fun validGroupName(value: String) = validNickname(value.trim())

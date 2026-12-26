@@ -2,8 +2,17 @@ package com.roy.android.ripple.modules.chat
 
 import android.os.SystemClock
 import com.roy.android.ripple.R
-import com.roy.android.ripple.core.RippleClient
 import com.roy.android.ripple.core.DirectReply
+import com.roy.android.ripple.core.RippleClient
+import com.roy.android.ripple.modules.chat.message.ChatMessage
+import com.roy.android.ripple.modules.chat.message.MessageText
+import com.roy.android.ripple.modules.chat.message.Outbox
+import com.roy.android.ripple.modules.chat.message.Outgoing
+import com.roy.android.ripple.modules.chat.message.message
+import com.roy.android.ripple.modules.connection.newOperationId
+import com.roy.android.ripple.modules.media.ChatAttachment
+import com.roy.android.ripple.modules.storage.ChatDrafts
+import com.roy.android.ripple.modules.storage.HomeSnapshot
 
 internal class DirectCall(
   val method: Int,
@@ -14,17 +23,21 @@ internal class DirectCall(
   val ids: LongArray = longArrayOf(),
   val everyone: Boolean = false,
   val around: Long = 0,
-  val after: Long = 0
+  val after: Long = 0,
+  val outgoing: Outgoing? = null
 )
 
 // All work is serialized by ChatPresenter. Only the visible conversation owns a history window.
 internal class DirectSync(
   private val wake: () -> Unit,
   private val now: () -> Long = { SystemClock.elapsedRealtime() },
+  private val deleted: (Int, Long) -> Unit = { _, _ -> },
+  private val outbox: Outbox = Outbox(),
+  private val drafts: ChatDrafts = ChatDrafts(),
+  private val onMedia: (Int, ChatMessage, ChatAttachment) -> Unit = { _, _, _ -> },
   private val changed: () -> Unit
 ) {
   private val queue = ArrayDeque<DirectCall>()
-  private val drafts = mutableMapOf<Int, String>()
   private val errors = mutableMapOf<Int, Int>()
   private var active = 0
   private var revision = -1L
@@ -38,20 +51,22 @@ internal class DirectSync(
   var messages = emptyList<ChatMessage>()
     private set
 
+  var loaded = false
+    private set
+
+  fun restore(snapshot: HomeSnapshot) {
+    if (!loaded) {
+      dialogs = snapshot.dialogs
+    }
+  }
+
   val peer get() = active
   val hasWork get() = queue.isNotEmpty() || stale
   val canLoad get() = cursor.isNotEmpty() && !loading
   val status get() = errors[active] ?: 0
   val sending get() = queue.any { it.peer == active && DirectReply.SEND == it.method }
-  fun draft(id: Int) = drafts[id].orEmpty()
-
-  fun edit(id: Int, text: String) {
-    if (text.isEmpty()) {
-      drafts.remove(id)
-    } else {
-      drafts[id] = text
-    }
-  }
+  fun draft(id: Int) = drafts.text(id)
+  fun edit(id: Int, text: String) = drafts.edit(id, text)
 
   private data class Window(val rows: List<ChatMessage>, val cursor: ByteArray, val revision: Long, val newer: Boolean)
   private val windows = object : LinkedHashMap<Int, Window>(8, 0.75f, true) {
@@ -116,17 +131,23 @@ internal class DirectSync(
     wake()
   }
 
-  fun send(peer: Int) {
+  fun send(peer: Int, sender: Int, failed: ChatMessage? = null) {
     if (active != peer || sending) {
       return
     }
-    val text = MessageText.normalize(draft(peer))
+    val text = failed?.text ?: MessageText.normalize(draft(peer))
     if (!MessageText.valid(text)) {
       errors[peer] = R.string.message_invalid
       changed()
       return
     }
-    enqueue(DirectCall(DirectReply.SEND, peer, text, newOperationId()))
+    val item = if (null == failed) {
+      edit(peer, "")
+      outbox.add(peer, sender, text)
+    } else {
+      outbox.retry(peer, failed) ?: return
+    }
+    enqueue(DirectCall(DirectReply.SEND, peer, text, item.operation, outgoing = item))
   }
 
   fun visible(peer: Int, ids: Collection<Long>) {
@@ -146,6 +167,25 @@ internal class DirectSync(
     }
   }
 
+  private fun forget(peer: Int, id: Long) {
+    windows.remove(peer)
+    if (active == peer) {
+      messages = messages.filterNot { id == it.id }
+      if (messages.isEmpty()) {
+        cursor = byteArrayOf()
+        loading = false
+        newer = false
+        after = 0L
+      }
+      revision = -1L
+    }
+    val dialog = dialogs[peer]
+    if (null != dialog && id == dialog.last?.id) {
+      dialogs = dialogs + (peer to DirectReply.Dialog(peer, dialog.revision, dialog.unread, null))
+    }
+    deleted(peer, id)
+  }
+
   fun earlier() {
     if (canLoad) {
       loading = true
@@ -157,7 +197,7 @@ internal class DirectSync(
   private fun retryable(code: Int) = when (code) {
     RippleClient.IO_ERROR, RippleClient.TIMEOUT, RippleClient.TLS_ERROR,
     RippleClient.PROTOCOL_ERROR, RippleClient.REJECTED -> true
-    else                                          -> false
+    else                                               -> false
   }
 
   suspend fun synchronize(force: Boolean, request: suspend (DirectCall) -> DirectReply): Int {
@@ -167,14 +207,25 @@ internal class DirectSync(
     val command = queue.firstOrNull()
     if (null != command) {
       val response = request(command)
+      val outgoing = command.outgoing
       if (retryable(response.status)) {
+        if (null == outgoing || RippleClient.REJECTED == response.status || outgoing.retryTransportOnce()) {
+          return response.status
+        }
+        queue.removeFirst()
+        outbox.complete(outgoing, response.status)
+        changed()
         return response.status
       }
       queue.removeFirst()
+      outgoing?.let { outbox.complete(it, response.status) }
       if (RippleClient.OK != response.status) {
-        errors[command.peer] = if (DirectReply.DELETE == command.method) { R.string.chat_delete_failed } else { R.string.private_failed }
-      } else if (DirectReply.SEND == command.method && command.text == MessageText.normalize(draft(command.peer))) {
-        edit(command.peer, "")
+        if (null == outgoing) {
+          errors[command.peer] = if (DirectReply.DELETE == command.method) { R.string.chat_delete_failed } else { R.string.private_failed }
+        }
+      } else if (DirectReply.DELETE == command.method) {
+        command.ids.forEach { forget(command.peer, it) }
+      } else if (DirectReply.SEND == command.method) {
         if (active == command.peer) {
           latest()
         }
@@ -196,6 +247,7 @@ internal class DirectSync(
     }
     nextRefresh = now() + 60_000
     dialogs = list.dialogs.associateBy { it.peer }
+    loaded = true
     windows.keys.retainAll(dialogs.keys)
     val peer = active
     val generation = selection
@@ -224,6 +276,7 @@ internal class DirectSync(
       if (RippleClient.OK != reply.status) {
         errors[peer] = R.string.private_failed
         if (RippleClient.PERMISSION_DENIED == reply.status) {
+          outbox.discardRoom(peer)
           messages = emptyList()
           cursor = byteArrayOf()
           newer = false
@@ -237,8 +290,12 @@ internal class DirectSync(
       messages = when {
         append  -> messages + reply.messages.filter { it.id > call.after }
         prepend -> reply.messages.filter { it.id < messages.first().id } + messages
-        else    -> reply.messages.toList()
+        else    -> reply.messages.map { incoming ->
+          // Keeping unchanged rows avoids restarting playback or rebinding every bubble after a deletion.
+          messages.message(incoming.id)?.takeIf { it.sameContent(incoming) } ?: incoming
+        }
       }
+      outbox.reconcile(peer, messages) { row, media -> onMedia(peer, row, media) }
       if (!append) {
         cursor = reply.cursor
       }

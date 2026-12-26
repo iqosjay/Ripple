@@ -7,9 +7,6 @@ import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import androidx.core.content.FileProvider
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import java.io.File
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -23,11 +20,13 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.view.ContextThemeWrapper
+import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.color.MaterialColors
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.roy.android.ripple.R
 import com.roy.android.ripple.RippleRoutes
 import com.roy.android.ripple.base.BaseActivity
@@ -35,37 +34,37 @@ import com.roy.android.ripple.modules.about.AboutActivity
 import com.roy.android.ripple.modules.about.LicenseDetailActivity
 import com.roy.android.ripple.modules.about.LicenseNotice
 import com.roy.android.ripple.modules.about.LicensesActivity
+import com.roy.android.ripple.modules.auth.LoginActivity
+import com.roy.android.ripple.modules.auth.LoginDraft
+import com.roy.android.ripple.modules.auth.RegisterActivity
 import com.roy.android.ripple.modules.chat.ChatActivity
-import com.roy.android.ripple.modules.chat.ChatAttachment
-import com.roy.android.ripple.modules.chat.ChatHistory
 import com.roy.android.ripple.modules.chat.ChatPresenter
-import com.roy.android.ripple.modules.chat.ContactsActivity
-import com.roy.android.ripple.modules.chat.DialogListActivity
-import com.roy.android.ripple.modules.chat.LoginActivity
-import com.roy.android.ripple.modules.chat.LoginDraft
-import com.roy.android.ripple.modules.chat.RegisterActivity
-import com.roy.android.ripple.modules.chat.MediaChoice
-import com.roy.android.ripple.modules.chat.SessionVault
+import com.roy.android.ripple.modules.chat.composer.MediaChoice
 import com.roy.android.ripple.modules.chat.friendChat
 import com.roy.android.ripple.modules.connection.ServerStore
+import com.roy.android.ripple.modules.contacts.ContactsActivity
 import com.roy.android.ripple.modules.debug.DebugAccess
 import com.roy.android.ripple.modules.debug.DebugActivity
 import com.roy.android.ripple.modules.debug.DebugPresenter
 import com.roy.android.ripple.modules.group.GroupCreateActivity
 import com.roy.android.ripple.modules.group.GroupDetailActivity
+import com.roy.android.ripple.modules.media.ChatAttachment
 import com.roy.android.ripple.modules.profile.ProfileActivity
 import com.roy.android.ripple.modules.profile.ProfilePicker
 import com.roy.android.ripple.modules.scan.ScanActivity
 import com.roy.android.ripple.modules.scan.ScanPermission
+import com.roy.android.ripple.modules.session.SessionVault
 import com.roy.android.ripple.modules.settings.HelpActivity
 import com.roy.android.ripple.modules.settings.LanguageActivity
 import com.roy.android.ripple.modules.settings.SettingsActivity
+import com.roy.android.ripple.modules.storage.ChatHistory
 import com.roy.android.ripple.modules.theme.PaletteHost
 import com.roy.android.ripple.modules.theme.ThemeActivity
 import com.roy.android.ripple.modules.theme.ThemeEditorActivity
 import com.roy.android.ripple.modules.theme.palette
 import com.roy.android.ripple.utils.dpf
 import com.roy.android.ripple.utils.dpi
+import java.io.File
 import lib.roy.android.ktv.base.VirtualActivity
 import lib.roy.android.ktv.widget.ActivityLayout
 
@@ -107,6 +106,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
       presenters.debug?.permissionDenied()
     }
   }
+  // The document picker can stop this host before it delivers the result to the original chat.
   private var imageActivity: ChatActivity? = null
   private val image = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
     prepareImage(uri)
@@ -412,7 +412,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
     val root = if (chat.signedIn) {
       DialogListActivity(chat, drawer::toggle, { updateDrawer() }, ::chooseMedia, drawer::updateProfile, drawer::updateRequests)
     } else {
-      LoginActivity(chat, ::requestDebug)
+      LoginActivity(chat.auth, ::requestDebug)
     }
     val restored = mutableListOf<VirtualActivity>()
     if (root.route == routes.firstOrNull()) {
@@ -427,7 +427,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
 
   private fun restoreActivity(route: String, previous: VirtualActivity): VirtualActivity? {
     return when (route) {
-      RippleRoutes.REGISTER     -> if (previous is LoginActivity && !chat.signedIn) { RegisterActivity(chat) } else { null }
+      RippleRoutes.REGISTER     -> if (previous is LoginActivity && !chat.signedIn) { RegisterActivity(chat.auth) } else { null }
       // Only a retained, verified presenter can reopen the debug activity.
       RippleRoutes.DEBUG        -> presenters.debug?.takeIf { it.signedIn == chat.signedIn }?.let(::debugActivity)
       RippleRoutes.CONTACTS     -> if (previous is DialogListActivity) { ContactsActivity(chat, ::chooseMedia) } else { null }
@@ -439,7 +439,8 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
         is GroupDetailActivity -> previous.qrCode()
         else                   -> null
       }
-      RippleRoutes.SETTINGS     -> SettingsActivity()
+      RippleRoutes.SETTINGS     -> SettingsActivity(chat.cache.takeIf { chat.signedIn })
+      RippleRoutes.CACHE        -> (previous as? SettingsActivity)?.cacheActivity()
       RippleRoutes.LANGUAGE     -> LanguageActivity()
       RippleRoutes.HELP         -> HelpActivity()
       RippleRoutes.ABOUT        -> if (chat.signedIn) { AboutActivity() } else { null }
@@ -471,6 +472,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
   }
 
   private fun showRoot() {
+    imageActivity = null
     reveal.cancel()
     WindowCompat.getInsetsController(window, activityLayout).hide(WindowInsetsCompat.Type.ime())
     bars.reset()
@@ -552,6 +554,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
       if (x !is ActivityNotFoundException && x !is SecurityException) {
         throw x
       }
+      imageActivity = null
       Toast.makeText(this, R.string.media_invalid, Toast.LENGTH_SHORT).show()
     }
   }
@@ -607,12 +610,11 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
     }
     presenters.draft?.let { draft ->
       presenters.draft = null
-      loginForm()?.restore(draft, chat.login) ?: draft.clear()
+      loginForm()?.restore(draft, chat.auth.state) ?: draft.clear()
     }
   }
 
   override fun onStop() {
-    imageActivity = null
     recordingActivity = null
     reveal.cancel()
     bars.stop()
@@ -636,7 +638,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
   @Suppress("OVERRIDE_DEPRECATION")
   override fun onRetainCustomNonConfigurationInstance(): Any {
     presenters.draft?.clear()
-    presenters.draft = loginForm()?.capture(chat.login)
+    presenters.draft = loginForm()?.capture(chat.auth.state)
     return presenters
   }
 

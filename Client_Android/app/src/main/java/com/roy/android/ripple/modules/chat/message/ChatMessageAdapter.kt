@@ -1,0 +1,511 @@
+package com.roy.android.ripple.modules.chat.message
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.text.format.DateFormat
+import android.text.format.DateUtils
+import android.view.ActionMode
+import android.view.Gravity
+import android.view.Menu
+import android.view.MenuItem
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.appcompat.content.res.AppCompatResources
+import androidx.appcompat.widget.AppCompatImageButton
+import androidx.core.view.isVisible
+import androidx.recyclerview.widget.RecyclerView
+import com.roy.android.ripple.R
+import com.roy.android.ripple.common.BaseListAdapter
+import com.roy.android.ripple.modules.chat.ChatPresenter
+import com.roy.android.ripple.modules.chat.ChatViewCache
+import com.roy.android.ripple.modules.chat.emoji.EmojiText
+import com.roy.android.ripple.modules.media.ChatAttachment
+import com.roy.android.ripple.modules.media.ChatPlayback
+import com.roy.android.ripple.modules.media.audioTime
+import com.roy.android.ripple.modules.theme.palette
+import com.roy.android.ripple.utils.dpf
+import com.roy.android.ripple.utils.dpi
+import java.util.Date
+import java.util.TimeZone
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+// Compare local calendar dates without formatting a hidden date header for every row.
+internal fun messageDay(time: Long, zone: TimeZone): Long = Math.floorDiv(time + zone.getOffset(time), DateUtils.DAY_IN_MILLIS)
+
+internal fun showMessageTime(row: ChatMessage, next: ChatMessage?, zone: TimeZone): Boolean {
+  if (null == next || row.sender != next.sender || next.time - row.time !in 0L..5L * DateUtils.MINUTE_IN_MILLIS) {
+    return true
+  }
+  return messageDay(row.time, zone) != messageDay(next.time, zone)
+}
+
+internal class ChatMessageAdapter(
+  context: Context,
+  private val presenter: ChatPresenter,
+  private val playback: ChatPlayback,
+  private val groupId: Int?,
+  chatId: Int,
+  private val preview: (ChatMessage) -> Unit,
+  private val menu: (View, ChatMessage, Boolean) -> Unit,
+  private val cache: ChatViewCache
+) : BaseListAdapter<ChatMessage, ChatMessageAdapter.Holder>({ it.clientId?.let { id -> it.sender to id } ?: it.id }) {
+  private val colors = context.palette()
+  private val dateFormat = DateFormat.getMediumDateFormat(context)
+  private val timeFormat = DateFormat.getTimeFormat(context)
+  private val zone = dateFormat.timeZone
+  private val scope = MainScope()
+  private var active = false
+  private var selection: ActionMode? = null
+  private var selectedHolder: Holder? = null
+  private var submitted = emptyList<ChatMessage>()
+  private val peer = groupId?.let { -it } ?: chatId
+  var userId = 0
+
+  class Holder(
+    root: LinearLayout,
+    val bubble: ChatBubble,
+    val date: TextView,
+    val photo: ImageView,
+    val message: TextView,
+    val time: TextView,
+    val receipt: ImageView?
+  ) : RecyclerView.ViewHolder(root) {
+    var row: ChatMessage? = null
+    var retry: AppCompatImageButton? = null
+    var loading: Job? = null
+  }
+
+  override fun getItemViewType(position: Int) = if (userId == getItem(position).sender) { 1 } else { 0 }
+
+  override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
+    val holder = cache.row(parent, 1 == viewType)
+    val bubble = holder.bubble
+    val message = holder.message
+    val photo = holder.photo
+    val longPress = View.OnLongClickListener {
+      if (null != groupId) {
+        return@OnLongClickListener false
+      }
+      val row = holder.row ?: return@OnLongClickListener false
+      if (0L > row.id) {
+        return@OnLongClickListener false
+      }
+      finishSelection()
+      menu(bubble, row, false)
+      true
+    }
+    bubble.setOnLongClickListener(longPress)
+    message.customSelectionActionModeCallback = selectionActions(holder)
+    message.setOnLongClickListener {
+      // TextView needs the unconsumed long press to position its native selection handles.
+      !message.isTextSelectable && longPress.onLongClick(it)
+    }
+    photo.setOnLongClickListener(longPress)
+    return holder
+  }
+
+  private fun selectionActions(holder: Holder) = object : ActionMode.Callback {
+    override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
+      if (!active || null == holder.row || !holder.message.isTextSelectable) {
+        return false
+      }
+      selection = mode
+      selectedHolder = holder
+      if (null == groupId && 0L < (holder.row?.id ?: 0L)) {
+        menu.add(Menu.NONE, R.id.chat_delete_message, Menu.NONE, R.string.chat_delete_message)
+      }
+      return true
+    }
+
+    override fun onPrepareActionMode(mode: ActionMode, menu: Menu) = false
+
+    override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
+      if (R.id.chat_delete_message != item.itemId) {
+        return false
+      }
+      val row = holder.row
+      if (selection === mode && active && null != row) {
+        finishSelection()
+        menu(holder.bubble, row, true)
+      }
+      return true
+    }
+
+    override fun onDestroyActionMode(mode: ActionMode) {
+      if (selection === mode) {
+        selection = null
+        selectedHolder = null
+      }
+    }
+  }
+
+  fun finishSelection(): Boolean {
+    val mode = selection ?: return false
+    selection = null
+    selectedHolder = null
+    mode.finish()
+    return true
+  }
+
+  fun thumbnail(list: RecyclerView, id: Long): ImageView? {
+    for (index in 0 until list.childCount) {
+      val holder = list.getChildViewHolder(list.getChildAt(index)) as? Holder ?: continue
+      if (id == holder.row?.id && RecyclerView.NO_POSITION != holder.bindingAdapterPosition && holder.photo.isVisible) {
+        return holder.photo
+      }
+    }
+    return null
+  }
+
+  private var roster = emptyMap<Int, String>()
+
+  fun members(names: Map<Int, String>) {
+    if (names != roster) {
+      roster = names
+      if (0 < itemCount) {
+        notifyItemRangeChanged(0, itemCount)
+      }
+    }
+  }
+
+  private fun senderName(context: Context, id: Int): String {
+    if (null != groupId) {
+      return roster[id]?.takeIf { it.isNotBlank() } ?: id.toString()
+    }
+    return presenter.profile(id)?.name ?: presenter.contacts.friend(id)?.nickname ?: context.getString(R.string.profile_name_unavailable)
+  }
+
+  private fun bindStamp(holder: Holder, position: Int, row: ChatMessage) {
+    val instant = Date(row.time)
+    holder.date.let {
+      it.isVisible = 0 == position || messageDay(row.time, zone) != messageDay(getItem(position - 1).time, zone)
+      if (it.isVisible) {
+        it.text = if (DateUtils.isToday(row.time)) { it.context.getString(R.string.chat_today) } else { dateFormat.format(instant) }
+      }
+    }
+    val show = showMessageTime(row, currentList.getOrNull(position + 1), zone)
+    val stamp = if (show || null != holder.receipt) { timeFormat.format(instant) } else { "" }
+    holder.time.run {
+      isVisible = show
+      if (show) {
+        text = if (null != groupId && userId != row.sender) {
+          context.getString(R.string.group_sender_stamp, senderName(context, row.sender), stamp)
+        } else {
+          stamp
+        }
+      }
+    }
+    holder.receipt?.run {
+      val status = presenter.outbox.status(peer, row)
+      val failed = SendStatus.FAILED == status
+      if (failed && null == holder.retry) {
+        val button = AppCompatImageButton(context, null, android.R.attr.borderlessButtonStyle).apply {
+          this.setImageResource(R.drawable.ic_chat_retry)
+          this.contentDescription = context.getString(R.string.chat_retry_send)
+          this.setPadding(0, 0, 0, 0)
+          this.setOnClickListener {
+            holder.row?.let { current -> presenter.retryMessage(peer, current) }
+          }
+        }
+        holder.retry = button
+        (holder.bubble.parent as LinearLayout).addView(button, 0, LinearLayout.LayoutParams(48.dpi, 48.dpi))
+      }
+      holder.retry?.isVisible = failed
+      isVisible = !failed && (null == groupId || 0L > row.id)
+      if (isVisible) {
+        if (row.isImage) {
+          if (null == background) {
+            background = GradientDrawable().apply {
+              this.setColor(0x99000000.toInt())
+              this.cornerRadius = 9.dpf
+            }
+          }
+          setPadding(6.dpi, 2.dpi, 6.dpi, 2.dpi)
+        } else {
+          background = null
+          setPadding(0, 2.dpi, 0, 0)
+        }
+        val icon = when (status) {
+          SendStatus.SENDING                    -> R.drawable.ic_chat_sending
+          SendStatus.DELIVERED, SendStatus.READ -> R.drawable.ic_chat_read
+          else                                  -> R.drawable.ic_chat_sent
+        }
+        setImageResource(icon)
+        setColorFilter(when {
+          SendStatus.READ == status -> if (row.isImage) { 0xFF7ED9FF.toInt() } else { colors.actionIcon }
+          row.isImage               -> Color.WHITE
+          else                      -> colors.muted
+        })
+        val label = when (status) {
+          SendStatus.SENDING   -> R.string.chat_sending
+          SendStatus.DELIVERED -> R.string.chat_delivered
+          SendStatus.READ      -> R.string.chat_read
+          else                 -> R.string.chat_sent
+        }
+        contentDescription = context.getString(label, stamp)
+      }
+    }
+  }
+
+  override fun onBindViewHolder(holder: Holder, position: Int) {
+    val row = getItem(position)
+    val context = holder.itemView.context
+    bindStamp(holder, position, row)
+    // A receipt only changes the stamp. Do not interrupt media playback or reset a thumbnail.
+    if (holder.row?.id == row.id) {
+      holder.row = row
+      return
+    }
+    if (null != holder.row) {
+      clear(holder)
+    }
+    if (row.isImage || row.isAudio || row.isVideo) {
+      EmojiText.release(holder.message)
+    }
+    holder.run {
+      this.row = row
+      when {
+        row.isImage -> bubble.setPadding(4.dpi, 4.dpi, 4.dpi, 4.dpi)
+        row.isAudio -> bubble.setPadding(12.dpi, 4.dpi, 12.dpi, 4.dpi)
+        else        -> bubble.setPadding(12.dpi, 10.dpi, 12.dpi, 10.dpi)
+      }
+      val name = senderName(context, row.sender)
+      val description = context.getString(R.string.chat_sender, name, row.summary(context))
+      message.run {
+        isVisible = true
+        setTextIsSelectable(!row.isImage && !row.isVideo && !row.isAudio)
+        isLongClickable = true
+        contentDescription = description
+        minimumHeight = if (row.isAudio) { 44.dpi } else { 0 }
+        gravity = Gravity.CENTER_VERTICAL
+        when {
+          row.isImage || row.isVideo -> {
+            setText(R.string.media_loading)
+            photo.run {
+              isVisible = true
+              contentDescription = description
+              val size = if (row.isVideo) { 232.dpi } else { 260.dpi }
+              (background as GradientDrawable).cornerRadius = if (row.isVideo) { size / 2f } else { 8.dpf }
+              val scale = size.toFloat() / maxOf(1, row.width, row.height)
+              layoutParams = FrameLayout.LayoutParams(
+                if (row.isVideo) { size } else { maxOf(80.dpi, (row.width * scale).toInt()) },
+                if (row.isVideo) { size } else { maxOf(64.dpi, (row.height * scale).toInt()) }
+              )
+              setOnClickListener { preview(row) }
+            }
+          }
+          row.isAudio                -> {
+            val wave = AppCompatResources.getDrawable(context, R.drawable.ic_voice_wave)?.mutate()
+            wave?.setTint(colors.muted)
+            setCompoundDrawablesRelativeWithIntrinsicBounds(bubble.voiceIcon, null, wave, null)
+            compoundDrawablePadding = 6.dpi
+            val duration = audioTime(row.durationMs)
+            text = duration
+            contentDescription = context.getString(R.string.chat_sender, name, context.getString(R.string.voice_play, duration))
+            setOnClickListener { playback.toggle(this, row.durationMs, holder.bubble) { presenter.download(row) } }
+          }
+          else                       -> EmojiText.show(this, row.text)
+        }
+      }
+    }
+    if (holder.itemView.isAttachedToWindow) {
+      loadMedia(holder)
+    }
+  }
+
+  private fun loadMedia(holder: Holder) {
+    val row = holder.row ?: return
+    if (!active || null != holder.loading || null == submitted.message(row.id)) {
+      return
+    }
+    if (0L > row.id) {
+      val preview = presenter.outbox.find(peer, row)?.media?.preview ?: return
+      holder.photo.setImageBitmap(preview)
+      holder.message.isVisible = row.isVideo
+      if (row.isVideo) {
+        holder.message.setText(R.string.video_play)
+      }
+      holder.photo.setOnClickListener { this.preview(row) }
+      return
+    }
+    if (row.isAudio && null == groupId && row.sizeBytes in 1L..2L * 1024 * 1024) {
+      holder.loading = scope.launch {
+        // Ignore rows that only cross the screen during a fling.
+        delay(220L)
+        if (active && holder.itemView.isAttachedToWindow && holder.row?.id == row.id) {
+          presenter.download(row, prefetch = true)
+        }
+      }
+      return
+    }
+    if (!row.isImage && !row.isVideo) {
+      return
+    }
+    holder.message.let {
+      it.setOnClickListener(null)
+      it.setText(R.string.media_loading)
+    }
+    holder.loading = scope.launch {
+      val bitmap = try {
+        presenter.cache.thumbnail(peer, row.id) ?: run {
+          val data = requireNotNull(presenter.download(row))
+          withContext(Dispatchers.Default) {
+            if (row.isVideo) { ChatAttachment.videoFrame(data) } else { ChatAttachment.decode(data, 640, row) }
+          }.also {
+            if (presenter.available(peer, row)) {
+              presenter.cache.remember(peer, row, it)
+            }
+          }
+        }
+      } catch (x: Throwable) {
+        currentCoroutineContext().ensureActive()
+        null
+      }
+      if (active && holder.row?.id == row.id && null != submitted.message(row.id)) {
+        holder.photo.setImageBitmap(bitmap)
+        holder.message.let {
+          it.isVisible = null == bitmap || row.isVideo
+          if (null == bitmap) {
+            it.setText(R.string.media_retry)
+            it.setOnClickListener {
+              holder.loading = null
+              loadMedia(holder)
+            }
+          } else if (row.isVideo) {
+            it.setText(R.string.video_play)
+            it.setOnClickListener { preview(row) }
+          }
+        }
+      }
+    }
+  }
+
+  fun resume(list: RecyclerView) {
+    active = true
+    retryVisibleMedia(list)
+  }
+
+  fun pause(list: RecyclerView) {
+    active = false
+    finishSelection()
+    for (index in 0 until list.childCount) {
+      val holder = list.getChildViewHolder(list.getChildAt(index)) as? Holder ?: continue
+      stopLoading(holder)
+      holder.photo.setImageDrawable(null)
+    }
+  }
+
+  fun show(list: RecyclerView, rows: List<ChatMessage>, committed: Runnable) {
+    presenter.cache.retain { owner, id -> peer != owner || null != rows.message(id) }
+    for (index in 0 until list.childCount) {
+      val holder = list.getChildViewHolder(list.getChildAt(index)) as? Holder ?: continue
+      val id = holder.row?.id ?: continue
+      if (null == rows.message(id)) {
+        stopLoading(holder)
+      }
+    }
+    val previous = currentList
+    val settled = previous == submitted
+    submitted = rows
+    if (settled && previous.size == rows.size + 1) {
+      val removed = previous.indices.firstOrNull { previous[it] !== rows.getOrNull(it) }
+      if (null != removed && (removed until rows.size).all { previous[it + 1] === rows[it] }) {
+        removeItem(removed, committed)
+        return
+      }
+    }
+    submitList(rows, committed)
+  }
+
+  override fun onCurrentListChanged(previousList: List<ChatMessage>, currentList: List<ChatMessage>) {
+    super.onCurrentListChanged(previousList, currentList)
+    // Inserts, paging and deletions can change the previous time footer and the next day header.
+    var previous = 0
+    for ((position, row) in currentList.withIndex()) {
+      while (previous < previousList.size && previousList[previous].id < row.id) {
+        ++previous
+      }
+      if (previous < previousList.size && previousList[previous].id == row.id) {
+        if (previousList.getOrNull(previous - 1)?.id != currentList.getOrNull(position - 1)?.id ||
+          previousList.getOrNull(previous + 1)?.id != currentList.getOrNull(position + 1)?.id) {
+          notifyItemChanged(position)
+        }
+        ++previous
+      }
+    }
+  }
+
+  // Cached rows can be bound while the session is still offline. Retry only attached, failed previews.
+  fun retryVisibleMedia(list: RecyclerView) {
+    for (index in 0 until list.childCount) {
+      val holder = list.getChildViewHolder(list.getChildAt(index)) as? Holder ?: continue
+      val missing = holder.photo.isVisible && null == holder.photo.drawable
+      if ((missing || (holder.row?.isAudio ?: false)) && (holder.loading?.isCompleted ?: true)) {
+        holder.loading = null
+        loadMedia(holder)
+      }
+    }
+  }
+
+  private fun clear(holder: Holder) {
+    stopLoading(holder)
+    holder.run {
+      row = null
+      photo.let {
+        it.setImageDrawable(null)
+        it.isVisible = false
+        it.setOnClickListener(null)
+      }
+      message.let {
+        it.setTextIsSelectable(false)
+        it.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, null, null)
+        it.setOnClickListener(null)
+        it.isClickable = false
+      }
+    }
+  }
+
+  override fun onViewAttachedToWindow(holder: Holder) = loadMedia(holder)
+
+  private fun stopLoading(holder: Holder) {
+    if (holder === selectedHolder) {
+      finishSelection()
+    }
+    holder.photo.alpha = 1f
+    playback.unbind(holder.message)
+    if (holder.row?.isAudio ?: false) {
+      holder.bubble.voiceIcon.jumpToCurrentState()
+    }
+    holder.loading?.cancel()
+    holder.loading = null
+  }
+
+  override fun onViewDetachedFromWindow(holder: Holder) = stopLoading(holder)
+
+  override fun onViewRecycled(holder: Holder) {
+    EmojiText.release(holder.message)
+    holder.message.text = null
+    holder.message.contentDescription = null
+    holder.photo.contentDescription = null
+    clear(holder)
+  }
+
+  fun close() {
+    finishSelection()
+    scope.cancel()
+  }
+}

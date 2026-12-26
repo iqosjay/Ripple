@@ -4,6 +4,9 @@
   <string name="media_audio_time">Audio · %1$s</string>
   <string name="media_play">▶  Play · %1$s</string>
   <string name="media_stop">■  Stop · %1$s</string>
+  <string name="voice_play">Play · %1$s</string>
+  <string name="voice_stop">Stop · %1$s</string>
+  <string name="media_seek">Voice message playback position</string>
   <string name="media_cancel">Discard attachment</string>
   <string name="media_close">Close photo</string>
   <string name="media_sending">Sending…</string>

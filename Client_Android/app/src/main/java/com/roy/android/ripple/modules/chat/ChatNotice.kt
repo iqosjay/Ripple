@@ -11,7 +11,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.view.isVisible
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator
-import com.google.android.material.button.MaterialButton
 import com.google.android.material.color.MaterialColors
 import com.roy.android.ripple.R
 import com.roy.android.ripple.modules.theme.palette
@@ -20,14 +19,7 @@ import kotlin.math.roundToInt
 
 internal val ChatState.connecting get() = !online && 0 == status
 
-internal fun ChatMessage.summary(context: Context) = when {
-  isImage -> context.getString(R.string.media_image)
-  isAudio -> context.getString(R.string.media_audio_time, audioTime(durationMs))
-  isVideo -> context.getString(R.string.video_message)
-  else    -> text
-}
-
-internal class ChatNotice(context: Context, retryConnection: () -> Unit) {
+internal class ChatNotice(context: Context, retryConnection: () -> Unit, cache: ChatViewCache) {
   private var message = 0
   private var startHeight = 0
   private var startAlpha = 0f
@@ -38,7 +30,7 @@ internal class ChatNotice(context: Context, retryConnection: () -> Unit) {
     this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Body2)
     this.setPaddingRelative(0, 10.dpi, 8.dpi, 10.dpi)
   }
-  private val retry = MaterialButton(context, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
+  private val retry = cache.button(context).apply {
     this.setText(R.string.chat_retry)
     this.setTextColor(context.palette().actionText)
     this.setOnClickListener { retryConnection() }

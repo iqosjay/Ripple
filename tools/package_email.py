@@ -8,7 +8,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 FILES = {
     "Ripple.exe": ROOT / "target/release/ripple-email.exe",
-    "README.txt": ROOT / "Client_Windows/Release.txt",
+    "README.txt": ROOT / "Client_CLI/Release.txt",
     "LICENSE": ROOT / "LICENSE",
 }
 
