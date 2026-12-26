@@ -2,13 +2,18 @@ package com.roy.android.ripple.modules.main
 
 import android.content.Context
 import android.content.DialogInterface
+import android.graphics.Outline
+import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
+import android.view.ViewOutlineProvider
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.LinearLayout
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.GravityCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.doOnLayout
 import androidx.drawerlayout.widget.DrawerLayout
 import androidx.lifecycle.lifecycleScope
@@ -48,7 +53,32 @@ internal class MainDrawer(
   private val version = DebugVersion(context, ::showDebug)
   private val panel = LinearLayout(context).apply {
     this.orientation = LinearLayout.VERTICAL
-    this.setBackgroundColor(colors.surface)
+    val radius = 16.dpf
+    this.background = GradientDrawable().apply {
+      // A translucent outline keeps DrawerLayout drawing the content behind the two end corners.
+      this.setColor(this@MainDrawer.colors.containerLow)
+      this.cornerRadii = if (View.LAYOUT_DIRECTION_RTL == context.resources.configuration.layoutDirection) {
+        floatArrayOf(radius, radius, 0f, 0f, 0f, 0f, radius, radius)
+      } else {
+        floatArrayOf(0f, 0f, radius, radius, radius, radius, 0f, 0f)
+      }
+    }
+    this.outlineProvider = object : ViewOutlineProvider() {
+      override fun getOutline(view: View, outline: Outline) {
+        val rtl = View.LAYOUT_DIRECTION_RTL == view.layoutDirection
+        val shift = 16.dpi
+        val left = if (rtl) { 0 } else { -shift }
+        val right = if (rtl) { view.width + shift } else { view.width }
+        outline.setRoundRect(left, 0, right, view.height, radius)
+      }
+    }
+    this.clipToOutline = true
+    ViewCompat.setOnApplyWindowInsetsListener(this) { view, insets ->
+      val safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+      val start = if (View.LAYOUT_DIRECTION_RTL == view.layoutDirection) { safe.right } else { safe.left }
+      view.setPaddingRelative(start, safe.top, 0, safe.bottom)
+      insets
+    }
     this.addView(menu, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
     this.addView(version.label, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
       this.gravity = Gravity.START
@@ -58,7 +88,8 @@ internal class MainDrawer(
 
   val root: DrawerLayout = HomeDrawerLayout(context).apply {
     this.id = R.id.drawer_root
-    this.drawerElevation = 16.dpf
+    this.drawerElevation = 1.dpf
+    this.setScrimColor(0x52000000)
     this.setDrawerTitle(GravityCompat.START, host.getString(R.string.app_name))
     this.addView(content, DrawerLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
     this.addView(panel, DrawerLayout.LayoutParams(panelWidth(host.resources.displayMetrics.widthPixels), MATCH_PARENT, Gravity.START))
@@ -101,14 +132,14 @@ internal class MainDrawer(
     })
   }
 
-  private fun panelWidth(available: Int) = (available - 64.dpi).coerceIn(1, 320.dpi)
+  private fun panelWidth(available: Int) = (available - 64.dpi).coerceIn(1, 360.dpi)
 
   private fun menuView(context: Context) = RecyclerListView(context).apply {
     this.isEmptyViewEnabled = false
     this.layoutManager = LinearLayoutManager(context)
     this.itemAnimator = null
     this.setPadding(0, 0, 0, 8.dpi)
-    this.setBackgroundColor(colors.surface)
+    this.setBackgroundColor(colors.containerLow)
   }
 
   fun updateRequests(count: Int) {

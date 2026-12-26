@@ -41,7 +41,7 @@ internal class ScannerGuideView(
   private val primary = context.palette().brand
   val message: TextView = MaterialTextView(context).apply {
     this.gravity = Gravity.CENTER
-    this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Body2)
+    this.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
     this.setTextColor(Color.WHITE)
     this.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
   }

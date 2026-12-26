@@ -7,8 +7,10 @@ import android.graphics.drawable.RippleDrawable
 import android.text.InputType
 import android.text.format.DateUtils
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -54,7 +56,7 @@ internal class ChatComposer(
   private val corner = 12.dpf
   private val mode = RecordModeDrawable(24.dpi, colors.muted)
   private val face = EmojiKeyboardDrawable(24.dpi, colors.muted)
-  private val action = SendDrawable(mode, colors.actionIcon)
+  private val action = SendDrawable(mode, 40.dpi, colors.brand, colors.onBrand)
   val layers = FrameLayout(context)
   private val overlay = lazy(LazyThreadSafetyMode.NONE) {
     RecordOverlay(context).also { layers.addView(it, MATCH_PARENT, MATCH_PARENT) }
@@ -79,19 +81,24 @@ internal class ChatComposer(
     }
 
   private fun button(icon: Int, label: Int) = AppCompatImageButton(context).apply {
+    this.isFocusable = true
     this.setImageResource(icon)
     this.setColorFilter(colors.muted)
     this.contentDescription = context.getString(label)
     val tint = ColorStateList.valueOf(MaterialColors.compositeARGBWithAlpha(ink, 42))
     this.background = RippleDrawable(tint, null, null).apply {
-      this.radius = 22.dpi
+      this.radius = 20.dpi
     }
     this.setPadding(0, 0, 0, 0)
   }
 
   private val send: AppCompatImageButton = button(R.drawable.ic_chat_send, R.string.chat_send).apply {
     this.clearColorFilter()
+    this.scaleType = ImageView.ScaleType.CENTER
     this.setImageDrawable(action)
+    val ripple = this.background
+    this.background = null
+    this.foreground = ripple
     this.setOnClickListener {
       if (null != groupId) {
         presenter.groups.send(groupId)
@@ -112,7 +119,7 @@ internal class ChatComposer(
     this.setImageDrawable(face)
     this.setOnClickListener { togglePanel() }
   }
-  private val attach = button(R.drawable.ic_chat_attach, R.string.media_image).apply {
+  private val attach = button(R.drawable.ic_chat_attach, R.string.chat_attach_photo).apply {
     this.setOnClickListener {
       hideKeyboard()
       choose(MediaChoice.IMAGE)
@@ -144,22 +151,23 @@ internal class ChatComposer(
   private val label = TextView(context).apply {
     this.gravity = Gravity.CENTER_VERTICAL
     this.minimumHeight = size
+    this.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
     this.setTextColor(colors.actionText)
     this.setPaddingRelative(8.dpi, 0, 0, 0)
   }
   private val input = cache.input(context).apply {
     this.background = null
-    this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Body1)
+    this.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyLarge)
     this.setHint(R.string.chat_hint)
     this.setTextColor(ink)
-    this.setHintTextColor(MaterialColors.compositeARGBWithAlpha(ink, 150))
+    this.setHintTextColor(colors.muted)
     this.setPadding(4.dpi, 7.dpi, 4.dpi, 7.dpi)
     this.gravity = Gravity.CENTER_VERTICAL or Gravity.START
-    this.minimumHeight = 0
-    this.minHeight = 40.dpi
+    this.minHeight = size
     this.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE
     this.setHorizontallyScrolling(false)
-    this.maxLines = 5
+    // Let the editor scroll before a large font or a landscape keyboard crowds the message list.
+    this.maxLines = (resources.configuration.screenHeightDp.dpi / 4 / lineHeight.coerceAtLeast(1)).coerceIn(1, 5)
     this.imeOptions = EditorInfo.IME_ACTION_NONE or EditorInfo.IME_FLAG_NO_ENTER_ACTION or EditorInfo.IME_FLAG_NO_EXTRACT_UI
     EmojiText.attach(this)
     this.doAfterTextChanged {
@@ -178,16 +186,13 @@ internal class ChatComposer(
   private val bar = LinearLayout(context).apply {
     this.isBaselineAligned = false
     this.gravity = Gravity.BOTTOM
-    this.elevation = 3.dpf
+    this.elevation = 1.dpf
     this.background = GradientDrawable().apply {
-      this.setColor(this@ChatComposer.colors.surface)
+      this.setColor(this@ChatComposer.colors.containerHighest)
       this.cornerRadius = corner
     }
     this.addView(emoji, size, size)
-    this.addView(input, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply {
-      this.topMargin = 4.dpi
-      this.bottomMargin = 4.dpi
-    })
+    this.addView(input, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
     this.addView(attach, size, size)
     this.addView(photoTarget, size, size)
     this.addView(label, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
@@ -201,7 +206,7 @@ internal class ChatComposer(
     this.clipToPadding = false
     this.setBackgroundColor(colors.chatBackground)
     this.addView(bar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
-      this.setMargins(10.dpi, 4.dpi, 10.dpi, 8.dpi)
+      this.setMargins(12.dpi, 4.dpi, 12.dpi, 8.dpi)
     })
     this.addView(keyboard.space, MATCH_PARENT, 0)
   }
@@ -260,6 +265,7 @@ internal class ChatComposer(
       idle          -> true
       else          -> state.online && !state.sending && !state.preparing && (null != state.attachment || draft.isNotBlank())
     }
+    record.allowHandsFree(idle)
     send.let {
       it.isEnabled = enabled
       it.alpha = if (enabled) { 1f } else { 0.38f }
@@ -292,9 +298,10 @@ internal class ChatComposer(
     photo.setImageBitmap(media?.preview)
     photoTarget.let { target ->
       target.isVisible = null != media?.preview
-      target.contentDescription = context.getText(if ("video/mp4" == media?.mimeType) { R.string.video_play } else { R.string.media_image })
+      target.contentDescription = context.getText(if ("video/mp4" == media?.mimeType) { R.string.video_play } else { R.string.chat_preview_photo })
       target.setOnClickListener(null)
       target.isClickable = false
+      target.isFocusable = null != media?.preview && !state.sending
       if (null != media?.preview && !state.sending) {
         target.setOnClickListener { previewDraft(media, photo) }
       }
@@ -318,6 +325,7 @@ internal class ChatComposer(
         label.setOnClickListener { playback.toggle(label, media.durationMs) { media.data } }
       }
     }
+    label.isFocusable = label.isClickable
     updateSend()
   }
 
@@ -339,6 +347,16 @@ internal class ChatComposer(
 
   init {
     input.setOnClickListener { keyboard.showKeyboard() }
+    input.setOnKeyListener { _, code, event ->
+      if (code != KeyEvent.KEYCODE_ENTER && code != KeyEvent.KEYCODE_NUMPAD_ENTER ||
+        !event.hasModifiers(KeyEvent.META_CTRL_ON) || 0 <= BaseInputConnection.getComposingSpanStart(input.editableText)) {
+        return@setOnKeyListener false
+      }
+      if (KeyEvent.ACTION_DOWN == event.action && 0 == event.repeatCount && send.isEnabled && !canRecord() && !record.active) {
+        send.performClick()
+      }
+      true
+    }
     if (null == groupId) {
       record.bind()
     }

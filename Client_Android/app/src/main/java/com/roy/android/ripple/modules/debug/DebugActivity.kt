@@ -1,6 +1,5 @@
 package com.roy.android.ripple.modules.debug
 
-import android.app.AlertDialog
 import android.content.DialogInterface
 import android.text.InputFilter
 import android.text.InputType
@@ -12,6 +11,7 @@ import android.view.inputmethod.EditorInfo
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
@@ -20,12 +20,15 @@ import androidx.lifecycle.lifecycleScope
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.google.android.material.textfield.TextInputEditText
-import com.google.android.material.textfield.TextInputLayout
 import com.roy.android.ripple.R
 import com.roy.android.ripple.RippleRoutes
 import com.roy.android.ripple.base.BaseActivity
 import com.roy.android.ripple.modules.connection.ServerSettings
 import com.roy.android.ripple.modules.theme.palette
+import com.roy.android.ripple.modules.theme.rippleButton
+import com.roy.android.ripple.modules.theme.rippleDialog
+import com.roy.android.ripple.modules.theme.rippleEditor
+import com.roy.android.ripple.modules.theme.rippleInput
 import com.roy.android.ripple.modules.theme.themeHost
 import com.roy.android.ripple.widgets.MenuDrawable
 import kotlinx.coroutines.CompletableDeferred
@@ -84,10 +87,10 @@ internal class DebugActivity(
       })
     }
     fun field(label: Int, max: Int, address: Boolean): TextInputEditText {
-      val container = TextInputLayout(context).apply {
+      val container = rippleInput(context).apply {
         this.hint = context.getString(label)
       }
-      val edit = TextInputEditText(container.context).apply {
+      val edit = rippleEditor(container.context).apply {
         this.setSingleLine()
         this.imeOptions = if (address) { EditorInfo.IME_ACTION_NEXT } else { EditorInfo.IME_ACTION_DONE }
         this.inputType = InputType.TYPE_CLASS_NUMBER
@@ -107,7 +110,7 @@ internal class DebugActivity(
       return edit
     }
     row(TextView(context).apply {
-      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Body2)
+      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
       this.setText(if (presenter.signedIn) { R.string.debug_signed_in } else { R.string.server_intro })
     })
     ip = field(R.string.server_ip, 15, true)
@@ -120,14 +123,14 @@ internal class DebugActivity(
       }
     }
     row(TextView(context).apply {
-      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Subtitle1)
+      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleMedium)
       this.setText(R.string.server_ca_title)
     }, 3)
     ca = TextView(context).apply {
       this.setTextIsSelectable(true)
     }
     row(ca)
-    select = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+    select = rippleButton(context, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
       this.setText(R.string.server_ca_choose)
       this.isVisible = !presenter.signedIn
       this.setOnClickListener {
@@ -136,12 +139,12 @@ internal class DebugActivity(
       }
     }
     row(select)
-    remove = MaterialButton(context, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
+    remove = rippleButton(context, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
       this.setText(R.string.server_ca_remove)
       this.setOnClickListener { presenter.removeCA() }
     }
     row(remove, 0)
-    test = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+    test = rippleButton(context, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
       this.setText(R.string.server_test)
       this.setOnClickListener {
         hideKeyboard()
@@ -149,7 +152,7 @@ internal class DebugActivity(
       }
     }
     row(test, 2)
-    save = MaterialButton(context).apply {
+    save = rippleButton(context).apply {
       this.setText(R.string.debug_save)
       this.setOnClickListener {
         hideKeyboard()
@@ -166,12 +169,13 @@ internal class DebugActivity(
       this.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
     row(message)
-    done = MaterialButton(context, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
+    done = rippleButton(context, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
       this.setText(R.string.login_return)
       this.setOnClickListener { finish() }
     }
     row(done)
     return ScrollView(context).apply {
+      this.trackBar()
       this.addView(content, MATCH_PARENT, WRAP_CONTENT)
     }
   }
@@ -190,7 +194,7 @@ internal class DebugActivity(
       return
     }
     confirmation = host.lifecycleScope.launch {
-      val button = AlertDialog.Builder(context)
+      val button = rippleDialog(context)
         .setTitle(R.string.server_title)
         .setMessage(R.string.debug_switch_prompt)
         .await()

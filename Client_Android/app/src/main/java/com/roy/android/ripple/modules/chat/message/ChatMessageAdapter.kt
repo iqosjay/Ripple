@@ -1,9 +1,9 @@
 package com.roy.android.ripple.modules.chat.message
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.os.Bundle
 import android.text.format.DateFormat
 import android.text.format.DateUtils
 import android.view.ActionMode
@@ -12,6 +12,7 @@ import android.view.Menu
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -107,6 +108,32 @@ internal class ChatMessageAdapter(
       finishSelection()
       menu(bubble, row, false)
       true
+    }
+    if (null == groupId) {
+      // Expose the same confirmation as the text-selection menu without requiring a precision drag.
+      val actions = object : View.AccessibilityDelegate() {
+        override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+          super.onInitializeAccessibilityNodeInfo(host, info)
+          if (0L < (holder.row?.id ?: 0L)) {
+            info.addAction(AccessibilityNodeInfo.AccessibilityAction(R.id.chat_delete_message, host.context.getText(R.string.chat_delete_message)))
+          }
+        }
+
+        override fun performAccessibilityAction(host: View, action: Int, args: Bundle?): Boolean {
+          if (R.id.chat_delete_message != action) {
+            return super.performAccessibilityAction(host, action, args)
+          }
+          val row = holder.row ?: return false
+          if (!active || 0L >= row.id || RecyclerView.NO_POSITION == holder.bindingAdapterPosition) {
+            return false
+          }
+          finishSelection()
+          menu(bubble, row, true)
+          return true
+        }
+      }
+      message.setAccessibilityDelegate(actions)
+      photo.setAccessibilityDelegate(actions)
     }
     bubble.setOnLongClickListener(longPress)
     message.customSelectionActionModeCallback = selectionActions(holder)
@@ -215,6 +242,7 @@ internal class ChatMessageAdapter(
       if (failed && null == holder.retry) {
         val button = AppCompatImageButton(context, null, android.R.attr.borderlessButtonStyle).apply {
           this.setImageResource(R.drawable.ic_chat_retry)
+          this.setColorFilter(colors.error)
           this.contentDescription = context.getString(R.string.chat_retry_send)
           this.setPadding(0, 0, 0, 0)
           this.setOnClickListener {
@@ -231,7 +259,7 @@ internal class ChatMessageAdapter(
           if (null == background) {
             background = GradientDrawable().apply {
               this.setColor(0x99000000.toInt())
-              this.cornerRadius = 9.dpf
+              this.cornerRadius = 12.dpf
             }
           }
           setPadding(6.dpi, 2.dpi, 6.dpi, 2.dpi)
@@ -280,17 +308,22 @@ internal class ChatMessageAdapter(
       this.row = row
       when {
         row.isImage -> bubble.setPadding(4.dpi, 4.dpi, 4.dpi, 4.dpi)
-        row.isAudio -> bubble.setPadding(12.dpi, 4.dpi, 12.dpi, 4.dpi)
+        row.isAudio -> bubble.setPadding(12.dpi, 2.dpi, 12.dpi, 2.dpi)
         else        -> bubble.setPadding(12.dpi, 10.dpi, 12.dpi, 10.dpi)
       }
+      bubble.isLongClickable = null == groupId && 0L < row.id
+      photo.isLongClickable = bubble.isLongClickable
+      photo.isFocusable = row.isImage || row.isVideo
       val name = senderName(context, row.sender)
       val description = context.getString(R.string.chat_sender, name, row.summary(context))
       message.run {
         isVisible = true
         setTextIsSelectable(!row.isImage && !row.isVideo && !row.isAudio)
-        isLongClickable = true
-        contentDescription = description
-        minimumHeight = if (row.isAudio) { 44.dpi } else { 0 }
+        isLongClickable = isTextSelectable || bubble.isLongClickable
+        isFocusable = isTextSelectable || row.isAudio
+        contentDescription = if (row.isImage || row.isVideo) { null } else { description }
+        minimumHeight = if (isTextSelectable) { 28.dpi } else { 48.dpi }
+        minimumWidth = if (isTextSelectable) { 24.dpi } else { 48.dpi }
         gravity = Gravity.CENTER_VERTICAL
         when {
           row.isImage || row.isVideo -> {
@@ -299,7 +332,7 @@ internal class ChatMessageAdapter(
               isVisible = true
               contentDescription = description
               val size = if (row.isVideo) { 232.dpi } else { 260.dpi }
-              (background as GradientDrawable).cornerRadius = if (row.isVideo) { size / 2f } else { 8.dpf }
+              (background as GradientDrawable).cornerRadius = if (row.isVideo) { size / 2f } else { 12.dpf }
               val scale = size.toFloat() / maxOf(1, row.width, row.height)
               layoutParams = FrameLayout.LayoutParams(
                 if (row.isVideo) { size } else { maxOf(80.dpi, (row.width * scale).toInt()) },
@@ -310,7 +343,7 @@ internal class ChatMessageAdapter(
           }
           row.isAudio                -> {
             val wave = AppCompatResources.getDrawable(context, R.drawable.ic_voice_wave)?.mutate()
-            wave?.setTint(colors.muted)
+            wave?.setTint(currentTextColor)
             setCompoundDrawablesRelativeWithIntrinsicBounds(bubble.voiceIcon, null, wave, null)
             compoundDrawablePadding = 6.dpi
             val duration = audioTime(row.durationMs)
@@ -357,6 +390,8 @@ internal class ChatMessageAdapter(
     }
     holder.message.let {
       it.setOnClickListener(null)
+      it.isFocusable = false
+      it.isClickable = false
       it.setText(R.string.media_loading)
     }
     holder.loading = scope.launch {
@@ -380,12 +415,14 @@ internal class ChatMessageAdapter(
         holder.message.let {
           it.isVisible = null == bitmap || row.isVideo
           if (null == bitmap) {
+            it.isFocusable = true
             it.setText(R.string.media_retry)
             it.setOnClickListener {
               holder.loading = null
               loadMedia(holder)
             }
           } else if (row.isVideo) {
+            it.isFocusable = true
             it.setText(R.string.video_play)
             it.setOnClickListener { preview(row) }
           }

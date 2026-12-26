@@ -8,7 +8,6 @@ import android.view.Gravity
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.core.graphics.ColorUtils
 import androidx.core.view.isVisible
 import com.roy.android.ripple.modules.theme.palette
 import com.roy.android.ripple.utils.dpi
@@ -20,8 +19,8 @@ internal class EmptyView(context: Context, attrs: AttributeSet?, style: Int, res
 
   private val colors = context.palette()
   private val image = ImageView(context)
-  private val title = label(16f, colors.text)
-  private val hint = label(14f, colors.muted)
+  private val title = label(com.google.android.material.R.style.TextAppearance_Material3_TitleMedium, colors.text)
+  private val hint = label(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium, colors.muted)
   private var illustration = false
 
   init {
@@ -34,10 +33,10 @@ internal class EmptyView(context: Context, attrs: AttributeSet?, style: Int, res
     hint.setPadding(0, 6.dpi, 0, 0)
   }
 
-  private fun label(size: Float, ink: Int) = TextView(context).apply {
+  private fun label(appearance: Int, ink: Int) = TextView(context).apply {
     this.gravity = Gravity.CENTER
     this.maxWidth = 300.dpi
-    this.textSize = size
+    this.setTextAppearance(appearance)
     this.setTextColor(ink)
   }
 
@@ -52,11 +51,11 @@ internal class EmptyView(context: Context, attrs: AttributeSet?, style: Int, res
         it.clearColorFilter()
         it.setPadding(0, 0, 0, 0)
       } else {
-        it.setColorFilter(colors.actionIcon)
+        it.setColorFilter(colors.onPrimaryContainer)
         it.setPadding(20.dpi, 20.dpi, 20.dpi, 20.dpi)
         it.background = GradientDrawable().apply {
           this.shape = GradientDrawable.OVAL
-          this.setColor(ColorUtils.setAlphaComponent(this@EmptyView.colors.actionIcon, 24))
+          this.setColor(this@EmptyView.colors.primaryContainer)
         }
       }
     }

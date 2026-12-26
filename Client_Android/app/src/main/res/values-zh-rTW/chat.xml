@@ -40,4 +40,6 @@
   <string name="chat_sending">%1$s，傳送中</string>
   <string name="chat_delivered">%1$s，已送達</string>
   <string name="chat_retry_send">傳送失敗，點一下重試</string>
+  <string name="chat_attach_photo">附加相片</string>
+  <string name="chat_preview_photo">預覽已選相片</string>
 </resources>

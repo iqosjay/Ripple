@@ -1,8 +1,6 @@
 package com.roy.android.ripple.modules.settings.cache
 
 import android.animation.ValueAnimator
-import android.content.res.ColorStateList
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.text.format.Formatter
 import android.util.TypedValue
@@ -11,13 +9,13 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.R as Material
+import com.google.android.material.checkbox.MaterialCheckBox
 import com.roy.android.ripple.R
 import com.roy.android.ripple.common.BaseListAdapter
 import com.roy.android.ripple.modules.storage.CacheKind
@@ -45,7 +43,7 @@ internal class CacheAdapter(
     var displayedMemory = -1L
   }
 
-  private class Legend(view: View, val amount: TextView, val check: CheckBox) : RecyclerView.ViewHolder(view) {
+  private class Legend(view: View, val amount: TextView, val check: MaterialCheckBox) : RecyclerView.ViewHolder(view) {
     var displayed = Long.MIN_VALUE
   }
 
@@ -113,8 +111,8 @@ internal class CacheAdapter(
     }
   }
 
-  private fun text(size: Float, color: Int) = TextView(context).apply {
-    this.textSize = size
+  private fun text(appearance: Int, color: Int) = TextView(context).apply {
+    this.setTextAppearance(appearance)
     this.setTextColor(color)
   }
 
@@ -122,7 +120,7 @@ internal class CacheAdapter(
     this.orientation = if (vertical) { LinearLayout.VERTICAL } else { LinearLayout.HORIZONTAL }
     this.gravity = Gravity.CENTER_VERTICAL
     this.layoutParams = RecyclerView.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
-    this.setPaddingRelative(20.dpi, 8.dpi, 20.dpi, 8.dpi)
+    this.setPaddingRelative(16.dpi, 8.dpi, 16.dpi, 8.dpi)
     this.minimumHeight = 56.dpi
   }
 
@@ -134,14 +132,13 @@ internal class CacheAdapter(
 
   override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
     if (0 == viewType) {
-      val total = text(34f, palette.text)
-      val memory = text(13f, palette.muted)
-      val bar = CacheBar(ColorUtils.blendARGB(palette.background, palette.text, 0.12f), colors)
+      val total = text(Material.style.TextAppearance_Material3_HeadlineLarge, palette.text)
+      val memory = text(Material.style.TextAppearance_Material3_BodyMedium, palette.muted)
+      val bar = CacheBar(palette.containerHighest, colors)
       val summary = row(true).apply {
-        this.setPadding(20.dpi, 22.dpi, 20.dpi, 12.dpi)
-        this.addView(text(14f, palette.actionText).apply {
+        this.setPadding(16.dpi, 24.dpi, 16.dpi, 12.dpi)
+        this.addView(text(Material.style.TextAppearance_Material3_TitleSmall, palette.actionText).apply {
           this.setText(R.string.cache_storage)
-          this.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
           ViewCompat.setAccessibilityHeading(this, true)
         })
         this.addView(total, MATCH_PARENT, WRAP_CONTENT)
@@ -154,25 +151,24 @@ internal class CacheAdapter(
       return Heading(summary, total, memory, bar)
     }
     if (2 == viewType) {
-      val note = text(14f, palette.muted).apply {
+      val note = text(Material.style.TextAppearance_Material3_BodyMedium, palette.muted).apply {
         this.setText(R.string.cache_note)
         this.setLineSpacing(3.dpi.toFloat(), 1f)
-        this.setPadding(20.dpi, 12.dpi, 20.dpi, 20.dpi)
+        this.setPadding(16.dpi, 12.dpi, 16.dpi, 20.dpi)
       }
       return object : RecyclerView.ViewHolder(note) {}
     }
-    val amount = text(14f, palette.muted).apply { this.setPaddingRelative(8.dpi, 0, 6.dpi, 0) }
-    val check = CheckBox(context).apply {
+    val amount = text(Material.style.TextAppearance_Material3_BodyMedium, palette.muted).apply { this.setPaddingRelative(8.dpi, 0, 6.dpi, 0) }
+    val check = MaterialCheckBox(context).apply {
       this.isClickable = false
       this.isFocusable = false
-      this.buttonTintList = ColorStateList.valueOf(palette.actionIcon)
     }
     val entry = row(false).apply {
       val value = TypedValue()
       context.theme.resolveAttribute(android.R.attr.selectableItemBackground, value, true)
       this.setBackgroundResource(value.resourceId)
       this.addView(View(context), 12.dpi, 12.dpi)
-      this.addView(text(16f, palette.text), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { this.marginStart = 14.dpi })
+      this.addView(text(Material.style.TextAppearance_Material3_BodyLarge, palette.text), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { this.marginStart = 14.dpi })
       this.addView(amount, WRAP_CONTENT, WRAP_CONTENT)
       this.addView(check, WRAP_CONTENT, WRAP_CONTENT)
     }

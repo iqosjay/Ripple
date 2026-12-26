@@ -9,6 +9,7 @@ internal abstract class BaseSettingsActivity<P> : BaseActivity<P>() {
   protected abstract fun rows(): List<SettingsRow>
 
   override fun createBody(): View = RecyclerListView(context).apply {
+    this.trackBar()
     this.layoutManager = LinearLayoutManager(context)
     this.adapter = SettingsAdapter(rows())
   }

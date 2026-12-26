@@ -1,7 +1,9 @@
 package com.roy.android.ripple.modules.main
 
 import android.content.Context
-import android.graphics.Typeface
+import android.content.res.ColorStateList
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -24,6 +26,7 @@ import com.roy.android.ripple.modules.profile.ProfilePresenter
 import com.roy.android.ripple.modules.profile.UserProfile
 import com.roy.android.ripple.modules.theme.DayNightDrawable
 import com.roy.android.ripple.modules.theme.RipplePalette
+import com.roy.android.ripple.utils.dpf
 import com.roy.android.ripple.utils.dpi
 import com.roy.android.ripple.widgets.AvatarView
 
@@ -94,29 +97,30 @@ internal class MainDrawerAdapter(
   }
 
   private fun header(context: Context): Holder {
-    val ink = colors.text
+    val ink = colors.onSecondaryContainer
     val name = ProfilePresenter(account).nickname(context, self = true)
     val scene = ImageView(context).apply {
       this.scaleType = ImageView.ScaleType.FIT_XY
       this.setImageResource(R.drawable.drawer_landscape)
+      this.setColorFilter(colors.onSecondaryContainer)
+      this.alpha = .12f
       this.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
     val avatar = AvatarView(context)
     val nickname = TextView(context).apply {
       this.maxLines = 1
       this.ellipsize = TextUtils.TruncateAt.END
-      this.textSize = 20f
-      this.typeface = Typeface.DEFAULT_BOLD
+      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleLarge)
       this.setTextColor(ink)
     }
     val accountLabel = TextView(context).apply {
       this.text = context.getString(R.string.drawer_user_id, account.toString())
-      this.textSize = 14f
+      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
       this.setTextColor(ink)
     }
     val profile = LinearLayout(context).apply {
       this.orientation = LinearLayout.VERTICAL
-      this.setPaddingRelative(20.dpi, 20.dpi, 64.dpi, 18.dpi)
+      this.setPaddingRelative(28.dpi, 16.dpi, 64.dpi, 16.dpi)
       this.addView(avatar, 68.dpi, 68.dpi)
       this.addView(nickname, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
         this.topMargin = 12.dpi
@@ -133,7 +137,7 @@ internal class MainDrawerAdapter(
     }
     val root = FrameLayout(context).apply {
       this.minimumHeight = 176.dpi
-      this.setBackgroundColor(ColorUtils.blendARGB(colors.surface, 0xFFA6DCDC.toInt(), if (colors.dark) { 0.06f } else { 0.2f }))
+      this.setBackgroundColor(colors.secondaryContainer)
       this.addView(scene, MATCH_PARENT, MATCH_PARENT)
       this.addView(profile, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
       this.addView(toggle, FrameLayout.LayoutParams(48.dpi, 48.dpi, Gravity.TOP or Gravity.END).apply {
@@ -154,15 +158,20 @@ internal class MainDrawerAdapter(
     }
     val button = TextView(context).apply {
       this.setText(item.label)
-      this.textSize = 16f
+      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_LabelLarge)
       this.setTextColor(colors.text)
       this.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, null, null, null)
-      this.compoundDrawablePadding = 24.dpi
-      this.setPaddingRelative(20.dpi, 8.dpi, 20.dpi, 8.dpi)
-      this.minimumHeight = 52.dpi
+      this.compoundDrawablePadding = 12.dpi
+      this.setPaddingRelative(28.dpi, 8.dpi, 28.dpi, 8.dpi)
+      this.minimumHeight = 56.dpi
       this.gravity = Gravity.CENTER_VERTICAL
       this.isFocusable = true
-      this.setBackgroundResource(ripple(context, android.R.attr.selectableItemBackground))
+      val mask = GradientDrawable().apply {
+        this.cornerRadius = 28.dpf
+        this.setColor(android.graphics.Color.WHITE)
+      }
+      val ripple = ColorStateList.valueOf(ColorUtils.setAlphaComponent(colors.text, 31))
+      this.background = RippleDrawable(ripple, null, android.graphics.drawable.InsetDrawable(mask, 12.dpi, 0, 12.dpi, 0))
     }
     if (DrawerEntry.REQUESTS == item) {
       val badge = RequestBadge(context)
@@ -178,11 +187,10 @@ internal class MainDrawerAdapter(
       this.orientation = LinearLayout.VERTICAL
       if (item.divider) {
         val rule = View(context).apply {
-          this.setBackgroundColor(ColorUtils.setAlphaComponent(colors.text, 30))
+          this.setBackgroundColor(colors.outlineVariant)
         }
         this.addView(rule, LinearLayout.LayoutParams(MATCH_PARENT, 1.dpi).apply {
-          this.topMargin = 8.dpi
-          this.bottomMargin = 8.dpi
+          this.setMargins(28.dpi, 8.dpi, 28.dpi, 8.dpi)
         })
       }
       this.addView(button, MATCH_PARENT, WRAP_CONTENT)

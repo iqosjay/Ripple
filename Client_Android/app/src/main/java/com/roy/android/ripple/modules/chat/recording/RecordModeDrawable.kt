@@ -28,7 +28,7 @@ internal class RecordModeDrawable(private val size: Int, color: Int) : Drawable(
     this.close()
   }
   private val animation = ValueAnimator().apply {
-    this.interpolator = PathInterpolator(0.4f, 0f, 0.2f, 1f)
+    this.interpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
     this.addUpdateListener {
       progress = it.animatedValue as Float
       invalidateSelf()
@@ -51,7 +51,7 @@ internal class RecordModeDrawable(private val size: Int, color: Int) : Drawable(
     }
     animation.run {
       setFloatValues(progress, target)
-      duration = (240 * abs(progress - target)).toLong()
+      duration = (200 * abs(progress - target)).toLong()
       start()
     }
   }

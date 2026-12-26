@@ -2,12 +2,12 @@
 package com.roy.android.ripple.widgets
 
 import android.graphics.Bitmap
-import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.view.View
 import androidx.annotation.DrawableRes
 import androidx.annotation.IdRes
 import com.roy.android.ripple.R
+import com.roy.android.ripple.modules.theme.RipplePalette
 
 /** Each virtual activity owns its configuration. Only the visible activity can update the window's bar. */
 internal class ActionbarState(@param:IdRes internal val menuButtonId: Int) {
@@ -26,7 +26,6 @@ internal class ActionbarState(@param:IdRes internal val menuButtonId: Int) {
     val longClick: ((View) -> Unit)? = null
   )
   internal data class Search(val hint: String, val clear: String, val close: String)
-  internal data class Colors(val primary: Int, val onPrimary: Int, val accent: Int, val onAccent: Int)
 
   internal var changed: (() -> Unit)? = null
   internal var back: (() -> Unit)? = null
@@ -36,8 +35,14 @@ internal class ActionbarState(@param:IdRes internal val menuButtonId: Int) {
     private set
   internal var search: Search? = null
     private set
-  internal var colors = Colors(Color.TRANSPARENT, Color.BLACK, Color.TRANSPARENT, Color.BLACK)
-    private set
+  internal lateinit var colors: RipplePalette
+  internal var scrolled = false
+    set(value) {
+      if (value != field) {
+        field = value
+        changed?.invoke()
+      }
+    }
   internal var searchText = ""
   internal var requestKeyboard = false
 
@@ -116,10 +121,5 @@ internal class ActionbarState(@param:IdRes internal val menuButtonId: Int) {
 
   fun handleBack() {
     back?.invoke()
-  }
-
-  fun colors(background: Int, foreground: Int, accent: Int, onAccent: Int) {
-    colors = Colors(background, foreground, accent, onAccent)
-    changed?.invoke()
   }
 }

@@ -1,11 +1,11 @@
 package com.roy.android.ripple.modules.group
 
-import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.os.Build
 import android.view.View
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.roy.android.ripple.R
 import com.roy.android.ripple.RippleRoutes
@@ -15,6 +15,7 @@ import com.roy.android.ripple.modules.profile.ProfileActivity
 import com.roy.android.ripple.modules.scan.QRCodeActivity
 import com.roy.android.ripple.modules.scan.RippleCode
 import com.roy.android.ripple.modules.theme.palette
+import com.roy.android.ripple.modules.theme.rippleDialog
 import com.roy.android.ripple.modules.theme.themeHost
 import com.roy.android.ripple.utils.dpi
 import com.roy.android.ripple.widgets.RecyclerListView
@@ -52,6 +53,7 @@ internal class GroupDetailActivity(
 
   override fun createBody(): View {
     list = RecyclerListView(context).apply {
+      this.trackBar()
       this.layoutManager = LinearLayoutManager(context)
       this.adapter = rows
       this.clipToPadding = false
@@ -104,7 +106,7 @@ internal class GroupDetailActivity(
   override suspend fun confirmExit(name: String, owner: Boolean): Int {
     val action = if (owner) { R.string.group_dissolve } else { R.string.group_leave }
     val message = if (owner) { R.string.group_dissolve_confirm } else { R.string.group_leave_confirm }
-    return AlertDialog.Builder(context)
+    return rippleDialog(context)
       .setTitle(action)
       .setMessage(context.getString(message, name))
       .await(action)
@@ -112,7 +114,7 @@ internal class GroupDetailActivity(
 
   override suspend fun review(request: GroupJoinRequest): Int {
     val name = request.nickname.ifBlank { request.userId.toString() }
-    return AlertDialog.Builder(context)
+    return rippleDialog(context)
       .setTitle(R.string.group_review)
       .setMessage(context.getString(R.string.group_review_confirm, name, request.userId.toString()))
       .await(R.string.group_accept, R.string.group_decline)

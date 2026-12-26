@@ -5,12 +5,10 @@ import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.FrameLayout
-import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.recyclerview.widget.DefaultItemAnimator
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.material.checkbox.MaterialCheckBox
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.roy.android.ripple.R
 import com.roy.android.ripple.RippleRoutes
 import com.roy.android.ripple.base.BaseActivity
@@ -36,6 +34,7 @@ import com.roy.android.ripple.modules.scan.ScanActivity
 import com.roy.android.ripple.modules.settings.SettingsActivity
 import com.roy.android.ripple.modules.theme.ThemeActivity
 import com.roy.android.ripple.modules.theme.palette
+import com.roy.android.ripple.modules.theme.rippleDialog
 import com.roy.android.ripple.utils.dpi
 import com.roy.android.ripple.widgets.ActionbarState
 import com.roy.android.ripple.widgets.MenuDrawable
@@ -65,8 +64,26 @@ internal class DialogListActivity(
   private lateinit var gestures: DialogGestures
   private var showArchive = false
   private var started = false
+  private var activeRoom = 0
+
+  fun accompany(room: Int) {
+    if (room == activeRoom) {
+      return
+    }
+    activeRoom = room
+    started = 0 != room
+    if (!started) {
+      gestures.reset()
+      chatViews.stop()
+      menu.reset()
+    }
+    presenter.observeList(this, started)
+  }
   val allowsDrawer get() = !archived && selected.isEmpty()
   private val dialogs = DialogListAdapter(presenter::previewProfile, select = ::select) { row ->
+    if (0 != activeRoom && row.key == activeRoom && selected.isEmpty()) {
+      return@DialogListAdapter
+    }
     if (0 == row.key) {
       archivePage()?.let(::presentActivity)
     } else if (selected.isNotEmpty()) {
@@ -165,7 +182,7 @@ internal class DialogListActivity(
       return
     }
     val message = context.getString(R.string.dialogs_remove, rows.size)
-    val builder = MaterialAlertDialogBuilder(context, R.style.DrawerDialog)
+    val builder = rippleDialog(context)
     val both = if (rows.all { 0 < it.key && 0L < (it.last?.id ?: 0L) }) {
       MaterialCheckBox(builder.context).apply {
         this.setText(R.string.dialogs_also_delete)
@@ -261,6 +278,18 @@ internal class DialogListActivity(
     }
   }
 
+  fun openArchive() {
+    archivePage()?.let(::presentActivity)
+  }
+
+  fun returnHome() {
+    if (archived) {
+      finish()
+    } else {
+      list.smoothScrollToPosition(0)
+    }
+  }
+
   fun openSettings() = presentActivity(SettingsActivity(presenter.cache))
   fun openAbout() = presentActivity(AboutActivity())
   fun openLicenses() = presentActivity(LicensesActivity())
@@ -293,6 +322,7 @@ internal class DialogListActivity(
   override fun createBody(): View {
     val colors = context.palette()
     list = RecyclerListView(context).apply {
+      this.trackBar()
       this.isEmptyViewEnabled = false
       this.clipToPadding = false
       this.setPadding(0, 0, 0, 88.dpi)
@@ -312,6 +342,7 @@ internal class DialogListActivity(
   }
 
   override fun onStart() {
+    accompany(0)
     started = true
     presenter.selectedGroup = null
     presenter.selectDirect(0)
@@ -329,6 +360,7 @@ internal class DialogListActivity(
   }
 
   override fun onDestroy() {
+    accompany(0)
     chatViews.stop()
     list.adapter = null
   }
@@ -350,7 +382,7 @@ internal class DialogListActivity(
     if (selected.isEmpty() && title != actionbar.title) {
       actionbar.title = title
     }
-    if (state.online && 0 != state.status && state.status != lastError) {
+    if (0 == activeRoom && state.online && 0 != state.status && state.status != lastError) {
       Toast.makeText(context, state.status, Toast.LENGTH_SHORT).show()
     }
     lastError = state.status
@@ -401,7 +433,7 @@ internal class DialogListActivity(
       } else {
         policy.muted
       }
-      row.copy(pinned = policy.pinned, muted = muted, selected = row.key in selected)
+      row.copy(pinned = policy.pinned, muted = muted, selected = row.key in selected, opened = 0 != activeRoom && row.key == activeRoom)
     }.sortedWith(compareByDescending<DialogSummary> { it.pinned }.thenByDescending { it.last?.time ?: 0L })
     items.clear()
     val folder = visible.filter { settings[it.key].archived }
@@ -446,7 +478,7 @@ internal class DialogListActivity(
         )
       }
     }
-    if (items.isNotEmpty()) {
+    if (0 == activeRoom && items.isNotEmpty()) {
       chatViews.start(list)
     }
     dialogs.submitList(items) {

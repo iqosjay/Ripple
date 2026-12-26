@@ -5,11 +5,6 @@
   <string name="back">返回</string>
   <string name="language_title">語言</string>
   <string name="language_system">跟隨系統</string>
-  <string name="language_english">英文</string>
-  <string name="language_simplified">簡體中文</string>
-  <string name="language_traditional">繁體中文</string>
-  <string name="language_japanese">日文</string>
-  <string name="language_korean">韓文</string>
   <string name="server_title">伺服器設定</string>
   <string name="server_intro">輸入漣音伺服器的 IPv4 位址和連接埠後，點選「儲存」。測試只會檢查安全連線，不會儲存設定或登入帳號。</string>
   <string name="server_ip">伺服器 IPv4 位址</string>

@@ -1,188 +1,199 @@
 package com.roy.android.ripple.modules.theme
 
 import android.content.Context
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
-import android.text.TextUtils
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.drawable.ShapeDrawable
+import android.graphics.drawable.shapes.Shape
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.appcompat.widget.AppCompatImageButton
 import androidx.appcompat.widget.TooltipCompat
-import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.R as Material
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.button.MaterialButtonToggleGroup
+import com.google.android.material.materialswitch.MaterialSwitch
 import com.roy.android.ripple.R
 import com.roy.android.ripple.common.BaseListAdapter
 import com.roy.android.ripple.utils.dpi
 
-internal enum class ThemeRow { PREVIEW, CURATED, PRESET, PERSONAL, CREATE, SAVED }
-internal data class ThemeEntry(val kind: ThemeRow, val choice: ThemeChoice? = null)
+internal enum class ThemeRow { PREVIEW, MODE, PALETTE, WALLPAPER }
 
 internal class ThemePaletteAdapter(
-  choices: List<ThemeChoice>,
-  private val selected: ThemeChoice,
-  private val create: () -> Unit,
-  private val manage: (ThemeChoice, View) -> Unit,
-  private val select: (ThemeChoice, View) -> Unit
-) : BaseListAdapter<ThemeEntry, ThemePaletteAdapter.Holder>({ it.kind to (it.choice?.id ?: it.choice?.primary) }) {
-  open class Holder(view: View) : RecyclerView.ViewHolder(view)
-  private class Cell(
-    view: View,
-    val color: ImageView,
-    val dot: View,
-    val label: TextView,
-    val more: View?
-  ) : Holder(view)
+  private val presenter: ThemePresenter,
+  wallpaperAvailable: Boolean
+) : BaseListAdapter<ThemeRow, ThemePaletteAdapter.Holder>({ it }) {
+  class Holder(view: View) : RecyclerView.ViewHolder(view)
 
   init {
-    submitList(buildList {
-      add(ThemeEntry(ThemeRow.PREVIEW))
-      add(ThemeEntry(ThemeRow.CURATED))
-      choices.filter { null == it.id }.forEach { add(ThemeEntry(ThemeRow.PRESET, it)) }
-      add(ThemeEntry(ThemeRow.PERSONAL))
-      add(ThemeEntry(ThemeRow.CREATE))
-      choices.filter { null != it.id }.forEach { add(ThemeEntry(ThemeRow.SAVED, it)) }
-    })
+    submitList(ThemeRow.entries.filter { wallpaperAvailable || ThemeRow.WALLPAPER != it })
   }
 
-  fun isPreset(position: Int) = ThemeRow.PRESET == getItem(position).kind
-
-  override fun getItemViewType(position: Int) = getItem(position).kind.ordinal
-
-  private fun View.ripple() {
-    val value = TypedValue()
-    context.theme.resolveAttribute(android.R.attr.selectableItemBackground, value, true)
-    setBackgroundResource(value.resourceId)
-    isFocusable = true
-  }
+  override fun getItemViewType(position: Int) = getItem(position).ordinal
 
   override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
     val context = parent.context
-    val kind = ThemeRow.entries[viewType]
-    val colors = context.palette()
-    val holder = when (kind) {
-      ThemeRow.PREVIEW                    -> Holder(ThemePreview(context))
-      ThemeRow.PRESET, ThemeRow.SAVED     -> cell(context, ThemeRow.SAVED == kind)
-      ThemeRow.CURATED, ThemeRow.PERSONAL -> Holder(TextView(context).apply {
-        this.textSize = 14f
-        this.typeface = Typeface.DEFAULT_BOLD
-        this.setTextColor(colors.muted)
-        this.minHeight = 44.dpi
-        this.gravity = Gravity.CENTER_VERTICAL
-        this.setText(if (ThemeRow.CURATED == kind) { R.string.theme_curated } else { R.string.theme_personal })
-        ViewCompat.setAccessibilityHeading(this, true)
-      })
-      ThemeRow.CREATE                     -> Holder(TextView(context).apply {
-        this.setText(R.string.theme_new)
-        this.gravity = Gravity.CENTER_VERTICAL
-        this.textSize = 16f
-        this.setTextColor(colors.text)
-        this.minHeight = 56.dpi
-        this.compoundDrawablePadding = 20.dpi
-        this.setPaddingRelative(12.dpi, 0, 12.dpi, 0)
-        val plus = AppCompatResources.getDrawable(context, R.drawable.ic_theme_add)?.mutate()
-        plus?.setTint(colors.actionIcon)
-        this.setCompoundDrawablesRelativeWithIntrinsicBounds(plus, null, null, null)
-        this.ripple()
-        this.setOnClickListener { create() }
-      })
-    }
-    val height = if (ThemeRow.PREVIEW == kind) { 180.dpi } else { WRAP_CONTENT }
-    holder.itemView.layoutParams = RecyclerView.LayoutParams(MATCH_PARENT, height)
-    return holder
-  }
-
-  private fun cell(context: Context, saved: Boolean): Cell {
-    val color = ImageView(context).apply {
-      this.id = R.id.swatch_circle
-      this.scaleType = ImageView.ScaleType.CENTER
-      this.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-    }
-    val dot = View(context)
-    val pair = FrameLayout(context).apply {
-      this.addView(color, FrameLayout.LayoutParams(48.dpi, 48.dpi, Gravity.CENTER))
-      this.addView(dot, FrameLayout.LayoutParams(14.dpi, 14.dpi, Gravity.END or Gravity.BOTTOM))
-    }
-    val label = TextView(context).apply {
-      this.textSize = if (saved) { 16f } else { 12f }
-      this.maxLines = 1
-      this.ellipsize = TextUtils.TruncateAt.END
-      this.setTextColor(context.palette().text)
-    }
-    val more = if (saved) {
-      AppCompatImageButton(context).apply {
-        this.setImageResource(R.drawable.ic_theme_more)
-        this.setColorFilter(context.palette().actionIcon)
-        this.ripple()
-      }
-    } else {
-      null
-    }
-    val root = LinearLayout(context).apply {
-      this.orientation = if (saved) { LinearLayout.HORIZONTAL } else { LinearLayout.VERTICAL }
-      this.gravity = Gravity.CENTER
-      this.minimumHeight = if (saved) { 64.dpi } else { 84.dpi }
-      this.ripple()
-      this.addView(pair, 52.dpi, 52.dpi)
-      if (null != more) {
-        label.setPaddingRelative(16.dpi, 0, 8.dpi, 0)
-        this.addView(label, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        this.addView(more, 48.dpi, 48.dpi)
-      } else {
-        label.gravity = Gravity.CENTER
-        this.addView(label, MATCH_PARENT, WRAP_CONTENT)
+    val view = when (ThemeRow.entries[viewType]) {
+      ThemeRow.PREVIEW   -> ThemePreview(context)
+      ThemeRow.MODE      -> modes(context)
+      ThemeRow.PALETTE   -> swatches(context)
+      ThemeRow.WALLPAPER -> MaterialSwitch(context).apply {
+        this.setText(R.string.theme_wallpaper)
+        this.setTextAppearance(Material.style.TextAppearance_Material3_BodyLarge)
+        this.setTextColor(context.palette().text)
+        this.switchPadding = 16.dpi
+        this.minHeight = 64.dpi
+        this.isChecked = context.palette().wallpaper
+        this.setOnClickListener { presenter.wallpaper(it, isChecked) }
       }
     }
-    return Cell(root, color, dot, label, more)
+    view.layoutParams = RecyclerView.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+    return Holder(view)
   }
 
-  private fun disc(fill: Int) = GradientDrawable().apply {
-    this.shape = GradientDrawable.OVAL
-    this.setColor(fill)
-    this.setStroke(1.dpi, ColorUtils.setAlphaComponent(RipplePalette.onSwatch(fill), 76))
+  // Each section has one view type and the host remounts the whole stack on a palette change.
+  override fun onBindViewHolder(holder: Holder, position: Int) {}
+
+  private fun section(context: Context, heading: String) = LinearLayout(context).apply {
+    this.orientation = LinearLayout.VERTICAL
+    this.setPadding(0, 24.dpi, 0, 0)
+    this.addView(TextView(context).apply {
+      this.text = heading
+      this.setTextAppearance(Material.style.TextAppearance_Material3_TitleSmall)
+      this.setTextColor(context.palette().brand)
+      this.setPadding(0, 0, 0, 8.dpi)
+      ViewCompat.setAccessibilityHeading(this, true)
+    })
   }
 
-  override fun onBindViewHolder(holder: Holder, position: Int) {
-    if (holder !is Cell) {
-      return
+  private fun modes(context: Context): View {
+    val section = section(context, context.getString(R.string.theme_mode_title))
+    val group = MaterialButtonToggleGroup(context).apply {
+      this.isSingleSelection = true
+      this.isSelectionRequired = true
     }
-    val choice = requireNotNull(getItem(position).choice)
-    val context = holder.itemView.context
-    holder.run {
-      color.let {
-        val ink = if (choice == selected && android.graphics.Color.WHITE == choice.primary) {
-          choice.accent
-        } else {
-          RipplePalette.onSwatch(choice.primary)
-        }
-        it.background = disc(choice.primary).apply {
-          if (choice == selected) {
-            this.setStroke(2.dpi, ink)
+    val modes = listOf(AppearanceMode.LIGHT, AppearanceMode.SYSTEM, AppearanceMode.DARK)
+    val buttons = modes.map { mode ->
+      MaterialButton(context, null, Material.attr.materialButtonOutlinedStyle).apply {
+        this.id = View.generateViewId()
+        this.setText(if (AppearanceMode.SYSTEM == mode) { R.string.theme_system } else { mode.label })
+        this.contentDescription = context.getString(mode.label)
+        this.isAllCaps = false
+        this.minWidth = 48.dpi
+        this.minHeight = 48.dpi
+        this.setPaddingRelative(8.dpi, 8.dpi, 8.dpi, 8.dpi)
+        this.iconPadding = 4.dpi
+        this.iconSize = 18.dpi
+        this.iconGravity = MaterialButton.ICON_GRAVITY_TEXT_START
+        this.setOnClickListener { context.selectMode(it, mode) }
+      }
+    }
+    for (button in buttons) {
+      group.addView(button, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+    }
+    val active = buttons[modes.indexOf(context.appearanceMode())]
+    group.check(active.id)
+    active.setIconResource(R.drawable.ic_theme_check)
+    group.addOnButtonCheckedListener { layout, id, checked ->
+      layout.findViewById<MaterialButton>(id)?.setIconResource(if (checked) { R.drawable.ic_theme_check } else { 0 })
+    }
+    // Keep the labels legible in split screen and with large accessibility fonts.
+    val minimum = buttons.maxOf { it.paint.measureText(it.text.toString()).toInt() + 40.dpi } * buttons.size
+    group.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
+      val vertical = right - left < minimum
+      val direction = if (vertical) { LinearLayout.VERTICAL } else { LinearLayout.HORIZONTAL }
+      if (direction != group.orientation) {
+        group.orientation = direction
+        for (button in buttons) {
+          // Vertical segments must share a stroke, even with large text.
+          val inset = if (vertical) { 0 } else { 4.dpi }
+          button.insetTop = inset
+          button.insetBottom = inset
+          button.layoutParams = if (vertical) {
+            LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+          } else {
+            LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)
           }
         }
-        it.setImageResource(if (choice == selected) { R.drawable.ic_theme_check } else { 0 })
-        it.setColorFilter(ink)
-      }
-      dot.background = disc(choice.accent)
-      label.text = choice.name
-      itemView.let {
-        it.isSelected = choice == selected
-        it.setOnClickListener { anchor -> select(choice, anchor) }
-        TooltipCompat.setTooltipText(it, choice.name)
-      }
-      more?.let {
-        it.contentDescription = context.getString(R.string.theme_manage, choice.name)
-        it.setOnClickListener { anchor -> manage(choice, anchor) }
       }
     }
+    section.addView(group, MATCH_PARENT, WRAP_CONTENT)
+    return section
+  }
+
+  private fun swatches(context: Context): View {
+    val selected = presenter.selection(context.appearanceSeed(), context.palette().wallpaper)
+    val name = selected?.let { presenter.names[it] } ?: R.string.theme_wallpaper_name
+    val section = section(context, context.getString(R.string.theme_color_title, context.getString(name)))
+    val row = LinearLayout(context).apply {
+      this.gravity = Gravity.CENTER
+      this.minimumWidth = appearanceSeeds.size * 52.dpi
+    }
+    for ((index, seed) in appearanceSeeds.withIndex()) {
+      val palette = context.paletteForSeed(seed)
+      val active = selected == index
+      val label = context.getString(presenter.names[index])
+      val mark = AppCompatResources.getDrawable(context, R.drawable.ic_theme_check)?.mutate()
+      mark?.setTint(palette.onBrand)
+      val sample = ShapeDrawable(object : Shape() {
+        override fun draw(canvas: Canvas, paint: Paint) {
+          val unit = width / 52f
+          val inset = unit * 4f
+          paint.color = palette.brand
+          canvas.drawArc(inset, inset, width - inset, height - inset, 180f, 180f, true, paint)
+          paint.color = palette.secondaryContainer
+          canvas.drawArc(inset, inset, width - inset, height - inset, 90f, 90f, true, paint)
+          paint.color = palette.tertiaryContainer
+          canvas.drawArc(inset, inset, width - inset, height - inset, 0f, 90f, true, paint)
+          if (active) {
+            paint.color = palette.brand
+            canvas.drawCircle(width / 2f, height / 2f, 14f * unit, paint)
+            mark?.let {
+              val pad = (16f * unit).toInt()
+              it.setBounds(pad, pad, width.toInt() - pad, height.toInt() - pad)
+              it.draw(canvas)
+            }
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 2f * unit
+            canvas.drawCircle(width / 2f, height / 2f, 25f * unit, paint)
+            paint.style = Paint.Style.FILL
+          }
+        }
+      }).apply {
+        this.intrinsicWidth = 52.dpi
+        this.intrinsicHeight = 52.dpi
+      }
+      val button = AppCompatImageButton(context).apply {
+        this.isSelected = active
+        this.contentDescription = label
+        this.scaleType = ImageView.ScaleType.CENTER
+        val ripple = TypedValue()
+        context.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, ripple, true)
+        this.setBackgroundResource(ripple.resourceId)
+        this.setPadding(0, 0, 0, 0)
+        this.setImageDrawable(sample)
+        this.setOnClickListener { presenter.select(it, index) }
+        TooltipCompat.setTooltipText(this, label)
+      }
+      row.addView(button, LinearLayout.LayoutParams(0, 64.dpi, 1f))
+    }
+    val strip = HorizontalScrollView(context).apply {
+      this.isFillViewport = true
+      this.isHorizontalScrollBarEnabled = false
+      this.addView(row, WRAP_CONTENT, WRAP_CONTENT)
+    }
+    section.addView(strip, MATCH_PARENT, WRAP_CONTENT)
+    return section
   }
 }

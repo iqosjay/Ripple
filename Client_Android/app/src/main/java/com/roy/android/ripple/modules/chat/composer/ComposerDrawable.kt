@@ -13,7 +13,8 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 // The send arrow owns its paint. The recording icon's fading alpha must never hide the entire button.
-internal class SendDrawable(private val mode: RecordModeDrawable, color: Int) : Drawable(), Drawable.Callback {
+internal class SendDrawable(private val mode: RecordModeDrawable, private val diameter: Int, fillColor: Int, color: Int) : Drawable(), Drawable.Callback {
+  private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = fillColor }
   private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
   private val arrow = Path().apply {
     this.moveTo(3f, 3f)
@@ -37,6 +38,7 @@ internal class SendDrawable(private val mode: RecordModeDrawable, color: Int) : 
 
   private fun updateAlpha() {
     ink.alpha = (opacity * progress).roundToInt()
+    fill.alpha = ink.alpha
     mode.alpha = opacity - ink.alpha
     invalidateSelf()
   }
@@ -55,7 +57,8 @@ internal class SendDrawable(private val mode: RecordModeDrawable, color: Int) : 
       canvas.withSave {
         val weight = 0.58f + 0.42f * progress
         translate(centerX, centerY)
-        scale(bounds.width() * weight / 24f, bounds.height() * weight / 24f)
+        drawCircle(0f, 0f, bounds.width() * 0.5f * weight, fill)
+        scale(weight * mode.intrinsicWidth / 24f, weight * mode.intrinsicHeight / 24f)
         translate(-12f, -12f)
         drawPath(arrow, ink)
       }
@@ -63,11 +66,13 @@ internal class SendDrawable(private val mode: RecordModeDrawable, color: Int) : 
   }
 
   override fun onBoundsChange(bounds: android.graphics.Rect) {
-    mode.bounds = bounds
+    val x = bounds.centerX() - mode.intrinsicWidth / 2
+    val y = bounds.centerY() - mode.intrinsicHeight / 2
+    mode.setBounds(x, y, x + mode.intrinsicWidth, y + mode.intrinsicHeight)
   }
 
-  override fun getIntrinsicWidth() = mode.intrinsicWidth
-  override fun getIntrinsicHeight() = mode.intrinsicHeight
+  override fun getIntrinsicWidth() = diameter
+  override fun getIntrinsicHeight() = diameter
   override fun getAlpha() = opacity
   override fun setAlpha(alpha: Int) {
     opacity = alpha
@@ -76,6 +81,7 @@ internal class SendDrawable(private val mode: RecordModeDrawable, color: Int) : 
 
   override fun setColorFilter(filter: ColorFilter?) {
     mode.colorFilter = filter
+    fill.colorFilter = filter
     ink.colorFilter = filter
     invalidateSelf()
   }

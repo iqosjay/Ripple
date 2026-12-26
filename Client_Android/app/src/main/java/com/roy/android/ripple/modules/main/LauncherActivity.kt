@@ -3,7 +3,6 @@ package com.roy.android.ripple.modules.main
 import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
-import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -19,14 +18,12 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.view.ContextThemeWrapper
 import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.color.MaterialColors
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.roy.android.ripple.R
 import com.roy.android.ripple.RippleRoutes
 import com.roy.android.ripple.base.BaseActivity
@@ -63,9 +60,9 @@ import com.roy.android.ripple.modules.settings.LanguageActivity
 import com.roy.android.ripple.modules.settings.SettingsActivity
 import com.roy.android.ripple.modules.storage.ChatHistory
 import com.roy.android.ripple.modules.theme.PaletteHost
+import com.roy.android.ripple.modules.theme.RippleTheme
 import com.roy.android.ripple.modules.theme.ThemeActivity
-import com.roy.android.ripple.modules.theme.ThemeEditorActivity
-import com.roy.android.ripple.modules.theme.palette
+import com.roy.android.ripple.modules.theme.rippleDialog
 import com.roy.android.ripple.utils.dpf
 import com.roy.android.ripple.utils.dpi
 import java.io.File
@@ -78,11 +75,12 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
   }
 
   private lateinit var stage: FrameLayout
-  private lateinit var content: LinearLayout
   private lateinit var reveal: ThemeReveal
   private lateinit var activityLayout: ActivityLayout
   private lateinit var bars: ActionbarHost
   private lateinit var drawer: MainDrawer
+  private lateinit var adaptive: AdaptiveHome
+  private fun currentList() = adaptive.list ?: activityLayout.currentActivity as? DialogListActivity
   private class Presenters(val servers: ServerStore, val chat: ChatPresenter) {
     var debug: DebugPresenter? = null
     var draft: LoginDraft? = null
@@ -217,7 +215,6 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
       val history = ChatHistory { app.noBackupFilesDir }
       Presenters(servers, ChatPresenter(servers, SessionVault(app), history))
     }
-    bars = ActionbarHost(this)
     stage = FrameLayout(this)
     reveal = ThemeReveal(stage)
     setContentView(stage)
@@ -243,8 +240,12 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
         if (drawer.closeIfOpen() || (presenters.debug?.saving ?: false)) {
           return
         }
-        val dialogs = activityLayout.currentActivity as? DialogListActivity
+        val dialogs = currentList()
         if (null != dialogs && (dialogs.clearSelection() || dialogs.collapseMenu())) {
+          return
+        }
+        if (null != dialogs && dialogs.actionbar.searchOpen) {
+          dialogs.actionbar.handleBack()
           return
         }
         if ((activityLayout.currentActivity as? RegisterActivity)?.busy ?: false) {
@@ -282,28 +283,24 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
   }
 
   private fun mount(routes: List<String>, openDrawer: Boolean) {
-    val colors = palette()
-    val themed = ContextThemeWrapper(this, R.style.Theme_Ripple).apply {
-      this.applyOverrideConfiguration(Configuration().apply {
-        this.uiMode = if (colors.dark) { Configuration.UI_MODE_NIGHT_YES } else { Configuration.UI_MODE_NIGHT_NO }
-      })
-    }
-    val darkIcons = MaterialColors.isColorLight(colors.brand)
-    WindowCompat.getInsetsController(window, window.decorView).let {
-      it.isAppearanceLightStatusBars = darkIcons
-      it.isAppearanceLightNavigationBars = darkIcons
-    }
+    val themed = RippleTheme(this)
+    val colors = themed.colors
+    val controller = WindowCompat.getInsetsController(window, window.decorView)
+    controller.isAppearanceLightStatusBars = MaterialColors.isColorLight(colors.surface)
+    controller.isAppearanceLightNavigationBars = MaterialColors.isColorLight(colors.background)
+    bars = ActionbarHost(themed)
     activityLayout = ActivityLayout(themed)
-    // One elevated surface keeps the status inset and toolbar flush. The avatar may travel below it.
+    // The bar and status inset belong to the content behind the modal drawer.
     val header = FrameLayout(themed).apply {
       this.clipChildren = false
       this.clipToPadding = false
-      this.elevation = 4.dpf
-      this.setBackgroundColor(colors.brand)
-      this.addView(bars.bar, MATCH_PARENT, 56.dpi)
+      // Keep the shared avatar above the chat while it travels outside this flat surface.
+      this.outlineProvider = null
+      this.translationZ = 1.dpf
+      this.setBackgroundColor(colors.surface)
+      this.addView(bars.bar, MATCH_PARENT, 64.dpi)
     }
-    val controller = WindowCompat.getInsetsController(window, window.decorView)
-    var headerColor = colors.brand
+    var headerColor = colors.surface
     bars.bar.onHeaderColor = { color ->
       if (color != headerColor) {
         headerColor = color
@@ -311,37 +308,39 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
         controller.isAppearanceLightStatusBars = MaterialColors.isColorLight(color)
       }
     }
-    content = LinearLayout(themed).apply {
+    val content = LinearLayout(themed).apply {
       this.clipChildren = false
       this.orientation = LinearLayout.VERTICAL
-      this.setBackgroundColor(colors.brand)
+      this.setBackgroundColor(colors.surface)
       this.addView(header, MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+      this.addView(activityLayout, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
     }
     activityLayout.setBackgroundColor(colors.background)
-    ViewCompat.setOnApplyWindowInsetsListener(content) { view, insets ->
+    adaptive = AdaptiveHome(themed, activityLayout, bars.bar, header, content)
+    ViewCompat.setOnApplyWindowInsetsListener(adaptive.root) { view, insets ->
       val bars = WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
       // The chat composer shares one bottom space between the keyboard and the emoji picker.
       val edges = insets.getInsets(if (activityLayout.currentActivity is ChatActivity) { bars } else { bars or WindowInsetsCompat.Type.ime() })
       header.setPadding(0, edges.top, 0, 0)
+      adaptive.insets(edges.top)
       view.setPadding(edges.left, 0, edges.right, edges.bottom)
       insets
     }
     drawer = MainDrawer(
       this,
-      activityLayout,
-      onSlide = bars.bar::setDrawerOffset,
-      profile = { (activityLayout.currentActivity as? DialogListActivity)?.openProfile() },
-      contacts = { strangers -> (activityLayout.currentActivity as? DialogListActivity)?.openContacts(strangers) },
-      settings = { (activityLayout.currentActivity as? DialogListActivity)?.openSettings() },
-      about = { (activityLayout.currentActivity as? DialogListActivity)?.openAbout() },
-      licenses = { (activityLayout.currentActivity as? DialogListActivity)?.openLicenses() },
+      adaptive.root,
+      onSlide = adaptive::drawerOffset,
+      profile = { currentList()?.openProfile() },
+      contacts = { strangers -> currentList()?.openContacts(strangers) },
+      settings = { currentList()?.openSettings() },
+      about = { currentList()?.openAbout() },
+      licenses = { currentList()?.openLicenses() },
       logout = chat::logout,
-      theme = { (activityLayout.currentActivity as? DialogListActivity)?.openTheme() },
+      theme = { currentList()?.openTheme() },
       requestDebug = ::requestDebug
     )
-    content.addView(drawer.root, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
     activityLayout.onActivityChanged = { activity, forward ->
-      ViewCompat.requestApplyInsets(content)
+      ViewCompat.requestApplyInsets(adaptive.root)
       debugAccess.cancel()
       if (activity !is DebugActivity) {
         presenters.clearDebug()
@@ -351,16 +350,25 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
       }
       val state = (activity as BaseActivity<*>).actionbar
       state.onSearchMode = {
-        if (activity === activityLayout.currentActivity) {
+        if (activity === activityLayout.currentActivity || activity === adaptive.list) {
           (activity as? DialogListActivity)?.searchChanged()
           updateDrawer()
         }
       }
-      val sharedBar = bars.show(state, forward)
+      val masterOnly = adaptive.show(activity)
+      val sharedBar = if (masterOnly) {
+        bars.reset()
+        bars.start()
+        header.setBackgroundColor(colors.surface)
+        headerColor = colors.surface
+        false
+      } else {
+        bars.show(state, forward)
+      }
       val sharedDrawer = updateDrawer(forward)
-      sharedDrawer || sharedBar
+      sharedDrawer || sharedBar || masterOnly
     }
-    stage.addView(content, MATCH_PARENT, MATCH_PARENT)
+    stage.addView(drawer.root, MATCH_PARENT, MATCH_PARENT)
     bindActivities(routes)
     if (openDrawer) {
       drawer.openImmediately()
@@ -377,26 +385,29 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
       val scroll = activityLayout.findViewById<RecyclerView>(R.id.theme_palette)?.layoutManager?.onSaveInstanceState()
       save()
       val routes = activityLayout.routes
-      // Preserve the chat connection and the single window bar across resource changes.
+      // Retain the session, but discard every view with the old theme, including the window bar.
+      adaptive.reset()
       bars.reset()
       activityLayout.let {
         it.onActivityChanged = null
         it.close()
       }
-      (bars.bar.parent as? ViewGroup)?.removeView(bars.bar)
-      stage.removeView(content)
+      bars.bar.onHeaderColor = null
+      stage.removeView(drawer.root)
       mount(routes, open)
       if (null != scroll) {
         activityLayout.findViewById<RecyclerView>(R.id.theme_palette)?.layoutManager?.onRestoreInstanceState(scroll)
       }
       activityLayout.start()
       bars.start()
+      adaptive.start()
     }
   }
 
   private fun updateDrawer(forward: Boolean = false): Boolean {
     val current = activityLayout.currentActivity
-    val enabled = current is DialogListActivity && current.allowsDrawer && !current.actionbar.searchOpen && !current.menuExpanded
+    val page = currentList()
+    val enabled = null != page && page.allowsDrawer && !page.actionbar.searchOpen && !page.menuExpanded
     val account = if (chat.signedIn) { chat.userId } else { 0 }
     val target = if (forward && current is ProfileActivity && 2 == activityLayout.routes.size) {
       current.actionbar.profileAvatar
@@ -414,7 +425,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
       }
       when {
         source is LoginActivity && !chat.signedIn     -> source.openDebug(newDebugActivity())
-        source is DialogListActivity && chat.signedIn -> source.openDebug(newDebugActivity())
+        null != currentList() && chat.signedIn       -> currentList()?.openDebug(newDebugActivity())
         else                                          -> return@request
       }
     }
@@ -474,7 +485,6 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
       RippleRoutes.ABOUT        -> if (chat.signedIn) { AboutActivity() } else { null }
       RippleRoutes.LICENSES     -> if (chat.signedIn) { LicensesActivity() } else { null }
       RippleRoutes.THEME        -> ThemeActivity()
-      RippleRoutes.THEME_EDITOR -> ThemeEditorActivity()
       else                      -> restoreTarget(route, previous)
     }
   }
@@ -503,11 +513,13 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
     imageActivity = null
     reveal.cancel()
     WindowCompat.getInsetsController(window, activityLayout).hide(WindowInsetsCompat.Type.ime())
+    adaptive.reset()
     bars.reset()
     activityLayout.close()
     bindActivities(emptyList())
     activityLayout.start()
     bars.start()
+    adaptive.start()
   }
 
   private fun receiveAvatar(uri: Uri, file: File? = null) {
@@ -558,7 +570,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
       galleryAvatar()
       return
     }
-    MaterialAlertDialogBuilder(this, R.style.DrawerDialog)
+    rippleDialog(activityLayout.context)
       .setTitle(R.string.profile_change_photo)
       .setItems(arrayOf(getString(R.string.photo_camera), getString(R.string.photo_gallery))) { _, index ->
         if (avatarTarget()) {
@@ -672,6 +684,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
     } else {
       activityLayout.start()
       bars.start()
+      adaptive.start()
     }
     presenters.draft?.let { draft ->
       presenters.draft = null
@@ -682,6 +695,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
   override fun onStop() {
     recordingActivity = null
     reveal.cancel()
+    adaptive.stop()
     bars.stop()
     chat.stop()
     activityLayout.stop()
@@ -709,6 +723,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
 
   override fun onDestroy() {
     debugAccess.cancel()
+    adaptive.reset()
     bars.reset()
     activityLayout.let {
       it.onActivityChanged = null

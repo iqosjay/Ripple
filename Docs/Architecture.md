@@ -8,8 +8,10 @@
 
 | 组件 | 责任与边界 |
 | --- | --- |
-| Android `app` | Reader 风格的 Kotlin 界面、虚拟页面及 Presenter。只向核心提交操作、消费状态。登录页使用[内置地址与 CA](Android.md#调试入口与会话边界)，保留自定义配置和已登录会话。调试页可设置服务器 IP 与端口。 |
-| Android `lib_core` | C++17 核心。负责 TCP、TLS、帧、RPC、会话、消息队列、同步与媒体桥接。原生三方依赖统一并入 `libripple.so`。JNI 桥接用 Java。 |
+| Android `app` | 标准 Material 3、Kotlin 布局、虚拟页面及 Presenter。只向核心提交操作、消费状态。登录页使用[内置地址与 CA](Android.md#调试入口与会话边界)，保留自定义配置和已登录会话。调试页可设置服务器 IP 与端口。 |
+| [Client_Core](../Client_Core/) | Rust 共享通信层，使用 ripple-wire 编解码和 TLS 配置，按连接管理 RPC、凭证、通知、同步和附件。 |
+| Android `lib_core` | 保留 Java 接口、C++17 JNI 和 SQLite，Rust 适配层与通信核心静态链接至 `libripple.so`。 |
+| [Windows 桌面](../Client_Windows/) | Win32 原生编辑框和窗口、Direct2D / DirectWrite 绘制，独立工作线程访问共享核心。 |
 | Windows CLI | Rust，使用 `ripple-wire`。`probe` 检查连接，`login` 提供邮箱登录和好友私聊，`ripple-email` 用于独立分发。 |
 | Rust 服务端 | Tokio 管理连接，按账号和平台维护在线路由。校验身份与权限、提交业务事务、通知在线会话、提供历史分页。 |
 | MySQL 8.4 | 保存账号、会话、资料、联系人、私聊、回执、授权副本、群成员期、群消息与附件元数据。 |
@@ -26,11 +28,11 @@
 
 ### 模块组织
 
-根目录 [Cargo 工作区](../Cargo.toml) 由 ripple-wire、ripple-server 和 ripple-cli 组成。服务端为单进程，具体文件见[服务端代码入口](../Server/README.md)。`application` 组装服务，`network` 管理 Tokio 网络任务，`gateway` 负责协商和分派，`session` 管理同平台登录，`service` 处理业务，`repository` 访问 [MySQL 与附件目录](Database.md)。
+根目录 [Cargo 工作区](../Cargo.toml) 包含 ripple-wire、ripple-server、ripple-cli、ripple-client-core、ripple-android 和 ripple-desktop。服务端为单进程，具体文件见[服务端代码入口](../Server/README.md)。`application` 组装服务，`network` 管理 Tokio 网络任务，`gateway` 负责协商和分派，`session` 管理同平台登录，`service` 处理业务，`repository` 访问 [MySQL 与附件目录](Database.md)。
 
 登录后订阅变更通知。客户端在前台、重连或收到通知时按账号刷新列表和授权历史。连接断开结束收发任务，未注销的设备可以恢复会话。邮件只参与注册。
 
-Android 原生线程采用非阻塞 socket 与 epoll 边缘触发。每次唤醒将 TLS 状态推进至需要下一次可读或可写，处理已解密的缓存，保留未写完的偏移。大文件块要给控制帧和聊天请求让出发送机会。SQLite 连接按 Reader 约定由所属线程管理。参阅 [Android 接入](Android.md)。
+通信核心每条连接使用单线程 Tokio 运行时。Android 的 Mio 使用 epoll 边缘触发，Windows 使用系统异步网络后端。前台操作通过 `Signal` 中断空闲等待，解析器保留半帧偏移和首字节后的截止时间。RPC 收发共用一个 15 秒期限，连接内的推送合并成刷新标记。文件按 64 KiB 分块，重试复用操作 ID。Android SQLite 连接仍按 Reader 约定由所属线程管理。参阅 [Android 接入](Android.md)。
 
 ## 共享主机试运行建议
 
@@ -45,11 +47,11 @@ Android 原生线程采用非阻塞 socket 与 epoll 边缘触发。每次唤醒
 
 | 阶段 | 完成条件 |
 | --- | --- |
-| 连接 | TLS 1.3 证书校验成功，C++ 与 Rust 双向解析 Ping 向量，Hello 版本一致。断线重连无重复请求回调。 |
+| 连接 | TLS 1.3 证书校验成功，Rust 解析 Ping 向量，Hello 版本一致。断线重连无重复请求回调。 |
 | 邮箱登录 | [独立邮箱服务](Email.md#独立服务与上线检查)在 7444 使用 RegistrationCode → Register → PasswordLogin，原验证码登录入口已停用。已验证本机邮件替身和云端握手。待真机验证邮箱注册、登录、冷启动恢复、同平台替换和主动退出。 |
 | 账号 | 利用隔离的邮件桩注册两个测试账号，验证登录、恢复、替换和退出。 |
 | 私聊 | 两个测试账号互为联系人。发送成功后服务端重启，收件人上线可取回原文。重复提交只产生一条记录。 |
-| 多端与群聊 | Android 与 CLI 游标独立，按成员期过滤，跳读、删除、旧游标重置均符合 [同步规则](Synchronization.md)。 |
+| 多端与群聊 | Android、Windows 桌面与 CLI 游标独立，按成员期过滤，跳读、删除、旧游标重置均符合 [同步规则](Synchronization.md)。 |
 | 附件与通话 | 中断续传后摘要一致，越权下载被拒，两个设备争抢接听时只有一个成功。 |
 
 本机调试默认设备和服务器在同一局域网。无需 USB 或 adb 端口转发。不得为了连通测试关闭 TLS 校验。

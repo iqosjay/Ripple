@@ -4,7 +4,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.DialogInterface
 import android.content.res.ColorStateList
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.util.TypedValue
@@ -21,7 +20,6 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.appcompat.widget.AppCompatEditText
-import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.drawable.toBitmap
 import androidx.core.view.doOnLayout
 import androidx.core.view.isVisible
@@ -39,6 +37,10 @@ import com.roy.android.ripple.modules.media.ChatMediaPreview
 import com.roy.android.ripple.modules.scan.QRCodeActivity
 import com.roy.android.ripple.modules.scan.RippleCode
 import com.roy.android.ripple.modules.theme.palette
+import com.roy.android.ripple.modules.theme.rippleButton
+import com.roy.android.ripple.modules.theme.rippleDialog
+import com.roy.android.ripple.modules.theme.rippleEditor
+import com.roy.android.ripple.modules.theme.rippleInput
 import com.roy.android.ripple.modules.theme.themeHost
 import com.roy.android.ripple.utils.dpi
 import com.roy.android.ripple.widgets.AvatarView
@@ -158,8 +160,7 @@ internal class ProfileActivity(
     }
     bindAvatar(nickname)
     name = TextView(context).apply {
-      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Headline5)
-      this.typeface = Typeface.DEFAULT_BOLD
+      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_HeadlineSmall)
       this.setTextColor(colors.text)
       this.gravity = Gravity.CENTER
       this.text = nickname ?: context.getString(R.string.profile_name_unavailable)
@@ -199,13 +200,13 @@ internal class ProfileActivity(
     }
     val identifier = TextView(context).apply {
       this.setTextColor(colors.text)
-      this.textSize = 17f
+      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyLarge)
       this.text = idText
     }
     val label = TextView(context).apply {
       this.setTextColor(colors.muted)
       this.setText(R.string.profile_id)
-      this.textSize = 13f
+      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
     }
     val identity = LinearLayout(context).apply {
       this.orientation = LinearLayout.VERTICAL
@@ -218,9 +219,9 @@ internal class ProfileActivity(
     }
     val row = LinearLayout(context).apply {
       this.gravity = Gravity.CENTER_VERTICAL
-      this.setPaddingRelative(22.dpi, 16.dpi, 22.dpi, 16.dpi)
+      this.setPaddingRelative(16.dpi, 16.dpi, 16.dpi, 16.dpi)
       this.addView(identity, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-      this.addView(copy, 22.dpi, 22.dpi)
+      this.addView(copy, 24.dpi, 24.dpi)
       this.isFocusable = true
       this.contentDescription = context.getString(R.string.profile_copy_id) + " " + idText
       val ripple = TypedValue()
@@ -229,7 +230,7 @@ internal class ProfileActivity(
       this.setOnClickListener { copyId() }
     }
     fun divider() = View(context).apply {
-      this.setBackgroundColor(ColorUtils.setAlphaComponent(colors.text, 30))
+      this.setBackgroundColor(colors.outlineVariant)
     }
     val details = LinearLayout(context).apply {
       this.orientation = LinearLayout.VERTICAL
@@ -257,6 +258,7 @@ internal class ProfileActivity(
       this.addView(status, MATCH_PARENT, WRAP_CONTENT)
     }
     val scroll = ScrollView(context).apply {
+      this.trackBar()
       this.addView(details, MATCH_PARENT, WRAP_CONTENT)
       if (fromChat || self) {
         actionbar.profileAvatar = ProfileAvatar(presenter.userId, this, avatar, if (editable) { camera } else { null })
@@ -267,11 +269,8 @@ internal class ProfileActivity(
       this.setBackgroundColor(colors.surface)
       this.addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
       if (!self) {
-        val send = MaterialButton(context).apply {
+        val send = rippleButton(context).apply {
           this.setText(R.string.profile_message)
-          this.backgroundTintList = ColorStateList.valueOf(colors.action)
-          this.setTextColor(colors.onAction)
-          this.cornerRadius = 5.dpi
           this.minHeight = 56.dpi
           this.isVisible = false
           this.setOnClickListener {
@@ -308,20 +307,18 @@ internal class ProfileActivity(
     }
   }
 
-  private fun button(label: Int, image: Int, click: () -> Unit) = MaterialButton(
-    context, null, androidx.appcompat.R.attr.borderlessButtonStyle
-  ).apply {
+  private fun button(label: Int, image: Int, click: () -> Unit) = rippleButton(context, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
     val colors = context.palette()
     this.setText(label)
     this.isAllCaps = false
     this.gravity = Gravity.START or Gravity.CENTER_VERTICAL
-    this.textSize = 16f
+    this.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyLarge)
     this.setTextColor(colors.text)
-    this.setPaddingRelative(22.dpi, 4.dpi, 22.dpi, 4.dpi)
-    this.minHeight = 54.dpi
+    this.setPaddingRelative(16.dpi, 4.dpi, 16.dpi, 4.dpi)
+    this.minHeight = 56.dpi
     this.setIconResource(image)
-    this.iconSize = 22.dpi
-    this.iconPadding = 22.dpi
+    this.iconSize = 24.dpi
+    this.iconPadding = 16.dpi
     this.iconTint = ColorStateList.valueOf(colors.muted)
     this.setOnClickListener { click() }
   }
@@ -414,7 +411,7 @@ internal class ProfileActivity(
   }
 
   private suspend fun removeAvatar() {
-    val result = MaterialAlertDialogBuilder(context, R.style.DrawerDialog)
+    val result = rippleDialog(context)
       .setTitle(R.string.profile_remove_confirmation)
       .await(R.string.profile_remove_photo)
     if (DialogInterface.BUTTON_POSITIVE == result) {
@@ -424,17 +421,20 @@ internal class ProfileActivity(
 
   private suspend fun editNickname() {
     val original = current?.name ?: return
-    val input = AppCompatEditText(context).apply {
+    val field = rippleInput(context).apply {
+      this.hint = context.getString(R.string.profile_edit_name)
+    }
+    val input = rippleEditor(field.context).apply {
       this.setSingleLine()
       this.setText(original)
       this.setSelection(original.length)
-      this.hint = context.getString(R.string.profile_edit_name)
     }
+    field.addView(input, MATCH_PARENT, WRAP_CONTENT)
     val content = FrameLayout(context).apply {
       this.setPadding(24.dpi, 12.dpi, 24.dpi, 0)
-      this.addView(input, MATCH_PARENT, WRAP_CONTENT)
+      this.addView(field, MATCH_PARENT, WRAP_CONTENT)
     }
-    val result = MaterialAlertDialogBuilder(context, R.style.DrawerDialog)
+    val result = rippleDialog(context)
       .setTitle(R.string.profile_edit_name)
       .setView(content)
       .await(R.string.profile_save, input)

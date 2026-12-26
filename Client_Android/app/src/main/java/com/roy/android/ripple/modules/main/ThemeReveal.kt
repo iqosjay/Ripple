@@ -52,7 +52,7 @@ internal class ThemeReveal(private val stage: FrameLayout) {
     stage.getLocationInWindow(offset)
     val x = (origin[0] - offset[0] + source.width / 2f).coerceIn(0f, width.toFloat())
     val y = (origin[1] - offset[1] + source.height / 2f).coerceIn(0f, height.toFloat())
-    val previous = stage.context.palette()
+    val previous = source.context.palette()
     val buttonId = source.id
     val icon = (source as? ImageView)?.drawable as? DayNightDrawable
     val outgoing = icon?.let {
@@ -85,7 +85,7 @@ internal class ThemeReveal(private val stage: FrameLayout) {
       return
     }
     applyTheme()
-    val colors = stage.context.palette()
+    val colors = stage.getChildAt(0).context.palette()
     val frame = OutgoingFrame(snapshot, x, y, colors.action, previous.dark && !colors.dark).also {
       it.outgoing = outgoing
     }

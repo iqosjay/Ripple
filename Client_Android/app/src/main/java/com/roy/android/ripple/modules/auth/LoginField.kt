@@ -6,10 +6,10 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.inputmethod.EditorInfo
 import androidx.annotation.StringRes
-import androidx.appcompat.view.ContextThemeWrapper
-import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import com.roy.android.ripple.R
+import com.roy.android.ripple.modules.theme.rippleEditor
+import com.roy.android.ripple.modules.theme.rippleInput
 
 internal class LoginField private constructor(context: Context, @StringRes label: Int, password: Boolean, next: Boolean) {
   companion object {
@@ -18,7 +18,7 @@ internal class LoginField private constructor(context: Context, @StringRes label
     fun password(context: Context, @StringRes label: Int, next: Boolean) = LoginField(context, label, password = true, next = next)
   }
 
-  val layout = TextInputLayout(context).apply {
+  val layout = rippleInput(context).apply {
     this.isSaveEnabled = false
     this.hint = context.getString(label)
     this.boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_OUTLINE
@@ -29,9 +29,7 @@ internal class LoginField private constructor(context: Context, @StringRes label
     }
   }
 
-  // RippleInput supplies the accent overlay. Restore MD2's matching editor padding and transparent background.
-  private val editor = ContextThemeWrapper(layout.context, com.google.android.material.R.style.ThemeOverlay_MaterialComponents_TextInputEditText_OutlinedBox)
-  val input = TextInputEditText(editor).apply {
+  val input = rippleEditor(layout.context).apply {
     this.isSaveEnabled = false
     this.setSingleLine()
     this.inputType = InputType.TYPE_CLASS_TEXT or if (password) {

@@ -56,7 +56,16 @@ FXN_RIPPLE_CLIENT(
 FXN_RIPPLE_CLIENT(jint, nativeRequestCode, jlong handle, jbyteArray address, jbyteArray id_operation);
 FXN_RIPPLE_CLIENT(jbyteArray, nativeChallengeId, jlong handle);
 FXN_RIPPLE_CLIENT(jlong, nativeResendAfterMs, jlong handle);
-FXN_RIPPLE_CLIENT(jint, nativeRegister, jlong handle, jbyteArray address, jbyteArray code, jbyteArray id_challenge, jbyteArray id_operation, jbyteArray password);
+FXN_RIPPLE_CLIENT(
+  jint,
+  nativeRegister,
+  jlong handle,
+  jbyteArray address,
+  jbyteArray code,
+  jbyteArray id_challenge,
+  jbyteArray id_operation,
+  jbyteArray password
+);
 FXN_RIPPLE_CLIENT(jint, nativePasswordLogin, jlong handle, jbyteArray address, jbyteArray password);
 FXN_RIPPLE_CLIENT(jint, nativeResume, jlong handle, jbyteArray token_access);
 FXN_RIPPLE_CLIENT(jint, nativeRefresh, jlong handle, jbyteArray token_refresh, jbyteArray id_operation);

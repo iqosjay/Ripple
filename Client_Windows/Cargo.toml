@@ -1,0 +1,35 @@
+[package]
+name = "ripple-desktop"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+
+[[bin]]
+name = "RippleDesktop"
+path = "src/main.rs"
+
+[target.'cfg(windows)'.dependencies]
+ripple-client-core = { path = "../Client_Core" }
+prost = "0.14"
+zeroize = "1"
+aws-lc-rs = { version = "1.20", default-features = false, features = ["non-fips"] }
+time = { version = "0.3", features = ["local-offset"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "bmp"] }
+lofty = { version = "0.22", default-features = false }
+rusqlite = { version = "0.37", features = ["bundled"] }
+windows-numerics = "0.3"
+windows = { version = "0.62", features = ["Win32_Graphics_Direct2D_Common", "Win32_Graphics_DirectWrite", "Win32_Graphics_Dxgi_Common"] }
+windows-sys = { version = "0.61", features = [
+  "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_Foundation", "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging", "Win32_UI_Controls_Dialogs", "Win32_UI_HiDpi", "Win32_Graphics_Gdi",
+  "Win32_System_LibraryLoader", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Threading",
+  "Win32_System_Com", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Controls", "Win32_Graphics_Dwm",
+  "Win32_UI_Input_Ime", "Win32_System_Registry", "Win32_System_SystemServices"
+] }
+
+[target.'cfg(windows)'.dev-dependencies]
+windows = { version = "0.62", features = ["Win32_Graphics_Imaging", "Win32_System_Com"] }
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"

@@ -13,7 +13,7 @@ internal class DebugVersion(context: Context, requestDebug: () -> Unit) {
   val label = TextView(context).apply {
     val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
     this.text = context.getString(R.string.drawer_version, context.getString(R.string.app_name), version)
-    this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Caption)
+    this.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall)
     this.setTextColor(context.palette().muted)
     this.minHeight = 48.dpi
     this.gravity = Gravity.CENTER_VERTICAL or Gravity.END

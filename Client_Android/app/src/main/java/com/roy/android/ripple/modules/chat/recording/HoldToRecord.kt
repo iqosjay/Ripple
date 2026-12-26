@@ -80,6 +80,19 @@ internal class HoldToRecord(
         cancel()
       }
     })
+  }
+
+  private var handsFreeAvailable = false
+
+  fun allowHandsFree(enabled: Boolean) {
+    if (handsFreeAvailable == enabled) {
+      return
+    }
+    handsFreeAvailable = enabled
+    if (!enabled) {
+      ViewCompat.removeAccessibilityAction(button, AccessibilityNodeInfoCompat.ACTION_LONG_CLICK)
+      return
+    }
     ViewCompat.replaceAccessibilityAction(
       button, AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_LONG_CLICK, context.getString(R.string.voice_lock)
     ) { _, _ ->

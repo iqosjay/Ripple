@@ -1,11 +1,36 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <color name="primary">#FFFFFF</color>
-  <color name="on_primary">#000000</color>
-  <color name="secondary">#DD2C00</color>
+  <!-- Material Color Utilities, Tonal Spot, seed #4014B8, standard contrast. -->
+  <color name="primary">#605790</color>
+  <color name="on_primary">#FFFFFF</color>
+  <color name="primary_container">#E6DEFF</color>
+  <color name="on_primary_container">#483F77</color>
+  <color name="secondary">#605C71</color>
   <color name="on_secondary">#FFFFFF</color>
-  <color name="paper">#FAF9F6</color>
-  <color name="surface">#FFFFFF</color>
-  <color name="ink">#212121</color>
-  <color name="muted">#616161</color>
+  <color name="secondary_container">#E6DFF9</color>
+  <color name="on_secondary_container">#484459</color>
+  <color name="tertiary">#7C5264</color>
+  <color name="on_tertiary">#FFFFFF</color>
+  <color name="tertiary_container">#FFD8E6</color>
+  <color name="on_tertiary_container">#623B4C</color>
+  <color name="surface">#FDF8FF</color>
+  <color name="surface_dim">#DDD8E0</color>
+  <color name="surface_bright">#FDF8FF</color>
+  <color name="surface_container_lowest">#FFFFFF</color>
+  <color name="surface_container_low">#F7F2FA</color>
+  <color name="surface_container">#F1ECF4</color>
+  <color name="surface_container_high">#EBE6EE</color>
+  <color name="surface_container_highest">#E6E1E9</color>
+  <color name="ink">#1C1B20</color>
+  <color name="surface_variant">#E6E0EC</color>
+  <color name="muted">#48454E</color>
+  <color name="surface_inverse">#312F36</color>
+  <color name="on_surface_inverse">#F4EFF7</color>
+  <color name="primary_inverse">#CABEFF</color>
+  <color name="outline">#79757F</color>
+  <color name="outline_variant">#C9C4D0</color>
+  <color name="error">#BA1A1A</color>
+  <color name="on_error">#FFFFFF</color>
+  <color name="error_container">#FFDAD6</color>
+  <color name="on_error_container">#93000A</color>
 </resources>

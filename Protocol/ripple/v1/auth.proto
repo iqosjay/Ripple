@@ -17,7 +17,7 @@ message HelloResponse {
   int64 server_time = 2;
   uint32 max_frame_bytes = 3;
   uint32 heartbeat_interval_ms = 4;
-  // Only issue read and delete requests when the server also advertises support.
+  // Legacy account-stream receipt and deletion events. Email accounts use inbox hints and explicit per-message RPCs.
   bool supports_message_events = 5;
   bool supports_profiles = 6;
   // Older servers silently ignore optional group metadata on create.

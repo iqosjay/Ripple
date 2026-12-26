@@ -1,8 +1,5 @@
 package com.roy.android.ripple.modules.auth
 
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
-import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -10,19 +7,12 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.inputmethod.EditorInfo
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.Space
 import android.widget.TextView
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.doOnLayout
 import androidx.core.view.isVisible
-import androidx.core.widget.doAfterTextChanged
-import androidx.lifecycle.lifecycleScope
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.progressindicator.LinearProgressIndicator
-import com.google.android.material.radiobutton.MaterialRadioButton
 import com.roy.android.ripple.R
 import com.roy.android.ripple.RippleRoutes
 import com.roy.android.ripple.base.BaseActivity
@@ -31,12 +21,9 @@ import com.roy.android.ripple.modules.debug.DebugActivity
 import com.roy.android.ripple.modules.debug.DebugVersion
 import com.roy.android.ripple.modules.settings.SettingsActivity
 import com.roy.android.ripple.modules.theme.palette
+import com.roy.android.ripple.modules.theme.rippleButton
 import com.roy.android.ripple.modules.theme.themeHost
 import com.roy.android.ripple.utils.dpi
-import kotlin.time.Duration.Companion.milliseconds
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 internal class LoginActivity(override val presenter: LoginPresenter, private val requestDebug: () -> Unit) :
   BaseActivity<LoginPresenter>(), LoginPresenter.View {
@@ -71,7 +58,7 @@ internal class LoginActivity(override val presenter: LoginPresenter, private val
 
   override fun createBody(): View {
     val colors = context.palette()
-    val padding = 28.dpi
+    val padding = 24.dpi
     val content = LinearLayout(context).apply {
       this.orientation = LinearLayout.VERTICAL
       this.setPadding(padding, 32.dpi, padding, 8.dpi)
@@ -84,19 +71,20 @@ internal class LoginActivity(override val presenter: LoginPresenter, private val
     }
 
     illustration = ImageView(context).apply {
+      this.setImageResource(R.drawable.ic_ripple)
+      this.setColorFilter(colors.primary)
       this.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
-    content.addView(illustration, 78.dpi, 78.dpi)
+    content.addView(illustration, 80.dpi, 80.dpi)
     heading = TextView(context).apply {
       this.gravity = Gravity.CENTER
-      this.textSize = 24f
-      this.typeface = Typeface.DEFAULT_BOLD
+      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_HeadlineMedium)
       this.setTextColor(colors.text)
     }
     row(heading, 16)
     intro = TextView(context).apply {
       this.gravity = Gravity.CENTER
-      this.textSize = 15f
+      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyLarge)
       this.setTextColor(colors.muted)
     }
     row(intro, 12)
@@ -116,21 +104,19 @@ internal class LoginActivity(override val presenter: LoginPresenter, private val
 
     server = TextView(context).apply {
       this.gravity = Gravity.CENTER
-      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Body2)
+      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
       this.setTextColor(colors.muted)
     }
     row(server, 12)
-    submit = MaterialButton(context).apply {
-      this.minHeight = 58.dpi
-      this.cornerRadius = 5.dpi
+    submit = rippleButton(context).apply {
+      this.minHeight = 56.dpi
       this.isAllCaps = false
-      this.textSize = 16f
       this.setOnClickListener {
         presenter.signIn(password.input.text ?: "")
       }
     }
     row(submit, 20)
-    register = MaterialButton(context, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
+    register = rippleButton(context, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
       this.setText(R.string.register_title)
       this.setOnClickListener {
         presenter.resetChallenge()
@@ -152,6 +138,7 @@ internal class LoginActivity(override val presenter: LoginPresenter, private val
       })
     }
     return ScrollView(context).apply {
+      this.trackBar()
       this.setBackgroundColor(colors.surface)
       this.isFillViewport = true
       this.addView(content, MATCH_PARENT, WRAP_CONTENT)
@@ -185,7 +172,6 @@ internal class LoginActivity(override val presenter: LoginPresenter, private val
   }
 
   override fun render(state: LoginState) {
-    illustration.setImageResource(R.drawable.ic_ripple)
     heading.setText(R.string.app_brand)
     intro.setText(R.string.login_intro)
     register.isEnabled = !state.busy

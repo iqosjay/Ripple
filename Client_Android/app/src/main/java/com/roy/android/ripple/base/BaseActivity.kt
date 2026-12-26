@@ -1,6 +1,8 @@
 package com.roy.android.ripple.base
 
 import android.view.View
+import android.widget.ScrollView
+import androidx.recyclerview.widget.RecyclerView
 import androidx.annotation.StringRes
 import com.roy.android.ripple.R
 import com.roy.android.ripple.modules.theme.palette
@@ -20,11 +22,23 @@ internal abstract class BaseActivity<P> : VirtualActivity() {
     actionbar.navigation(MenuDrawable.Icon.BACK, context.getString(R.string.back)) { finish() }
   }
 
+  // The bar is shared, so a background page must retain its own scroll state.
+  protected fun RecyclerView.trackBar() {
+    addOnScrollListener(object : RecyclerView.OnScrollListener() {
+      override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+        actionbar.scrolled = recyclerView.canScrollVertically(-1)
+      }
+    })
+  }
+
+  protected fun ScrollView.trackBar() {
+    setOnScrollChangeListener { _, _, y, _, _ -> actionbar.scrolled = 0 < y }
+  }
+
   final override fun onCreate(): View {
     actionbar.let {
       it.title = context.getString(titleRes)
-      val colors = context.palette()
-      it.colors(colors.brand, colors.onBrand, colors.action, colors.onAction)
+      it.colors = context.palette()
     }
     configureActionbar()
     return createBody()

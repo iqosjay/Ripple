@@ -1,6 +1,5 @@
 package com.roy.android.ripple.modules.contacts
 
-import android.app.AlertDialog
 import android.content.DialogInterface
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -20,6 +19,7 @@ import com.roy.android.ripple.modules.main.DialogListAdapter
 import com.roy.android.ripple.modules.main.DialogSummary
 import com.roy.android.ripple.modules.profile.ProfileActivity
 import com.roy.android.ripple.modules.theme.palette
+import com.roy.android.ripple.modules.theme.rippleDialog
 import com.roy.android.ripple.utils.dpi
 import com.roy.android.ripple.widgets.RecyclerListView
 import kotlinx.coroutines.CompletableDeferred
@@ -85,6 +85,7 @@ internal class ContactsActivity(
       this.isVisible = false
     }
     list = RecyclerListView(context).apply {
+      this.trackBar()
       this.layoutManager = LinearLayoutManager(context)
       this.addItemDecoration(DialogListAdapter.Divider(colors))
       this.adapter = contacts
@@ -135,7 +136,7 @@ internal class ContactsActivity(
 
   private suspend fun confirm(person: ContactReply.Contact): Int {
     val result = CompletableDeferred<Int>()
-    val dialog = AlertDialog.Builder(context)
+    val dialog = rippleDialog(context)
       .setTitle(R.string.menu_add_contact)
       .setMessage(context.getString(R.string.contact_review, person.nickname, person.id.toString()))
       .setPositiveButton(R.string.group_accept) { _, button -> result.complete(button) }

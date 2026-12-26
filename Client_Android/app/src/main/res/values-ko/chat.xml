@@ -40,4 +40,6 @@
   <string name="chat_sending">%1$s, 전송 중</string>
   <string name="chat_delivered">%1$s, 전달됨</string>
   <string name="chat_retry_send">전송 실패. 탭하여 다시 시도</string>
+  <string name="chat_attach_photo">사진 첨부</string>
+  <string name="chat_preview_photo">선택한 사진 미리보기</string>
 </resources>

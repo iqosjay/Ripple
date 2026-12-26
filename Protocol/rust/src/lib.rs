@@ -1,10 +1,11 @@
-//! Shared framing for the Rust server and the Windows client.
+//! Shared framing for the Rust server and the native clients.
 
 pub mod pb {
     include!(concat!(env!("OUT_DIR"), "/ripple.v1.rs"));
 }
 
-mod codec;
+pub mod codec;
+pub use envelope::request_method;
 mod envelope;
 mod frame;
 pub mod message_text;

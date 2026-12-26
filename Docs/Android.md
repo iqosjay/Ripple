@@ -1,10 +1,33 @@
 # 涟音 Android 客户端
 
-最低支持 Android 7.0（API 24）。项目由应用、虚拟页面、通用列表和 C++ 核心四个模块组成。正式邮箱账号支持私聊、群文字消息、资料编辑及会话恢复。
+最低支持 Android 7.0（API 24）。`app` 提供标准 Material Design 3 界面，`lib_ktv` 管理虚拟页面，`lib_common` 提供通用列表，`lib_core` 通过 Java 与 JNI 接入 [Rust 共享通信核心](../Client_Core/) 和本机 SQLite。正式邮箱账号支持私聊、群文字消息、资料编辑及会话恢复。
 
 ## Release 构建和签名
 
-从工程根目录按 [原生依赖说明](../Client_Android/lib_core/README.md) 恢复四种 ABI 的依赖。已恢复过 ARM64 的开发机也需要再执行一次恢复脚本。Android Studio 与命令行默认读取仓库根目录的 `.local/native-deps/`，该目录不随 Git 同步。本轮使用 JDK 17，JDK 21 也已用于此前的构建。请配置 `ANDROID_HOME` 或本机 `local.properties` 中的 SDK 路径。SDK 37、NDK 28.2.13676358 和 CMake 3.22.1 均须已安装。
+### Windows x64 开发机准备
+
+配置 Gradle 使用的 JDK 17 或 21，并通过 `ANDROID_HOME` 或 `Client_Android/local.properties` 指定 SDK。安装 Android SDK 37、NDK 28.2.13676358、CMake 3.22.1 和 Rust stable。先确认当前终端及 Android Studio 能找到 `cargo`。缺少工具或目标标准库时，在仓库根目录按需执行下面的命令。首次获取 Rust 依赖时需要访问 Cargo 源。
+
+```powershell
+rustup target add armv7-linux-androideabi aarch64-linux-android i686-linux-android x86_64-linux-android
+cargo install cargo-ndk --version 4.1.2 --locked
+powershell.exe -NoProfile -File .\Client_Android\tools\restore_native_deps.ps1
+```
+
+[恢复脚本](../Client_Android/tools/restore_native_deps.ps1) 从工程附带的依赖包补齐宿主 `protoc.exe`、SQLite 源码和各 ABI 所需的 OpenSSL 头文件与 `libcrypto.a`。默认目录 `.local/native-deps/` 不随 Git 同步。若覆盖路径，[Gradle](../Client_Android/lib_core/build.gradle.kts) 依次读取属性 `rippleNativeDeps`、环境变量 `RIPPLE_NATIVE_DEPS` 和默认目录。前两项使用绝对路径，脚本始终写入默认目录。详见[原生依赖说明](../Client_Android/lib_core/README.md)。
+
+### 四架构打包
+
+[lib_core/CMakeLists.txt](../Client_Android/lib_core/CMakeLists.txt) 使用 Gradle 传入的 NDK、ABI 和 API 级别，在 [Android Rust 适配器](../Client_Android/lib_core/rust/) 目录执行 `cargo ndk -t <ABI> -P <API> build --locked -p ripple-android`。Debug 使用 Cargo 的 dev 配置，其他 CMake 构建类型追加 `--release`。依赖版本由仓库根目录的 [Cargo.lock](../Cargo.lock) 锁定。[协议构建脚本](../Protocol/rust/build.rs) 调用宿主 `protoc`，通过 prost-build 生成 Rust 类型。
+
+| Android ABI | Rust 目标 |
+| --- | --- |
+| `armeabi-v7a` | `armv7-linux-androideabi` |
+| `arm64-v8a` | `aarch64-linux-android` |
+| `x86` | `i686-linux-android` |
+| `x86_64` | `x86_64-linux-android` |
+
+各 ABI 的静态库输出到 `Client_Android/lib_core/build/rust/<Rust 目标>/<debug 或 release>/libripple_android.a`。CMake 将其与 JNI、SQLite、调试密码校验依赖的 libcrypto 和静态 libc++ 链接为 `libripple.so`。Gradle 会驱动上述步骤，从仓库根目录运行以下命令即可打包。
 
 ```powershell
 Set-Location -LiteralPath Client_Android
@@ -13,9 +36,9 @@ Set-Location -LiteralPath Client_Android
 
 [gradle.properties](../Client_Android/gradle.properties) 为 app 和 lib_core 统一指定 `armeabi-v7a,arm64-v8a,x86,x86_64`，默认合成一个兼容包。命令行只调试单架构时可指定 `-PrippleAbi=arm64-v8a`，正式归档时使用默认值。默认 Release 产物位于 `Client_Android/app/build/outputs/apk/release/app-release.apk`。Debug 和 Release 在 [app/build.gradle.kts](../Client_Android/app/build.gradle.kts) 中共用 `publicSigning`，指向 [Reader 的公开测试签名](https://github.com/iqosjay/Reader/blob/0bd63052d9a71c695546ddfce57eac286648c827/signing/roy_pub.jks) 文件 `Client_Android/signing/roy_pub.jks`。两个构建类型的应用 ID 相同。更改签名配置后需重新生成 APK，旧的默认 Debug 签名包不会自动更新。该身份可以由任何人复用，不能单独证明安装包来源。切勿用它签发私有版本或服务端证书。
 
-Release 启用 R8 混淆、代码优化和资源压缩。应用 [proguard-rules.pro](../Client_Android/app/proguard-rules.pro) 保留堆栈位置，[lib_core 的消费规则](../Client_Android/lib_core/consumer-rules.pro) 保留 JNI 导出名和由 C++ 查找的构造函数。虚拟 Activity 通过代码创建，允许混淆。每次构建后将 `app/build/outputs/mapping/release/mapping.txt` 与对应 APK 摘要配对保管，后续堆栈还原必须使用同一构建的映射。不要将映射打入分发包。
+Release 启用 R8 混淆、代码优化和资源压缩。应用 [proguard-rules.pro](../Client_Android/app/proguard-rules.pro) 保留堆栈位置，[lib_core 的消费规则](../Client_Android/lib_core/consumer-rules.pro) 保留 JNI 导出名、[Rust 应答转换](../Client_Android/lib_core/rust/src/projection.rs) 查找的构造函数与回调，以及 SQLite 异常构造函数。虚拟 Activity 通过代码创建，允许混淆。每次构建后将 `app/build/outputs/mapping/release/mapping.txt` 与对应 APK 摘要配对保管，后续堆栈还原必须使用同一构建的映射。不要将映射打入分发包。
 
-[Release 检查脚本](../Client_Android/tools/check_release.py) 读取构建好的 APK 和映射，默认核对每个原生库的四种 ELF 架构、各 ABI 的 JNI 导出与 DEX 是否一致，以及 R8 混淆、构造函数、回调、内置邮箱服务公开 CA 和表情包的存储方式。单架构调试包可给检查脚本加 `--abi arm64-v8a`。上述构建完成后在同一个 PowerShell 目录下执行。
+[Release 检查脚本](../Client_Android/tools/check_release.py) 读取构建好的 APK 和映射，默认核对每个原生库的四种 ELF 架构、各 ABI 的 JNI 导出与 DEX 是否一致，以及 R8 混淆、构造函数、回调、内置邮箱服务公开 CA 和表情包的存储方式。脚本检查私聊、会话列表、联系人和群聊的 JNI 回调。Ripple 自研原生代码只能随 `libripple.so` 分发，另允许 CameraX 自带的两项 JNI 库。单架构 Release 包可给检查脚本加 `--abi arm64-v8a`。在 `Client_Android` 目录执行下列检查，示例使用 SDK Build Tools 37.0.0，需先设置 `ANDROID_HOME`。
 
 ```powershell
 $buildTools = Join-Path $env:ANDROID_HOME 'build-tools/37.0.0'
@@ -27,7 +50,7 @@ python -I -B tools/check_release.py --dexdump "$buildTools/dexdump.exe" --nm $nm
 
 ## 启动、语言和备份
 
-[App](../Client_Android/app/src/main/java/com/roy/android/ripple/App.kt) 在 `onCreate()` 内加载一次 `libripple.so`。JNI 桥接类只声明和调用原生接口。宿主通过 [AndroidX 的返回分发器](https://developer.android.com/guide/navigation/custom-back/predictive-back-gesture) 处理返回，清单中不再手写 `enableOnBackInvokedCallback`。
+[App](../Client_Android/app/src/main/java/com/roy/android/ripple/App.kt) 在 `onCreate()` 内加载一次 `libripple.so`。[Java 桥接类](../Client_Android/lib_core/src/main/java/com/roy/android/ripple/core/) 保留调用接口。通信与会话控制通过 [JNI 转发层](../Client_Android/lib_core/src/main/cpp/) 进入 [Rust 适配器](../Client_Android/lib_core/rust/src/)。宿主通过 [AndroidX 的返回分发器](https://developer.android.com/guide/navigation/custom-back/predictive-back-gesture) 处理返回，清单中不再手写 `enableOnBackInvokedCallback`。
 
 应用沿用 AppCompat 的应用内语言切换和旧系统语言偏好保存。在 [Android Gradle 配置](../Client_Android/app/build.gradle.kts) 中开启[自动生成 LocaleConfig](https://developer.android.com/guide/topics/resources/app-languages)，通过 `localeFilters` 限定支持的语言，默认资源为英语。APK 的系统语言列表为英语、日语、韩语、简体中文、繁体中文。
 
@@ -50,7 +73,7 @@ python -I -B tools/check_release.py --dexdump "$buildTools/dexdump.exe" --nm $nm
 1. 切换至自建服务器时，在登录页的版本号上 1.2 秒内连点 5 次，输入六位调试密码进入 [DebugActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/debug/DebugActivity.kt)。输入 IPv4 和端口，从系统文件选择器导入单张 PEM 格式的 CA 证书，核对指纹后测试连接，再点击「保存」。只需在涟音内选择服务端窗口提示的公开 `ca.pem`，无需安装系统证书。源码根目录和解压目录的启动脚本各自生成 CA，必须与实际运行的服务端对应。参数和设备 UUID 在本机保存。测试在工作线程中调用 [RippleCore](../Client_Android/lib_core/src/main/java/com/roy/android/ripple/core/RippleCore.java)，不发送登录凭证。参阅 [联调步骤](Connection.md) 与 [原生依赖](../Client_Android/lib_core/README.md)。
 2. 由登录页右上角的齿轮，或会话列表左上角的三横菜单进入 [系统设置](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/settings/SettingsActivity.kt)，选择语言或帮助中心。使用 `lib_ktv` 虚拟页面栈，`SettingsAdapter` 基于 `lib_common` 的 BaseListAdapter。
 3. [HelpCenter](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/settings/HelpCenter.kt) 只保存资源 ID，HelpPresenter 按顺序输出八组问答。帮助内容描述最终产品规则。已接入好友申请、私聊和[群聊](Groups.md)。
-4. 系统设置的语言选项依次为跟随系统、英语、简体中文、繁体中文、日语、韩语。按 Reader 的应用语言切换方式更新语言，跟随系统时清除应用覆盖项。切换后重新绑定设置项和已打开的帮助内容。英语使用默认 [strings.xml](../Client_Android/app/src/main/res/values/strings.xml)，其余资源目录为 `values-zh-rCN`、`values-zh-rTW`、`values-ja`、`values-ko`。所有可见文案和无障碍说明均使用字符串资源。
+4. 系统设置的语言选项依次为跟随系统、English、简体中文、繁體中文、日本語、한국어。五种语言名称在默认资源中标为 `translatable="false"`，在语言列表与设置摘要里始终使用各自的原文。页面标题与跟随系统选项随当前语言翻译。按 Reader 的应用语言切换方式更新语言，跟随系统时清除应用覆盖项。切换后重新绑定设置项和已打开的帮助内容。英语使用默认 [strings.xml](../Client_Android/app/src/main/res/values/strings.xml)，其余资源目录为 `values-zh-rCN`、`values-zh-rTW`、`values-ja`、`values-ko`。所有可见文案和无障碍说明均使用字符串资源。
 
 ## 调试入口与会话边界
 
@@ -129,31 +152,45 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 正式账号注册时申请邮箱验证码，注册完成后以邮箱和密码登录。连接信息和调试入口见[调试入口与会话边界](#调试入口与会话边界)。
 
-登录与注册的邮箱、密码和确认密码使用 [LoginField](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/auth/LoginField.kt) 的 MD2 描边样式。表单错误显示在对应字段下方，描边标红并聚焦。密码长度按 Unicode 码点计数。更正后移除错误，保留密码可见性开关。验证码错误由六格描边和下方文字共同提示。
+登录与注册的邮箱、密码和确认密码使用 [LoginField](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/auth/LoginField.kt) 的 Material 3 描边输入框。表单错误显示在对应字段下方，描边标红并聚焦。密码长度按 Unicode 码点计数。更正后移除错误，保留密码可见性开关。验证码错误由六格描边和下方文字共同提示。
 
 注册使用 [LoginCodeInput](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/auth/LoginCodeInput.kt)。六格按可用宽度居中，预留焦点描边。输入或粘贴到六位时收起键盘，提交仍由用户确认。旋转时，宿主保留原登录请求和倒计时，另用 [LoginDraft](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/auth/LoginDraft.kt) 暂存密码、确认密码和已输入的数字。仅恢复到同一服务、账号和表单，验证码还要求同一次验证。恢复或丢弃后擦除临时字符数组。密码与验证码不进入 Bundle、路由或磁盘，进程被回收后需重填。
 
 已登录用户再次启动时，根据本机账号标记，直接显示 `DialogListActivity`。不等待网络确认，不先闪现登录页。后台按 [账号协议](../Protocol/ripple/v1/auth.proto) 恢复会话。
 
-控制器与宿主的职责见 [安全与会话恢复](Security.md)。[C++ 测试入口](../Client_Android/lib_core/src/test/cpp/session_controller_test.cpp) 为 `ripple::test::check_session_controller()`。后续测试目标需要包含 `lib_core/src/main/cpp`，并链接控制器实现。目前仅提供源码。
+[SessionController](../Client_Android/lib_core/src/main/java/com/roy/android/ripple/core/SessionController.java) 的状态机和单元测试位于 [session.rs](../Client_Android/lib_core/rust/src/session.rs)。它独立于网络连接，使用尝试编号忽略迟到的应答。[ChatPresenter](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/ChatPresenter.kt) 负责调度恢复、刷新、重试和界面更新。凭据处理见[安全与会话恢复](Security.md)。
 
 1. 静默调用 `ResumeSession`。只有服务器明确拒绝当前凭证，才用刷新凭证调用 `RefreshSession`。成功后更新本机加密会话信息并继续同步。
-2. 任一步遇到网络断开、超时、TLS 握手失败或服务器暂时不可用（包括 5xx）时，保留主界面和加密缓存，按退避策略重试。不得绕过 TLS 校验。
-3. 只有刷新重试后服务器仍明确给出不可恢复的凭证拒绝，或用户确认退出登录（`Logout`），才返回登录页。侧栏「退出登录」使用 Android 原生确认框，取消、按返回键或点按框外均保留会话，确认后无需等网络恢复。主页按返回键离开应用不触发退出登录。
+2. 任一步遇到网络断开、超时、TLS 握手失败或服务器暂时不可用时，保留主界面和加密缓存，按退避策略重试。不得绕过 TLS 校验。
+3. 只有刷新重试后服务器仍明确给出不可恢复的凭证拒绝，或用户确认退出登录（`Logout`），才返回登录页。侧栏「退出登录」使用 Material 3 确认框，取消、按返回键或点按框外均保留会话，确认后无需等网络恢复。主页按返回键离开应用不触发退出登录。
 
 ## 界面与交互约定
 
-采用 Material Design 2、MVP、纯 Kotlin 布局和 [Reader](https://github.com/iqosjay/Reader) 的 VirtualActivity 机制。这是本工程对全局 Android MVVM 和 DataBinding 规则的特例。`app` 定义泛型 `BaseActivity<P>`，其中 `P` 为 Presenter，最终继承 `VirtualActivity`。`VirtualActivity`、`BaseActivity<P>`、`BaseSettingsActivity<P>` 的构造函数均无参数。具体 Activity 实现 `route`、`presenter` 和 `titleRes` 抽象属性，基类在挂载时读取这些属性。所有原生列表均使用 [RecyclerListView](../Client_Android/app/src/main/java/com/roy/android/ripple/widgets/RecyclerListView.kt)，适配器独立成文件。
+采用标准 Material Design 3（Views）、MVP、纯 Kotlin 布局和 [Reader](https://github.com/iqosjay/Reader) 的 VirtualActivity 机制。这是本工程对全局 Android MVVM 和 DataBinding 规则的特例。`app` 定义泛型 `BaseActivity<P>`，其中 `P` 为 Presenter，最终继承 `VirtualActivity`。`VirtualActivity`、`BaseActivity<P>`、`BaseSettingsActivity<P>` 的构造函数均无参数。具体 Activity 实现 `route`、`presenter` 和 `titleRes` 抽象属性，基类在挂载时读取这些属性。所有原生列表均使用 [RecyclerListView](../Client_Android/app/src/main/java/com/roy/android/ripple/widgets/RecyclerListView.kt)，适配器独立成文件。
 
 列表参考 [Reader](https://github.com/iqosjay/Reader/tree/0bd63052d9a71c695546ddfce57eac286648c827/lib_common/src/main/java/com/roy/android/reader/common/widgets) 的做法，挂载时观察适配器，切换适配器或脱离窗口时解除旧观察。空列表使用 [EmptyView](../Client_Android/app/src/main/java/com/roy/android/ripple/widgets/EmptyView.kt) 显示图标、说明和可选提示。占位图不占用列表位置，也不参与已读统计。无会话、搜索无结果、联系人为空和私聊暂无消息各有对应的插图或图标。键盘弹出时优先保留文本。连接中和表情分类条等非内容区域按需关闭占位。
 
-默认采用 Reader 白色主题，主色 #FFFFFF，前景 #000000，页面背景 #FAF9F6，操作色 #DD2C00。初始明暗模式跟随系统。窗口只创建一个 [Actionbar](../Client_Android/app/src/main/java/com/roy/android/ripple/widgets/Actionbar.kt)，操作区高 56 dp。导航和操作图标为 24 dp，四周各留 8 dp，圆形遮罩将波纹限制在直径 40 dp 内，触控区域为 48 × 48 dp。状态栏与 Actionbar 在同一容器内，同色无分界，4 dp 阴影只投到容器下方。DrawerLayout 只包裹下方的页面区域，左右和底部安全距离由外层统一处理。虚拟页面只提供 ActionbarState，标题、操作和图标由当前页面决定，系统栏图标根据主色明暗调整。搜索的圆形展开、收起与颜色过渡仅影响 56 dp 操作区，状态栏继续使用主题主色。
+### 主题、顶栏与模态侧栏
+
+[设计原则与验收清单](Design.md)适用于所有 Android 界面。主页可用宽度从 840 dp 起并排列出会话及聊天详情，从 1200 dp 起再增加导航栏。列表滚到顶栏下方时改变表面色并增加 3 dp 投影。
+
+[应用主题](../Client_Android/app/src/main/res/values/themes.xml) 继承 `Theme.Material3.DayNight.NoActionBar`。新安装默认使用「涟音紫」，明暗跟随系统。以 Logo 的 `#4014B8` 为种子，用 Material Color Utilities 的 Tonal Spot 标准对比度方案生成[日间](../Client_Android/app/src/main/res/values/colors.xml)和[夜间](../Client_Android/app/src/main/res/values-night/colors.xml)资源。主色角色分别为 `#605790`、`#CABEFF`。背景、容器、正文、次要文字、轮廓与错误提示各用对应角色。
+
+[外观页](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/theme/ThemeActivity.kt) 使用静态示例会话预览当前配色、字号和气泡，不读取用户消息。浅色、跟随系统和深色通过单选分段按钮切换，分屏或大字号下空间不足时纵向排列。内容最大宽度为 560 dp。侧栏保留日夜快捷切换。
+
+[RipplePalette](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/theme/RipplePalette.kt) 提供五套固定的明暗色彩方案，种子为涟音紫 `#4014B8`、海蓝 `#0061A4`、青绿 `#006B5F`、玫瑰 `#A33964` 和琥珀 `#8B5000`。旧版主色与强调色编辑器及其路由已移除。支持动态取色的 Android 12 及以上设备可开启「使用壁纸配色」，默认关闭。关闭后恢复上次的固定配色，选择任一固定配色会关闭壁纸取色。配色与明暗模式独立保存。切换后沿用圆形揭露，从触控位置展开，并恢复页面栈和外观页滚动位置。
+
+每次挂载页面栈时创建一个主题上下文和一套共用 [Actionbar](../Client_Android/app/src/main/java/com/roy/android/ripple/widgets/Actionbar.kt)。小型顶栏高 64 dp，状态栏另留安全距离。标题用 Title Large，副标题用 Body Medium。导航与操作图标为 24 dp，波纹直径 40 dp，触控区域 48 × 48 dp。页面通过 `ActionbarState` 保留自己的滚动状态。静止时顶栏使用表面色，内容滚到其下方时切换到容器色，多选时切换到次要容器色。搜索框保留圆形揭露。状态栏图标和导航栏图标分别根据背景明度调整。
+
+[MainDrawer](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/MainDrawer.kt) 的模态侧栏从窗口顶部延伸至底部，覆盖主页顶栏。宽度上限 360 dp，并给另一侧至少留出 64 dp。末端两个圆角半径 16 dp，遮罩不透明度为 32%。侧栏和主内容分别处理状态栏、屏幕缺口与底部安全距离。资料区最小高度 176 dp，菜单项最小高度 56 dp。保留屏幕中间右滑跟手、头像共享元素和返回时保持侧栏关闭的交互。
 
 [MenuDrawable](../Client_Android/app/src/main/java/com/roy/android/ripple/widgets/MenuDrawable.kt) 统一绘制三横线、返回箭头和叉号。用返回与关闭两个权重插值三笔的端点、旋转角和中线长度，两个权重都为零时显示菜单。侧栏跟手拖动和页面切换直接传入进度。长按进入选择时从当前形状变为叉号，退出恢复原形。完整过渡 200 ms，中途反向按剩余距离缩短。右侧四个按钮独立使用 [PopMotion](../Client_Android/app/src/main/java/com/roy/android/ripple/utils/PopMotion.kt) 的同一个动画时钟，多选数量变化不会重播。下拉归档与删除范围见[会话操作](Dialogs.md#android-操作)。
 
 首页连接中、断线和恢复均只更新 Actionbar 标题。断开时点标题重试，恢复后显示应用名称。顶栏占用高度固定，会话列表不让位。侧栏列表图标取主题强调色并校正对比度，菜单和返回图标沿用顶栏配色。退出登录使用普通列表项样式并保留确认框。
 
-主页右下角的 [FloatingMenu](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/FloatingMenu.kt) 参考 Reader。点击加号旋转 135 度，遮罩上展开「扫一扫」「联系人」「群聊」三项。动作容器覆盖整个列表，底部预留主按钮及间距。可用高度不足 344 dp 且宽度至少 288 dp 时，三项横向排列。子按钮沿主按钮中心展开，放大到 1.2 倍后回到原尺寸，收起时直接缩至加号下方，反向操作从当前尺寸和位置继续。点遮罩、按返回键收起，搜索时隐藏。
+### 首页与功能入口
+
+主页右下角的 [FloatingMenu](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/FloatingMenu.kt) 采用 56 dp 的 Material 3 主色容器悬浮按钮，保留 Reader 的展开方式。点击加号旋转 135 度，遮罩上展开「扫一扫」「联系人」「群聊」三项。动作容器覆盖整个列表，底部预留主按钮及间距。可用高度不足 344 dp 且宽度至少 288 dp 时，三项横向排列。子按钮沿主按钮中心展开，放大到 1.2 倍后回到原尺寸，收起时直接缩至加号下方，反向操作从当前尺寸和位置继续。点遮罩、按返回键收起，搜索时隐藏。
 
 「联系人」沿用主界面右侧搜索按钮和展开动画。输入对方的公开用户 ID 后，按键盘搜索或回车收起键盘并查询。输入过程中不联网查询。已发送的申请显示等待状态，收到的申请可从侧栏「陌生人」处理，尚未添加的用户右侧显示圆形添加按钮。邮箱服务已接入 [FindUser](../Protocol/ripple/v1/user.proto)。
 
@@ -167,22 +204,22 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 侧栏「关于」打开 [AboutActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/about/AboutActivity.kt)，顶部显示应用名与版本。设置与关于按强调色小标题分组，联系开发者和项目开源地址各有标题和地址副标题。侧栏或关于页均可打开 [LicensesActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/about/LicensesActivity.kt)。两页经 [BaseSettingsActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/settings/BaseSettingsActivity.kt) 继承 `BaseActivity`，复用虚拟页面栈、全局 Actionbar 和设置列表，支持按原路径返回和重建。
 
-点击任一组件后进入 [LicenseDetailActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/about/LicenseDetailActivity.kt)。[许可清单](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/about/LicenseNotice.kt) 按稳定组件标识关联包含 ZXing 在内的 11 项离线许可，标题为许可名，副标题为组件名。正文可滚动、选择、复制。详情只从许可列表恢复，不把保存的路由当成文件路径。邮箱和 GitHub 联系入口沿用原行为。
+点击任一组件后进入 [LicenseDetailActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/about/LicenseDetailActivity.kt)。[许可清单](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/about/LicenseNotice.kt) 按稳定组件标识关联包含 ZXing 和 Rust 依赖在内的离线许可，标题为许可名，副标题为组件名。正文可滚动、选择、复制。详情只从许可列表恢复，不把保存的路由当成文件路径。邮箱和 GitHub 联系入口沿用原行为。
 
-正文取自工程根目录的 LICENSE、随包的 Telegram 表情 NOTICE 和 LICENSE、Abseil 的 Apache 2.0 全文、Protobuf 及 utf8_range 的 LICENSE、SQLite 源文件的版权声明。升级组件时同步核对 [正文资源](../Client_Android/app/src/main/assets/licenses/)。
+正文包含工程根目录的 LICENSE、Telegram 表情的 NOTICE 和 LICENSE、Apache 2.0 全文、SQLite 版权声明和 [Rust 依赖许可](../Client_Android/app/src/main/assets/licenses/rust.txt)。升级组件时同步核对[正文资源](../Client_Android/app/src/main/assets/licenses/)。
 
-侧栏的「应用主题」打开独立 [ThemeActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/theme/ThemeActivity.kt)。支持 12 个预设、聊天预览和自定义主色与强调色，长按右上角日夜图标可选跟随系统、白天或夜晚。侧栏和主题页共用 [ThemeReveal](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/ThemeReveal.kt)，深色层从按钮向外铺开进入夜晚，收拢到按钮返回白天。圆形动画 420 ms，波纹与圆边错开 56 ms。旧画面仅暂存在内存，目标页面先在同一窗口完成布局，动画结束后清除覆盖层，保留侧栏状态、主题列表位置、全局顶部栏和聊天连接。
+侧栏与主题页共用 [ThemeReveal](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/ThemeReveal.kt)。进入夜间时深色层从按钮向外铺开，返回白天时收拢到按钮。圆形动画 420 ms，波纹与圆边错开 56 ms。旧画面仅暂存在内存。[LauncherActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/LauncherActivity.kt) 重置旧转场与顶栏，按原路由在同一窗口重新挂载页面、顶栏和侧栏，恢复侧栏开合与主题列表位置，全程保留聊天连接。动画结束后移除覆盖层。
 
 [DayNightDrawable](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/theme/DayNightDrawable.kt) 沿用 Reader 的 24 dp 绘制路径。月牙、圆面和八道光芒通过同一 `sunFraction` 在 240 ms 内变形。截图不含静态图标，覆盖层和实际按钮各持一个 Drawable，跟随同一动画进度，反向时插值同步反转。明暗外观相同的模式切换只保存偏好。
 
 「+ → 联系人」与侧栏「联系人」使用 [ContactsActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/contacts/ContactsActivity.kt)。从加号进入后，点右上角搜索图标输入对方 ID。邮箱账号向本服务的其他用户发起申请，对方从侧栏「陌生人」点击申请同意或拒绝。菜单和对应条目上的红色数字只统计本账号未查看的收到申请。进入「陌生人」标记为已查看，待处理状态不变。点击好友资料页底部「发送消息」进入私聊，可收发文字、载入历史、按可见消息标为已读、删除本账号副本或撤回自己的消息。邮箱私聊提供附件选择、按住录音、切换圆形视频、消息预览和播放控件。下载和发送均绑定最初的好友及会话，切换好友时不带入未发送的附件。私聊资料页的「发消息」返回已有会话，保留当前草稿和滚动位置。本人资料页提供头像编辑入口和可复制的用户 ID。
 
-私聊使用浅暖色背景、圆角输入栏和紧凑气泡。发送侧重试容器允许阴影绘制到边界外，时间按连续消息分组显示在气泡下方。跟随列表底部时，[ChatItemAnimator](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/message/ChatItemAnimator.kt) 在首次绘制前把尾部新行移到可视区下方，与原有行一起向上移动。首次加载、向前翻页与回执替换不重播入场动画。语音条的波形图标用作媒体类型标识，不代表实际振幅。
+聊天背景使用 `surfaceContainerLow`。输入栏采用 `surfaceContainerHighest` 和 12 dp 圆角。发送气泡使用 `primaryContainer` 与 `onPrimaryContainer`，接收气泡使用 `surfaceContainerLowest` 与 `onSurface`。气泡圆角半径 16 dp，尾部一角 4 dp。发送侧重试容器允许阴影绘制到边界外，时间按连续消息分组显示在气泡下方。跟随列表底部时，[ChatItemAnimator](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/message/ChatItemAnimator.kt) 在首次绘制前把尾部新行移到可视区下方，与原有行一起向上移动。首次加载、向前翻页与回执替换不重播入场动画。语音条的波形图标用作媒体类型标识，不代表实际振幅。
 
 下列为完整产品的交互目标。通话、入群审批和群已读回执仍待实现。
 
 - **主界面**　`DialogListActivity` 仅显示会话列表。点击右上角搜索图标，沿用 Reader 搜索框的揭露动画并允许输入。加号按 Reader 的 `FloatingMenu` 展开「扫一扫」「联系人」「群聊」。扫码页参照 [MFA 扫描器](https://github.com/iqosjay/MFA/tree/8e48c547196de81aa92f824a37d73eab41006615/app/src/main/java/com/roy/android/mfa/scanner)，用 CameraX 和 ZXing 识别个人码和群码，沿用涟音的虚拟页面和 Kotlin 布局。
-- **侧栏与主题**　DrawerLayout 顶部高 176dp，显示头像、昵称和 ID，右上角提供日夜切换。底部分组列出应用主题、联系人、系统设置、关于、开源许可。直接复用 Reader 的 [主题页面和揭露动画](https://github.com/iqosjay/Reader/tree/0bd63052d9a71c695546ddfce57eac286648c827/app/src/main/java/com/roy/android/reader/modules/theme)，日夜切换与主题设置共用同一揭露效果。关于页面中 [开发者邮箱](mailto:iqosjay@gmail.com) 和 [项目地址](https://github.com/iqosjay/Ripple) 均显示完整地址，点击分别打开邮件应用和浏览器。
+- **侧栏与主题**　全高模态侧栏顶部资料区最小高度 176 dp，显示头像、昵称和 ID，右上角提供日夜切换。底部分组列出应用主题、联系人、系统设置、关于、开源许可。日夜切换与主题设置共用同一揭露效果。关于页面中 [开发者邮箱](mailto:iqosjay@gmail.com) 和 [项目地址](https://github.com/iqosjay/Ripple) 均显示完整地址，点击分别打开邮件应用和浏览器。
 - **会话**　通过好友申请后才能私聊或发起一对一音视频通话。`ChatActivity` 的聊天交互参考 Telegram。支持文本、Unicode 表情、图片、语音、文件、系统事件、通话记录和 @ 提及。Android 文本选择位置按 UTF-16 计，发送和显示提及时分别转换为协议的 UTF-8 字节范围和界面的 UTF-16 范围。
 - **群聊**　支持直接加入或申请加入、同意或拒绝申请、退出及解散。仅展示本人在群期间的消息，重新加入不补齐离群期间的消息。个人静音不改变未读数。群聊中只有消息作者能查看该条消息的已读人数和名单。
 
@@ -214,13 +251,26 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 服务器持续保存消息、媒体、文件和回执，离线消息不自动过期。新设备不依赖旧设备即可恢复账号有权访问的完整历史。删除范围以用户确认的选项为准。历史拉取、事件重放、重新登录和附件下载都要遵守服务端的可见性限制。详见[同步与删除](Synchronization.md)。
 
-`lib_core` 使用 C++17、TCP Socket 和 epoll 边沿触发。TLS 1.3 保护自研 RPC 与 Protobuf 数据，使用 AES-256-GCM。4 字节大端长度只计算后续正文。服务器可以读取消息内容，帮助页面应如实说明未提供端到端加密。音视频通话采用 FFmpeg 和 Google WebRTC。JNI 桥接类使用 Java，Protobuf C++、SQLite 及其他原生依赖统一链接到 `libripple.so`。
+`lib_core` 的[通信适配器](../Client_Android/lib_core/rust/src/lib.rs) 在宿主工作线程接收 Java 调用。Android 与 Windows 桌面共用 [Client_Core](../Client_Core/src/) 的鉴权、会话同步、消息、附件及推送处理。Android、CLI 与 Windows 桌面分别使用独立的平台标识。Android 端的 SQLite 封装、Android Keystore 和加密缓存仍由本机管理。
+
+[传输层](../Client_Core/src/transport.rs) 基于 Tokio 的非阻塞 TCP 和 rustls，Android 使用 ring 后端。自研 RPC 直接在 TLS 1.3 上发送 Protobuf，协商 `TLS_AES_256_GCM_SHA384`。四字节大端长度只计算后续正文。服务端可以读取消息，帮助页应明确说明当前未提供端到端加密。音视频通话暂未实现。
 
 本地使用 SQLite 官方源码，沿用 Reader 的 [Java 数据库接口](https://github.com/iqosjay/Reader/tree/0bd63052d9a71c695546ddfce57eac286648c827/lib_common/src/main/java/com/roy/android/reader/common/sqlite) 和 [JNI 实现](https://github.com/iqosjay/Reader/blob/0bd63052d9a71c695546ddfce57eac286648c827/lib_common/src/main/cpp/jni_sqlite.cpp)。连接和语句仅由所属数据库线程操作。适配包名时同步更新 JNI 导出符号与异常类路径。敏感内容用 AES-GCM 加密后再绑定 BLOB，读取时校验并解密。这只保护已加密的字段。不得保留明文备份或把消息原文写入搜索索引、日志和未加密缓存。
 
-## 2026-12-26 验证
+## MD3 与 Rust 的验证范围
 
-- 20:23 最终四架构 Release 已通过 `adb install -r` 覆盖安装并启动于 PJX110。手机与 [归档 APK](../Builds/Android/Ripple.apk) 的 SHA-256 均为 `d326aebd6d003b227f962a3c71e16ec34a8d204800df1a12f6c132fb30a3d37f`。Android 宿主测试 125 项全部通过，Debug Lint 0 错误、49 个警告。R8、16 KiB ZIP 对齐、每架构 58 个 JNI 导出、3 个构造器和 7 个回调通过。APK 无相册读取权限。
+2026-12-26 在 `Client_Android` 配置 `RIPPLE_TEST_SQLITE_LIBRARY` 指向宿主 SQLite JNI 动态库后运行 `.\gradlew.bat :app:assembleRelease :app:testDebugUnitTest :app:lintDebug`。127 项单测全部通过，含 17 项 `ChatHistoryTest`。[RippleThemeTest](../Client_Android/app/src/test/java/com/roy/android/ripple/modules/theme/RippleThemeTest.kt)检查五套明暗配色的角色、正文对比度、壁纸配色互斥。Lint 0 错误、48 个警告。四个 ABI 各验证 58 个 JNI 导出，R8 保留构造器和回调检查、16 KiB 对齐检查均通过。
+
+- 在真机安装后更新语言名并重新打包 [Builds/Android/Ripple.apk](../Builds/Android/Ripple.apk)，SHA-256 为 `b8b46a7630c4500bdd36d2fd8f27d63bc7cea15c4817f2ad5b6364633bae4a1b`。用 `aapt2 dump resources` 核对每个语言名仅有一个原文值，跟随系统保留五套翻译。127 项测试、Lint、R8、JNI 与 16 KiB 对齐重新核验，结果同上。此包未再次安装到手机。
+- PJX110 已覆盖安装 `dist/Ripple-20261226-md3-Android-release.apk`，设备上 APK 的 SHA-256 为 `4efe77cfa2b6df4c7b6aed00243e6cabf426459e7d31186b98e0bdfffc33800c`，与本机构建一致。未代替用户在真机上操作聊天。
+- API 37 模拟器以独立包名、测试 CA、隔离数据库和合成账号运行 x86_64 Release。授权局域网访问后验证登录、全高侧栏、紫色切到青绿、跟随系统切到深色。360 dp 单栏输入草稿后切换至 1024 dp 双栏，再以 1280 dp 和 1.3 倍字体验证导航栏。输入内容与隔离库的草稿逐字节相同，缩回手机宽度和进程重启后仍可见。
+- 模拟器检查后还修正了浅色登录 Logo 的前景色、竖排模式按钮间隙及已打开会话的底色。这三处已随最终包编译与安装，未再次逐屏截图。系统壁纸取色、屏幕阅读器和真实触感仍需设备复核。Rust 桥接覆盖 32 种本地标记组合，区分会话布尔值、草稿与隐藏范围。
+
+## 2026-12-26 历史验证（MD2 和旧版 C++ 通信）
+
+以下结果均来自 `dev_m2` 备份前的版本。所列 SHA-256、JNI 数量、性能和设备记录仅对应当时的 APK。
+
+- 20:23 四架构 Release 已通过 `adb install -r` 覆盖安装并启动于 PJX110。手机与 当时的归档 APK 的 SHA-256 均为 `d326aebd6d003b227f962a3c71e16ec34a8d204800df1a12f6c132fb30a3d37f`。Android 宿主测试 125 项全部通过，Debug Lint 0 错误、49 个警告。R8、16 KiB ZIP 对齐、每架构 58 个 JNI 导出、3 个构造器和 7 个回调通过。APK 无相册读取权限。
 - `MenuShapeTest` 检查三个端点、全部六个方向及变形中途换目标。隔离模拟器放慢动画抽帧核对菜单到叉号再返回，验证在首页和归档页点击叉号退出选择。归档入口下拉不足、回收后松手、拉过阈值松手、上滑隐藏、左右滑动和侧栏跟手均已核对。真机复核了从中间右滑和长按选择。双向清空仅使用隔离会话测试。
 - 模拟器验证本人头像从圆形展开到完整图片，点图、顶栏返回及系统返回均能收起。大图显示期间无障碍树隐藏底层编辑项。关闭后相机可打开拍照和相册菜单。只有首字的资料页不打开预览。缩放锚点、拖动边界及换入原图时保留视野由 `PreviewViewportTest` 覆盖，双指缩放手感待真机复核。
 - 19:33 交付版已覆盖安装 PJX110，SHA-256 与当时的归档包一致。真机通过正式服务检查机器人联系人、资料页、发送与回声、已读、发送气泡下沿阴影和长按工具栏。未修改真实头像、其他会话或相册。

@@ -1,0 +1,143 @@
+use super::*;
+use zeroize::Zeroize;
+
+impl Client {
+    pub fn user_id(&self) -> i32 {
+        self.id
+    }
+    pub fn token(&self, refresh: bool) -> &[u8] {
+        if refresh {
+            &self.refresh
+        } else {
+            &self.access
+        }
+    }
+    pub fn session_id(&self) -> &[u8] {
+        &self.link.session
+    }
+
+    pub fn request_code(&mut self, email: &str, op: &[u8]) -> Result<pb::SendEmailCodeResponse> {
+        self.retry = 0;
+        ensure(self.id == 0 && valid_email(email) && valid_uuid(op))?;
+        match self.call(Input::RegistrationCode(pb::SendEmailCodeRequest {
+            email: email.into(),
+            operation_id: op.to_vec(),
+        }))? {
+            Output::RegistrationCode(code)
+                if valid_uuid(&code.challenge_id) && code.expires_at > 0 =>
+            {
+                self.retry = code.resend_after_ms;
+                Ok(code)
+            }
+            _ => Err(Status::Protocol),
+        }
+    }
+
+    pub fn register(
+        &mut self,
+        email: &str,
+        code: &str,
+        challenge: &[u8],
+        op: &[u8],
+        password: &[u8],
+    ) -> Result<()> {
+        ensure(
+            self.id == 0
+                && valid_email(email)
+                && valid_uuid(challenge)
+                && valid_uuid(op)
+                && !password.is_empty()
+                && code.len() == 6
+                && code.bytes().all(|b| b.is_ascii_digit()),
+        )?;
+        self.call(Input::Register(pb::RegisterRequest {
+            email: email.into(),
+            operation_id: op.to_vec(),
+            code: code.into(),
+            challenge_id: challenge.to_vec(),
+            password: password.to_vec(),
+        }))?;
+        Ok(())
+    }
+
+    fn identify(
+        &mut self,
+        account: Option<pb::Account>,
+        session: Vec<u8>,
+        expected: Option<&str>,
+    ) -> Result<()> {
+        let account = account.ok_or(Status::Protocol)?;
+        let id = account.profile.ok_or(Status::Protocol)?.user_id;
+        if id < 10000
+            || (self.id != 0 && self.id != id)
+            || !valid_email(&account.email)
+            || expected.is_some_and(|email| email != account.email)
+            || !valid_uuid(&session)
+        {
+            return Err(Status::Protocol);
+        }
+        self.id = id;
+        self.link.session = session;
+        Ok(())
+    }
+
+    fn accept(&mut self, value: Option<pb::Session>, expected: Option<&str>) -> Result<()> {
+        let session = value.ok_or(Status::Protocol)?;
+        let access = Zeroizing::new(session.access_token);
+        let refresh = Zeroizing::new(session.refresh_token);
+        if access.len() != 32 || refresh.len() != 32 {
+            return Err(Status::Protocol);
+        }
+        self.identify(session.account, session.session_id, expected)?;
+        self.access = access;
+        self.refresh = refresh;
+        Ok(())
+    }
+
+    pub fn login(&mut self, email: &str, password: &[u8]) -> Result<()> {
+        ensure(self.id == 0 && valid_email(email) && !password.is_empty())?;
+        let Output::PasswordLogin(v) =
+            self.call(Input::PasswordLogin(pb::PasswordLoginRequest {
+                email: email.into(),
+                password: password.to_vec(),
+            }))?
+        else {
+            return Err(Status::Protocol);
+        };
+        self.accept(v.session, Some(email))
+    }
+
+    pub fn resume(&mut self, access: &[u8]) -> Result<()> {
+        ensure(self.id == 0 && access.len() == 32)?;
+        let Output::ResumeSession(v) =
+            self.call(Input::ResumeSession(pb::ResumeSessionRequest {
+                access_token: access.to_vec(),
+            }))?
+        else {
+            return Err(Status::Protocol);
+        };
+        self.identify(v.account, v.session_id, None)
+    }
+
+    pub fn refresh(&mut self, refresh: &[u8], op: &[u8]) -> Result<()> {
+        ensure(refresh.len() == 32 && valid_uuid(op))?;
+        let Output::RefreshSession(v) =
+            self.call(Input::RefreshSession(pb::RefreshSessionRequest {
+                operation_id: op.to_vec(),
+                refresh_token: refresh.to_vec(),
+            }))?
+        else {
+            return Err(Status::Protocol);
+        };
+        self.accept(v.session, None)
+    }
+
+    pub fn logout(&mut self) -> Result<()> {
+        self.call(Input::Logout(pb::LogoutRequest {}))?;
+        self.access.zeroize();
+        self.refresh.zeroize();
+        self.link.session.clear();
+        self.id = 0;
+        Ok(())
+    }
+}

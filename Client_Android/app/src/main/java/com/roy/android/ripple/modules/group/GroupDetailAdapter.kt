@@ -1,7 +1,5 @@
 package com.roy.android.ripple.modules.group
 
-import android.content.Context
-import android.graphics.Typeface
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -15,8 +13,7 @@ import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.view.ViewCompat
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
-import com.google.android.material.color.MaterialColors
-import com.google.android.material.switchmaterial.SwitchMaterial
+import com.google.android.material.materialswitch.MaterialSwitch
 import com.roy.android.ripple.R
 import com.roy.android.ripple.common.BaseListAdapter
 import com.roy.android.ripple.modules.chat.emoji.EmojiText
@@ -35,7 +32,7 @@ internal class GroupDetailAdapter(private val select: (GroupRow) -> Unit) :
     val title: TextView,
     val subtitle: TextView,
     val avatar: AvatarView?,
-    val toggle: SwitchMaterial?,
+    val toggle: MaterialSwitch?,
     val description: TextView?
   ) : RecyclerView.ViewHolder(root)
 
@@ -54,20 +51,20 @@ internal class GroupDetailAdapter(private val select: (GroupRow) -> Unit) :
     val colors = context.palette()
     val header = Kind.HEADER == kind
     val title = TextView(context).apply {
-      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Subtitle1)
+      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleMedium)
       this.setTextColor(colors.text)
       this.maxLines = 2
       this.ellipsize = TextUtils.TruncateAt.END
     }
     val subtitle = TextView(context).apply {
-      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Body2)
+      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
       this.setTextColor(colors.muted)
       this.setPadding(0, 4.dpi, 0, 0)
     }
     val avatar = if (header || Kind.PERSON == kind) { AvatarView(context) } else { null }
     val description = if (header) {
       TextView(context).apply {
-        this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Body1)
+        this.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyLarge)
         this.setTextColor(colors.text)
         this.setPadding(0, 16.dpi, 0, 0)
         this.gravity = Gravity.START
@@ -76,7 +73,7 @@ internal class GroupDetailAdapter(private val select: (GroupRow) -> Unit) :
       null
     }
     val toggle = if (Kind.MUTE == kind) {
-      SwitchMaterial(context).apply {
+      MaterialSwitch(context).apply {
         this.isClickable = false
         this.isFocusable = false
         this.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -89,13 +86,13 @@ internal class GroupDetailAdapter(private val select: (GroupRow) -> Unit) :
       this.addView(title, MATCH_PARENT, WRAP_CONTENT)
       this.addView(subtitle, MATCH_PARENT, WRAP_CONTENT)
       if (!header && null != avatar) {
-        this.setPaddingRelative(14.dpi, 0, 0, 0)
+        this.setPaddingRelative(16.dpi, 0, 0, 0)
       }
     }
     val root = LinearLayout(context).apply {
       this.layoutParams = RecyclerView.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
       this.minimumHeight = 56.dpi
-      this.setPadding(20.dpi, 12.dpi, 20.dpi, 12.dpi)
+      this.setPadding(16.dpi, 12.dpi, 16.dpi, 12.dpi)
       this.gravity = Gravity.CENTER_VERTICAL
       this.setBackgroundColor(colors.surface)
       val ripple = TypedValue()
@@ -105,12 +102,12 @@ internal class GroupDetailAdapter(private val select: (GroupRow) -> Unit) :
       if (header) {
         this.orientation = LinearLayout.VERTICAL
         this.gravity = Gravity.CENTER_HORIZONTAL
-        this.setPadding(20.dpi, 24.dpi, 20.dpi, 20.dpi)
-        this.addView(avatar, 76.dpi, 76.dpi)
+        this.setPadding(16.dpi, 24.dpi, 16.dpi, 20.dpi)
+        this.addView(avatar, 80.dpi, 80.dpi)
         this.addView(text, MATCH_PARENT, WRAP_CONTENT)
         this.addView(description, MATCH_PARENT, WRAP_CONTENT)
       } else {
-        avatar?.let { this.addView(it, 44.dpi, 44.dpi) }
+        avatar?.let { this.addView(it, 48.dpi, 48.dpi) }
         this.addView(text, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         toggle?.let { this.addView(it, WRAP_CONTENT, WRAP_CONTENT) }
       }
@@ -118,7 +115,7 @@ internal class GroupDetailAdapter(private val select: (GroupRow) -> Unit) :
     when (kind) {
       Kind.HEADER  -> {
         title.let {
-          it.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Headline6)
+          it.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleLarge)
           it.setTextColor(colors.text)
           it.gravity = Gravity.CENTER
           it.setPadding(0, 12.dpi, 0, 0)
@@ -127,14 +124,14 @@ internal class GroupDetailAdapter(private val select: (GroupRow) -> Unit) :
       }
       Kind.SECTION -> {
         title.let {
+          it.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleSmall)
           it.setTextColor(colors.actionText)
-          it.setTypeface(Typeface.DEFAULT, Typeface.BOLD)
         }
         root.setBackgroundColor(colors.background)
         ViewCompat.setAccessibilityHeading(root, true)
       }
       Kind.EXIT    -> {
-        title.setTextColor(MaterialColors.getColor(root, androidx.appcompat.R.attr.colorError))
+        title.setTextColor(colors.error)
         (root.layoutParams as RecyclerView.LayoutParams).topMargin = 12.dpi
       }
       else         -> Unit

@@ -455,7 +455,7 @@ def main(suite=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binaries", type=Path, default=ROOT / "target/release")
     parser.add_argument("--replacement", action="store_true", help="wait for a fresh code and check duplicate registration and replacement")
-    parser.add_argument("--social-only", action="store_true", help="use isolated email accounts with migrations 0001, 0003, 0004, 0006 through 0012")
+    parser.add_argument("--social-only", action="store_true", help="use isolated email accounts with migrations 0001, 0003, 0004, 0006 through 0013")
     args = parser.parse_args()
     url = os.environ.pop("RIPPLE_MYSQL_URL", "")
     if not __debug__ or not re.fullmatch(r"mysql://[^@\s/?#\\]+@127\.0\.0\.1:[1-9][0-9]{0,4}/[A-Za-z0-9_]+_test", url):

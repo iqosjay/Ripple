@@ -31,7 +31,7 @@ internal class RecordingCamera(private val context: Context) {
       this.cornerRadius = 24.dpf
       this.setColor(this@RecordingCamera.colors.surface)
     }
-    val size = 46.dpi
+    val size = 48.dpi
     this.addView(swap, size, size)
     this.addView(light, size, size)
   }

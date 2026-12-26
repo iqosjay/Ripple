@@ -1,17 +1,21 @@
 //! Use a dedicated trust store for a self-hosted Ripple endpoint.
 
 use std::{io, sync::Arc};
+#[cfg(not(target_os = "android"))]
+use tokio_rustls::rustls::crypto::aws_lc_rs as backend;
+#[cfg(target_os = "android")]
+use tokio_rustls::rustls::crypto::ring as backend;
 
 use tokio_rustls::rustls::{
-    crypto::{aws_lc_rs, CryptoProvider},
+    crypto::CryptoProvider,
     pki_types::{pem::PemObject, CertificateDer, PrivateKeyDer},
     version::TLS13,
     ClientConfig, RootCertStore, ServerConfig,
 };
 
 fn provider() -> Arc<CryptoProvider> {
-    let mut provider = aws_lc_rs::default_provider();
-    provider.cipher_suites = vec![aws_lc_rs::cipher_suite::TLS13_AES_256_GCM_SHA384];
+    let mut provider = backend::default_provider();
+    provider.cipher_suites = vec![backend::cipher_suite::TLS13_AES_256_GCM_SHA384];
     Arc::new(provider)
 }
 

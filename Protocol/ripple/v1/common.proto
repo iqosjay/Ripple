@@ -7,6 +7,7 @@ enum Platform {
   PLATFORM_UNSPECIFIED = 0;
   PLATFORM_ANDROID = 1;
   PLATFORM_WINDOWS_CLI = 2;
+  PLATFORM_WINDOWS_DESKTOP = 3;
 }
 
 enum ConversationType {

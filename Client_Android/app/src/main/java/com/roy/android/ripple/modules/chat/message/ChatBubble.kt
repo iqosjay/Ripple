@@ -27,7 +27,7 @@ internal class ChatBubble(context: Context, attrs: AttributeSet?, style: Int, re
   private val gap = 6.dpi
   private var overlayReceipt = false
   private var timeline: SeekBar? = null
-  val voiceIcon by lazy(LazyThreadSafetyMode.NONE) { VoicePlaybackDrawable(20.dpi, context.palette().text) }
+  val voiceIcon by lazy(LazyThreadSafetyMode.NONE) { VoicePlaybackDrawable(20.dpi, body.currentTextColor) }
 
   fun playbackBar(): SeekBar {
     timeline?.let { return it }

@@ -32,12 +32,13 @@ internal class LicenseDetailActivity(private val notice: LicenseNotice) : BaseAc
     val colors = context.palette()
     body = TextView(context).apply {
       this.setTextColor(colors.text)
-      this.textSize = 16f
+      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyLarge)
       this.setLineSpacing(4.dpf, 1f)
       this.setPadding(16.dpi, 16.dpi, 16.dpi, 16.dpi)
       this.setTextIsSelectable(true)
     }
     return ScrollView(context).apply {
+      this.trackBar()
       this.setBackgroundColor(colors.background)
       this.addView(body, MATCH_PARENT, WRAP_CONTENT)
     }

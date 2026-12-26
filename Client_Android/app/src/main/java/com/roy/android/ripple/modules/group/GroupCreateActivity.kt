@@ -18,7 +18,6 @@ import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.progressindicator.LinearProgressIndicator
-import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import com.roy.android.ripple.R
 import com.roy.android.ripple.RippleRoutes
@@ -28,6 +27,9 @@ import com.roy.android.ripple.modules.chat.ChatState
 import com.roy.android.ripple.modules.profile.AvatarCropActivity
 import com.roy.android.ripple.modules.profile.ProfilePicker
 import com.roy.android.ripple.modules.theme.palette
+import com.roy.android.ripple.modules.theme.rippleButton
+import com.roy.android.ripple.modules.theme.rippleEditor
+import com.roy.android.ripple.modules.theme.rippleInput
 import com.roy.android.ripple.modules.theme.themeHost
 import com.roy.android.ripple.utils.dpi
 import com.roy.android.ripple.widgets.AvatarView
@@ -136,13 +138,12 @@ internal class GroupCreateActivity(
     }
     hint = TextView(context).apply {
       this.setTextColor(colors.muted)
-      this.textSize = 14f
+      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
       this.setPadding(0, 8.dpi, 0, 16.dpi)
     }
-    submit = MaterialButton(context).apply {
+    submit = rippleButton(context).apply {
       this.isAllCaps = false
       this.minHeight = 56.dpi
-      this.cornerRadius = 5.dpi
       this.setOnClickListener {
         if (started && !presenter.busy) {
           presenter.submit(online, chat.groups.threads.keys)
@@ -173,13 +174,14 @@ internal class GroupCreateActivity(
     showAvatar()
     showMode()
     return ScrollView(context).apply {
+      this.trackBar()
       this.setBackgroundColor(colors.surface)
       this.isFillViewport = true
       this.addView(content, MATCH_PARENT, WRAP_CONTENT)
     }
   }
 
-  private fun textButton(label: Int, clicked: () -> Unit) = MaterialButton(context, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
+  private fun textButton(label: Int, clicked: () -> Unit) = rippleButton(context, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
     this.isAllCaps = false
     this.setText(label)
     this.setOnClickListener { clicked() }
@@ -187,16 +189,15 @@ internal class GroupCreateActivity(
 
   private fun field(label: Int, initial: String, type: Int, limit: Int, changed: (String) -> Unit): TextInputLayout {
     val multiline = 0 != (type and InputType.TYPE_TEXT_FLAG_MULTI_LINE)
-    val box = TextInputLayout(context).apply {
+    val box = rippleInput(context).apply {
       this.hint = context.getString(label)
-      this.boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_NONE
     }
     fun counter(value: String) {
       if (0 < limit) {
         box.helperText = context.getString(R.string.group_character_count, value.codePointCount(0, value.length), limit)
       }
     }
-    val input = TextInputEditText(box.context).apply {
+    val input = rippleEditor(box.context).apply {
       this.isSaveEnabled = false
       this.setSingleLine(!multiline)
       this.inputType = type

@@ -1,18 +1,21 @@
 # 涟音 · Ripple
 
-涟音是一款支持自建服务的即时通信应用。Android 客户端和 Windows 命令行客户端使用同一个 Rust 服务端，支持好友申请、私聊、逐条已读和群文字消息。客户端通过 TLS 保护的 TCP 连接发送 Protobuf RPC。
+涟音是一款支持自建服务的即时通信应用。Android、Windows 桌面端和 Windows 命令行客户端使用同一个 Rust 服务端，支持好友申请、私聊、逐条已读和群文字消息。客户端通过 TLS 保护的 TCP 连接发送 Protobuf RPC。
 
 ## 开始使用
 
 | 平台 | 安装与启动 |
 | --- | --- |
 | Android 7.0 及以上 | 安装 [Ripple.apk](Builds/Android/Ripple.apk)。同一安装包支持四种 CPU 架构。 |
-| Windows x64 | 直接运行 [ripple-email.exe](Builds/Windows/ripple-email.exe)。按 R 注册，F3 选择联系人，Enter 开始聊天，F1 查看快捷键。 |
+| Windows x64 桌面 | 解压 [RippleDesktop.zip](Builds/Windows/RippleDesktop.zip)，运行 `RippleDesktop.exe`。可与手机、CLI 同时登录。详见[桌面说明](Client_Windows/README.md)。 |
+| Windows x64 命令行 | 直接运行 [ripple-email.exe](Builds/Windows/ripple-email.exe)。按 R 注册，F3 选择联系人，Enter 开始聊天，F1 查看快捷键。 |
 | 自建服务 | 按[连接与运行](Docs/Connection.md)配置 MySQL、TLS 和发信服务，再启动 [Rust 服务端](Server/README.md)。已有部署升级前请核对[数据库迁移](Docs/Database.md)。 |
+
+`Builds/` 提供 MD3 版 Android 安装包、Windows 桌面便携包、命令行客户端和[服务端](Builds/Windows/ripple-server.exe)。自建服务需应用[迁移 0013](Server/migrations/mysql/0013_windows_desktop.sql)才能使用独立桌面会话。MD2 版保存在 `dev_m2`。
 
 若克隆后拿到的是只有几行文字的指针文件，请安装 [Git LFS](https://git-lfs.com/) 并在仓库根目录执行 `git lfs pull --include="Builds/**"`。
 
-两个客户端默认连接正式服务，内置公开 CA。首次注册需要邮箱验证码，之后使用邮箱和密码登录。重启客户端会自动尝试恢复会话。
+三个客户端默认连接正式服务，内置公开 CA。首次注册需要邮箱验证码，之后使用邮箱和密码登录。重启客户端会自动尝试恢复会话。
 
 **只有一个账号也能试聊。** 在联系人中打开 **Ripple Bot**，发一条文字或图片，它会原样回复。机器人常驻联系人，不能移除或拉黑。当前使用[回声实现](Server/src/service/bot.rs)，没有接入外部 AI。
 
@@ -22,7 +25,7 @@
 
 - **管理会话**　长按进入多选，可置顶、免打扰、归档或删除。点左上角叉号或按返回退出选择。首页向右拖动可拉开侧栏。
 - **查看归档**　左滑会话即可归档。归档入口默认隐藏，在首页顶部下拉至提示变色后松手，再点「已归档的会话」。在归档页左滑可移回首页。
-- **继续写草稿**　离开私聊或群聊时，有变动的文字草稿会同步到本人账号。换一台 Android 设备登录后可继续编辑。未发送的图片、语音和视频仅保存在本机。CLI 暂无跨端草稿编辑入口。
+- **继续写草稿**　离开私聊或群聊时，有变动的文字草稿会同步到本人账号。可在 Android 与 Windows 桌面端继续编辑。未发送的图片、语音和视频仅保存在本机。CLI 暂无跨端草稿编辑入口。
 - **查看和更换头像**　点侧栏头像打开本人资料，或点私聊顶栏头像打开对方资料。点资料页头像看大图，双指缩放，拖动查看。点本人头像旁的相机可拍照或从相册选图，裁剪预览后再保存。
 - **分享二维码**　在本人资料或群资料中打开二维码，点底部「保存到相册」，图片会写入 `Pictures/Ripple`。
 
@@ -50,13 +53,14 @@ powershell.exe -NoProfile -File .\Client_Android\tools\restore_native_deps.ps1
 | --- | --- |
 | [Protocol](Protocol/) | Protobuf v1 契约、Rust 共享帧编解码、TLS 和静态检查 |
 | [Server](Server/) | Rust/Tokio 服务端、邮箱认证、消息与会话同步、机器人及 MySQL 8.4 存储 |
-| [Client_Android](Client_Android/) | Android 7.0 起，Material Design 2、MVP、Kotlin 布局和 C++17 核心 |
+| [Client_Core](Client_Core/) | Android 与 Windows 桌面共享的 Rust 通信核心 |
+| [Client_Android](Client_Android/) | Android 7.0 起，标准 Material Design 3、MVP、Kotlin 布局和 Java/JNI 桥接 |
 | [Client_CLI](Client_CLI/) | Rust 命令行客户端，提供 `probe` 连接检查、`login` 邮箱账号和 `ripple-email` 独立分发入口 |
-| [Client_Windows](Client_Windows/) | 预留 Windows 桌面客户端目录，仅含 `.gitkeep` |
-| [Builds](Builds/) | Git LFS 托管的四架构 Android Release APK 和 Windows 版 CLI、服务端程序 |
+| [Client_Windows](Client_Windows/) | 原生 Rust 桌面端，Win32、Direct2D、DirectWrite 和系统输入框 |
+| [Builds](Builds/) | Git LFS 托管的四架构 Android Release APK 和 Windows 版桌面、CLI 和服务端程序 |
 | [Docs](Docs/) | 交接、设计、验收和已确认的产品决策 |
 
-[架构](Docs/Architecture.md) · [通信协议](Docs/Protocol.md) · [消息语义](Docs/Message.md) · [同步](Docs/Synchronization.md) · [安全](Docs/Security.md) · [数据库](Docs/Database.md) · [Android](Docs/Android.md)
+[设计与验收](Docs/Design.md) · [架构](Docs/Architecture.md) · [通信协议](Docs/Protocol.md) · [消息语义](Docs/Message.md) · [同步](Docs/Synchronization.md) · [安全](Docs/Security.md) · [数据库](Docs/Database.md) · [Android](Docs/Android.md)
 
 ## 设计参考与致谢
 

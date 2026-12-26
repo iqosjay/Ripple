@@ -43,12 +43,8 @@ internal class EmojiAdapter(
   override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
     val context = parent.context
     val colors = context.palette()
-    val size = 46.dpi
-    val itemWidth = when {
-      null != categories -> (parent.width / categories.size).coerceIn(36.dpi, size)
-      null != variants   -> MATCH_PARENT
-      else               -> size
-    }
+    val size = 48.dpi
+    val itemWidth = if (null != variants) { MATCH_PARENT } else { size }
     val iconSize = if (null == categories) { 32.dpi } else { 24.dpi }
     val icon = EmojiIcon(context).apply {
       this.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -62,7 +58,7 @@ internal class EmojiAdapter(
     val insetX = if (null == categories) { 4.dpi } else { 2.dpi }
     val insetY = if (null == categories) { 4.dpi } else { 7.dpi }
     fun highlight(color: Int) = InsetDrawable(GradientDrawable().apply {
-      this.cornerRadius = 10.dpf
+      this.cornerRadius = 12.dpf
       this.setColor(color)
     }, insetX, insetY, insetX, insetY)
     val root = FrameLayout(context).apply {
@@ -70,7 +66,7 @@ internal class EmojiAdapter(
       this.isFocusable = true
       if (null != categories) {
         this.background = StateListDrawable().apply {
-          this.addState(intArrayOf(android.R.attr.state_selected), highlight(ColorUtils.setAlphaComponent(colors.actionIcon, 38)))
+          this.addState(intArrayOf(android.R.attr.state_selected), highlight(colors.secondaryContainer))
         }
       }
       this.setPadding(0, 0, 0, 0)

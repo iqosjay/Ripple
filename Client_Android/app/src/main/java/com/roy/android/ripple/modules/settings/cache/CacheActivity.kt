@@ -8,13 +8,13 @@ import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.material.button.MaterialButton
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.roy.android.ripple.R
 import com.roy.android.ripple.RippleRoutes
 import com.roy.android.ripple.base.BaseActivity
 import com.roy.android.ripple.modules.storage.CacheKind
 import com.roy.android.ripple.modules.storage.CacheSource
-import com.roy.android.ripple.modules.theme.palette
+import com.roy.android.ripple.modules.theme.rippleButton
+import com.roy.android.ripple.modules.theme.rippleDialog
 import com.roy.android.ripple.utils.dpi
 import com.roy.android.ripple.widgets.RecyclerListView
 import kotlinx.coroutines.CompletableDeferred
@@ -43,6 +43,7 @@ internal class CacheActivity(source: CacheSource) : BaseActivity<CachePresenter>
 
   override fun createBody(): View {
     list = RecyclerListView(context).apply {
+      this.trackBar()
       this.layoutManager = LinearLayoutManager(context)
       this.itemAnimator = null
     }
@@ -51,13 +52,10 @@ internal class CacheActivity(source: CacheSource) : BaseActivity<CachePresenter>
       updateSelection()
     }
     list.adapter = rows
-    val colors = context.palette()
-    clear = MaterialButton(context).apply {
+    clear = rippleButton(context).apply {
       this.setText(R.string.cache_measuring)
       this.isEnabled = false
       this.isAllCaps = false
-      this.setTextColor(colors.onAction)
-      this.setBackgroundColor(colors.action)
       this.setOnClickListener {
         if (failed) {
           refresh()
@@ -137,7 +135,7 @@ internal class CacheActivity(source: CacheSource) : BaseActivity<CachePresenter>
   private suspend fun confirm(kinds: Set<CacheKind>): Int {
     val names = kinds.joinToString("\n") { context.getString(it.label) }
     val result = CompletableDeferred<Int>()
-    val dialog = MaterialAlertDialogBuilder(context)
+    val dialog = rippleDialog(context)
       .setTitle(R.string.cache_confirm)
       .setMessage(context.getString(R.string.cache_warning, names))
       .setNegativeButton(android.R.string.cancel, null)

@@ -6,11 +6,11 @@
   <string name="back">Back</string>
   <string name="language_title">Language</string>
   <string name="language_system">Follow system</string>
-  <string name="language_english">English</string>
-  <string name="language_simplified">Simplified Chinese</string>
-  <string name="language_traditional">Traditional Chinese</string>
-  <string name="language_japanese">Japanese</string>
-  <string name="language_korean">Korean</string>
+  <string name="language_english" translatable="false">English</string>
+  <string name="language_simplified" translatable="false">简体中文</string>
+  <string name="language_traditional" translatable="false">繁體中文</string>
+  <string name="language_japanese" translatable="false">日本語</string>
+  <string name="language_korean" translatable="false">한국어</string>
   <string name="server_title">Server settings</string>
   <string name="server_intro">Enter the IPv4 address and port of your Ripple server. Testing checks the secure connection without saving settings or signing you in. Tap Save to keep your changes.</string>
   <string name="server_ip">Server IPv4 address</string>

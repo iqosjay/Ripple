@@ -66,9 +66,9 @@ internal class ActionbarContent(
   private val trailing: ActionIcon,
   private val button: () -> ActionIcon
 ) {
-  val titleInset = 72.dpi
-  private val title = label(R.style.ReaderBarTitle)
-  private val subtitle = label(R.style.ReaderBarSubtitle)
+  val titleInset = 56.dpi
+  private val title = label(R.style.RippleBarTitle)
+  private val subtitle = label(R.style.RippleBarSubtitle)
   private val tools = LinearLayout(context)
   private var actions = emptyList<ActionbarState.Action>()
   private var pop: ValueAnimator? = null
@@ -180,7 +180,7 @@ internal class ActionbarContent(
     subtitle.let {
       it.text = detail
       it.isVisible = !detail.isNullOrEmpty()
-      it.setTextColor(foreground)
+      it.setTextColor(owner.colors.muted)
     }
     trailing.let {
       it.isVisible = null != owner.action
@@ -258,7 +258,7 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
   private val query = AppCompatEditText(context).apply {
     this.id = R.id.query
     this.background = null
-    this.textSize = 16f
+    this.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyLarge)
     this.inputType = InputType.TYPE_CLASS_TEXT
     this.imeOptions = EditorInfo.IME_ACTION_SEARCH
     this.isSaveEnabled = false
@@ -294,10 +294,9 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
     }
   }
   private var searchFade: ValueAnimator? = null
-  private var primary = Color.TRANSPARENT
-  private var onPrimary = Color.BLACK
-  private var accent = Color.TRANSPARENT
-  private var onAccent = Color.BLACK
+  private var surfaceColor = Color.TRANSPARENT
+  private var onSurface = Color.BLACK
+  private var searchSurface = Color.TRANSPARENT
   private var searchTint = Color.TRANSPARENT
   private var searchInk: Int? = null
   private val animated get() = activityState?.animated ?: false
@@ -464,20 +463,23 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
       }
     }
     owner.colors.let {
-      primary = it.primary
-      onPrimary = it.onPrimary
-      accent = it.accent
-      onAccent = it.onAccent
-      // Composite once so the previous title cannot show through the reveal.
-      searchTint = ColorUtils.compositeColors(ColorUtils.setAlphaComponent(accent, 51), primary)
+      surfaceColor = when {
+        owner.selectionActions.isNotEmpty() -> it.secondaryContainer
+        owner.scrolled                      -> it.container
+        else                                -> it.surface
+      }
+      onSurface = if (owner.selectionActions.isNotEmpty()) { it.onSecondaryContainer } else { it.text }
+      searchSurface = it.containerHigh
+      searchTint = it.secondaryContainer
     }
-    setBackgroundColor(primary)
-    onHeaderColor?.invoke(primary)
-    normal.bind(owner, owner.subtitle, onPrimary)
+    setBackgroundColor(surfaceColor)
+    elevation = if (owner.scrolled && owner.selectionActions.isEmpty()) { 3.dpf } else { 0f }
+    onHeaderColor?.invoke(surfaceColor)
+    normal.bind(owner, owner.subtitle, onSurface)
     updateNavigation(interactive && owner.animated)
-    arrow.iconColor = onPrimary
+    arrow.iconColor = onSurface
     if (!searchTransitionActive && null == searchFade) {
-      paintSearch(primary)
+      paintSearch(if (searchOpen) { searchSurface } else { surfaceColor })
     }
   }
 
@@ -666,16 +668,12 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
     searchLayer.setBackgroundColor(background)
     // Blending the text colors could make them disappear against the moving background.
     val opaque = ColorUtils.setAlphaComponent(background, 255)
-    val foreground = when (background) {
-      primary -> onPrimary
-      accent  -> onAccent
-      else    -> if (4.5 <= ColorUtils.calculateContrast(Color.WHITE, opaque)) { Color.WHITE } else { Color.BLACK }
-    }
+    val foreground = activityState?.colors?.text ?: onSurface
     val hintAlpha = ColorUtils.calculateMinimumAlpha(foreground, opaque, 4.5f)
     query.setHintTextColor(ColorUtils.setAlphaComponent(foreground, hintAlpha.coerceAtLeast(184)))
     if (keepsNavigation) {
       // The leading icon is the last part reached by the circle and the first uncovered on close.
-      arrow.iconColor = if (searchOpen && !searchTransitionActive) { foreground } else { onPrimary }
+      arrow.iconColor = if (searchOpen && !searchTransitionActive) { foreground } else { onSurface }
     }
     if (searchInk == foreground) {
       return
@@ -702,11 +700,11 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
 
   private fun resetSearchColor() {
     searchFade?.cancel()
-    paintSearch(primary)
+    paintSearch(if (searchOpen) { searchSurface } else { surfaceColor })
   }
 
   private fun fadeSearchTo(target: Int) {
-    val current = (searchLayer.background as? ColorDrawable)?.color ?: primary
+    val current = (searchLayer.background as? ColorDrawable)?.color ?: surfaceColor
     if (current == target) {
       return
     }
@@ -879,7 +877,7 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
             reveal = null
             finishTransition(open)
             if (open) {
-              fadeSearchTo(primary)
+              fadeSearchTo(searchSurface)
             } else {
               resetSearchColor()
             }

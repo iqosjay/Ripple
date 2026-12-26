@@ -1,99 +1,74 @@
 package com.roy.android.ripple.modules.theme
 
 import android.content.Context
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.Path
+import android.graphics.drawable.GradientDrawable
 import android.util.AttributeSet
-import android.view.View
-import androidx.appcompat.content.res.AppCompatResources
-import androidx.core.graphics.ColorUtils
-import androidx.core.graphics.withScale
+import android.view.Gravity
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import com.google.android.material.R as Material
 import com.roy.android.ripple.R
+import com.roy.android.ripple.utils.dpf
+import com.roy.android.ripple.utils.dpi
 
-// Reader's miniature preview is intentionally independent of the user's conversations.
-internal class ThemePreview(context: Context, attrs: AttributeSet?, style: Int, res: Int) : View(context, attrs, style, res) {
+// Use ordinary text views so the sample respects font scaling without reading chat history.
+internal class ThemePreview(context: Context, attrs: AttributeSet?, style: Int, res: Int) : LinearLayout(context, attrs, style, res) {
   constructor(context: Context, attrs: AttributeSet?, style: Int) : this(context, attrs, style, 0)
   constructor(context: Context, attrs: AttributeSet?) : this(context, attrs, 0)
   constructor(context: Context) : this(context, null)
 
-  private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-  private val frame = Path()
-  private val title = context.getString(R.string.app_brand)
-  private val users = (1..2).map { context.getString(R.string.profile_default_name, it.toString()) }
-  private val previews = listOf(context.getString(R.string.theme_sample_one), context.getString(R.string.theme_sample_two))
-  private val search = AppCompatResources.getDrawable(context, R.drawable.ic_bar_search)?.mutate()
-  var palette = context.palette()
-    set(value) {
-      field = value
-      invalidate()
-    }
+  private val colors = context.palette()
 
   init {
+    orientation = VERTICAL
+    background = rounded(colors.chatBackground, 24)
+    setPadding(16.dpi, 16.dpi, 16.dpi, 16.dpi)
     contentDescription = context.getString(R.string.theme_preview)
     importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+    val header = LinearLayout(context).apply {
+      this.gravity = Gravity.CENTER_VERTICAL
+      this.addView(ImageView(context).apply {
+        this.background = rounded(colors.brand, 16)
+        this.setImageResource(R.drawable.ic_ripple)
+        this.setColorFilter(colors.onBrand)
+      }, 32.dpi, 32.dpi)
+      this.addView(TextView(context).apply {
+        this.setPaddingRelative(12.dpi, 0, 0, 0)
+        this.setText(R.string.app_brand)
+        this.setTextAppearance(Material.style.TextAppearance_Material3_TitleMedium)
+        this.setTextColor(colors.text)
+        this.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+      })
+    }
+    addView(header)
+    bubble(R.string.theme_sample_one, false)
+    bubble(R.string.theme_sample_two, true)
   }
 
-  private fun fill(color: Int) = paint.apply {
-    this.color = color
-    this.style = Paint.Style.FILL
+  private fun rounded(fill: Int, radius: Int) = GradientDrawable().apply {
+    this.setColor(fill)
+    this.cornerRadius = radius.dpf
   }
 
-  override fun onDraw(canvas: Canvas) {
-    if (0 >= width || 0 >= height) {
-      return
+  private fun bubble(label: Int, outgoing: Boolean) {
+    val text = TextView(context).apply {
+      this.setTextAppearance(Material.style.TextAppearance_Material3_BodyMedium)
+      this.setText(label)
+      this.setTextColor(if (outgoing) { colors.onPrimaryContainer } else { colors.text })
+      this.background = rounded(if (outgoing) { colors.primaryContainer } else { colors.containerLowest }, 16)
+      this.setPadding(14.dpi, 8.dpi, 14.dpi, 8.dpi)
+      this.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
-    val scale = minOf(height / 180f, width / 222f)
-    val w = width / scale
-    val colors = palette
-    canvas.withScale(scale, scale) {
-      frame.run {
-        rewind()
-        addRoundRect(0f, 0f, w, 180f, 8f, 8f, Path.Direction.CW)
+    addView(text, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
+      this.gravity = if (outgoing) { Gravity.END } else { Gravity.START }
+      this.topMargin = if (outgoing) { 8.dpi } else { 16.dpi }
+      if (outgoing) {
+        this.marginStart = 24.dpi
+      } else {
+        this.marginEnd = 24.dpi
       }
-      clipPath(frame)
-      drawColor(colors.surface)
-      drawRect(0f, 0f, w, 38f, fill(0x22000000))
-      drawRect(0f, 0f, w, 36f, fill(colors.brand))
-      for (y in 13..23 step 5) {
-        drawRect(12f, y.toFloat(), 28f, y + 1.5f, fill(colors.onBrand))
-      }
-      search?.let {
-        it.setTint(colors.onBrand)
-        it.setBounds(w.toInt() - 30, 8, w.toInt() - 10, 28)
-        it.draw(this)
-      }
-      paint.run {
-        textSize = 14f
-        isFakeBoldText = true
-        drawText(title, 40f, 23f, fill(colors.onBrand))
-        for ((index, user) in users.withIndex()) {
-          val y = 75f + index * 62
-          drawCircle(34f, y, 20f, fill(ColorUtils.setAlphaComponent(colors.text, 56)))
-          drawCircle(34f, y, 19f, fill(if (0 == index) { colors.action } else { colors.brand }))
-          isFakeBoldText = true
-          textSize = 16f
-          textAlign = Paint.Align.CENTER
-          drawText(user.take(1), 34f, y + 6, fill(if (0 == index) { colors.onAction } else { colors.onBrand }))
-          textAlign = Paint.Align.LEFT
-          textSize = 14f
-          drawText(user, 66f, y - 3, fill(colors.text))
-          isFakeBoldText = false
-          textSize = 12f
-          drawText(previews[index], 66f, y + 14f, fill(colors.muted))
-        }
-      }
-      drawRect(66f, 105f, w, 106f, fill(ColorUtils.setAlphaComponent(colors.text, 24)))
-      drawCircle(w - 30f, 152f, 18f, fill(0x22000000))
-      drawCircle(w - 30f, 150f, 18f, fill(colors.action))
-      drawRect(w - 38f, 149f, w - 22f, 151f, fill(colors.onAction))
-      drawRect(w - 31f, 142f, w - 29f, 158f, fill(colors.onAction))
-      paint.let {
-        it.color = ColorUtils.setAlphaComponent(colors.text, 44)
-        it.style = Paint.Style.STROKE
-        it.strokeWidth = 1f
-      }
-      drawRoundRect(0.5f, 0.5f, w - 0.5f, 179.5f, 8f, 8f, paint)
-    }
+    })
   }
 }

@@ -43,4 +43,6 @@
   <string name="chat_sending">%1$s, sending</string>
   <string name="chat_delivered">%1$s, delivered</string>
   <string name="chat_retry_send">Send failed. Retry</string>
+  <string name="chat_attach_photo">Attach a photo</string>
+  <string name="chat_preview_photo">Preview attached photo</string>
 </resources>

@@ -4,8 +4,6 @@
   <string name="license_gpl_telegram" translatable="false">GPL-2.0-or-later</string>
   <string name="component_telegram" translatable="false">Telegram for Android · Emoji</string>
   <string name="license_apache" translatable="false">Apache-2.0</string>
-  <string name="license_bsd" translatable="false">BSD-3-Clause</string>
-  <string name="license_mit" translatable="false">MIT</string>
 
   <string name="component_ripple" translatable="false">Ripple</string>
   <string name="component_androidx" translatable="false">AndroidX</string>
@@ -15,8 +13,7 @@
   <string name="component_openssl" translatable="false">OpenSSL</string>
   <string name="component_sqlite" translatable="false">SQLite</string>
   <string name="license_sqlite" translatable="false">SQLite Dedication</string>
-  <string name="component_abseil" translatable="false">Abseil</string>
-  <string name="component_protobuf" translatable="false">Protobuf</string>
-  <string name="component_utf8_range" translatable="false">utf8_range</string>
+  <string name="component_rust" translatable="false">Rust · Tokio, Rustls, ring, Prost, JNI</string>
+  <string name="license_rust" translatable="false">Apache-2.0, MIT, BSD, ISC, Unicode-3.0</string>
   <string name="license_read_failed">Could not load the license text.</string>
 </resources>

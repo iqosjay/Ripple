@@ -1,0 +1,328 @@
+use super::*;
+use crate::chat::{check, nickname, send, sent};
+use pb::{download_chunk_request::Source, message_body::Content, FileInfo, FilePurpose};
+use sha2::{Digest, Sha256};
+
+const AVATAR: usize = 1024 * 1024;
+const LIMIT: usize = 16 * AVATAR;
+const CHUNK: usize = 64 * 1024;
+const JPEG: &str = "image/jpeg";
+const VIDEO: &str = "video/mp4";
+
+// Local paths and filenames must never enter a chat upload.
+fn file_name(mime: &str) -> Option<&'static str> {
+    Some(match mime {
+        JPEG => "image.jpg",
+        VIDEO => "round.mp4",
+        "audio/mp4" => "audio.m4a",
+        "audio/mpeg" => "audio.mp3",
+        "audio/ogg" => "audio.ogg",
+        "audio/aac" => "audio.aac",
+        "audio/wav" => "audio.wav",
+        "audio/flac" => "audio.flac",
+        "audio/webm" => "audio.webm",
+        "audio/3gpp" => "audio.3gp",
+        "audio/opus" => "audio.opus",
+        _ => return None,
+    })
+}
+fn descriptor(f: &FileInfo) -> bool {
+    valid_uuid(&f.file_id) && (1..=LIMIT as u64).contains(&f.size_bytes) && f.sha256.len() == 32
+}
+pub(crate) fn valid_content(body: &Content) -> bool {
+    match body {
+        Content::Image(i) => {
+            (1..=4096).contains(&i.width)
+                && (1..=4096).contains(&i.height)
+                && i.image
+                    .as_ref()
+                    .is_some_and(|f| descriptor(f) && f.mime_type == JPEG)
+        }
+        Content::Audio(a) => {
+            (1..=i64::MAX as u64).contains(&a.duration_ms)
+                && a.file.as_ref().is_some_and(|f| {
+                    descriptor(f)
+                        && f.mime_type.starts_with("audio/")
+                        && file_name(&f.mime_type).is_some()
+                })
+        }
+        Content::File(f) => descriptor(f) && f.mime_type == VIDEO && f.name == "round.mp4",
+        _ => false,
+    }
+}
+fn profile(value: Option<pb::User>, expected: i32) -> Result<pb::User> {
+    let user = value.ok_or(Status::Protocol)?;
+    check(user.user_id == expected && user.revision > 0 && nickname(&user.nickname))?;
+    check(match &user.avatar {
+        Some(f) => {
+            descriptor(f)
+                && f.file_id == user.avatar_file_id
+                && f.mime_type == JPEG
+                && f.size_bytes <= AVATAR as u64
+        }
+        None => user.avatar_file_id.is_empty(),
+    })?;
+    Ok(user)
+}
+
+impl Client {
+    pub fn find_user(&mut self, id: i32) -> Result<pb::User> {
+        if id != 1 && id < 10000 {
+            return Err(Status::NotFound);
+        }
+        let input = if self.id == id {
+            Input::GetProfile(pb::GetProfileRequest {})
+        } else {
+            Input::FindUser(pb::FindUserRequest { user_id: id })
+        };
+        match self.call(input)? {
+            Output::FindUser(v) => profile(v.user, id),
+            Output::GetProfile(v) => profile(v.account.and_then(|a| a.profile), id),
+            _ => Err(Status::Protocol),
+        }
+    }
+
+    pub fn update_profile(
+        &mut self,
+        op: &[u8],
+        name: Option<&str>,
+        avatar: Option<&[u8]>,
+    ) -> Result<pb::User> {
+        if !self.supports_profiles() {
+            return Err(Status::Unsupported);
+        }
+        ensure(
+            self.id >= 10000
+                && valid_uuid(op)
+                && (name.is_some() || avatar.is_some())
+                && name.is_none_or(nickname),
+        )?;
+        let avatar_file_id = match avatar {
+            Some([]) => Some(vec![]),
+            Some(data) => Some(
+                self.upload(op, data, FilePurpose::UserAvatar, "avatar.jpg", JPEG)?
+                    .file_id,
+            ),
+            None => None,
+        };
+        self.active()?;
+        match self.call(Input::UpdateProfile(pb::UpdateProfileRequest {
+            operation_id: op.to_vec(),
+            nickname: name.map(String::from),
+            avatar_file_id,
+        }))? {
+            Output::UpdateProfile(v) => profile(v.profile, self.id),
+            _ => Err(Status::Protocol),
+        }
+    }
+
+    fn active(&self) -> Result<()> {
+        if self.link.signal.cancelled() {
+            Err(Status::Unavailable)
+        } else {
+            Ok(())
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn send_media(
+        &mut self,
+        peer: i32,
+        op: &[u8],
+        data: &[u8],
+        mime: &str,
+        width: i32,
+        height: i32,
+        duration_ms: i64,
+    ) -> Result<()> {
+        let id = conversation(self.id, peer);
+        let name = file_name(mime).ok_or(Status::Invalid)?;
+        ensure(
+            id > 0
+                && valid_uuid(op)
+                && if mime == JPEG {
+                    duration_ms == 0 && (1..=4096).contains(&width) && (1..=4096).contains(&height)
+                } else {
+                    width == 0
+                        && height == 0
+                        && if mime == VIDEO {
+                            duration_ms == 0
+                        } else {
+                            duration_ms > 0
+                        }
+                },
+        )?;
+        let f = self.upload(op, data, FilePurpose::Chat, name, mime)?;
+        self.active()?;
+        let content = match mime {
+            JPEG => Content::Image(pb::ImageContent {
+                image: Some(f),
+                width: width as u32,
+                height: height as u32,
+                thumbnail: None,
+            }),
+            VIDEO => Content::File(f),
+            _ => Content::Audio(pb::AudioContent {
+                file: Some(f),
+                duration_ms: duration_ms as u64,
+            }),
+        };
+        match self.call(send(id, op, content))? {
+            Output::SendMessage(v) => check(sent(&v, id)),
+            _ => Err(Status::Protocol),
+        }
+    }
+
+    fn upload(
+        &mut self,
+        op: &[u8],
+        data: &[u8],
+        purpose: FilePurpose,
+        name: &str,
+        mime: &str,
+    ) -> Result<FileInfo> {
+        ensure(
+            !data.is_empty()
+                && data.len()
+                    <= if purpose == FilePurpose::Chat {
+                        LIMIT
+                    } else {
+                        AVATAR
+                    },
+        )?;
+        self.active()?;
+        let digest = Sha256::digest(data).to_vec();
+        // Keep the idempotency key compatible with in-flight Android uploads.
+        let mut operation_id = op.to_vec();
+        operation_id[0] ^= 1;
+        let Output::BeginUpload(start) = self.call(Input::BeginUpload(pb::BeginUploadRequest {
+            operation_id,
+            purpose: purpose as i32,
+            name: name.into(),
+            mime_type: mime.into(),
+            size_bytes: data.len() as u64,
+            sha256: digest.clone(),
+        }))?
+        else {
+            return Err(Status::Protocol);
+        };
+        check(
+            valid_uuid(&start.upload_id)
+                && start.chunk_bytes == CHUNK as u32
+                && start.next_offset <= data.len() as u64,
+        )?;
+        let f = match self.transfer(&start, data) {
+            Ok(f) => f,
+            Err(s) => {
+                if s == Status::Invalid || self.link.signal.cancelled() {
+                    let _ = self.call(Input::CancelUpload(pb::CancelUploadRequest {
+                        upload_id: start.upload_id,
+                    }));
+                }
+                return Err(s);
+            }
+        };
+        check(
+            descriptor(&f)
+                && f.name == name
+                && f.mime_type == mime
+                && f.size_bytes == data.len() as u64
+                && f.sha256 == digest,
+        )?;
+        Ok(f)
+    }
+
+    fn transfer(&mut self, start: &pb::BeginUploadResponse, data: &[u8]) -> Result<FileInfo> {
+        let id = &start.upload_id;
+        let mut offset = 0;
+        let mut query = start.next_offset > 0;
+        let mut recovered = false;
+        loop {
+            self.active()?;
+            if query {
+                let Output::GetUpload(v) = self.call(Input::GetUpload(pb::GetUploadRequest {
+                    upload_id: id.clone(),
+                }))?
+                else {
+                    return Err(Status::Protocol);
+                };
+                check(v.next_offset <= data.len() as u64)?;
+                offset = v.next_offset as usize;
+                if let Some(file) = v.completed {
+                    check(offset == data.len())?;
+                    return Ok(file);
+                }
+                query = false;
+            }
+            if offset == data.len() {
+                break;
+            }
+            check(offset.is_multiple_of(CHUNK))?;
+            let end = data.len().min(offset + CHUNK);
+            let result = self.call(Input::UploadChunk(pb::UploadChunkRequest {
+                upload_id: id.clone(),
+                offset: offset as u64,
+                data: data[offset..end].to_vec(),
+            }));
+            if self.error == Some(pb::ErrorCode::ChunkOffset) && !recovered {
+                query = true;
+                recovered = true;
+                continue;
+            }
+            let Output::UploadChunk(v) = result? else {
+                return Err(Status::Protocol);
+            };
+            check(v.next_offset == end as u64)?;
+            offset = end;
+        }
+        let Output::FinishUpload(v) = self.call(Input::FinishUpload(pb::FinishUploadRequest {
+            upload_id: id.clone(),
+        }))?
+        else {
+            return Err(Status::Protocol);
+        };
+        v.file.ok_or(Status::Protocol)
+    }
+
+    pub fn download(
+        &mut self,
+        source: Source,
+        file_id: &[u8],
+        digest: &[u8],
+        size: usize,
+    ) -> Result<Vec<u8>> {
+        ensure(
+            valid_uuid(file_id)
+                && digest.len() == 32
+                && (1..=LIMIT).contains(&size)
+                && match source {
+                    Source::UserId(id) | Source::GroupId(id) => id > 0 && size <= AVATAR,
+                    Source::Message(k) => k.message_id > 0 && k.conversation_id > 0,
+                },
+        )?;
+        let mut data = Vec::with_capacity(size);
+        while data.len() < size {
+            self.active()?;
+            let count = CHUNK.min(size - data.len());
+            let Output::DownloadChunk(v) =
+                self.call(Input::DownloadChunk(pb::DownloadChunkRequest {
+                    source: Some(source),
+                    file_id: file_id.to_vec(),
+                    offset: data.len() as u64,
+                    length: count as u32,
+                }))?
+            else {
+                return Err(Status::Protocol);
+            };
+            check(
+                v.offset == data.len() as u64
+                    && v.data.len() == count
+                    && v.eof == (data.len() + count == size),
+            )?;
+            data.extend(v.data);
+        }
+        self.active()?;
+        check(Sha256::digest(&data)[..] == *digest)?;
+        Ok(data)
+    }
+}

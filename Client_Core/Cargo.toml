@@ -1,0 +1,15 @@
+[package]
+name = "ripple-client-core"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+
+[dependencies]
+ripple-wire = { path = "../Protocol/rust" }
+prost = "0.14"
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+tokio-rustls = { version = "0.26", default-features = false }
+uuid = { version = "1", features = ["v4"] }
+zeroize = "1"
+sha2 = "0.10"

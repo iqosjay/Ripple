@@ -19,6 +19,7 @@ import com.roy.android.ripple.R
 import com.roy.android.ripple.RippleRoutes
 import com.roy.android.ripple.base.BaseActivity
 import com.roy.android.ripple.modules.theme.palette
+import com.roy.android.ripple.modules.theme.rippleButton
 import com.roy.android.ripple.modules.theme.themeHost
 import com.roy.android.ripple.utils.dpi
 import com.roy.android.ripple.widgets.MenuDrawable
@@ -62,7 +63,7 @@ internal class RegisterActivity(override val presenter: LoginPresenter) : BaseAc
     val colors = context.palette()
     val content = LinearLayout(context).apply {
       this.orientation = LinearLayout.VERTICAL
-      this.setPadding(28.dpi, 18.dpi, 28.dpi, 20.dpi)
+      this.setPadding(24.dpi, 16.dpi, 24.dpi, 20.dpi)
     }
     fun row(view: View, gap: Int = 8) {
       content.addView(view, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
@@ -71,14 +72,14 @@ internal class RegisterActivity(override val presenter: LoginPresenter) : BaseAc
     }
     row(TextView(context).apply {
       this.setText(R.string.register_intro)
-      this.textSize = 16f
+      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyLarge)
       this.setTextColor(colors.text)
     })
     form = LoginForm(context, presenter, registering = true)
     row(form.email.layout, 16)
     row(form.password.layout, 12)
     row(checkNotNull(form.confirmation).layout, 12)
-    request = MaterialButton(context, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
+    request = rippleButton(context, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
       this.isAllCaps = false
       this.setOnClickListener { presenter.requestCode() }
     }
@@ -91,10 +92,9 @@ internal class RegisterActivity(override val presenter: LoginPresenter) : BaseAc
     }
     row(code)
     row(form.codeError, 4)
-    submit = MaterialButton(context).apply {
+    submit = rippleButton(context).apply {
       this.setText(R.string.register_submit)
       this.minHeight = 56.dpi
-      this.cornerRadius = 5.dpi
       this.isAllCaps = false
       this.setOnClickListener {
         presenter.register(code.text.toString(), form.password.input.text ?: "", form.confirmation?.input?.text ?: "")
@@ -108,6 +108,7 @@ internal class RegisterActivity(override val presenter: LoginPresenter) : BaseAc
     row(progress)
     row(form.status)
     return ScrollView(context).apply {
+      this.trackBar()
       this.setBackgroundColor(colors.surface)
       this.isFillViewport = true
       this.addView(content, MATCH_PARENT, WRAP_CONTENT)

@@ -40,7 +40,7 @@ internal class LoginCodeInput(context: Context, attrs: AttributeSet?, style: Int
   private val cell = Paint(Paint.ANTI_ALIAS_FLAG)
   private val gap = 8.dpf
   private val inset = 2.dpf
-  private val radius = 5.dpf
+  private val radius = 8.dpf
   private val dot = 4.dpf
 
   init {
@@ -79,7 +79,7 @@ internal class LoginCodeInput(context: Context, attrs: AttributeSet?, style: Int
       cell.color = when {
         invalid -> errorColor
         active  -> colors.actionIcon
-        else    -> colors.muted
+        else    -> colors.outline
       }
       canvas.drawRoundRect(left, top, left + size, top + size, radius, radius, cell)
       if (index < count) {

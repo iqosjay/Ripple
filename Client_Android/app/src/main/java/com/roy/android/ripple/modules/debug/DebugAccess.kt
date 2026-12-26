@@ -18,12 +18,15 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.google.android.material.textfield.TextInputEditText
-import com.google.android.material.textfield.TextInputLayout
 import com.roy.android.ripple.R
 import com.roy.android.ripple.core.RippleCore
 import com.roy.android.ripple.modules.theme.palette
+import com.roy.android.ripple.modules.theme.rippleDialog
+import com.roy.android.ripple.modules.theme.rippleEditor
+import com.roy.android.ripple.modules.theme.rippleInput
 import com.roy.android.ripple.utils.dpi
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -34,8 +37,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.TimeSource
 
 internal class DebugAccess(private val host: AppCompatActivity) {
   private companion object {
@@ -53,7 +54,7 @@ internal class DebugAccess(private val host: AppCompatActivity) {
     pending = host.lifecycleScope.launch {
       // Pause clears both the input and any in-flight check. Returning requires a fresh entry.
       host.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-        val button = MaterialAlertDialogBuilder(context).await()
+        val button = rippleDialog(context).await()
         if (isActive && resumed()) {
           this@DebugAccess.cancel()
           if (DialogInterface.BUTTON_POSITIVE == button) {
@@ -93,12 +94,12 @@ internal class DebugAccess(private val host: AppCompatActivity) {
 
   private suspend fun MaterialAlertDialogBuilder.await(): Int = coroutineScope {
     val result = CompletableDeferred<Int>()
-    val field = TextInputLayout(context).apply {
+    val field = rippleInput(context).apply {
       this.hint = context.getString(R.string.debug_password)
       this.isErrorEnabled = true
       this.setPadding(24.dpi, 16.dpi, 24.dpi, 0)
     }
-    val input = TextInputEditText(field.context).apply {
+    val input = rippleEditor(field.context).apply {
       this.isSaveEnabled = false
       this.isLongClickable = false
       this.setSingleLine()

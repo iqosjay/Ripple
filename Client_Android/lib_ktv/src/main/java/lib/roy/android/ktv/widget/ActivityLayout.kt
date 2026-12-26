@@ -22,6 +22,7 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
   private val easing = PathInterpolator(0f, 0f, 0.2f, 1f)
   private var pageMotion: ValueAnimator? = null
   private var started = false
+  private var companionPage: Entry? = null
   val routes: List<String> get() = activities.map { it.activity.route }
   val currentActivity: VirtualActivity? get() = activities.lastOrNull()?.activity
 
@@ -31,7 +32,7 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
   fun bind(root: VirtualActivity, restored: List<VirtualActivity>) {
     check(activities.isEmpty())
     push(root)
-    restored.forEach(::push)
+    restored.forEach { push(it) }
     onActivityChanged?.invoke(activities.last().activity, true)
   }
 
@@ -57,6 +58,7 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
 
   fun close() {
     stop()
+    companionPage = null
     activities.run {
       asReversed().forEach { it.activity.destroy() }
       clear()
@@ -66,17 +68,56 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
 
   fun onBackPressed(): Boolean = pop(activities.last().activity)
 
+  fun lastMatching(predicate: (VirtualActivity) -> Boolean) = activities.lastOrNull { predicate(it.activity) }?.activity
+
+  // Keep a single back stack. A visible list may replace its detail without stacking old chats.
+  fun arrangePanes(list: VirtualActivity?, listWidth: Int) {
+    val top = activities.lastOrNull() ?: return
+    val master = activities.lastOrNull { it.activity === list }
+    val split = null != master && 0 < listWidth
+    companionPage?.takeIf { it !== top && it !== master }?.view?.visibility = View.GONE
+    companionPage = master?.takeIf { split && it !== top }
+    fun position(entry: Entry, width: Int, offset: Int) {
+      val view = entry.view
+      val params = view.layoutParams as LayoutParams
+      if (width != params.width || offset != params.marginStart) {
+        params.width = width
+        params.marginStart = offset
+        view.layoutParams = params
+      }
+      view.visibility = View.VISIBLE
+    }
+    if (split && null != master) {
+      position(master, listWidth, 0)
+      if (top !== master) {
+        position(top, LayoutParams.MATCH_PARENT, listWidth)
+      }
+    } else {
+      position(top, LayoutParams.MATCH_PARENT, 0)
+    }
+  }
+
   // Ignore callbacks from a covered activity, including late results after navigation.
   internal fun present(source: VirtualActivity, activity: VirtualActivity) {
     if (started && source === activities.lastOrNull()?.activity) {
       push(activity)
+    } else if (started && source === companionPage?.activity) {
+      pageMotion?.end()
+      activities.last().activity.stop()
+      while (activities.last().activity !== source) {
+        val outgoing = activities.removeAt(activities.lastIndex)
+        removeView(outgoing.view)
+        outgoing.activity.destroy()
+      }
+      companionPage = null
+      push(activity, previousStopped = true)
     }
   }
 
-  private fun push(activity: VirtualActivity) {
+  private fun push(activity: VirtualActivity, previousStopped: Boolean = false) {
     pageMotion?.end()
     activities.lastOrNull()?.let {
-      if (started) {
+      if (started && !previousStopped) {
         it.activity.stop()
       }
       it.view.let { previous ->
@@ -116,6 +157,13 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
   }
 
   internal fun pop(source: VirtualActivity): Boolean {
+    if (started && source === companionPage?.activity) {
+      while (activities.last().activity !== source) {
+        if (!pop(activities.last().activity)) {
+          return false
+        }
+      }
+    }
     if (!started || 1 >= activities.size || source !== activities.last().activity) {
       return false
     }

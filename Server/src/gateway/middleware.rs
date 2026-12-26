@@ -26,7 +26,7 @@ pub(super) fn validate_hello(hello: pb::HelloRequest) -> Result<pb::Device, Erro
     let device = hello.device.ok_or(ErrorCode::InvalidArgument)?;
     if !matches!(
         device.platform(),
-        pb::Platform::Android | pb::Platform::WindowsCli
+        pb::Platform::Android | pb::Platform::WindowsCli | pb::Platform::WindowsDesktop
     ) || !valid_id(&device.device_id)
         || hello.client_version.trim().is_empty()
     {

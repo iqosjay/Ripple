@@ -48,6 +48,8 @@ def main():
     )
     check(changed, "No obfuscated application classes")
     natives, constructors, callbacks = set(), set(), set()
+    direct_callbacks = set()
+    direct_signatures = {"add": "(IJILcom/roy/android/ripple/core/RippleClient$Message;)V", "next": "([BZ)V"}
     dialog_callback = False
     contact_callback = False
     with ZipFile(OUTPUT / "apk/release/app-release.apk") as apk, tempfile.TemporaryDirectory() as temp:
@@ -61,7 +63,10 @@ def main():
             if match:
                 abi, name = match.groups()
                 libraries.setdefault(name, set()).add(abi)
+        # CameraX contributes its own JNI libraries. The Ripple native core is a single ELF.
+        allowed = {"libripple.so", "libimage_processing_util_jni.so", "libsurface_util_jni.so"}
         check("libripple.so" in libraries, "Missing libripple.so")
+        check(libraries.keys() <= allowed, f"Unexpected native libraries: {libraries.keys() - allowed}")
         for name, abis in libraries.items():
             check(abis == expected, f"{name} ABI mismatch: {abis ^ expected}")
         for name in apk.namelist():
@@ -78,6 +83,8 @@ def main():
                         natives.add("Java_" + (CORE + clazz).replace("/", "_") + "_" + method)
                     if method == "<init>" and CONSTRUCTORS.get(clazz) == signature:
                         constructors.add(clazz)
+                    if clazz == "DirectReply" and direct_signatures.get(method) == signature:
+                        direct_callbacks.add(method)
                     if clazz == "DialogReply" and method == "addDialog" and signature == "(IJ[BIJZZ)V":
                         dialog_callback = True
                     if clazz == "GroupReply" and GROUP_CALLBACKS.get(method) == signature:
@@ -97,10 +104,11 @@ def main():
             check(natives and natives == exports, f"{abi} Java / native mismatch: {natives ^ exports}")
             print(f"{abi}: {len(libraries)} ELF libraries, {len(exports)} JNI exports verified")
     check(constructors == CONSTRUCTORS.keys(), f"Missing JNI constructors: {CONSTRUCTORS.keys() - constructors}")
+    check(direct_callbacks == direct_signatures.keys(), f"Missing private callbacks: {direct_signatures.keys() - direct_callbacks}")
     check(dialog_callback, "Missing dialog callback")
     check(callbacks == GROUP_CALLBACKS.keys(), f"Missing JNI callbacks: {GROUP_CALLBACKS.keys() - callbacks}")
     check(contact_callback, "Missing contact callback")
-    print(f"R8 renamed {changed} classes, verified {len(natives)} JNI exports, {len(constructors)} constructors and {len(callbacks) + 2} callbacks.")
+    print(f"R8 renamed {changed} classes, verified {len(natives)} JNI exports, {len(constructors)} constructors and {len(callbacks) + len(direct_callbacks) + 2} callbacks.")
 
 
 if __name__ == "__main__":

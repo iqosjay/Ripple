@@ -20,9 +20,7 @@ internal enum class LicenseNotice(
   KOTLIN("kotlin", R.string.component_kotlin, R.string.license_apache, APACHE),
   OPENSSL("openssl", R.string.component_openssl, R.string.license_apache, APACHE),
   SQLITE("sqlite", R.string.component_sqlite, R.string.license_sqlite, "licenses/sqlite.txt"),
-  ABSEIL("abseil", R.string.component_abseil, R.string.license_apache, APACHE),
-  PROTOBUF("protobuf", R.string.component_protobuf, R.string.license_bsd, "licenses/protobuf.txt"),
-  UTF8_RANGE("utf8_range", R.string.component_utf8_range, R.string.license_mit, "licenses/utf8_range.txt");
+  RUST("rust", R.string.component_rust, R.string.license_rust, "licenses/rust.txt");
 
   val route = RippleRoutes.LICENSE_DETAIL + key
 

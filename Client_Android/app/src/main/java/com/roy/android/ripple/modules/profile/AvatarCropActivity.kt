@@ -16,6 +16,7 @@ import com.roy.android.ripple.base.BaseActivity
 import com.roy.android.ripple.modules.chat.ChatPresenter
 import com.roy.android.ripple.modules.chat.ChatState
 import com.roy.android.ripple.modules.theme.palette
+import com.roy.android.ripple.modules.theme.rippleButton
 import com.roy.android.ripple.utils.dpi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -45,14 +46,14 @@ internal class AvatarCropActivity(
       this.gravity = Gravity.CENTER
       this.setPadding(16.dpi, 12.dpi, 16.dpi, 0)
     }
-    reset = MaterialButton(context, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
+    reset = rippleButton(context, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
       this.setText(R.string.avatar_reset)
       this.setOnClickListener {
         crop.photo?.crop?.reset()
         crop.invalidate()
       }
     }
-    submit = MaterialButton(context).apply {
+    submit = rippleButton(context).apply {
       this.setText(R.string.profile_save)
       this.setOnClickListener { presenter.submit() }
     }

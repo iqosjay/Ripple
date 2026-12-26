@@ -18,9 +18,9 @@ class RippleRoutesTest {
     assertEquals("routes", RippleRoutes.STATE_KEY)
     val routes = listOf(
       RippleRoutes.LOGIN, RippleRoutes.DIALOGS, RippleRoutes.CHAT, RippleRoutes.DEBUG, RippleRoutes.SETTINGS,
-      RippleRoutes.LANGUAGE, RippleRoutes.HELP, RippleRoutes.ABOUT, RippleRoutes.LICENSES, RippleRoutes.THEME, RippleRoutes.THEME_EDITOR
+      RippleRoutes.LANGUAGE, RippleRoutes.HELP, RippleRoutes.ABOUT, RippleRoutes.LICENSES, RippleRoutes.THEME
     )
-    assertEquals(listOf("login", "dialogs", "chat", "debug", "settings", "language", "help", "about", "licenses", "theme", "theme_editor"), routes)
+    assertEquals(listOf("login", "dialogs", "chat", "debug", "settings", "language", "help", "about", "licenses", "theme"), routes)
     assertEquals("profile/1002", RippleRoutes.profile(1002))
     assertEquals("chat/group/23", RippleRoutes.groupChat(23))
     assertEquals("group/23", RippleRoutes.groupDetails(23))

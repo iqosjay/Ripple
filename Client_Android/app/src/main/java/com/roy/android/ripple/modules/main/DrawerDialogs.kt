@@ -1,9 +1,10 @@
 package com.roy.android.ripple.modules.main
 
-import android.app.AlertDialog
 import android.content.Context
 import android.content.DialogInterface
+import androidx.appcompat.app.AlertDialog
 import com.roy.android.ripple.R
+import com.roy.android.ripple.modules.theme.rippleDialog
 import kotlinx.coroutines.CompletableDeferred
 
 internal class DrawerDialogs(private val host: Context) {
@@ -14,7 +15,7 @@ internal class DrawerDialogs(private val host: Context) {
     current = null
   }
 
-  suspend fun confirmLogout(): Int = AlertDialog.Builder(host)
+  suspend fun confirmLogout(): Int = rippleDialog(host)
     .setTitle(R.string.chat_logout)
     .setMessage(R.string.chat_logout_confirmation)
     .await()

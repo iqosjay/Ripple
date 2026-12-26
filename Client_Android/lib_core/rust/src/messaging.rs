@@ -1,0 +1,248 @@
+use crate::{bytes, projection, request, utf8, Result};
+use jni::{
+    objects::{JByteArray, JLongArray, JObject},
+    sys::jboolean,
+    JNIEnv,
+};
+use ripple_client_core::{
+    conversation,
+    pb::{download_chunk_request::Source, MessageKey},
+    Status,
+};
+
+const MEDIA_LIMIT: i32 = 16 * 1024 * 1024;
+
+fn ids(env: &JNIEnv, input: JLongArray) -> Result<Vec<i64>> {
+    if input.is_null() {
+        return Ok(Vec::new());
+    }
+    let len = env.get_array_length(&input)?;
+    if len > 256 {
+        return Err(Status::Invalid.into());
+    }
+    let mut result = vec![0; len as usize];
+    if len != 0 {
+        env.get_long_array_region(input, 0, &mut result)?;
+    }
+    Ok(result)
+}
+
+fn operation(env: &JNIEnv, input: JByteArray) -> Result<Vec<u8>> {
+    if input.is_null() {
+        return Ok(Vec::new());
+    }
+    bytes(env, input, 16)
+}
+
+#[no_mangle]
+pub extern "C" fn ripple_direct(
+    mut env: JNIEnv,
+    handle: i64,
+    method: i32,
+    peer: i32,
+    key: JByteArray,
+    text: JByteArray,
+    cursor: JByteArray,
+    messages: JLongArray,
+    everyone: jboolean,
+    around: i64,
+    after: i64,
+    output: JObject,
+) -> i32 {
+    request(handle, |s| {
+        if output.is_null() {
+            return Err(Status::Invalid.into());
+        }
+        let reply = s.client.direct(
+            method,
+            peer,
+            &operation(&env, key)?,
+            &utf8(&env, text, 4096)?,
+            &bytes(&env, cursor, 20)?,
+            &ids(&env, messages)?,
+            everyone != 0,
+            around,
+            after,
+        )?;
+        projection::direct(&mut env, &output, peer, reply)
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn ripple_group(
+    mut env: JNIEnv,
+    handle: i64,
+    method: i32,
+    id: i32,
+    key: JByteArray,
+    text: JByteArray,
+    cursor: JByteArray,
+    description: JByteArray,
+    avatar: JByteArray,
+    around: i64,
+    after: i64,
+    output: JObject,
+) -> i32 {
+    request(handle, |s| {
+        if output.is_null() {
+            return Err(Status::Invalid.into());
+        }
+        let reply = s.client.group(
+            method,
+            id,
+            &operation(&env, key)?,
+            &utf8(&env, text, 4096)?,
+            &bytes(&env, cursor, 128)?,
+            &utf8(&env, description, 1024)?,
+            &bytes(&env, avatar, 256 * 1024)?,
+            around,
+            after,
+        )?;
+        projection::group(&mut env, &output, reply)
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn ripple_contacts(
+    mut env: JNIEnv,
+    handle: i64,
+    method: i32,
+    id: i64,
+    key: JByteArray,
+    accept: jboolean,
+    output: JObject,
+) -> i32 {
+    request(handle, |s| {
+        if output.is_null() {
+            return Err(Status::Invalid.into());
+        }
+        let reply = s
+            .client
+            .contacts(method, id, &operation(&env, key)?, accept != 0)?;
+        projection::contacts(&mut env, &output, s.client.user_id(), reply)
+    })
+}
+
+fn dialog_flag_mask(dirty: i32) -> i32 {
+    // DialogSync also tracks TEXT and VISIBILITY here. Their values travel separately
+    // as optional draft text and hidden_through, outside the three boolean flags.
+    dirty & 0b111
+}
+
+#[no_mangle]
+pub extern "C" fn ripple_dialogs(
+    mut env: JNIEnv,
+    handle: i64,
+    room: i32,
+    revision: i64,
+    draft: JByteArray,
+    mask: i32,
+    flags: i32,
+    hidden_through: i64,
+    output: JObject,
+) -> i32 {
+    request(handle, |s| {
+        if output.is_null() {
+            return Err(Status::Invalid.into());
+        }
+        // null leaves the draft untouched. Empty text explicitly clears it.
+        let draft = (!draft.is_null())
+            .then(|| utf8(&env, draft, 16384))
+            .transpose()?;
+        let reply = s.client.dialogs(
+            room,
+            revision,
+            draft.as_deref(),
+            dialog_flag_mask(mask),
+            flags,
+            hidden_through,
+        )?;
+        projection::dialogs(&mut env, &output, s.client.user_id(), reply)
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn ripple_send_media(
+    env: JNIEnv,
+    handle: i64,
+    peer: i32,
+    id: JByteArray,
+    data: JByteArray,
+    mime: JByteArray,
+    width: i32,
+    height: i32,
+    duration_ms: i64,
+) -> i32 {
+    request(handle, |s| {
+        let id = bytes(&env, id, 16)?;
+        let mime = utf8(&env, mime, 32)?;
+        let data = bytes(&env, data, MEDIA_LIMIT)?;
+        s.client
+            .send_media(peer, &id, &data, &mime, width, height, duration_ms)?;
+        Ok(())
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn ripple_download(
+    env: JNIEnv,
+    handle: i64,
+    peer: i32,
+    message_id: i64,
+    user_id: i32,
+    file_id: JByteArray,
+    digest: JByteArray,
+    data: JByteArray,
+) -> i32 {
+    request(handle, |s| {
+        if data.is_null() {
+            return Err(Status::Invalid.into());
+        }
+        let size = env.get_array_length(&data)?;
+        let source = match (user_id, message_id) {
+            (1.., 0) if size <= 1024 * 1024 => Source::UserId(user_id),
+            (0, 1..) if size <= MEDIA_LIMIT => {
+                let conversation_id = conversation(s.client.user_id(), peer);
+                if conversation_id <= 0 {
+                    return Err(Status::Invalid.into());
+                }
+                Source::Message(MessageKey {
+                    conversation_id,
+                    message_id,
+                })
+            }
+            _ => return Err(Status::Invalid.into()),
+        };
+        let file_id = bytes(&env, file_id, 16)?;
+        let digest = bytes(&env, digest, 32)?;
+        let payload = s
+            .client
+            .download(source, &file_id, &digest, size as usize)?;
+        if payload.len() != size as usize {
+            return Err(Status::Protocol.into());
+        }
+        // SAFETY: jbyte and u8 have identical layout. No references escape this JNI copy.
+        let signed = unsafe { std::slice::from_raw_parts(payload.as_ptr().cast(), payload.len()) };
+        env.set_byte_array_region(data, 0, signed)?;
+        Ok(())
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::dialog_flag_mask;
+
+    #[test]
+    fn local_draft_and_visibility_changes_leave_only_the_wire_flags() {
+        const TEXT: i32 = 8;
+        const VISIBILITY: i32 = 16;
+        assert_eq!(dialog_flag_mask(TEXT), 0);
+        // Dismissing clears the draft, hides history, unpins and unarchives the dialog.
+        assert_eq!(dialog_flag_mask(TEXT | VISIBILITY | 1 | 4), 1 | 4);
+        for flags in 0..=7 {
+            for local in [0, TEXT, VISIBILITY, TEXT | VISIBILITY] {
+                assert_eq!(dialog_flag_mask(flags | local), flags);
+            }
+        }
+    }
+}

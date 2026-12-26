@@ -6,10 +6,11 @@ import android.content.Context
 import android.content.DialogInterface
 import android.view.View
 import android.widget.FrameLayout
-import android.widget.PopupMenu
-import androidx.appcompat.widget.AppCompatCheckBox
+import androidx.appcompat.widget.PopupMenu
+import com.google.android.material.checkbox.MaterialCheckBox
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.roy.android.ripple.R
+import com.roy.android.ripple.modules.theme.rippleDialog
 import com.roy.android.ripple.modules.theme.themeHost
 import com.roy.android.ripple.utils.dpi
 import kotlinx.coroutines.CompletableDeferred
@@ -51,11 +52,11 @@ internal class MessageMenu(private val context: Context) {
   }
 
   private suspend fun confirmDelete(mine: Boolean, peer: String): Int {
-    val dialog = MaterialAlertDialogBuilder(context, R.style.DrawerDialog)
+    val dialog = rippleDialog(context)
       .setTitle(R.string.chat_delete_title)
       .setMessage(R.string.chat_delete_confirmation)
     val both = if (mine) {
-      AppCompatCheckBox(dialog.context).apply {
+      MaterialCheckBox(dialog.context).apply {
         this.text = context.getString(R.string.chat_delete_both, peer)
         this.setPaddingRelative(8.dpi, 0, 0, 0)
       }.also { box ->

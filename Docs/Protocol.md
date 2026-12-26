@@ -1,6 +1,6 @@
 # Ripple v1 通信协议
 
-唯一字段定义位于 [Protocol/ripple/v1](../Protocol/ripple/v1/)。导入根为 `Protocol/`，包为 `ripple.v1`。无 gRPC 依赖。以下规则供 Android、Windows CLI 和 Rust 实现一致的编解码与分派。
+唯一字段定义位于 [Protocol/ripple/v1](../Protocol/ripple/v1/)。导入根为 `Protocol/`，包为 `ripple.v1`。无 gRPC 依赖。Android、Windows 桌面、Windows CLI 和服务端共用 Rust 协议定义和编解码器。
 
 ## 数据帧
 
@@ -19,7 +19,9 @@ v1 Ping 示例，版本 1，请求号 1，类型 4，方法为 0，Ping 为空�
 00 00 00 08 | 08 01 10 01 18 04 6A 00
 ```
 
-[Rust 编解码器](../Protocol/rust/src/codec.rs) 与 [Android 编解码器](../Client_Android/lib_core/src/main/cpp/transport/codec.cpp) 采用同一测试向量。[Rust 帧读写](../Protocol/rust/src/frame.rs) 保留完整帧读取任务，Android 在连接级对象里保留读偏移。两端在半帧期间都允许独立发送。协商错误由服务端网关应答，Android 收到不匹配的帧版本时终止连接。
+[Rust 编解码器](../Protocol/rust/src/codec.rs) 实现帧边界与载荷校验。[服务端帧读写](../Protocol/rust/src/frame.rs) 保留完整帧读取任务。Android 与 Windows 桌面通过[共享传输层](../Client_Core/src/transport.rs) 在连接中保存读偏移和首字节起算的期限。半帧期间可以独立发送，唤醒空闲等待不会重置已读取的内容。协商错误由服务端网关应答，客户端收到不匹配的帧版本时终止连接。
+
+[平台标识](../Protocol/ripple/v1/common.proto) 中 Android 为 1、Windows CLI 为 2、Windows 桌面为 3。Hello 必须传入对应平台。同一账号在三个平台可同时在线，每个平台独立替换本平台的旧会话。
 
 未来浏览器接入允许使用 WebSocket 所需的 HTTP 握手。握手完成后仍由 Ripple 处理 Hello、鉴权与业务 RPC。详见[握手范围和二进制消息封装建议](Connection.md#websocket-握手约定)。
 

@@ -71,6 +71,22 @@ internal class ChatPresenter(
   private val scope = MainScope()
   private val wake = Channel<Unit>(Channel.CONFLATED)
   private var view: View? = null
+  private var companionList: View? = null
+
+  // A tablet list observes updates without selecting a second active conversation.
+  private fun renderViews(next: ChatState) {
+    view?.render(next)
+    companionList?.takeUnless { it === view }?.render(next)
+  }
+
+  fun observeList(list: View, visible: Boolean) {
+    if (visible) {
+      companionList = list
+      list.render(state)
+    } else if (companionList === list) {
+      companionList = null
+    }
+  }
   private var switchRoot: (() -> Unit)? = null
   val auth = LoginPresenter(servers::endpoint, this)
   private var state = ChatState(vault.account)
@@ -85,7 +101,7 @@ internal class ChatPresenter(
   private val downloads = ArrayDeque<Download>()
   val cache = MessageCache(history)
   private var profiles = newProfiles()
-  var groups = GroupSync(::retry, history = history, outbox = outbox) { view?.render(state) }
+  var groups = GroupSync(::retry, history = history, outbox = outbox) { renderViews(state) }
     private set
   var direct = newDirect()
     private set
@@ -93,11 +109,11 @@ internal class ChatPresenter(
     private set
   private fun newDirect() = DirectSync(::retry, deleted = ::forgetMessage, outbox = outbox, drafts = history.drafts, onMedia = { peer, row, media ->
     history.saveAttachment(peer, row, media.data)
-  }) { view?.render(state) }
+  }) { renderViews(state) }
 
   private fun newProfiles() = ProfileSync(history) { id -> id == state.userId || null != contacts.friend(id) }
 
-  private fun newContacts() = ContactSync(::retry, vault::seenRequests, vault::markRequests) { view?.render(state) }
+  private fun newContacts() = ContactSync(::retry, vault::seenRequests, vault::markRequests) { renderViews(state) }
 
   private var validation = 0
   private var savedHome: HomeSnapshot? = null
@@ -132,7 +148,7 @@ internal class ChatPresenter(
   init {
     history.drafts.dialogs.changed = {
       retry()
-      view?.render(state)
+      renderViews(state)
     }
     history.drafts.dialogs.failed = {
       validation = R.string.dialog_sync_failed
@@ -248,7 +264,7 @@ internal class ChatPresenter(
       if (peer != direct.peer) {
         // An inactive conversation may gain its first draft while the home list is already visible.
         if (!restoring) {
-          view?.render(state)
+          renderViews(state)
         }
         return@launch
       }
@@ -365,7 +381,7 @@ internal class ChatPresenter(
   private fun publish(next: ChatState) {
     if (next != state) {
       state = next
-      view?.render(next)
+      renderViews(next)
     }
   }
 
@@ -426,7 +442,7 @@ internal class ChatPresenter(
     history.open(id, endpoint, credentials.historyKey)
     history.drafts.open(id, endpoint, vault::draftWrappingKey)
     restoreAttachment(direct.peer)
-    view?.render(state)
+    renderViews(state)
     if (!state.homeReady) {
       restoreHome(id)
     }
@@ -703,7 +719,7 @@ internal class ChatPresenter(
     clearDownloads()
     savedHome = null
     groups.close()
-    groups = GroupSync(::retry, history = history, outbox = outbox) { view?.render(state) }
+    groups = GroupSync(::retry, history = history, outbox = outbox) { renderViews(state) }
     contacts = newContacts()
     direct = newDirect()
     profiles = newProfiles()

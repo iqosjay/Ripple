@@ -5,7 +5,6 @@ import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.text.SpannableString
@@ -25,7 +24,6 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.content.res.AppCompatResources
-import androidx.core.graphics.ColorUtils
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
 import com.roy.android.ripple.R
@@ -57,7 +55,8 @@ internal data class DialogSummary(
   val photoDraft: Boolean = false,
   val pinned: Boolean = false,
   val muted: Boolean = false,
-  val selected: Boolean = false
+  val selected: Boolean = false,
+  val opened: Boolean = false
 ) {
   // A group and a user may have the same public number.
   val key get() = if (null == groupName) { peerId } else { -peerId }
@@ -95,10 +94,10 @@ internal class DialogListAdapter(
   }
 
   class Divider(colors: RipplePalette) : RecyclerView.ItemDecoration() {
-    private val line = Paint().apply { this.color = ColorUtils.setAlphaComponent(colors.text, 26) }
+    private val line = Paint().apply { this.color = colors.outlineVariant }
 
     override fun onDrawOver(canvas: Canvas, parent: RecyclerView, state: RecyclerView.State) {
-      val start = 76.dpf
+      val start = 80.dpf
       val end = parent.width - 16.dpf
       val rtl = android.view.View.LAYOUT_DIRECTION_RTL == parent.layoutDirection
       for (index in 0 until parent.childCount) {
@@ -126,13 +125,12 @@ internal class DialogListAdapter(
     val context = parent.context
     val avatar = AvatarView(context)
     val name = TextView(context).apply {
-      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Subtitle1)
-      this.setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleMedium)
       this.maxLines = 1
       this.ellipsize = TextUtils.TruncateAt.END
     }
     val time = TextView(context).apply {
-      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Caption)
+      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall)
       this.setPaddingRelative(8.dpi, 0, 0, 0)
     }
     fun indicator(icon: Int, description: Int) = ImageView(context).apply {
@@ -150,15 +148,14 @@ internal class DialogListAdapter(
       this.addView(time, WRAP_CONTENT, WRAP_CONTENT)
     }
     val summary = TextView(context).apply {
-      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Body2)
-      this.setPadding(0, 3.dpi, 0, 0)
+      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
+      this.setPadding(0, 4.dpi, 0, 0)
       this.maxLines = 1
       this.ellipsize = TextUtils.TruncateAt.END
     }
     val badge = TextView(context).apply {
       val fill = context.palette().actionIcon
-      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Caption)
-      this.setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_LabelSmall)
       this.setTextColor(RipplePalette.onSwatch(fill))
       this.gravity = Gravity.CENTER
       this.minWidth = 20.dpi
@@ -178,7 +175,7 @@ internal class DialogListAdapter(
     }
     val details = LinearLayout(context).apply {
       this.orientation = LinearLayout.VERTICAL
-      this.setPaddingRelative(12.dpi, 0, 0, 0)
+      this.setPaddingRelative(16.dpi, 0, 0, 0)
       this.addView(header, MATCH_PARENT, WRAP_CONTENT)
       this.addView(preview, MATCH_PARENT, WRAP_CONTENT)
     }
@@ -204,7 +201,7 @@ internal class DialogListAdapter(
       this.setPadding(16.dpi, 12.dpi, 16.dpi, 12.dpi)
       val ripple = TypedValue()
       context.theme.resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)
-      this.setBackgroundResource(ripple.resourceId)
+      this.foreground = AppCompatResources.getDrawable(context, ripple.resourceId)
       this.addView(portrait, 48.dpi, 48.dpi)
       this.addView(details, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
     }
@@ -256,10 +253,10 @@ internal class DialogListAdapter(
         avatar.text = null
         avatar.background = GradientDrawable().apply {
           this.shape = GradientDrawable.OVAL
-          this.setColor(colors.action)
+          this.setColor(colors.secondaryContainer)
         }
         val icon = requireNotNull(AppCompatResources.getDrawable(context, R.drawable.ic_dialog_archive)).mutate()
-        icon.setTint(colors.onAction)
+        icon.setTint(colors.onSecondaryContainer)
         avatar.foreground = android.graphics.drawable.InsetDrawable(icon, 12.dpi)
       } else {
         avatar.foreground = null
@@ -267,8 +264,12 @@ internal class DialogListAdapter(
       tick.isVisible = row.selected
       pin.isVisible = row.pinned
       mute.isVisible = row.muted
-      itemView.isSelected = row.selected
-      itemView.foreground = if (row.selected) { android.graphics.drawable.ColorDrawable(ColorUtils.setAlphaComponent(colors.action, 28)) } else { null }
+      itemView.isSelected = row.selected || row.opened
+      itemView.setBackgroundColor(when {
+        row.selected -> colors.secondaryContainer
+        row.opened   -> colors.containerHigh
+        else         -> colors.surface
+      })
       name.text = peer
       add?.let {
         it.isVisible = row.canAdd
@@ -283,7 +284,7 @@ internal class DialogListAdapter(
         }
         time.text = format.format(Date(last.time))
       }
-      name.setTextColor(colors.text)
+      name.setTextColor(if (itemView.isSelected) { colors.onSecondaryContainer } else { colors.text })
       time.setTextColor(if (!row.muted && 0 < row.unread) { colors.actionText } else { colors.muted })
       badge.let {
         it.isVisible = 0 < row.unread

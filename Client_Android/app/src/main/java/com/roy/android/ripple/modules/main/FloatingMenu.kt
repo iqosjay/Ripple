@@ -21,6 +21,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.floatingactionbutton.FloatingActionButton
 import com.roy.android.ripple.R
 import com.roy.android.ripple.modules.theme.palette
+import com.roy.android.ripple.utils.dpf
 import com.roy.android.ripple.utils.dpi
 import kotlin.math.abs
 
@@ -55,8 +56,8 @@ internal class FloatingMenu(
   }
   private val fab = FloatingActionButton(context).apply {
     this.customSize = 56.dpi
-    this.backgroundTintList = ColorStateList.valueOf(colors.action)
-    this.imageTintList = ColorStateList.valueOf(colors.onAction)
+    this.backgroundTintList = ColorStateList.valueOf(colors.primaryContainer)
+    this.imageTintList = ColorStateList.valueOf(colors.onPrimaryContainer)
     this.setImageResource(R.drawable.ic_theme_add)
     this.setOnClickListener { toggle(!expanded) }
   }
@@ -106,10 +107,10 @@ internal class FloatingMenu(
       this.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
       this.scaleType = ImageView.ScaleType.CENTER
       this.setImageResource(icon)
-      this.setColorFilter(colors.onAction)
+      this.setColorFilter(colors.onSecondaryContainer)
       val disc = GradientDrawable().apply {
-        this.shape = GradientDrawable.OVAL
-        this.setColor(this@FloatingMenu.colors.action)
+        this.cornerRadius = 12.dpf
+        this.setColor(this@FloatingMenu.colors.secondaryContainer)
       }
       this.background = RippleDrawable(ColorStateList.valueOf(0x44FFFFFF), disc, null)
     }
@@ -117,7 +118,7 @@ internal class FloatingMenu(
       this.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
       this.gravity = Gravity.CENTER
       this.includeFontPadding = false
-      this.textSize = 12f
+      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_LabelMedium)
       this.setTextColor(Color.WHITE)
       this.setText(label)
     }

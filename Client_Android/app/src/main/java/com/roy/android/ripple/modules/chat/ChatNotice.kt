@@ -11,7 +11,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.view.isVisible
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator
-import com.google.android.material.color.MaterialColors
 import com.roy.android.ripple.R
 import com.roy.android.ripple.modules.theme.palette
 import com.roy.android.ripple.utils.dpi
@@ -27,7 +26,7 @@ internal class ChatNotice(context: Context, retryConnection: () -> Unit, cache: 
 
   private val status = TextView(context).apply {
     this.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-    this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Body2)
+    this.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
     this.setPaddingRelative(0, 10.dpi, 8.dpi, 10.dpi)
   }
   private val retry = cache.button(context).apply {
@@ -39,7 +38,8 @@ internal class ChatNotice(context: Context, retryConnection: () -> Unit, cache: 
     this.gravity = Gravity.CENTER_VERTICAL
     this.setPaddingRelative(16.dpi, 0, 8.dpi, 0)
     val colors = context.palette()
-    this.setBackgroundColor(MaterialColors.layer(colors.surface, colors.action, 0.08f))
+    this.setBackgroundColor(colors.containerHigh)
+    status.setTextColor(colors.text)
     this.addView(status, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
     this.addView(retry, WRAP_CONTENT, WRAP_CONTENT)
   }

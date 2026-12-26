@@ -1,0 +1,165 @@
+use ripple_client_core::{
+    operation,
+    pb::{self, response::Payload as Out, Method, Platform},
+    Client, Status,
+};
+use std::{env, fs};
+
+fn decode(name: &str) -> Vec<u8> {
+    let s = env::var(name).unwrap();
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+        .collect()
+}
+
+#[test]
+#[ignore = "Run with tools/check_desktop.py and a dedicated loopback test database"]
+fn independent_sessions() {
+    let ca = fs::read(env::var("RIPPLE_TEST_CA").unwrap()).unwrap();
+    let port = env::var("RIPPLE_TEST_PORT").unwrap().parse().unwrap();
+    let device = operation();
+    let open = |device: &[u8], slot| Client::open("127.0.0.1", port, &ca, device, slot).unwrap();
+    let mut android = open(&decode("RIPPLE_TEST_DEVICE"), Platform::Android);
+    android.resume(&decode("RIPPLE_TEST_ACCESS")).unwrap();
+    let email = env::var("RIPPLE_TEST_EMAIL").unwrap();
+    assert!(email.ends_with("@example.test"));
+    let password = env::var("RIPPLE_TEST_PASSWORD").unwrap();
+    let mut desktop = open(&device, Platform::WindowsDesktop);
+    desktop.login(&email, password.as_bytes()).unwrap();
+    let uid = desktop.user_id();
+    assert_eq!(uid, android.user_id());
+    let access = desktop.token(false).to_vec();
+    let refresh = desktop.token(true).to_vec();
+    drop(desktop);
+    let mut desktop = open(&device, Platform::WindowsDesktop);
+    desktop.resume(&access).unwrap();
+    assert!(desktop.token(false).is_empty() && desktop.token(true).is_empty());
+    desktop.poll(0).unwrap();
+    desktop
+        .contacts(Method::ListContacts as i32, 0, &[], false)
+        .unwrap();
+    android
+        .contacts(Method::ListContacts as i32, 0, &[], false)
+        .unwrap();
+    let data = fs::read(env::var("RIPPLE_TEST_JPEG").unwrap()).unwrap();
+    let avatar = desktop
+        .update_profile(&operation(), Some("Desktop QA"), Some(&data))
+        .unwrap()
+        .avatar
+        .unwrap();
+    assert_eq!(
+        android.find_user(uid).unwrap().avatar_file_id,
+        avatar.file_id
+    );
+    assert_eq!(
+        desktop
+            .download(
+                pb::download_chunk_request::Source::UserId(uid),
+                &avatar.file_id,
+                &avatar.sha256,
+                data.len()
+            )
+            .unwrap(),
+        data
+    );
+    let Out::SyncDialogs(patch) = desktop
+        .dialogs(1, 0, Some("Desktop draft"), 1, 1, -2)
+        .unwrap()
+    else {
+        panic!()
+    };
+    assert!(!patch.conflict && patch.dialogs[0].pinned);
+    android.await_updates(0, 1500).unwrap();
+    assert!(android.take_inbox_change());
+    let Out::SyncDialogs(snapshot) = android.dialogs(0, 0, None, 0, 0, -2).unwrap() else {
+        panic!()
+    };
+    assert_eq!(snapshot.dialogs, patch.dialogs);
+    desktop
+        .direct(
+            Method::SendMessage as i32,
+            1,
+            &operation(),
+            "echo",
+            &[],
+            &[],
+            false,
+            0,
+            0,
+        )
+        .unwrap();
+    desktop
+        .send_media(1, &operation(), &data, "image/jpeg", 1, 1, 0)
+        .unwrap();
+    let Out::GetHistory(h) = android
+        .direct(Method::GetHistory as i32, 1, &[], "", &[], &[], false, 0, 0)
+        .unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(h.messages.len(), 4);
+    desktop
+        .direct(
+            Method::ListConversations as i32,
+            0,
+            &[],
+            "",
+            &[],
+            &[],
+            false,
+            0,
+            0,
+        )
+        .unwrap();
+    let Out::CreateGroup(created) = desktop
+        .group(
+            Method::CreateGroup as i32,
+            0,
+            &operation(),
+            "Team",
+            &[],
+            "Group",
+            &[],
+            0,
+            0,
+        )
+        .unwrap()
+    else {
+        panic!()
+    };
+    let gid = created.group.unwrap().group_id;
+    desktop
+        .group(
+            Method::SendMessage as i32,
+            gid,
+            &operation(),
+            "sync",
+            &[],
+            "",
+            &[],
+            0,
+            0,
+        )
+        .unwrap();
+    for method in [
+        Method::ListGroups,
+        Method::ListMembers,
+        Method::GetGroup,
+        Method::GetHistory,
+    ] {
+        android
+            .group(method as i32, gid, &[], "", &[], "", &[], 0, 0)
+            .unwrap();
+    }
+    drop(desktop);
+    let mut desktop = open(&device, Platform::WindowsDesktop);
+    desktop.refresh(&refresh, &operation()).unwrap();
+    let old = desktop.token(false).to_vec();
+    let mut replacement = open(&operation(), Platform::WindowsDesktop);
+    replacement.login(&email, password.as_bytes()).unwrap();
+    let mut stale = open(&device, Platform::WindowsDesktop);
+    assert_eq!(stale.resume(&old), Err(Status::Rejected));
+    replacement.logout().unwrap();
+    assert_eq!(android.find_user(uid).unwrap().user_id, uid);
+}

@@ -3,10 +3,9 @@ package com.roy.android.ripple.modules.scan
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.os.Build
 import android.graphics.Color
-import androidx.core.graphics.ColorUtils
 import android.graphics.drawable.BitmapDrawable
+import android.os.Build
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -16,12 +15,14 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.graphics.ColorUtils
 import com.google.android.material.button.MaterialButton
-import com.roy.android.ripple.modules.theme.themeHost
 import com.roy.android.ripple.R
 import com.roy.android.ripple.RippleRoutes
 import com.roy.android.ripple.base.BaseActivity
 import com.roy.android.ripple.modules.theme.palette
+import com.roy.android.ripple.modules.theme.rippleButton
+import com.roy.android.ripple.modules.theme.themeHost
 import com.roy.android.ripple.utils.dpi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
@@ -40,7 +41,7 @@ internal class QRCodeActivity(override val presenter: RippleCode, private val ad
 
   override fun createBody(): View {
     val colors = context.palette()
-    save = MaterialButton(context).apply {
+    save = rippleButton(context).apply {
       this.setText(R.string.qr_save)
       this.isEnabled = false
       this.setOnClickListener {
@@ -66,7 +67,7 @@ internal class QRCodeActivity(override val presenter: RippleCode, private val ad
     content.addView(image, MATCH_PARENT, 320.dpi)
     content.addView(TextView(context).apply {
       this.setTextColor(colors.text)
-      this.textSize = 20f
+      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleLarge)
       this.text = id
       this.gravity = Gravity.CENTER
       this.setPadding(0, 20.dpi, 0, 8.dpi)
@@ -98,6 +99,7 @@ internal class QRCodeActivity(override val presenter: RippleCode, private val ad
       hint.setText(R.string.qr_unavailable)
     }
     val scroll = ScrollView(context).apply {
+      this.trackBar()
       this.isFillViewport = true
       this.setBackgroundColor(colors.surface)
       this.addView(content, MATCH_PARENT, WRAP_CONTENT)

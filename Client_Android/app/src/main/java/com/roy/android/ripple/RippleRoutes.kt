@@ -23,7 +23,6 @@ internal object RippleRoutes {
   const val LICENSES = "licenses"               // Third-party notices and licenses.
   const val LICENSE_DETAIL = "licenses/"        // Suffix identifies a bundled component.
   const val THEME = "theme"                     // Theme selection and appearance options.
-  const val THEME_EDITOR = "theme_editor"       // Create or edit a color scheme.
 
   private const val DIRECT = "chat/user/"       // Suffix identifies the friend in a private conversation.
   private const val LOOKUP = "contacts/find/"  // Only an explicitly submitted public ID is retained.

@@ -36,7 +36,7 @@ internal class EmojiPanel(context: Context, attrs: AttributeSet?, style: Int, re
   private val categories = strip(sections)
   private val variants = strip(alternatives).apply {
     this.isVisible = false
-    this.setBackgroundColor(colors.background)
+    this.setBackgroundColor(colors.container)
   }
   private var entrance: EmojiEntrance? = null
   private val grid = RecyclerListView(context).apply {
@@ -92,10 +92,10 @@ internal class EmojiPanel(context: Context, attrs: AttributeSet?, style: Int, re
     sections.submitList(starts.map { groups[it] })
     val controls = LinearLayout(context).apply {
       this.addView(categories, LayoutParams(0, MATCH_PARENT, 1f))
-      this.addView(backspace, 50.dpi, MATCH_PARENT)
+      this.addView(backspace, 48.dpi, MATCH_PARENT)
     }
-    addView(controls, MATCH_PARENT, 46.dpi)
-    addView(variants, MATCH_PARENT, 46.dpi)
+    addView(controls, MATCH_PARENT, 48.dpi)
+    addView(variants, MATCH_PARENT, 48.dpi)
     addView(grid, LayoutParams(MATCH_PARENT, 0, 1f))
     entrance = EmojiEntrance(grid).also { it.start() }
   }

@@ -34,16 +34,11 @@ internal class RecordOverlay(context: Context, attrs: AttributeSet?, style: Int,
     const val DISCARD_MS = 850L
     const val DOT_X = 28f
     const val TIMER_X = 47f
-    const val RED = 0xFFE54C48.toInt()
   }
 
   private val density = resources.displayMetrics.density
   private val colors = context.palette()
-  private val accent = if (3.0 <= ColorUtils.calculateContrast(Color.WHITE, colors.action)) {
-    colors.action
-  } else {
-    ColorUtils.blendARGB(colors.action, Color.BLACK, 0.45f)
-  }
+  private val accent = colors.action
   private val microphone = icon(R.drawable.ic_chat_mic)
   private val camera = icon(R.drawable.ic_chat_video)
   private val hint = context.getString(R.string.voice_slide)
@@ -87,7 +82,7 @@ internal class RecordOverlay(context: Context, attrs: AttributeSet?, style: Int,
   }
 
   private fun icon(id: Int) = requireNotNull(AppCompatResources.getDrawable(context, id)).mutate().apply {
-    this.setTint(Color.WHITE)
+    this.setTint(colors.onAction)
     this.setBounds(-13, -13, 13, 13)
   }
 
@@ -211,14 +206,14 @@ internal class RecordOverlay(context: Context, attrs: AttributeSet?, style: Int,
   private fun drawBar(canvas: Canvas, w: Float, tick: Long, pulse: Float, exit: Float) {
     val cover = ((1f - exit) / 0.18f).coerceAtMost(1f)
     val alpha = (1f - exit * 8f).coerceAtLeast(0f)
-    canvas.drawRoundRect(9f, -24f, w - 9f, 26f, 14f, 14f, fill(Color.BLACK, 0.07f * cover))
-    canvas.drawRoundRect(10f, -24f, w - 10f, 24f, 13f, 13f, fill(colors.surface, cover))
-    canvas.drawRoundRect(10f, -24f, w - 10f, 24f, 13f, 13f, stroke(colors.text, 0.75f, 0.08f * cover))
+    canvas.drawRoundRect(11f, -24f, w - 11f, 26f, 13f, 13f, fill(Color.BLACK, 0.07f * cover))
+    canvas.drawRoundRect(12f, -24f, w - 12f, 24f, 12f, 12f, fill(colors.containerHighest, cover))
+    canvas.drawRoundRect(12f, -24f, w - 12f, 24f, 12f, 12f, stroke(colors.outlineVariant, 1f, cover))
     if (0f >= alpha) {
       return
     }
-    canvas.drawCircle(DOT_X, 0f, 5f + 4f * pulse, fill(RED, 0.2f * pulse * alpha))
-    canvas.drawCircle(DOT_X, 0f, 4.7f, fill(RED, (0.45f + 0.55f * pulse) * alpha))
+    canvas.drawCircle(DOT_X, 0f, 5f + 4f * pulse, fill(colors.error, 0.2f * pulse * alpha))
+    canvas.drawCircle(DOT_X, 0f, 4.7f, fill(colors.error, (0.45f + 0.55f * pulse) * alpha))
     if (lastTick != tick) {
       lastTick = tick
       time = "${tick / 600}:${tick / 100 % 6}${tick / 10 % 10},${tick % 10}"

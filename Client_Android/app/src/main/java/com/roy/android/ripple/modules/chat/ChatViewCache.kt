@@ -17,10 +17,10 @@ import androidx.appcompat.widget.AppCompatEditText
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.button.MaterialButton
-import com.google.android.material.color.MaterialColors
 import com.roy.android.ripple.modules.chat.message.ChatBubble
 import com.roy.android.ripple.modules.chat.message.ChatMessageAdapter
 import com.roy.android.ripple.modules.theme.palette
+import com.roy.android.ripple.modules.theme.rippleButton
 import com.roy.android.ripple.utils.dpf
 import com.roy.android.ripple.utils.dpi
 
@@ -81,7 +81,7 @@ internal class ChatViewCache : MessageQueue.IdleHandler {
     return cached ?: AppCompatEditText(context)
   }
 
-  private fun newButton(context: Context) = MaterialButton(context, null, androidx.appcompat.R.attr.borderlessButtonStyle)
+  private fun newButton(context: Context) = rippleButton(context, androidx.appcompat.R.attr.borderlessButtonStyle)
 
   fun button(context: Context) = buttons.removeFirstOrNull() ?: newButton(context)
 
@@ -92,10 +92,10 @@ internal class ChatViewCache : MessageQueue.IdleHandler {
 
   private fun createRow(context: Context, direction: Int, mine: Boolean): ChatMessageAdapter.Holder {
     val colors = context.palette()
-    val ink = colors.text
-    val muted = MaterialColors.compositeARGBWithAlpha(ink, 175)
+    val ink = if (mine) { colors.onPrimaryContainer } else { colors.text }
+    val muted = colors.muted
     val date = TextView(context).apply {
-      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Caption)
+      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall)
       this.setTextColor(muted)
       this.gravity = Gravity.CENTER
       this.setPadding(0, 12.dpi, 0, 12.dpi)
@@ -104,32 +104,32 @@ internal class ChatViewCache : MessageQueue.IdleHandler {
       this.isVisible = false
       this.scaleType = ImageView.ScaleType.CENTER_CROP
       this.background = GradientDrawable().apply {
-        this.setColor(MaterialColors.layer(colors.surface, colors.action, 0.10f))
-        this.cornerRadius = 8.dpf
+        this.setColor(colors.containerHigh)
+        this.cornerRadius = 12.dpf
       }
       this.clipToOutline = true
     }
     val message = TextView(context).apply {
-      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Body1)
+      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyLarge)
       this.setTextColor(ink)
       this.maxWidth = 440.dpi
       this.setTextIsSelectable(true)
     }
     val stamp = TextView(context).apply {
-      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Caption)
+      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_LabelSmall)
       this.setTextColor(muted)
-      this.textSize = 11f
-      this.includeFontPadding = false
-      this.setSingleLine()
-      this.ellipsize = TextUtils.TruncateAt.START
+      this.maxLines = 2
+      this.ellipsize = TextUtils.TruncateAt.END
       this.isVisible = false
     }
     val receipt = if (mine) { ImageView(context) } else { null }
     val bubble = ChatBubble(context).apply {
-      this.elevation = context.resources.displayMetrics.density
+      // Actionable descendants own their labels and selection. The bubble only catches padding taps.
+      this.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+      this.elevation = 1.dpf
       this.background = GradientDrawable().apply {
-        this.setColor(if (mine) { colors.outgoingBubble } else { colors.surface })
-        val radius = 13.dpf
+        this.setColor(if (mine) { colors.primaryContainer } else { colors.containerLowest })
+        val radius = 16.dpf
         val tail = 4.dpf
         val right = mine == (View.LAYOUT_DIRECTION_LTR == direction)
         val leftRadius = if (right) { radius } else { tail }

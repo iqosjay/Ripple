@@ -6,9 +6,9 @@ use crate::pb::{frame::Packet, request, response, Frame, Method, PacketType};
 // a method to only one side a build error instead of a silent dispatch bug.
 macro_rules! rpc_pairs {
     ($($name:ident),+ $(,)?) => {
-        fn request_matches(value: &request::Payload, method: i32) -> bool {
+        pub fn request_method(value: &request::Payload) -> Method {
             match value {
-                $(request::Payload::$name(_) => method == Method::$name as i32,)+
+                $(request::Payload::$name(_) => Method::$name,)+
             }
         }
 
@@ -75,7 +75,7 @@ pub(crate) fn validate(frame: &Frame) -> io::Result<()> {
     let valid = match (kind, frame.packet.as_ref()) {
         (Some(PacketType::Request), Some(Packet::Request(request))) if has_id => {
             match request.payload.as_ref() {
-                Some(payload) => request_matches(payload, method),
+                Some(payload) => request_method(payload) as i32 == method,
                 // A newer client can send an unknown oneof. Let the server
                 // reply UNSUPPORTED_METHOD without interpreting the payload.
                 None => method > 0 && Method::try_from(method).is_err(),

@@ -1,10 +1,10 @@
 # 连接与联调
 
-Android 与 Windows CLI 通过 TCP、TLS 1.3 和 Protobuf RPC 连接同一个服务。[正式部署](Deployment.md)使用 7444。这两个客户端的自研 RPC 直接走 TLS 连接。未来 Web 客户端的[握手约定](#websocket-握手约定)仅适用于浏览器。服务端调用云邮件服务的流程见[邮箱](Email.md)。
+Android、Windows 桌面和 Windows CLI 通过 TCP、TLS 1.3 和 Protobuf RPC 连接同一个服务。[正式部署](Deployment.md)使用 7444。Android 和 Windows 桌面使用[共享 Rust 核心](../Client_Core/)，CLI 沿用独立实现。三端的自研 RPC 直接走 TLS 连接，同一账号在三个平台可独立登录。未来 Web 客户端的[握手约定](#websocket-握手约定)仅适用于浏览器。服务端调用云邮件服务的流程见[邮箱](Email.md)。
 
 ## 使用内置服务
 
-Android 默认使用内置地址和公开 CA。Windows 可使用已解压的 `Ripple.exe`，或在源码构建后运行 [launch_client_email.cmd](../launch_client_email.cmd)。按 R 注册，注册后凭邮箱和密码登录。两位用户按 ID 互加好友，对方通过后即可私聊。Windows 终端按 F3 选联系人，Enter 聊天。Android 点侧栏头像改昵称或设置照片。
+Android 默认使用内置地址和公开 CA。Windows CLI 可使用已解压的 `Ripple.exe`，或在源码构建后运行 [launch_client_email.cmd](../launch_client_email.cmd)。按 R 注册，注册后凭邮箱和密码登录。两位用户按 ID 互加好友，对方通过后即可私聊。Windows 终端按 F3 选联系人，Enter 聊天。Android 点侧栏头像改昵称或设置照片。
 
 ## 自建服务
 
@@ -17,7 +17,7 @@ Android 默认使用内置地址和公开 CA。Windows 可使用已解压的 `Ri
 .\target\release\ripple-cli.exe login --server 127.0.0.1:7444 --ca .\ca.pem
 ```
 
-4. Android 在[调试页](Android.md#调试入口与会话边界)填写电脑的 IPv4 和端口，导入公开 CA，在同一局域网测试。不要将服务器私钥交给客户端。连接失败按监听地址、主机防火墙、端口、证书信任、IP SAN 和系统时间依次排查。登录失败另查服务启动模式和会话状态。
+4. Android 在[调试页](Android.md#调试入口与会话边界)填写电脑的 IPv4 和端口，导入公开 CA，在同一局域网测试。[连接探测](../Client_Android/lib_core/README.md) 使用独立连接完成 Hello 和 Ping，探测过程不发送账号凭证。不要将服务器私钥交给客户端。连接失败按监听地址、主机防火墙、端口、证书信任、IP SAN 和系统时间依次排查。登录失败另查服务启动模式和会话状态。
 
 ## 隔离验证
 
@@ -39,6 +39,6 @@ Android 默认使用内置地址和公开 CA。Windows 可使用已解压的 `Ri
 
 **后续接入建议，尚未实施。**
 
-- 浏览器使用 `wss://`，建议由 Rust 服务端提供独立入口，端口可选 443。Android 和 Windows CLI 继续使用现有 TCP + TLS 1.3 入口。当前 7444 不接受 WebSocket 握手。
+- 浏览器使用 `wss://`，建议由 Rust 服务端提供独立入口，端口可选 443。Android、Windows 桌面和 Windows CLI 继续使用现有 TCP + TLS 1.3 入口。当前 7444 不接受 WebSocket 握手。
 - 每条 [WebSocket 二进制消息](https://developer.mozilla.org/en-US/docs/Web/API/WebSocket/send)承载一个完整的 [Ripple v1 数据帧](Protocol.md#数据帧)，保留 4 字节大端长度 N 和 N 字节 Protobuf 正文。按[现有编解码器](../Protocol/rust/src/codec.rs)限制 N 为 1 至 1,048,576。接收时限制整条消息的大小，在 [WebSocket 分片](https://www.rfc-editor.org/rfc/rfc6455#section-5.4)重组后核对总长度等于 `4 + N`。
 - 在 [Rust 传输层](../Server/src/network/transport.rs)适配消息边界，在[连接处理](../Server/src/network/connection.rs)中复用现有网关与会话逻辑。立项时需补充 [Platform](../Protocol/ripple/v1/common.proto) 的 Web 枚举和相应校验。当前仅预留 `Client_Web/`，没有新增监听端口或修改协议。

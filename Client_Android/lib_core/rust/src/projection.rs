@@ -1,0 +1,368 @@
+//! Convert one validated reply into Java records on the calling thread.
+//! Bound the JNI local reference table per row, including long pages of media messages.
+use crate::Result;
+use jni::objects::JValueGen::{Bool, Int, Long, Object};
+use jni::{
+    objects::{JByteArray, JObject},
+    JNIEnv,
+};
+use ripple_client_core::{
+    conversation,
+    pb::{self, conversation::Peer, message_body::Content, response::Payload},
+    Status,
+};
+
+pub fn profile<'local>(env: &mut JNIEnv<'local>, user: &pb::User) -> Result<JObject<'local>> {
+    let nickname = env.byte_array_from_slice(user.nickname.as_bytes())?;
+    let id = env.byte_array_from_slice(&user.avatar_file_id)?;
+    let size = user.avatar.as_ref().map_or(0, |f| f.size_bytes);
+    let digest =
+        env.byte_array_from_slice(user.avatar.as_ref().map_or(&[], |f| f.sha256.as_slice()))?;
+    Ok(env.new_object(
+        "com/roy/android/ripple/core/RippleClient$Profile",
+        "(I[BJ[B[BI)V",
+        &[
+            Int(user.user_id),
+            Object(&nickname),
+            Long(user.revision),
+            Object(&id),
+            Object(&digest),
+            Int(i32::try_from(size).map_err(|_| Status::Protocol)?),
+        ],
+    )?)
+}
+
+pub fn contacts(env: &mut JNIEnv, output: &JObject, viewer: i32, reply: Payload) -> Result<()> {
+    let list = match reply {
+        Payload::ListContacts(list) => list,
+        Payload::RequestContact(_) | Payload::DecideContact(_) => return Ok(()),
+        _ => return Err(Status::Protocol.into()),
+    };
+    for row in list.contacts {
+        env.with_local_frame(10, |env| -> Result<()> {
+            let peer = profile(env, row.peer.as_ref().ok_or(Status::Protocol)?)?;
+            let incoming = row.target_id == viewer;
+            let pending = row.state() == pb::ContactState::Pending;
+            env.call_method(
+                output,
+                "add",
+                "(JLcom/roy/android/ripple/core/RippleClient$Profile;ZZ)V",
+                &[
+                    Long(row.application_id),
+                    Object(&peer),
+                    Bool(incoming.into()),
+                    Bool(pending.into()),
+                ],
+            )?;
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
+fn dialog_room(viewer: i32, id: i64) -> Result<i32> {
+    let high = (id >> 32) as i32;
+    let low = id as i32;
+    if id <= 0 || low <= 0 {
+        return Err(Status::Protocol.into());
+    }
+    if high == 0 {
+        return Ok(-low);
+    }
+    let peer = if high == viewer { low } else { high };
+    if id != conversation(viewer, peer) {
+        return Err(Status::Protocol.into());
+    }
+    Ok(peer)
+}
+
+pub fn dialogs(env: &mut JNIEnv, output: &JObject, viewer: i32, reply: Payload) -> Result<()> {
+    let Payload::SyncDialogs(page) = reply else {
+        return Err(Status::Protocol.into());
+    };
+    for row in page.dialogs {
+        env.with_local_frame(4, |env| -> Result<()> {
+            let room = dialog_room(viewer, row.conversation_id)?;
+            let draft = env.byte_array_from_slice(row.draft.as_bytes())?;
+            let flags = i32::from(row.pinned)
+                | (i32::from(row.muted) << 1)
+                | (i32::from(row.archived) << 2);
+            env.call_method(
+                output,
+                "addDialog",
+                "(IJ[BIJZZ)V",
+                &[
+                    Int(room),
+                    Long(row.revision),
+                    Object(&draft),
+                    Int(flags),
+                    Long(row.hidden_through),
+                    Bool(page.more.into()),
+                    Bool(page.conflict.into()),
+                ],
+            )?;
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
+fn next(env: &mut JNIEnv, output: &JObject, history: &pb::GetHistoryResponse) -> Result<()> {
+    let cursor = history
+        .page
+        .as_ref()
+        .map_or(&[][..], |p| p.next_cursor.as_slice());
+    let cursor = env.byte_array_from_slice(cursor)?;
+    env.call_method(
+        output,
+        "next",
+        "([BZ)V",
+        &[Object(&cursor), Bool(history.has_newer.into())],
+    )?;
+    Ok(())
+}
+
+fn body(message: &pb::ChatMessage) -> Result<&Content> {
+    message
+        .body
+        .as_ref()
+        .and_then(|b| b.content.as_ref())
+        .ok_or(Status::Protocol.into())
+}
+
+fn message_id(message: &pb::ChatMessage) -> Result<i64> {
+    Ok(message.key.as_ref().ok_or(Status::Protocol)?.message_id)
+}
+
+fn message<'local>(env: &mut JNIEnv<'local>, item: &pb::ChatMessage) -> Result<JObject<'local>> {
+    let mut text = JByteArray::default();
+    let mut mime = JByteArray::default();
+    let mut digest = JByteArray::default();
+    let mut file_id = JByteArray::default();
+    let (mut width, mut height, mut duration, mut size) = (0, 0, 0, 0);
+    let file = match body(item)? {
+        Content::Text(content) => {
+            text = env.byte_array_from_slice(content.text.as_bytes())?;
+            None
+        }
+        Content::Image(image) => {
+            width = i32::try_from(image.width).map_err(|_| Status::Protocol)?;
+            height = i32::try_from(image.height).map_err(|_| Status::Protocol)?;
+            Some(image.image.as_ref().ok_or(Status::Protocol)?)
+        }
+        Content::Audio(audio) => {
+            duration = i64::try_from(audio.duration_ms).map_err(|_| Status::Protocol)?;
+            Some(audio.file.as_ref().ok_or(Status::Protocol)?)
+        }
+        Content::File(file) => Some(file),
+        _ => return Err(Status::Protocol.into()),
+    };
+    if let Some(file) = file {
+        mime = env.byte_array_from_slice(file.mime_type.as_bytes())?;
+        digest = env.byte_array_from_slice(&file.sha256)?;
+        file_id = env.byte_array_from_slice(&file.file_id)?;
+        size = i64::try_from(file.size_bytes).map_err(|_| Status::Protocol)?;
+    }
+    let read = item
+        .my_receipt
+        .as_ref()
+        .is_some_and(|r| r.read_at.is_some())
+        || item.author_summary.as_ref().is_some_and(|r| r.read != 0);
+    let delivered = item
+        .author_summary
+        .as_ref()
+        .is_some_and(|r| r.delivered != 0);
+    let operation = env.byte_array_from_slice(&item.client_message_id)?;
+    Ok(env.new_object(
+        "com/roy/android/ripple/core/RippleClient$Message",
+        "(JJI[B[BIIJJ[B[BZZ[B)V",
+        &[
+            Long(message_id(item)?),
+            Long(item.created_at),
+            Int(item.sender_id),
+            Object(&text),
+            Object(&mime),
+            Int(width),
+            Int(height),
+            Long(duration),
+            Long(size),
+            Object(&file_id),
+            Object(&digest),
+            Bool(read.into()),
+            Bool(delivered.into()),
+            Object(&operation),
+        ],
+    )?)
+}
+
+fn add_message(
+    env: &mut JNIEnv,
+    output: &JObject,
+    peer: i32,
+    revision: i64,
+    unread: i32,
+    row: &pb::ChatMessage,
+) -> Result<()> {
+    env.with_local_frame(12, |env| {
+        let item = message(env, row)?;
+        env.call_method(
+            output,
+            "add",
+            "(IJILcom/roy/android/ripple/core/RippleClient$Message;)V",
+            &[Int(peer), Long(revision), Int(unread), Object(&item)],
+        )?;
+        Ok(())
+    })
+}
+
+pub fn direct(env: &mut JNIEnv, output: &JObject, peer: i32, reply: Payload) -> Result<()> {
+    match reply {
+        Payload::ListConversations(page) => {
+            for row in page.conversations {
+                let Some(Peer::UserId(peer)) = row.peer else {
+                    return Err(Status::Protocol.into());
+                };
+                let unread = i32::try_from(row.unread_count).map_err(|_| Status::Protocol)?;
+                add_message(
+                    env,
+                    output,
+                    peer,
+                    row.revision,
+                    unread,
+                    row.last_message.as_ref().ok_or(Status::Protocol)?,
+                )?;
+            }
+        }
+        Payload::GetHistory(page) => {
+            for row in &page.messages {
+                add_message(env, output, peer, 0, 0, row)?;
+            }
+            next(env, output, &page)?;
+        }
+        Payload::SendMessage(_)
+        | Payload::ReportRead(_)
+        | Payload::DeleteMessages(_)
+        | Payload::ClearPrivateHistory(_) => {}
+        _ => return Err(Status::Protocol.into()),
+    }
+    Ok(())
+}
+
+fn add_group(env: &mut JNIEnv, output: &JObject, group: &pb::Group, avatar: &[u8]) -> Result<()> {
+    env.with_local_frame(8, |env| {
+        let name = env.byte_array_from_slice(group.name.as_bytes())?;
+        let description = env.byte_array_from_slice(group.description.as_bytes())?;
+        let id = env.byte_array_from_slice(&group.avatar_file_id)?;
+        let avatar = env.byte_array_from_slice(avatar)?;
+        env.call_method(
+            output,
+            "addGroup",
+            "(II[BJ[B[B[B)V",
+            &[
+                Int(group.group_id),
+                Int(group.owner_id),
+                Object(&name),
+                Long(group.revision),
+                Object(&description),
+                Object(&id),
+                Object(&avatar),
+            ],
+        )?;
+        Ok(())
+    })
+}
+
+pub fn group(env: &mut JNIEnv, output: &JObject, reply: Payload) -> Result<()> {
+    match reply {
+        Payload::CreateGroup(row) => add_group(
+            env,
+            output,
+            row.group.as_ref().ok_or(Status::Protocol)?,
+            &[],
+        )?,
+        Payload::GetGroup(row) => add_group(
+            env,
+            output,
+            row.group.as_ref().ok_or(Status::Protocol)?,
+            &row.avatar_jpeg,
+        )?,
+        Payload::ListGroups(page) => {
+            let ids = env.new_int_array(page.muted_group_ids.len() as i32)?;
+            if !page.muted_group_ids.is_empty() {
+                env.set_int_array_region(&ids, 0, &page.muted_group_ids)?;
+            }
+            env.call_method(
+                output,
+                "settings",
+                "(Z[I)V",
+                &[Bool(page.watching.into()), Object(&ids)],
+            )?;
+            for row in page.groups {
+                add_group(env, output, &row, &[])?;
+            }
+        }
+        Payload::ListMembers(page) => {
+            for row in page.members {
+                env.with_local_frame(4, |env| -> Result<()> {
+                    let user = row.user.ok_or(Status::Protocol)?;
+                    let name = env.byte_array_from_slice(user.nickname.as_bytes())?;
+                    env.call_method(
+                        output,
+                        "addMember",
+                        "(I[B)V",
+                        &[Int(user.user_id), Object(&name)],
+                    )?;
+                    Ok(())
+                })?;
+            }
+        }
+        Payload::GetHistory(page) => {
+            for row in &page.messages {
+                env.with_local_frame(6, |env| -> Result<()> {
+                    let Content::Text(text) = body(row)? else {
+                        return Err(Status::Protocol.into());
+                    };
+                    let text = env.byte_array_from_slice(text.text.as_bytes())?;
+                    let operation = env.byte_array_from_slice(&row.client_message_id)?;
+                    env.call_method(
+                        output,
+                        "addMessage",
+                        "(JJI[B[B)V",
+                        &[
+                            Long(message_id(row)?),
+                            Long(row.created_at),
+                            Int(row.sender_id),
+                            Object(&text),
+                            Object(&operation),
+                        ],
+                    )?;
+                    Ok(())
+                })?;
+            }
+            next(env, output, &page)?;
+        }
+        Payload::SetMute(_)
+        | Payload::JoinGroup(_)
+        | Payload::LeaveGroup(_)
+        | Payload::DissolveGroup(_)
+        | Payload::SendMessage(_) => {}
+        _ => return Err(Status::Protocol.into()),
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn room_ids_cover_both_participants_and_groups() {
+        let id = conversation(12, 33);
+        assert_eq!(dialog_room(12, id).unwrap(), 33);
+        assert_eq!(dialog_room(33, id).unwrap(), 12);
+        assert_eq!(dialog_room(12, 33).unwrap(), -33);
+        for invalid in [id, 0, -1, 1 << 32, 1 << 31] {
+            assert!(dialog_room(25, invalid).is_err());
+        }
+    }
+}

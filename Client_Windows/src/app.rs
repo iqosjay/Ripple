@@ -1,0 +1,1147 @@
+use crate::{canvas::*, media, model::*, native::*, storage::Settings, worker::Bridge};
+use ripple_client_core::{
+    operation,
+    pb::{self, Method},
+};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+    time::{Duration, Instant},
+};
+use windows_sys::Win32::{
+    Foundation::*,
+    UI::{Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*},
+};
+use zeroize::Zeroizing;
+#[path = "view.rs"]
+mod view;
+
+#[derive(PartialEq, Eq, Clone, Copy)]
+enum Tab {
+    Chats,
+    People,
+    Archive,
+}
+#[derive(PartialEq, Eq, Clone, Copy)]
+enum Pane {
+    None,
+    Settings,
+    Profile,
+    Add,
+    Create,
+    Join,
+    Detail,
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Action {
+    Mode,
+    Login,
+    Code,
+    Nav(Tab),
+    Panel(Pane),
+    Open(Room),
+    Back,
+    Send,
+    Retry(usize),
+    Attach,
+    Emoji,
+    Emote(usize),
+    Older,
+    New,
+    Message(i64),
+    More,
+    Pin,
+    Mute,
+    Archive,
+    Hide,
+    Clear,
+    Leave,
+    Find,
+    Request,
+    Decide(bool),
+    Join,
+    Create,
+    Photo,
+    Nickname,
+    Theme,
+    Silent,
+    Previews,
+    Tray,
+    Purge,
+    Logout,
+    Sync,
+    Portrait(Room),
+    RemoveMedia,
+    Latest,
+    Link,
+    License,
+    CopyId(Room),
+}
+const EMOJIS: [&str; 24] = [
+    "😀", "😁", "😂", "🤣", "😊", "😇", "😍", "🥰", "😘", "😋", "😎", "🤔", "😮", "🥹", "😭", "😤",
+    "👍", "👏", "💪", "🙏", "❤️", "🎉", "🔥", "✨",
+];
+struct Pending {
+    send: SendItem,
+    failed: bool,
+}
+pub struct App {
+    pub hwnd: HWND,
+    pub scale: f32,
+    canvas: Option<Canvas>,
+    w: f32,
+    h: f32,
+    p: Palette,
+    input: Inputs,
+    bridge: Bridge,
+    settings: Settings,
+    pub tray_ok: bool,
+    notification: Room,
+    loading: bool,
+    register: bool,
+    busy: bool,
+    online: bool,
+    code_after: Instant,
+    info: Option<(&'static str, Instant)>,
+    home: Snapshot,
+    tab: Tab,
+    pane: Pane,
+    room: Room,
+    found: Option<pb::User>,
+    members: Vec<pb::GroupMember>,
+    hits: Vec<(Rect, Action)>,
+    hover: Option<Action>,
+    column: f32,
+    pub resizing: bool,
+    scroll: f32,
+    max_scroll: f32,
+    offset: f32,
+    max_offset: f32,
+    positions: HashMap<Room, f32>,
+    history: Vec<pb::ChatMessage>,
+    cursor: Vec<u8>,
+    reading: HashSet<i64>,
+    older: bool,
+    edits: HashMap<Room, String>,
+    media: HashMap<Room, Attachment>,
+    pending: Vec<Pending>,
+    preview: Option<(i32, f32)>,
+    emoji: bool,
+    avatars: HashMap<Room, (Vec<u8>, Photo)>,
+    large: Option<Photo>,
+}
+impl App {
+    pub fn new(h: HWND, scale: f32) -> Option<Self> {
+        let mut input = Inputs::create(h)?;
+        let dark = dark_system();
+        let p = Palette::from_dark(dark);
+        dark_titlebar(h, dark);
+        input.configure(scale, p);
+        let bridge = Bridge::start(h as isize);
+        let mut state = Self::state(h, scale, p, input, bridge);
+        state.tray_ok = tray(h, NIM_ADD, None);
+        Some(state)
+    }
+    fn state(h: HWND, scale: f32, p: Palette, input: Inputs, bridge: Bridge) -> Self {
+        Self {
+            hwnd: h,
+            canvas: None,
+            scale,
+            w: 0.,
+            h: 0.,
+            p,
+            input,
+            bridge,
+            settings: Settings::default(),
+            tray_ok: false,
+            notification: 0,
+            loading: true,
+            register: false,
+            busy: false,
+            online: false,
+            code_after: Instant::now(),
+            info: None,
+            home: Snapshot::default(),
+            tab: Tab::Chats,
+            pane: Pane::None,
+            room: 0,
+            found: None,
+            members: vec![],
+            hits: vec![],
+            hover: None,
+            column: 318.,
+            resizing: false,
+            scroll: 0.,
+            max_scroll: 0.,
+            offset: 0.,
+            max_offset: 0.,
+            positions: HashMap::new(),
+            history: vec![],
+            cursor: vec![],
+            reading: HashSet::new(),
+            older: false,
+            edits: HashMap::new(),
+            media: HashMap::new(),
+            pending: vec![],
+            preview: None,
+            emoji: false,
+            avatars: HashMap::new(),
+            large: None,
+        }
+    }
+    pub fn configure(&mut self) {
+        let dark = match self.settings.theme {
+            1 => false,
+            2 => true,
+            _ => dark_system(),
+        };
+        self.p = Palette::from_dark(dark);
+        dark_titlebar(self.hwnd, dark);
+        self.input.configure(self.scale, self.p);
+        self.canvas = None;
+        invalidate(self.hwnd)
+    }
+    pub fn resize(&mut self) {
+        let mut r = RECT::default();
+        unsafe {
+            GetClientRect(self.hwnd, &mut r);
+        }
+        if r.right <= 0 || r.bottom <= 0 {
+            return;
+        }
+        self.w = r.right as f32 / self.scale;
+        self.h = r.bottom as f32 / self.scale;
+        if self.canvas.as_ref().is_some_and(|c| {
+            c.resize(r.right as _, r.bottom as _, self.scale * 96.)
+                .is_err()
+        }) {
+            self.canvas = None
+        }
+        invalidate(self.hwnd)
+    }
+    pub fn draw(&mut self) {
+        if self.w <= 0. || self.h <= 0. {
+            return;
+        }
+        let canvas = match self.canvas.take() {
+            Some(c) => c,
+            None => {
+                let Ok(c) = Canvas::new(
+                    self.hwnd as _,
+                    96. * self.scale,
+                    (self.w * self.scale).round() as _,
+                    (self.h * self.scale).round() as _,
+                ) else {
+                    return;
+                };
+                for (&id, (_, image)) in &self.avatars {
+                    c.upload(id, image)
+                }
+                if let Some(photo) = &self.large {
+                    c.upload(PREVIEW, photo)
+                }
+                c
+            }
+        };
+        canvas.begin(self.p.bg);
+        self.hits.clear();
+        self.paint(&canvas);
+        self.input.apply(self.scale);
+        if canvas.end().is_ok() {
+            self.canvas = Some(canvas)
+        } else {
+            invalidate(self.hwnd)
+        }
+    }
+    pub fn close(&mut self, force: bool) {
+        if !force && self.tray_ok && !self.settings.close_exits {
+            unsafe {
+                ShowWindow(self.hwnd, SW_HIDE);
+            }
+            return;
+        }
+        self.capture();
+        self.bridge.send(UserAction::Quit);
+        tray(self.hwnd, NIM_DELETE, None);
+        unsafe {
+            DestroyWindow(self.hwnd);
+        }
+    }
+    pub fn on_tray(&mut self, msg: u32) {
+        match msg {
+            WM_LBUTTONUP | WM_LBUTTONDBLCLK => front(self.hwnd),
+            NIN_BALLOONUSERCLICK => {
+                front(self.hwnd);
+                if self.notification != 0 {
+                    self.open(self.notification)
+                }
+            }
+            WM_RBUTTONUP | WM_CONTEXTMENU => match menu(
+                self.hwnd,
+                &[
+                    (1, "打开涟音"),
+                    (
+                        2,
+                        if self.settings.silent {
+                            "启用通知"
+                        } else {
+                            "暂停通知"
+                        },
+                    ),
+                    (0, ""),
+                    (3, "退出涟音"),
+                ],
+            ) {
+                1 => front(self.hwnd),
+                2 => self.action(Action::Silent),
+                3 => self.close(true),
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+    pub fn notice(&mut self, msg: &'static str) {
+        self.info = Some((msg, Instant::now() + Duration::from_secs(4)));
+        unsafe {
+            SetTimer(self.hwnd, 7, 800, None);
+        }
+        invalidate(self.hwnd)
+    }
+    pub fn timer(&mut self) {
+        let now = Instant::now();
+        if self.info.is_some_and(|(_, end)| end <= now) {
+            self.info = None
+        }
+        if self.code_after <= now && self.info.is_none() {
+            unsafe {
+                KillTimer(self.hwnd, 7);
+            }
+        }
+        invalidate(self.hwnd)
+    }
+    fn active(&self) -> bool {
+        if self.hwnd.is_null() {
+            return false;
+        }
+        unsafe {
+            GetForegroundWindow() == self.hwnd
+                && IsIconic(self.hwnd) == 0
+                && IsWindowVisible(self.hwnd) != 0
+        }
+    }
+    pub fn events(&mut self) {
+        while let Ok(event) = self.bridge.events.try_recv() {
+            match event {
+                Event::Settings(s) => {
+                    self.settings = s;
+                    self.configure()
+                }
+                Event::Failure(msg) => {
+                    self.loading = false;
+                    self.busy = true;
+                    self.notice(msg);
+                    unsafe {
+                        MessageBoxW(
+                            self.hwnd,
+                            wide(msg).as_ptr(),
+                            wide("Ripple").as_ptr(),
+                            MB_ICONERROR,
+                        );
+                    }
+                }
+                Event::Login => {
+                    self.home = Default::default();
+                    self.loading = false;
+                    self.register = false;
+                    self.busy = false;
+                    self.online = false;
+                    self.room = 0;
+                    self.notification = 0;
+                    self.tab = Tab::Chats;
+                    self.pane = Pane::None;
+                    self.preview = None;
+                    self.large = None;
+                    self.avatars.clear();
+                    self.canvas = None;
+                    self.positions.clear();
+                    self.media.clear();
+                    self.edits.clear();
+                    self.history.clear();
+                    self.pending.clear();
+                    self.found = None;
+                    self.members.clear();
+                    for i in MAIL..=SECOND {
+                        self.input.set(i, "")
+                    }
+                    self.input.focus(MAIL);
+                }
+                Event::Ready => {
+                    self.busy = false;
+                    self.older = false
+                }
+                Event::Info(msg) => self.notice(msg),
+                Event::Online(value) => {
+                    // A read report queued while offline may not have reached the server.
+                    if value && !self.online {
+                        self.reading.clear();
+                    }
+                    self.online = value;
+                }
+                Event::Code(delay) => {
+                    self.code_after = Instant::now() + Duration::from_millis(delay.into());
+                    self.notice("验证码已发送，请查收邮件。");
+                    self.input.focus(CODE)
+                }
+                Event::Home(new) => {
+                    let first = self.home.uid() == 0;
+                    let old = self.home.draft(self.room);
+                    self.home = *new;
+                    self.loading = false;
+                    if first {
+                        self.input.set(PASS, "");
+                        self.input.set(CODE, "");
+                        self.info = None;
+                        self.register = false
+                    }
+                    self.edits.retain(|&r, v| self.home.draft(r) != *v);
+                    let new = self.home.draft(self.room);
+                    if self.room != 0
+                        && old != new
+                        && !self.edits.contains_key(&self.room)
+                        && self.input.text(CHAT) == old
+                    {
+                        self.input.set(CHAT, &new)
+                    }
+                    self.avatars.retain(|id, (version, _)| {
+                        let current = if *id < 0 {
+                            self.home.group(*id).map(|g| &g.avatar_file_id)
+                        } else {
+                            self.home.user(*id).map(|u| &u.avatar_file_id)
+                        };
+                        current == Some(version)
+                    });
+                }
+                Event::Found(u) => self.found = Some(u),
+                Event::Open(r) => self.open(r),
+                Event::History(r, page, earlier) if r == self.room => {
+                    let mut rows = page.messages;
+                    let mut cursor = page.page.map(|p| p.next_cursor).unwrap_or_default();
+                    if earlier {
+                        self.older = false;
+                        let top = self.history.first().map_or(i64::MAX, message_id);
+                        rows.retain(|m| message_id(m) < top);
+                        rows.append(&mut self.history);
+                    } else if let Some(first) = rows.first() {
+                        let cutoff = message_id(first);
+                        if self.history.len() > 64
+                            && self.history.iter().any(|m| message_id(m) == cutoff)
+                        {
+                            self.history.retain(|m| message_id(m) < cutoff);
+                            self.history.append(&mut rows);
+                            rows = std::mem::take(&mut self.history);
+                            cursor = std::mem::take(&mut self.cursor)
+                        }
+                    }
+                    self.pending.retain(|p| {
+                        p.send.room != r || !rows.iter().any(|m| m.client_message_id == p.send.op)
+                    });
+                    self.cursor = cursor;
+                    self.history = rows;
+                }
+                Event::Members(r, items) if r == self.room => self.members = items,
+                Event::Avatar(id, version, photo) => {
+                    if let Some(c) = self.canvas.as_ref() {
+                        c.upload(id, &photo)
+                    }
+                    self.avatars.insert(id, (version, photo));
+                }
+                Event::Picture(photo) => {
+                    self.preview = Some((PREVIEW, photo.width as f32 / photo.height as f32));
+                    if let Some(c) = self.canvas.as_ref() {
+                        c.upload(PREVIEW, &photo)
+                    }
+                    self.large = Some(photo)
+                }
+                Event::Sent(op, ok) => {
+                    if ok {
+                        self.pending.retain(|p| p.send.op != op)
+                    } else if let Some(v) = self.pending.iter_mut().find(|p| p.send.op == op) {
+                        v.failed = true
+                    }
+                }
+                Event::Notice(r, title, body)
+                    if !(self.settings.silent
+                        || self.active()
+                            && self.room == r
+                            && self.offset < 1.
+                            && self.pane == Pane::None) =>
+                {
+                    self.notification = r;
+                    tray(
+                        self.hwnd,
+                        NIM_MODIFY,
+                        Some(if self.settings.preview {
+                            (&title, &body)
+                        } else {
+                            ("涟音 Ripple", "收到一条新消息")
+                        }),
+                    );
+                }
+                _ => {}
+            }
+        }
+        invalidate(self.hwnd)
+    }
+    pub fn changed(&mut self, id: usize) {
+        if id == CHAT {
+            self.capture()
+        }
+        if id == SEARCH {
+            self.scroll = 0.
+        }
+        invalidate(self.hwnd)
+    }
+    fn capture(&mut self) {
+        if self.room == 0 {
+            return;
+        }
+        let text = self.input.text(CHAT);
+        let before = self
+            .edits
+            .get(&self.room)
+            .cloned()
+            .unwrap_or_else(|| self.home.draft(self.room));
+        if text != before {
+            self.edits.insert(self.room, text.clone());
+            self.bridge.send(UserAction::Draft(self.room, text));
+        }
+    }
+    fn open(&mut self, r: Room) {
+        self.capture();
+        if self.room != 0 {
+            self.positions.insert(self.room, self.offset);
+        }
+        self.room = r;
+        self.offset = *self.positions.get(&r).unwrap_or(&0.);
+        self.pane = Pane::None;
+        self.preview = None;
+        self.emoji = false;
+        self.older = false;
+        self.cursor.clear();
+        self.members.clear();
+        self.history.clear();
+        self.reading.clear();
+        let text = self
+            .edits
+            .get(&r)
+            .cloned()
+            .unwrap_or_else(|| self.home.draft(r));
+        self.input.set(CHAT, &text);
+        if r != 0 {
+            self.input.focus(CHAT)
+        }
+        if self
+            .home
+            .contact(r)
+            .is_some_and(|contact| contact.state == 1)
+        {
+            self.pane = Pane::Detail;
+            self.bridge.send(UserAction::Open(0));
+        } else {
+            self.bridge.send(UserAction::Open(r))
+        }
+        invalidate(self.hwnd)
+    }
+    fn panel(&mut self, pane: Pane) {
+        self.capture();
+        self.pane = pane;
+        self.emoji = false;
+        self.found = None;
+        self.input.set(FIRST, "");
+        self.input.set(SECOND, "");
+        match pane {
+            Pane::Profile => {
+                self.input.set(FIRST, &self.home.name(self.home.uid()));
+                self.input.cue(FIRST, "昵称");
+                self.input.focus(FIRST)
+            }
+            Pane::Add | Pane::Join => {
+                self.input.cue(
+                    FIRST,
+                    if pane == Pane::Add {
+                        "用户 ID"
+                    } else {
+                        "群 ID"
+                    },
+                );
+                self.input.focus(FIRST)
+            }
+            Pane::Create => {
+                self.input.cue(FIRST, "群名称");
+                self.input.cue(SECOND, "群简介（可选）");
+                self.input.focus(FIRST)
+            }
+            Pane::None if self.room != 0 => self.input.focus(CHAT),
+            _ => {}
+        }
+    }
+    fn back(&mut self) {
+        if self.preview.take().is_some() {
+            self.large = None;
+            if let Some(c) = &self.canvas {
+                c.release(PREVIEW)
+            }
+        } else if self.emoji {
+            self.emoji = false
+        } else if self.pane != Pane::None {
+            if self.home.contact(self.room).is_some_and(|c| c.state == 1) {
+                self.open(0)
+            } else {
+                self.panel(Pane::None)
+            }
+        } else if self.room != 0 {
+            self.open(0)
+        } else if !self.input.text(SEARCH).is_empty() {
+            self.input.set(SEARCH, "")
+        } else if self.register {
+            self.register = false
+        }
+    }
+    fn submit(&mut self, code: bool) {
+        if self.busy {
+            return;
+        }
+        let email = self.input.text(MAIL).trim().to_ascii_lowercase();
+        if !ripple_client_core::valid_email(&email) {
+            self.notice("请输入有效的邮箱地址。");
+            return;
+        }
+        if code {
+            if Instant::now() < self.code_after {
+                return;
+            }
+            self.bridge.send(UserAction::Code(email))
+        } else {
+            let pass = Zeroizing::new(self.input.text(PASS));
+            if pass.is_empty() {
+                self.notice("请输入密码。");
+                return;
+            }
+            let digits = self.register.then(|| self.input.text(CODE));
+            if digits.as_ref().is_some_and(|v| v.len() != 6) {
+                self.notice("请输入 6 位邮箱验证码。");
+                return;
+            }
+            self.bridge.send(UserAction::Auth(email, pass, digits))
+        }
+        self.busy = true;
+    }
+    fn writable(&self) -> bool {
+        self.room != 0
+            && self.pane == Pane::None
+            && self.preview.is_none()
+            && self.home.contact(self.room).is_none_or(|c| c.state != 1)
+    }
+    pub fn attach(&mut self, item: Attachment) {
+        if self.writable() && self.room > 0 {
+            self.media.insert(self.room, item);
+            self.input.focus(CHAT);
+            invalidate(self.hwnd)
+        } else {
+            self.notice("请在私聊中添加附件。")
+        }
+    }
+    fn send(&mut self) {
+        if !self.writable() {
+            return;
+        }
+        let text = self.input.text(CHAT);
+        if text.len() > 4096 {
+            self.notice("单条文字消息不能超过 4096 字节。");
+            return;
+        }
+        let item = self.media.remove(&self.room);
+        if item.is_none() && text.trim().is_empty() {
+            return;
+        }
+        let send = SendItem {
+            room: self.room,
+            op: operation(),
+            text: if item.is_some() { String::new() } else { text },
+            media: item,
+        };
+        if send.media.is_none() {
+            self.input.set(CHAT, "");
+            self.capture()
+        }
+        self.bridge.send(UserAction::Send(send.clone()));
+        self.pending.push(Pending {
+            send,
+            failed: false,
+        });
+        self.offset = 0.;
+        self.emoji = false;
+        self.input.focus(CHAT)
+    }
+    fn more(&mut self, r: Room) {
+        let d = self.home.dialog(r);
+        let mut options = vec![
+            (1, "查看资料"),
+            (
+                2,
+                if d.pinned {
+                    "取消置顶"
+                } else {
+                    "置顶聊天"
+                },
+            ),
+            (
+                3,
+                if d.muted {
+                    "开启通知"
+                } else {
+                    "消息免打扰"
+                },
+            ),
+            (
+                4,
+                if d.archived {
+                    "取消归档"
+                } else {
+                    "归档聊天"
+                },
+            ),
+            (0, ""),
+            (5, "移除会话"),
+        ];
+        if r > 0 && self.home.last(r).is_some() {
+            options.push((6, "清空双方记录…"))
+        }
+        match menu(self.hwnd, &options) {
+            1 => {
+                if r != self.room {
+                    self.open(r)
+                }
+                self.panel(Pane::Detail)
+            }
+            n @ 2..=6 => self.manage(r, n),
+            _ => {}
+        }
+    }
+    fn manage(&mut self, r: Room, n: i32) {
+        let d = self.home.dialog(r);
+        let through = self.home.last(r).map_or(0, message_id);
+        let cmd = match n {
+            2 => UserAction::Patch(r, PIN, !d.pinned, -2),
+            3 => UserAction::Patch(r, MUTE, !d.muted, -2),
+            4 => UserAction::Patch(r, ARCHIVE, !d.archived, -2),
+            5 if ask(self.hwnd, "从我的会话列表移除并清除草稿？聊天记录会保留。") =>
+            {
+                self.media.remove(&r);
+                self.edits.remove(&r);
+                UserAction::Patch(r, HIDE, false, through)
+            }
+            6 if r > 0
+                && through > 0
+                && ask(
+                    self.hwnd,
+                    "永久删除双方至此的全部聊天记录，包括对方发送的消息？此操作无法撤销。",
+                ) =>
+            {
+                UserAction::Clear(r, through)
+            }
+            _ => return,
+        };
+        self.bridge.send(cmd)
+    }
+    fn message(&mut self, id: i64, context: bool) {
+        let Some(m) = self.history.iter().find(|m| message_id(m) == id) else {
+            return;
+        };
+        let file = file_of(m);
+        let mut items = vec![(1, "复制")];
+        if file.is_some() {
+            items.extend([(2, "打开附件"), (3, "另存为…")])
+        }
+        if self.room > 0 {
+            items.push((4, "为我删除"));
+            if m.sender_id == self.home.uid() {
+                items.push((5, "为双方撤回"))
+            }
+        }
+        let choice = if context {
+            menu(self.hwnd, &items)
+        } else if file.is_some() {
+            2
+        } else {
+            return;
+        };
+        match choice {
+            1 => copy(self.hwnd, &summary(m)),
+            2 | 3 => {
+                let (Some(key), Some(file)) = (m.key, file.cloned()) else {
+                    return;
+                };
+                let Some((_, _, ext)) = media::kind(&file.mime_type) else {
+                    self.notice("暂不支持此类型的附件。");
+                    return;
+                };
+                let path = if choice == 3 {
+                    let Some(path) = file_dialog(self.hwnd, false, Some(ext)) else {
+                        return;
+                    };
+                    if path.exists() {
+                        self.notice("请选择未使用的文件名。");
+                        return;
+                    }
+                    Some(path)
+                } else {
+                    if ext != "jpg"
+                        && !ask(
+                            self.hwnd,
+                            "使用系统默认应用打开附件？请仅打开可信来源的文件。",
+                        )
+                    {
+                        return;
+                    }
+                    None
+                };
+                self.bridge.send(UserAction::Download(key, file, path));
+            }
+            4 | 5
+                if ask(
+                    self.hwnd,
+                    if choice == 5 {
+                        "为双方撤回这条消息？"
+                    } else {
+                        "从我的记录中删除这条消息？"
+                    },
+                ) =>
+            {
+                self.bridge
+                    .send(UserAction::Delete(self.room, id, choice == 5))
+            }
+            _ => {}
+        }
+    }
+    fn new_menu(&mut self) {
+        let pane = match menu(
+            self.hwnd,
+            &[(1, "添加联系人"), (2, "创建群聊"), (3, "加入群聊")],
+        ) {
+            1 => Pane::Add,
+            2 => Pane::Create,
+            3 => Pane::Join,
+            _ => return,
+        };
+        self.panel(pane)
+    }
+    fn action(&mut self, a: Action) {
+        use Action::*;
+        let r = self.room;
+        match a {
+            Mode => {
+                if !self.busy {
+                    self.register = !self.register;
+                    self.input.focus(MAIL);
+                    self.info = None
+                }
+            }
+            Login => self.submit(false),
+            Code => self.submit(true),
+            Nav(t) => {
+                self.tab = t;
+                self.scroll = 0.;
+                self.input.set(SEARCH, "");
+                self.open(0)
+            }
+            Panel(p) => self.panel(p),
+            New => self.new_menu(),
+            Open(r) => self.open(r),
+            Back => self.back(),
+            Send => self.send(),
+            Retry(i) => {
+                if let Some(item) = self.pending.get_mut(i).filter(|p| p.failed) {
+                    item.failed = false;
+                    self.bridge.send(UserAction::Send(item.send.clone()))
+                }
+            }
+            Attach => {
+                if let Some(file) = file_dialog(self.hwnd, false, None) {
+                    self.attach(Attachment::File(file))
+                }
+            }
+            RemoveMedia => {
+                self.media.remove(&r);
+            }
+            Emoji => {
+                self.emoji = !self.emoji;
+                self.input.focus(CHAT)
+            }
+            Emote(i) => {
+                self.input.insert(EMOJIS[i]);
+                self.capture();
+                self.input.focus(CHAT)
+            }
+            Older if !self.older && !self.cursor.is_empty() => {
+                self.older = true;
+                self.bridge.send(UserAction::Older(r, self.cursor.clone()))
+            }
+            Older => {}
+            Latest => self.offset = 0.,
+            Message(id) => self.message(id, false),
+            More => self.more(r),
+            Pin => self.manage(r, 2),
+            Mute => self.manage(r, 3),
+            Archive => self.manage(r, 4),
+            Hide => self.manage(r, 5),
+            Clear => self.manage(r, 6),
+            Leave => {
+                if let Some(g) = self.home.group(r) {
+                    let owner = g.owner_id == self.home.uid();
+                    if ask(
+                        self.hwnd,
+                        if owner {
+                            "解散此群聊？此操作无法撤销。"
+                        } else {
+                            "确定退出此群聊？"
+                        },
+                    ) {
+                        self.bridge.send(UserAction::Leave(r, owner))
+                    }
+                }
+            }
+            Find | Join => {
+                let Ok(id) = self.input.text(FIRST).trim().parse::<i32>() else {
+                    self.notice("请输入数字 ID。");
+                    return;
+                };
+                if id <= 0 {
+                    self.notice("ID 必须大于零。");
+                    return;
+                }
+                self.bridge.send(if a == Find {
+                    UserAction::Find(id)
+                } else {
+                    UserAction::Join(id)
+                })
+            }
+            Request => {
+                if let Some(u) = &self.found {
+                    let id = u.user_id;
+                    self.bridge.send(UserAction::Contact(
+                        Method::RequestContact as _,
+                        id.into(),
+                        false,
+                    ));
+                    self.tab = Tab::People;
+                    self.open(0)
+                }
+            }
+            Decide(accept) => {
+                if let Some(c) = self.home.contact(r) {
+                    self.bridge.send(UserAction::Contact(
+                        Method::DecideContact as _,
+                        c.application_id,
+                        accept,
+                    ));
+                    self.open(0)
+                }
+            }
+            Create => {
+                let name = self.input.text(FIRST).trim().to_owned();
+                if name.is_empty() {
+                    self.notice("请输入群名称。")
+                } else {
+                    self.bridge
+                        .send(UserAction::Create(name, self.input.text(SECOND)))
+                }
+            }
+            Photo => {
+                if let Some(path) = file_dialog(self.hwnd, true, None) {
+                    self.bridge.send(UserAction::Profile(None, Some(path)))
+                }
+            }
+            Nickname => self.bridge.send(UserAction::Profile(
+                Some(self.input.text(FIRST).trim().to_owned()),
+                None,
+            )),
+            Theme | Silent | Previews | Tray => {
+                match a {
+                    Theme => {
+                        self.settings.theme = (self.settings.theme + 1) % 3;
+                        self.configure()
+                    }
+                    Silent => self.settings.silent = !self.settings.silent,
+                    Previews => self.settings.preview = !self.settings.preview,
+                    _ => self.settings.close_exits = !self.settings.close_exits,
+                }
+                self.bridge.send(UserAction::Settings(self.settings));
+            }
+            Purge => {
+                if ask(
+                    self.hwnd,
+                    "清除本机缓存的聊天记录和媒体？草稿、登录状态与云端记录会保留。",
+                ) {
+                    self.bridge.send(UserAction::Purge)
+                }
+            }
+            Logout => {
+                if ask(self.hwnd, "退出这台电脑上的涟音账号？") {
+                    self.capture();
+                    self.bridge.send(UserAction::Logout)
+                }
+            }
+            Sync => self.bridge.send(UserAction::Sync),
+            Portrait(id) => {
+                if id == BOT {
+                    self.preview = Some((BRAND, 1.))
+                } else if self.avatars.contains_key(&id) {
+                    self.preview = Some((id, 1.))
+                }
+            }
+            Link | License => {
+                let target = if a == Link {
+                    "https://github.com/iqosjay/Ripple"
+                } else {
+                    "https://github.com/iqosjay/Ripple/blob/dev/LICENSE"
+                };
+                unsafe {
+                    ShellExecuteW(
+                        self.hwnd,
+                        wide("open").as_ptr(),
+                        wide(target).as_ptr(),
+                        std::ptr::null(),
+                        std::ptr::null(),
+                        SW_SHOWNORMAL,
+                    );
+                }
+            }
+            CopyId(id) => {
+                copy(self.hwnd, &id.abs().to_string());
+                self.notice("已复制 ID。")
+            }
+        }
+        invalidate(self.hwnd)
+    }
+    pub fn key(&mut self, key: u16, hwnd: HWND) -> bool {
+        if composing(hwnd) {
+            return false;
+        }
+        let chat = self.home.uid() > 0;
+        match key {
+            VK_ESCAPE => self.back(),
+            VK_TAB => self.input.tab(down(VK_SHIFT)),
+            VK_RETURN if !down(VK_SHIFT) => match self.input.focused() {
+                Some(CHAT) => self.send(),
+                Some(MAIL) => self.input.focus(PASS),
+                Some(PASS | CODE) => self.submit(false),
+                Some(FIRST | SECOND) => match self.pane {
+                    Pane::Profile => self.action(Action::Nickname),
+                    Pane::Create => self.action(Action::Create),
+                    Pane::Join => self.action(Action::Join),
+                    Pane::Add => self.action(Action::Find),
+                    _ => {}
+                },
+                Some(SEARCH) => {
+                    let v = self.home.rooms(
+                        self.tab == Tab::People,
+                        self.tab == Tab::Archive,
+                        &self.input.text(SEARCH),
+                    );
+                    if let Some(&r) = v.first() {
+                        self.open(r)
+                    }
+                }
+                _ => return false,
+            },
+            VK_F if chat && down(VK_CONTROL) => {
+                if self.w < 780. {
+                    self.open(0)
+                }
+                self.input.focus(SEARCH)
+            }
+            VK_N if chat && down(VK_CONTROL) => self.panel(Pane::Add),
+            VK_O if self.writable() && down(VK_CONTROL) => self.action(Action::Attach),
+            VK_V if self.writable() && self.input.focused() == Some(CHAT) && down(VK_CONTROL) => {
+                if let Some(data) = paste_photo(self.hwnd) {
+                    self.attach(Attachment::Bitmap(Arc::new(data)))
+                } else {
+                    return false;
+                }
+            }
+            _ => return false,
+        }
+        invalidate(self.hwnd);
+        true
+    }
+    fn hit(&self, x: f32, y: f32) -> Option<Action> {
+        self.hits
+            .iter()
+            .rev()
+            .find(|(r, _)| r.contains(x, y))
+            .map(|(_, a)| *a)
+    }
+    pub fn point(&mut self, x: f32, y: f32, msg: u32) {
+        if self.resizing {
+            if msg == WM_MOUSEMOVE {
+                self.column = (x - 68.).clamp(260., 430.);
+                invalidate(self.hwnd)
+            }
+            return;
+        }
+        if self.w >= 780.
+            && self.home.uid() > 0
+            && (x - self.split()).abs() < 3.
+            && self.preview.is_none()
+        {
+            unsafe {
+                SetCursor(LoadCursorW(std::ptr::null_mut(), IDC_SIZEWE));
+            }
+            if msg == WM_LBUTTONDOWN {
+                self.resizing = true;
+                unsafe {
+                    SetCapture(self.hwnd);
+                }
+            }
+            return;
+        }
+        let hit = self.hit(x, y);
+        if hit != self.hover {
+            self.hover = hit;
+            invalidate(self.hwnd)
+        }
+        if hit.is_some() {
+            unsafe {
+                SetCursor(LoadCursorW(std::ptr::null_mut(), IDC_HAND));
+            }
+        }
+        if let Some(a) = hit {
+            if msg == WM_LBUTTONDOWN {
+                self.action(a)
+            } else if msg == WM_RBUTTONUP {
+                match a {
+                    Action::Open(r) if self.home.contact(r).is_none_or(|x| x.state == 2) => {
+                        self.more(r)
+                    }
+                    Action::Message(id) => self.message(id, true),
+                    _ => {}
+                }
+            }
+        }
+    }
+    pub fn wheel(&mut self, x: f32, delta: f32) {
+        if self.preview.is_some() {
+            return;
+        }
+        if self.w >= 780. && x < self.split() || self.room == 0 && self.pane == Pane::None {
+            self.scroll = (self.scroll - delta * 62.).clamp(0., self.max_scroll);
+        } else {
+            self.offset = (self.offset + delta * 65.).clamp(0., self.max_offset);
+        }
+        invalidate(self.hwnd)
+    }
+}
+#[cfg(test)]
+#[path = "render_test.rs"]
+mod render_test;

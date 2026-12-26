@@ -157,3 +157,13 @@ fn hello_is_required_once_and_grants_no_business_access() {
         true,
     );
 }
+
+#[test]
+fn desktop_negotiates_independently_of_cli() {
+    assert_eq!(pb::Platform::WindowsCli as i32, 2);
+    assert_eq!(pb::Platform::WindowsDesktop as i32, 3);
+    let mut request = hello();
+    request.device.as_mut().unwrap().platform = pb::Platform::WindowsDesktop as i32;
+    let reply = negotiate(&mut RequestContext::default(), request);
+    assert!(matches!(payload(reply), Response::Hello(_)));
+}

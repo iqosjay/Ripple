@@ -6,11 +6,11 @@ use prost::Message;
 
 use crate::{envelope, pb::Frame};
 
-pub(crate) const PREFIX_BYTES: usize = 4;
+pub const PREFIX_BYTES: usize = 4;
 pub const MAX_FRAME_BYTES: usize = 1024 * 1024;
 
 /// Reject untrusted lengths before the stream reader reserves a body buffer.
-pub(crate) fn decode_length(prefix: [u8; PREFIX_BYTES]) -> io::Result<usize> {
+pub fn decode_length(prefix: [u8; PREFIX_BYTES]) -> io::Result<usize> {
     let size = u32::from_be_bytes(prefix) as usize;
     if !(1..=MAX_FRAME_BYTES).contains(&size) {
         return Err(io::Error::new(
@@ -21,14 +21,14 @@ pub(crate) fn decode_length(prefix: [u8; PREFIX_BYTES]) -> io::Result<usize> {
     Ok(size)
 }
 
-pub(crate) fn decode_body(body: &[u8]) -> io::Result<Frame> {
+pub fn decode_body(body: &[u8]) -> io::Result<Frame> {
     let frame = Frame::decode(body)
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "malformed protobuf frame"))?;
     envelope::validate(&frame)?;
     Ok(frame)
 }
 
-pub(crate) fn encode(frame: &Frame) -> io::Result<Vec<u8>> {
+pub fn encode(frame: &Frame) -> io::Result<Vec<u8>> {
     envelope::validate(frame)?;
     let size = frame.encoded_len();
     if !(1..=MAX_FRAME_BYTES).contains(&size) {

@@ -5,11 +5,6 @@
   <string name="back">戻る</string>
   <string name="language_title">言語</string>
   <string name="language_system">システムの設定に従う</string>
-  <string name="language_english">英語</string>
-  <string name="language_simplified">簡体字中国語</string>
-  <string name="language_traditional">繁体字中国語</string>
-  <string name="language_japanese">日本語</string>
-  <string name="language_korean">韓国語</string>
   <string name="server_title">サーバー設定</string>
   <string name="server_intro">Ripple サーバーの IPv4 アドレスとポートを入力してください。接続テストでは安全に接続できるかを確認します。設定の保存やログインは行いません。変更を保存するには「保存」をタップしてください。</string>
   <string name="server_ip">サーバーの IPv4 アドレス</string>

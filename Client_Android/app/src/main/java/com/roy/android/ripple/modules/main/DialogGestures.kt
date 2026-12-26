@@ -3,16 +3,15 @@ package com.roy.android.ripple.modules.main
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.view.Gravity
-import android.view.animation.DecelerateInterpolator
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.ViewConfiguration
+import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.TextView
-import androidx.core.graphics.ColorUtils
+import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.graphics.withClip
 import androidx.core.view.doOnPreDraw
-import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
@@ -33,7 +32,7 @@ internal class DialogGestures(
   private val colors = list.context.palette()
   private val slop = ViewConfiguration.get(list.context).scaledTouchSlop
   private val pull = ArchivePull(slop, 1.dpf)
-  private val neutral = ColorUtils.blendARGB(colors.surface, colors.muted, .24f)
+  private val neutral = colors.containerHigh
   private val settle = DecelerateInterpolator(2f)
   private var startX = 0f
   private var startY = 0f
@@ -208,8 +207,10 @@ internal class DialogGestures(
         val x = view.right - maxOf(40.dpf, paint.measureText(text) * .5f + 8.dpf)
         val y = (view.top + view.bottom) / 2
         canvas.withClip(view.right + dX, view.top.toFloat(), view.right.toFloat(), view.bottom.toFloat()) {
-          drawColor(if (-dX >= .35f * rv.width) { colors.action } else { colors.muted })
-          icon.setTint(colors.onAction)
+          val ready = -dX >= .35f * rv.width
+          drawColor(if (ready) { colors.action } else { colors.secondaryContainer })
+          paint.color = if (ready) { colors.onAction } else { colors.onSecondaryContainer }
+          icon.setTint(paint.color)
           icon.setBounds(x.toInt() - 12.dpi, y - 22.dpi, x.toInt() + 12.dpi, y + 2.dpi)
           icon.draw(this)
           drawText(text, x, y + 18.dpf, paint)

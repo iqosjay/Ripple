@@ -224,13 +224,13 @@ internal class ChatActivity(
 
   private fun historyView(): View {
     val colors = context.palette()
-    val ink = colors.text
-    latest = circleButton(R.drawable.ic_chat_latest, R.string.chat_latest, colors.surface, ink).apply {
+    latest = circleButton(R.drawable.ic_chat_latest, R.string.chat_latest, colors.secondaryContainer, colors.onSecondaryContainer).apply {
       this.isVisible = false
-      this.elevation = 4.dpf
+      this.elevation = 3.dpf
       this.setOnClickListener { scrollToLatest() }
     }
     list = RecyclerListView(context).apply {
+      this.trackBar()
       this.isEmptyViewEnabled = false
       this.layoutManager = LinearLayoutManager(context).apply {
         this.stackFromEnd = true

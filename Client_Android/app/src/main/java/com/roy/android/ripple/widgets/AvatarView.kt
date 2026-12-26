@@ -19,21 +19,19 @@ internal class AvatarView(context: Context, attrs: AttributeSet?, style: Int) : 
   constructor(context: Context, attrs: AttributeSet?) : this(context, attrs, 0)
   constructor(context: Context) : this(context, null)
 
-  private companion object {
-    val swatches = intArrayOf(0xFFCEEDDC.toInt(), 0xFFE7CDFD.toInt(), 0xFFBBDFFA.toInt(), 0xFFFFDACB.toInt())
-  }
-
   init {
     importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     gravity = Gravity.CENTER
     includeFontPadding = false
-    setTextAppearance(com.google.android.material.R.style.TextAppearance_MaterialComponents_Headline6)
+    setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleLarge)
   }
 
   fun bind(id: Int, nickname: String?, photo: Bitmap? = null, openProfile: (() -> Unit)? = null) {
     val colors = context.palette()
-    val fill = swatches[id.mod(swatches.size)]
-    setTextColor(0xFF344050.toInt())
+    val primary = 0 == id.mod(2)
+    val fill = if (primary) { colors.primaryContainer } else { colors.secondaryContainer }
+    val ink = if (primary) { colors.onPrimaryContainer } else { colors.onSecondaryContainer }
+    setTextColor(ink)
     val bot = 1 == id
     val disc = if (bot) {
       requireNotNull(androidx.appcompat.content.res.AppCompatResources.getDrawable(context, R.mipmap.ic_ripple))
@@ -57,7 +55,7 @@ internal class AvatarView(context: Context, attrs: AttributeSet?, style: Int) : 
       clearProfileAction()
       background = disc
     } else {
-      val feedback = ColorStateList.valueOf(ColorUtils.setAlphaComponent(colors.onAction, 52))
+      val feedback = ColorStateList.valueOf(ColorUtils.setAlphaComponent(ink, 31))
       background = RippleDrawable(feedback, disc, null)
       importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
       contentDescription = context.getString(R.string.profile_open, nickname ?: id.toString())

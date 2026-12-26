@@ -8,7 +8,7 @@ Rust 和 Tokio 实现 TCP、TLS 1.3 和 [Protobuf RPC](../Docs/Protocol.md)。�
 - 支持会话恢复、刷新、退出、公开资料、联系人申请、好友私聊及逐条已读、删除、撤回、图片、音频和 MP4。头像仅可由本人更新，允许登录用户查看当前头像。
 - [SyncDialogs 与 Ripple Bot](../Docs/Dialogs.md) 支持私有文字草稿、会话管理和内置机器人。回复逻辑由 `ReplyProvider` 提供，当前仅启用 `Echo`。
 - [群聊](../Docs/Groups.md)按成员期过滤消息。支持群资料与文字历史。群媒体、群已读、申请审批及音视频通话仍待开发。
-- [数据库](../Docs/Database.md)需应用至 0012。附件目录由 `RIPPLE_EMAIL_MEDIA_DIR` 指定，当前附件总容量上限 128 MiB。详见[部署记录](../Docs/Deployment.md)。
+- [数据库](../Docs/Database.md)需应用至 [0013](migrations/mysql/0013_windows_desktop.sql)。附件目录由 `RIPPLE_EMAIL_MEDIA_DIR` 指定，当前附件总容量上限 128 MiB。详见[部署记录](../Docs/Deployment.md)。
 
 ## 代码入口
 

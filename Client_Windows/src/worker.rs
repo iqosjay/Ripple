@@ -1,0 +1,938 @@
+//! One worker owns both the RPC stream and SQLite. Window messages carry no user data.
+use crate::{
+    media,
+    model::*,
+    storage::{endpoint, Settings, Storage},
+};
+use ripple_client_core::{
+    operation,
+    pb::{
+        self, download_chunk_request::Source, request::Payload as Q, response::Payload as R, Method,
+    },
+    Client, Signal, Status,
+};
+use std::{
+    collections::{HashMap, VecDeque},
+    sync::{
+        mpsc::{channel, Receiver, Sender, TryRecvError},
+        Arc, Mutex,
+    },
+    time::{Duration, Instant},
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
+pub const DATA: u32 = WM_APP + 4;
+type Rpc<T = ()> = Result<T, Status>;
+pub struct Bridge {
+    tx: Sender<UserAction>,
+    pub events: Receiver<Event>,
+    wake: Arc<Mutex<Option<Signal>>>,
+    worker: Option<std::thread::JoinHandle<()>>,
+}
+impl Bridge {
+    #[cfg(test)]
+    pub fn detached() -> Self {
+        Self {
+            tx: channel().0,
+            events: channel().1,
+            wake: Default::default(),
+            worker: None,
+        }
+    }
+
+    pub fn start(hwnd: isize) -> Self {
+        let (tx, requests) = channel();
+        let (events, rx) = channel();
+        let wake = Arc::new(Mutex::new(None));
+        let signal = wake.clone();
+        let worker = std::thread::spawn(move || {
+            let notify = Notifier { hwnd, events };
+            let Ok(db) = Storage::open() else {
+                notify.send(Event::Failure(
+                    "无法打开本机受保护的存储。请检查 Windows 用户权限。",
+                ));
+                return;
+            };
+            media::purge_previews();
+            let settings = db
+                .get::<Settings>("settings")
+                .ok()
+                .flatten()
+                .unwrap_or_default();
+            notify.send(Event::Settings(settings));
+            let mut w = Worker {
+                db,
+                notify,
+                home: Snapshot::default(),
+                room: 0,
+                challenge: None,
+                avatars: HashMap::new(),
+                jobs: VecDeque::new(),
+                room_jobs: VecDeque::new(),
+                drafts: DraftSchedule::default(),
+                synced: Instant::now(),
+                groups_refreshed: Instant::now(),
+                observed: false,
+            };
+            if w.db.id.uid > 0 {
+                w.restore()
+            } else {
+                w.notify.send(Event::Login)
+            }
+            w.run(requests, signal);
+        });
+        Self {
+            tx,
+            events: rx,
+            wake,
+            worker: Some(worker),
+        }
+    }
+    pub fn send(&self, a: UserAction) {
+        let exit = matches!(a, UserAction::Quit | UserAction::Logout);
+        let _ = self.tx.send(a);
+        if let Ok(guard) = self.wake.lock() {
+            if let Some(s) = guard.as_ref() {
+                s.wake();
+                if exit {
+                    s.cancel_transfer()
+                }
+            }
+        }
+    }
+}
+impl Drop for Bridge {
+    fn drop(&mut self) {
+        if let Some(worker) = self.worker.take() {
+            // The UI drops its bridge after the message loop ends. Drain queued writes in order
+            // before the process exits, including when the loop stops without a WM_CLOSE.
+            self.send(UserAction::Quit);
+            let _ = worker.join();
+        }
+    }
+}
+
+struct Notifier {
+    hwnd: isize,
+    events: Sender<Event>,
+}
+impl Notifier {
+    fn send(&self, e: Event) {
+        if self.events.send(e).is_ok() {
+            unsafe {
+                PostMessageW(self.hwnd as _, DATA, 0, 0);
+            }
+        }
+    }
+}
+// Deadlines are local to each room. An inaccessible conversation must not block other drafts.
+#[derive(Default)]
+struct DraftSchedule(HashMap<Room, Instant>);
+
+impl DraftSchedule {
+    fn edited(&mut self, room: Room, now: Instant) {
+        self.0.insert(room, now + Duration::from_millis(1100));
+    }
+
+    fn defer(&mut self, room: Room, now: Instant) {
+        self.0.insert(room, now + Duration::from_secs(30));
+    }
+
+    fn next(&self, now: Instant) -> Option<(Room, Duration)> {
+        self.0
+            .iter()
+            .min_by_key(|(_, when)| *when)
+            .map(|(&room, when)| (room, when.saturating_duration_since(now)))
+    }
+}
+
+struct Worker {
+    db: Storage,
+    notify: Notifier,
+    home: Snapshot,
+    room: Room,
+    challenge: Option<(String, Vec<u8>, Vec<u8>)>,
+    avatars: HashMap<Room, Vec<u8>>,
+    jobs: VecDeque<(Room, pb::FileInfo)>,
+    room_jobs: VecDeque<(Room, bool)>,
+    drafts: DraftSchedule,
+    synced: Instant,
+    groups_refreshed: Instant,
+    observed: bool,
+}
+fn message(s: Status) -> &'static str {
+    match s {
+        Status::Invalid => "输入不符合要求，请检查后重试。",
+        Status::InvalidCode => "验证码错误或已过期。",
+        Status::RateLimited => "操作过于频繁，请稍后再试。",
+        Status::Rejected => "登录凭据无效，请重试。",
+        Status::Tls => "安全连接失败，请检查服务器证书。",
+        Status::PermissionDenied => "无权操作，请检查好友关系或群成员身份。",
+        Status::NotFound => "未找到对应的用户、群或消息。",
+        Status::Unsupported => "服务器暂不支持此操作。",
+        Status::Unavailable => "操作未完成，请稍后重试。",
+        Status::Protocol => "响应格式异常，正在重新连接。",
+        _ => "连接中断，请稍后重试。",
+    }
+}
+impl Worker {
+    fn restore(&mut self) {
+        let uid = self.db.id.uid;
+        self.home = self
+            .db
+            .get::<Snapshot>(&format!("{uid}.home"))
+            .ok()
+            .flatten()
+            .filter(|s| s.uid() == uid)
+            .unwrap_or_else(|| Snapshot {
+                me: Some(pb::User {
+                    user_id: uid,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            });
+        let now = Instant::now();
+        self.drafts.0.clear();
+        for &room in self.home.unsynced.keys() {
+            self.drafts.edited(room, now);
+        }
+        self.notify.send(Event::Home(Box::new(self.home.clone())));
+    }
+    fn publish(&self) {
+        if self
+            .db
+            .put(&format!("{}.home", self.db.id.uid), &self.home)
+            .is_err()
+        {
+            self.notify.send(Event::Info("本机缓存写入失败。"))
+        }
+        self.notify.send(Event::Home(Box::new(self.home.clone())))
+    }
+    fn clear(&mut self) {
+        if self.db.sign_out().is_err() {
+            self.notify.send(Event::Failure("无法清除本机登录凭据。"));
+            return;
+        }
+        self.home = Default::default();
+        self.drafts.0.clear();
+        self.observed = false;
+        self.challenge = None;
+        self.room = 0;
+        self.avatars.clear();
+        self.jobs.clear();
+        self.room_jobs.clear();
+        media::purge_previews();
+        self.notify.send(Event::Login)
+    }
+    fn connect(&mut self) -> Rpc<Client> {
+        let (server, ca, _) = endpoint().map_err(|_| Status::Invalid)?;
+        let (ip, port) = server.split_once(':').ok_or(Status::Invalid)?;
+        let mut c = Client::open(
+            ip,
+            port.parse().map_err(|_| Status::Invalid)?,
+            &ca,
+            &self.db.id.device,
+            pb::Platform::WindowsDesktop,
+        )?;
+        let id = &self.db.id;
+        if id.uid > 0 {
+            match c.resume(&id.access) {
+                Ok(()) => {}
+                Err(Status::Rejected) => match c.refresh(&id.refresh, &id.op) {
+                    Ok(()) if c.user_id() == self.db.id.uid => {
+                        self.db.sign_in(&c).map_err(|_| Status::Unavailable)?
+                    }
+                    Ok(()) => return Err(Status::Protocol),
+                    Err(Status::Rejected) => {
+                        self.clear();
+                        return Err(Status::Rejected);
+                    }
+                    Err(e) => return Err(e),
+                },
+                Err(e) => return Err(e),
+            }
+            if c.user_id() != self.db.id.uid {
+                return Err(Status::Protocol);
+            }
+        }
+        Ok(c)
+    }
+    fn run(&mut self, requests: Receiver<UserAction>, signal: Arc<Mutex<Option<Signal>>>) {
+        use UserAction::*;
+        let mut client: Option<Client> = None;
+        let mut retry = Instant::now();
+        let mut delay = 1;
+        let mut pending = None;
+        loop {
+            let request = pending.take().or_else(|| match requests.try_recv() {
+                Ok(cmd) => Some(cmd),
+                Err(TryRecvError::Disconnected) => Some(Quit),
+                _ => None,
+            });
+            let implicit = request.is_none();
+            match request.as_ref() {
+                Some(Quit) => {
+                    media::purge_previews();
+                    break;
+                }
+                Some(Settings(s)) => {
+                    if self.db.put("settings", s).is_err() {
+                        self.notify.send(Event::Info("设置未保存。"))
+                    }
+                    continue;
+                }
+                Some(Purge) => {
+                    media::purge_previews();
+                    if self.db.purge().is_ok() {
+                        self.publish();
+                        self.notify
+                            .send(Event::Info("已清除本机历史记录与媒体缓存。"))
+                    }
+                    continue;
+                }
+                Some(Logout) => {
+                    self.clear();
+                    if let Some(mut c) = client.take() {
+                        let _ = c.logout();
+                    }
+                    continue;
+                }
+                Some(Draft(r, text)) if self.db.id.uid > 0 => {
+                    if self.home.draft(*r) != *text {
+                        self.home.unsynced.insert(*r, text.clone());
+                        self.drafts.edited(*r, Instant::now());
+                        self.publish();
+                    }
+                    continue;
+                }
+                Some(Open(r)) => {
+                    self.room = *r;
+                    if *r == 0 {
+                        continue;
+                    }
+                    if let Ok(Some(page)) =
+                        self.db.get::<pb::GetHistoryResponse>(&self.history_key(*r))
+                    {
+                        self.notify.send(Event::History(*r, page, false))
+                    }
+                }
+                None if self.db.id.uid == 0 || client.is_none() && Instant::now() < retry => {
+                    pending = match requests.recv_timeout(if self.db.id.uid == 0 {
+                        Duration::from_secs(3600)
+                    } else {
+                        retry.saturating_duration_since(Instant::now())
+                    }) {
+                        Ok(cmd) => Some(cmd),
+                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => Some(Quit),
+                        _ => None,
+                    };
+                    continue;
+                }
+                _ => {}
+            }
+            let sending = match &request {
+                Some(Send(item)) => Some(item.op.clone()),
+                _ => None,
+            };
+            let result = (|| -> Rpc {
+                if client.is_none() {
+                    let c = self.connect()?;
+                    if let Ok(mut guard) = signal.lock() {
+                        *guard = Some(c.signal())
+                    }
+                    client = Some(c);
+                    if self.db.id.uid > 0 {
+                        let c = client.as_mut().unwrap();
+                        self.load_profile(c)?;
+                        self.sync(c, true, true)?;
+                        self.notify.send(Event::Online(true));
+                    }
+                }
+                let c = client.as_mut().unwrap();
+                if let Some(cmd) = request {
+                    self.command(c, cmd)
+                } else {
+                    self.idle(c)
+                }
+            })();
+            match result {
+                Ok(()) => {
+                    delay = 1;
+                }
+                Err(e) => {
+                    if let Some(op) = sending {
+                        self.notify.send(Event::Sent(op, false))
+                    }
+                    if matches!(
+                        e,
+                        Status::Io
+                            | Status::Timeout
+                            | Status::Tls
+                            | Status::Protocol
+                            | Status::Rejected
+                    ) || implicit
+                        || self.db.id.uid == 0
+                    {
+                        client = None;
+                        retry = Instant::now() + Duration::from_secs(delay);
+                        delay = (delay * 2).min(30);
+                        self.notify.send(Event::Online(false));
+                    }
+                    if !implicit || e == Status::Rejected {
+                        self.notify.send(Event::Info(message(e)))
+                    }
+                }
+            }
+            if !implicit {
+                self.notify.send(Event::Ready)
+            }
+        }
+    }
+    fn load_profile(&mut self, c: &mut Client) -> Rpc {
+        let R::GetProfile(p) = c.call(Q::GetProfile(Default::default()))? else {
+            return Err(Status::Protocol);
+        };
+        self.home.me = p
+            .account
+            .and_then(|a| a.profile)
+            .filter(|p| p.user_id == self.db.id.uid);
+        if self.home.me.is_none() {
+            return Err(Status::Protocol);
+        }
+        Ok(())
+    }
+    fn idle(&mut self, c: &mut Client) -> Rpc {
+        let due = self.drafts.next(Instant::now());
+        if let Some((r, Duration::ZERO)) = due {
+            if let Some(text) = self.home.unsynced.get(&r).cloned() {
+                match self.patch(c, r, 0, false, -2, Some(&text)) {
+                    Ok(()) => {
+                        self.home.unsynced.remove(&r);
+                        self.drafts.0.remove(&r);
+                        self.publish()
+                    }
+                    Err(Status::PermissionDenied | Status::NotFound | Status::Invalid) => {
+                        self.drafts.defer(r, Instant::now());
+                        self.notify.send(Event::Info("草稿仅保存在本机。"))
+                    }
+                    Err(e) => return Err(e),
+                }
+            } else {
+                self.drafts.0.remove(&r);
+            }
+        } else if let Some((r, observed)) = self.room_jobs.pop_front() {
+            if r != self.room {
+                let result = c.group(Method::GetHistory as i32, -r, &[], "", &[], "", &[], 0, 0);
+                if let Ok(R::GetHistory(page)) = result {
+                    if let Some(last) = page.messages.last() {
+                        if message_id(last) > self.home.last(r).map_or(0, message_id) {
+                            if observed
+                                && last.sender_id != self.home.uid()
+                                && !self.home.dialog(r).muted
+                            {
+                                self.notify.send(Event::Notice(
+                                    r,
+                                    self.home.name(r),
+                                    summary(last),
+                                ));
+                            }
+                            self.home.group_tips.retain(|m| {
+                                m.key.is_some_and(|k| k.conversation_id != -(r as i64))
+                            });
+                            self.home.group_tips.push(last.clone());
+                            self.publish()
+                        }
+                    }
+                }
+            }
+        } else if let Some((r, file)) = self.jobs.pop_front() {
+            self.avatar(c, r, file)?;
+        } else {
+            let wait = due.map_or(4000, |(_, delay)| delay.as_millis().clamp(1, 4000) as i32);
+            c.await_updates(0, wait)?;
+        }
+        let inbox = c.take_inbox_change();
+        let groups = c.take_group_change();
+        if inbox || groups || self.synced.elapsed() > Duration::from_secs(25) {
+            self.sync(
+                c,
+                groups || self.groups_refreshed.elapsed() > Duration::from_secs(90),
+                inbox || groups,
+            )?;
+        }
+        Ok(())
+    }
+    fn sync(&mut self, c: &mut Client, groups: bool, history: bool) -> Rpc {
+        let previous = self.home.clone();
+        let R::ListContacts(contacts) = c.contacts(Method::ListContacts as i32, 0, &[], false)?
+        else {
+            return Err(Status::Protocol);
+        };
+        self.home.contacts = contacts.contacts;
+        let R::ListConversations(list) = c.direct(
+            Method::ListConversations as i32,
+            0,
+            &[],
+            "",
+            &[],
+            &[],
+            false,
+            0,
+            0,
+        )?
+        else {
+            return Err(Status::Protocol);
+        };
+        self.home.conversations = list.conversations;
+        if groups {
+            let R::ListGroups(list) =
+                c.group(Method::ListGroups as i32, 0, &[], "", &[], "", &[], 0, 0)?
+            else {
+                return Err(Status::Protocol);
+            };
+            self.home.groups = list.groups;
+            self.room_jobs = self
+                .home
+                .groups
+                .iter()
+                .map(|g| (-g.group_id, self.observed))
+                .collect();
+            self.home.group_tips.retain(|msg| {
+                self.home.groups.iter().any(|g| {
+                    msg.key
+                        .is_some_and(|k| k.conversation_id == g.group_id as i64)
+                })
+            });
+            self.groups_refreshed = Instant::now();
+        }
+        loop {
+            let R::SyncDialogs(update) = c.dialogs(0, self.home.cursor, None, 0, 0, -2)? else {
+                return Err(Status::Protocol);
+            };
+            if let Some(last) = update.dialogs.last() {
+                self.home.cursor = last.revision;
+            }
+            self.home.merge(update.dialogs);
+            if !update.more {
+                break;
+            }
+        }
+        if self.observed {
+            for row in &self.home.conversations {
+                let r = peer(self.home.uid(), row.conversation_id);
+                if let Some(msg) = &row.last_message {
+                    if msg.sender_id != self.home.uid()
+                        && message_id(msg) > previous.last(r).map_or(0, message_id)
+                        && row.unread_count > 0
+                        && !self.home.dialog(r).muted
+                    {
+                        self.notify
+                            .send(Event::Notice(r, self.home.name(r), summary(msg)))
+                    }
+                }
+            }
+        }
+        self.observed = true;
+        self.publish();
+        if self.room != 0
+            && (history || groups || self.home.last(self.room) != previous.last(self.room))
+        {
+            if self.home.group(self.room).is_none()
+                && self.home.contact(self.room).is_none_or(|c| c.state != 2)
+            {
+                self.room = 0;
+                self.notify.send(Event::Open(0))
+            } else {
+                self.history(c, self.room, &[])?;
+            }
+        }
+        self.jobs.clear();
+        for u in self
+            .home
+            .me
+            .iter()
+            .chain(self.home.contacts.iter().filter_map(|v| v.peer.as_ref()))
+        {
+            if let Some(info) = &u.avatar {
+                if self.avatars.get(&u.user_id) != Some(&info.file_id) {
+                    self.jobs.push_back((u.user_id, info.clone()))
+                }
+            }
+        }
+        self.synced = Instant::now();
+        Ok(())
+    }
+    fn avatar(&mut self, c: &mut Client, r: Room, f: pb::FileInfo) -> Rpc {
+        let k = format!("{}.avatar.{}", self.db.id.uid, r);
+        let cached = self.db.get::<Vec<u8>>(&k).ok().flatten().filter(|v| {
+            aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, v).as_ref() == f.sha256
+        });
+        let data = match cached {
+            Some(data) => data,
+            None => {
+                match c.download(
+                    Source::UserId(r),
+                    &f.file_id,
+                    &f.sha256,
+                    f.size_bytes as usize,
+                ) {
+                    Ok(data) => {
+                        let _ = self.db.put(&k, &data);
+                        data
+                    }
+                    Err(Status::PermissionDenied | Status::NotFound | Status::Invalid) => {
+                        return Ok(())
+                    }
+                    Err(e) => return Err(e),
+                }
+            }
+        };
+        if let Some(photo) = media::pixels(&data, 192, true) {
+            self.avatars.insert(r, f.file_id.clone());
+            self.notify.send(Event::Avatar(r, f.file_id, photo))
+        }
+        Ok(())
+    }
+    fn history_key(&self, r: Room) -> String {
+        format!("{}.history.{}", self.db.id.uid, r)
+    }
+    fn history(&mut self, c: &mut Client, r: Room, cursor: &[u8]) -> Rpc {
+        let method = Method::GetHistory as i32;
+        let R::GetHistory(page) = (if r > 0 {
+            c.direct(method, r, &[], "", cursor, &[], false, 0, 0)?
+        } else {
+            c.group(method, -r, &[], "", cursor, "", &[], 0, 0)?
+        }) else {
+            return Err(Status::Protocol);
+        };
+        let delivered: Vec<_> = page
+            .messages
+            .iter()
+            .filter(|m| {
+                m.sender_id == r
+                    && m.my_receipt
+                        .as_ref()
+                        .is_some_and(|v| v.delivered_at.is_none())
+            })
+            .map(message_id)
+            .collect();
+        if cursor.is_empty() {
+            let _ = self.db.put(&self.history_key(r), &page);
+            if r < 0 {
+                self.home
+                    .group_tips
+                    .retain(|m| m.key.is_some_and(|k| k.conversation_id != -(r as i64)));
+                if let Some(m) = page.messages.last() {
+                    self.home.group_tips.push(m.clone())
+                }
+                self.publish()
+            }
+        }
+        self.notify
+            .send(Event::History(r, page, !cursor.is_empty()));
+        for ids in delivered.chunks(32) {
+            c.call(Q::ReportDelivered(pb::ReportDeliveredRequest {
+                conversation_id: self.home.id(r),
+                message_ids: ids.to_vec(),
+            }))?;
+        }
+        Ok(())
+    }
+    fn patch(
+        &mut self,
+        c: &mut Client,
+        r: Room,
+        mask: i32,
+        on: bool,
+        hidden: i64,
+        text: Option<&str>,
+    ) -> Rpc {
+        for _ in 0..3 {
+            let state = self.home.dialog(r);
+            let flags = if on { mask & 7 } else { 0 };
+            let mask = match mask {
+                ARCHIVE => ARCHIVE | PIN,
+                HIDE => PIN | ARCHIVE,
+                _ => mask,
+            };
+            let R::SyncDialogs(reply) = c.dialogs(r, state.revision, text, mask, flags, hidden)?
+            else {
+                return Err(Status::Protocol);
+            };
+            self.home.merge(reply.dialogs);
+            if !reply.conflict {
+                return Ok(());
+            }
+        }
+        Err(Status::Unavailable)
+    }
+
+    fn command(&mut self, c: &mut Client, cmd: UserAction) -> Rpc {
+        use UserAction::*;
+        match cmd {
+            Code(email) => {
+                let code = c.request_code(&email, &operation())?;
+                self.challenge = Some((email, code.challenge_id, operation()));
+                self.notify.send(Event::Code(code.resend_after_ms));
+                return Ok(());
+            }
+            Auth(email, password, code) => {
+                if let Some(code) = code {
+                    let (_, challenge, op) = self
+                        .challenge
+                        .as_ref()
+                        .filter(|(who, _, _)| who == &email)
+                        .ok_or(Status::InvalidCode)?;
+                    c.register(&email, &code, challenge, op, password.as_bytes())?;
+                    self.challenge = None;
+                }
+                c.login(&email, password.as_bytes())?;
+                self.db.sign_in(c).map_err(|_| Status::Unavailable)?;
+                self.restore();
+                self.load_profile(c)?;
+                self.sync(c, true, true)?;
+                self.notify.send(Event::Online(true));
+                return Ok(());
+            }
+            _ if self.db.id.uid == 0 => return Err(Status::Rejected),
+            Find(id) => {
+                let u = c.find_user(id)?;
+                self.notify.send(Event::Found(u));
+                return Ok(());
+            }
+            Contact(method, id, accept) => {
+                c.contacts(method, id, &operation(), accept)?;
+            }
+            Profile(text, photo) => {
+                let data = photo
+                    .map(|p| media::avatar(&p).ok_or(Status::Invalid))
+                    .transpose()?;
+                self.home.me =
+                    Some(c.update_profile(&operation(), text.as_deref(), data.as_deref())?);
+                self.publish();
+                self.notify.send(Event::Info("个人资料已更新。"));
+            }
+            Create(name, about) => {
+                let R::CreateGroup(g) = c.group(
+                    Method::CreateGroup as i32,
+                    0,
+                    &operation(),
+                    &name,
+                    &[],
+                    &about,
+                    &[],
+                    0,
+                    0,
+                )?
+                else {
+                    return Err(Status::Protocol);
+                };
+                let id = g.group.ok_or(Status::Protocol)?.group_id;
+                self.sync(c, true, false)?;
+                self.notify.send(Event::Open(-id));
+                return Ok(());
+            }
+            Join(id) => {
+                c.group(
+                    Method::JoinGroup as i32,
+                    id,
+                    &operation(),
+                    "",
+                    &[],
+                    "",
+                    &[],
+                    0,
+                    0,
+                )?;
+                self.sync(c, true, false)?;
+                self.notify.send(Event::Open(-id));
+                return Ok(());
+            }
+            Leave(r, dissolve) => {
+                let method = if dissolve {
+                    Method::DissolveGroup
+                } else {
+                    Method::LeaveGroup
+                };
+                c.group(method as i32, -r, &operation(), "", &[], "", &[], 0, 0)?;
+                self.room = 0;
+                self.notify.send(Event::Open(0));
+            }
+            Open(r) => {
+                if self.home.contact(r).is_some_and(|x| x.state != 2) {
+                    return Ok(());
+                }
+                self.history(c, r, &[])?;
+                if r < 0 {
+                    if let R::ListMembers(m) =
+                        c.group(Method::ListMembers as i32, -r, &[], "", &[], "", &[], 0, 0)?
+                    {
+                        self.notify.send(Event::Members(r, m.members))
+                    }
+                    if let R::GetGroup(g) =
+                        c.group(Method::GetGroup as i32, -r, &[], "", &[], "", &[], 0, 0)?
+                    {
+                        if let (Some(meta), Some(photo)) =
+                            (g.group, media::pixels(&g.avatar_jpeg, 192, true))
+                        {
+                            self.notify
+                                .send(Event::Avatar(r, meta.avatar_file_id, photo))
+                        }
+                    }
+                }
+                return Ok(());
+            }
+            Older(r, cursor) => return self.history(c, r, &cursor),
+            Read(r, ids) => {
+                if r < 0 {
+                    if let Some(&last) = ids.iter().max() {
+                        let prev = self.home.group_read.entry(r).or_default();
+                        *prev = last.max(*prev);
+                        self.publish()
+                    }
+                    return Ok(());
+                }
+                for row in ids.chunks(32) {
+                    c.direct(Method::ReportRead as i32, r, &[], "", &[], row, false, 0, 0)?;
+                }
+                return Ok(());
+            }
+            Send(item) => {
+                let method = Method::SendMessage as i32;
+                if let Some(data) = &item.media {
+                    media::send(c, item.room, &item.op, data)?;
+                } else if item.room < 0 {
+                    c.group(method, -item.room, &item.op, &item.text, &[], "", &[], 0, 0)?;
+                } else {
+                    c.direct(
+                        method,
+                        item.room,
+                        &item.op,
+                        &item.text,
+                        &[],
+                        &[],
+                        false,
+                        0,
+                        0,
+                    )?;
+                }
+                self.notify.send(Event::Sent(item.op, true));
+                if item.room == self.room {
+                    if let Err(e) = self.history(c, item.room, &[]) {
+                        self.notify.send(Event::Info(message(e)))
+                    }
+                }
+                return Ok(());
+            }
+            Patch(r, mask, on, through) => {
+                let draft = if mask == HIDE { Some("") } else { None };
+                self.patch(c, r, mask, on, through, draft)?;
+                if mask == HIDE {
+                    self.home.unsynced.remove(&r);
+                    self.drafts.0.remove(&r);
+                    if self.room == r {
+                        self.room = 0;
+                        self.notify.send(Event::Open(0));
+                    }
+                }
+                self.publish();
+                return Ok(());
+            }
+            Delete(r, id, all) => {
+                c.direct(
+                    Method::DeleteMessages as i32,
+                    r,
+                    &operation(),
+                    "",
+                    &[],
+                    &[id],
+                    all,
+                    0,
+                    0,
+                )?;
+            }
+            Clear(r, id) => {
+                c.direct(
+                    Method::ClearPrivateHistory as i32,
+                    r,
+                    &operation(),
+                    "",
+                    &[],
+                    &[id],
+                    true,
+                    0,
+                    0,
+                )?;
+            }
+            Download(key, file, save) => {
+                let data = c.download(
+                    Source::Message(key),
+                    &file.file_id,
+                    &file.sha256,
+                    file.size_bytes as usize,
+                )?;
+                if let Some(path) = save {
+                    media::save(&data, &file.mime_type, &path)?;
+                    self.notify.send(Event::Info("附件已保存。"))
+                } else if file.mime_type == "image/jpeg" {
+                    self.notify.send(Event::Picture(
+                        media::pixels(&data, 2048, false).ok_or(Status::Invalid)?,
+                    ))
+                } else {
+                    media::view(&data, &file.mime_type)?
+                }
+                return Ok(());
+            }
+            Sync => {
+                self.load_profile(c)?;
+                self.notify.send(Event::Online(true));
+            }
+            _ => return Ok(()),
+        }
+        self.sync(c, true, true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deferred_room_does_not_block_another_draft() {
+        let now = Instant::now();
+        let mut drafts = DraftSchedule::default();
+        drafts.edited(1, now);
+        drafts.edited(-2, now);
+        drafts.defer(1, now);
+        assert_eq!(drafts.next(now), Some((-2, Duration::from_millis(1100))));
+        assert_eq!(
+            drafts.next(now + Duration::from_secs(2)),
+            Some((-2, Duration::ZERO))
+        );
+        drafts.0.remove(&-2);
+        assert_eq!(drafts.next(now), Some((1, Duration::from_secs(30))));
+        drafts.edited(1, now);
+        assert_eq!(drafts.next(now), Some((1, Duration::from_millis(1100))));
+    }
+
+    #[test]
+    fn closing_bridge_drains_writes_before_drop_returns() {
+        let (tx, requests) = channel();
+        let (ack, done) = channel();
+        let worker = std::thread::spawn(move || {
+            let draft = requests.recv().unwrap();
+            let last = requests.recv().unwrap();
+            if matches!(draft, UserAction::Draft(1, _)) && matches!(last, UserAction::Quit) {
+                ack.send(()).unwrap();
+            }
+        });
+        let bridge = Bridge {
+            tx,
+            events: channel().1,
+            wake: Default::default(),
+            worker: Some(worker),
+        };
+        bridge.send(UserAction::Draft(1, String::new()));
+        drop(bridge);
+        assert!(done.try_recv().is_ok());
+    }
+}

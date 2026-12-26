@@ -25,6 +25,10 @@ foreach ($name in $archives.Keys) {
             if (!$entry.Name) {
                 continue
             }
+            # Rust only needs protoc. SQLite and the debug check still use native libraries.
+            if ($entry.FullName -notmatch '^native-deps/(bin/protoc\.exe$|sqlite-amalgamation-3550000/|openssl-3\.5\.10/[^/]+/(include/|lib/libcrypto\.a$))') {
+                continue
+            }
             $path = [IO.Path]::GetFullPath([IO.Path]::Combine($local, $entry.FullName))
             if (!$path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
                 throw "Unexpected dependency path in $name"
@@ -40,9 +44,6 @@ foreach ($name in $archives.Keys) {
 }
 
 foreach ($file in @(
-    'abseil-cpp-20250814.1\CMakeLists.txt',
-    'protobuf-37.1\CMakeLists.txt',
-    'protobuf-37.1\third_party\utf8_range\CMakeLists.txt',
     'sqlite-amalgamation-3550000\sqlite3.c',
     'sqlite-amalgamation-3550000\sqlite3.h'
 )) {
@@ -53,7 +54,7 @@ foreach ($file in @(
 
 foreach ($abi in @('armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64')) {
     $openssl = Join-Path $deps "openssl-3.5.10\$abi"
-    foreach ($file in @('include\openssl\ssl.h', 'include\openssl\configuration.h', 'lib\libcrypto.a', 'lib\libssl.a')) {
+    foreach ($file in @('include\openssl\crypto.h', 'include\openssl\configuration.h', 'lib\libcrypto.a')) {
         $path = Join-Path $openssl $file
         if (!(Test-Path -LiteralPath $path -PathType Leaf) -or (Get-Item -LiteralPath $path).Length -eq 0) {
             throw "Missing OpenSSL dependency for $abi at $path"

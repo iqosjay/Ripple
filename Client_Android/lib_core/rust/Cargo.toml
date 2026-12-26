@@ -1,0 +1,17 @@
+[package]
+name = "ripple-android"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+jni = "0.21.1"
+zeroize = "1"
+ripple-client-core = { path = "../../../Client_Core" }
+
+[target.'cfg(not(target_os = "android"))'.dev-dependencies]
+jni = { version = "0.21.1", features = ["invocation"] }
