@@ -1,6 +1,7 @@
 package com.roy.android.ripple.modules.main
 
 import android.content.DialogInterface
+import android.os.Parcelable
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -57,6 +58,14 @@ internal class DialogListActivity(
   private lateinit var menu: FloatingMenu
   private var entering = 0
   private lateinit var list: RecyclerListView
+  private var pendingPosition: Parcelable? = null
+
+  fun savePosition(): Parcelable? = pendingPosition ?: list.layoutManager?.onSaveInstanceState()
+
+  fun restorePosition(position: Parcelable) {
+    pendingPosition = position
+  }
+
   private var latest: ChatState? = null
   private var lastError = 0
   private val settings get() = presenter.history.drafts.dialogs
@@ -482,6 +491,12 @@ internal class DialogListActivity(
       chatViews.start(list)
     }
     dialogs.submitList(items) {
+      if (items.isNotEmpty()) {
+        pendingPosition?.let {
+          pendingPosition = null
+          list.layoutManager?.onRestoreInstanceState(it)
+        }
+      }
       gestures.committed()
       val room = presenter.groups.threads[entering] ?: return@submitList
       entering = 0

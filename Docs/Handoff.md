@@ -4,8 +4,9 @@
 
 - **分支**　GitHub `dev_m2` 已备份 MD2 版 `ee4bf13`，核对远端指针和 LFS 对象。`dev` 的 [Builds](../Builds/) 通过 Git LFS 分发四架构 Android 安装包、桌面便携包和服务端。既有 CLI 程序保持不变。
 - **Android**　[设计约定与验收](Design.md)和 `AGENTS.md` 已收录四项偏好及原句。标准 MD3 外观页取代旧编辑器，提供五套完整色彩方案、明暗模式和可选壁纸配色。默认取自 Logo 紫，取消任意调色。主页从 840 dp 起列表和详情并排，从 1200 dp 起增加导航栏。侧栏、聊天及多选行为见[会话管理](Dialogs.md)。
-- **语言**　[最新版 APK](../Builds/Android/Ripple.apk) 的语言选择页和设置摘要固定显示 English、简体中文、繁體中文、日本語、한국어。跟随系统仍本地化。已验证编译后的资源和 127 项测试。语言调整在上次真机安装之后，尚未再次覆盖。
-- **安装**　四架构 Release `dist/Ripple-20261226-md3-Android-release.apk` 已覆盖安装至 PJX110，保留应用数据，安装包 SHA-256 与设备一致。本轮最终包包含 Rust 适配层草稿和隐藏标记修复，替代首轮 MD3 包。[验证记录](Android.md#md3-与-rust-的验证范围)列出各项检查和适用范围。
+- **手机**　PJX110 已从 `193e29a` 的[语言名称版](../Builds/Android/Ripple.apk) 保留数据升级到本地 `dist/Ripple-20261226-eventcenter-Android-release.apk`。安装后设备 APK 与本地文件的 SHA-256 一致。仓库的 [Ripple.apk](../Builds/Android/Ripple.apk) 已更新为事件接口改名后的四架构 Release，手机上保留改名前的 EventCenter 版。
+- **语言切换**　新增 Kotlin [EventCenter](../Client_Android/app/src/main/java/com/roy/android/ripple/base/EventCenter.kt)。事件接口统一为 `subscribe`、`unsubscribe`、`broadcast`，宿主销毁时自动取消订阅。语言偏好变化和系统配置回调由宿主统一处理。有效语言改变时保留宿主、窗口和通信会话，按路由重建虚拟页。只改偏好时刷新选中项和设置摘要。详见 [Android 说明](Android.md#启动语言和备份)。
+- **语言验证**　131 项单测通过，Lint 0 错误、48 个警告。API 37 模拟器切换五种语言和跟随系统，未出现宿主重建。已登录真机和旧系统上的语言切换仍待复核。
 - **桌面**　[Windows 客户端](../Client_Windows/README.md)使用 Rust、Win32、Direct2D、DirectWrite 与原生输入框。便携包 [RippleDesktop.zip](../Builds/Windows/RippleDesktop.zip) 已核验 x64 可执行文件、许可和依赖声明。界面目前为简体中文，离屏渲染和工作线程联调已通过，真实键鼠、输入法、托盘与通知仍待人工验收。
 - **通信**　Android 与 Windows 桌面使用 [Client_Core](../Client_Core/README.md)，CLI 源码未更改。Android 继续使用原有 Java 接口及本地存储。Windows 工作区 `cargo test --locked --workspace` 报告 67 项通过，另有按需运行的集成测试。fmt、Clippy 和协议检查通过。隔离 MySQL 已验证三端同时在线、桌面续期、登录替换、退出、草稿、机器人、群聊和媒体，桌面加密会话可恢复。
 - **服务端**　正式 7444 已部署 [0013 桌面会话](Deployment.md)，原 7443 继续关闭。Linux 30 项测试及三种平台标识的公网 TLS 握手和未授权拒绝检查通过。本轮线上检查没有发送真实邮件。重启主机后需确认服务状态，未改变原有手动启动配置。

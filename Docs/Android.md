@@ -54,6 +54,13 @@ python -I -B tools/check_release.py --dexdump "$buildTools/dexdump.exe" --nm $nm
 
 应用沿用 AppCompat 的应用内语言切换和旧系统语言偏好保存。在 [Android Gradle 配置](../Client_Android/app/build.gradle.kts) 中开启[自动生成 LocaleConfig](https://developer.android.com/guide/topics/resources/app-languages)，通过 `localeFilters` 限定支持的语言，默认资源为英语。APK 的系统语言列表为英语、日语、韩语、简体中文、繁体中文。
 
+**语言切换与宿主生命周期**
+
+- [LanguageActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/settings/LanguageActivity.kt) 是虚拟页。点击时先弹出该页，重复选择当前项只返回。更改选项后 [SettingsPresenter](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/settings/SettingsPresenter.kt) 调用 `AppCompatDelegate.setApplicationLocales` 并发布 `EventCenter.languagePreferenceChanged`。空语言列表表示跟随系统。
+- [EventCenter](../Client_Android/app/src/main/java/com/roy/android/ripple/base/EventCenter.kt) 是进程内 Kotlin 单例。在主线程调用 `subscribe(owner, observer)` 订阅事件，调用 `broadcast()` 同步广播。订阅者可通过 `subscription.unsubscribe()` 主动取消订阅，宿主销毁时也会自动取消。广播过程中新增的订阅从下一次生效，已取消的订阅不会继续收到本次广播。事件只提示偏好改变，实际状态读取 AppCompat 和 Android 资源。登录状态、消息、草稿和会话数据仍由各自的 Presenter 与存储管理。
+- [LauncherActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/LauncherActivity.kt) 通过 [`configChanges`](https://developer.android.com/guide/topics/manifest/activity-element#config) 自行处理 `locale` 和 `layoutDirection`。设置事件与系统配置回调可能先后到达，宿主在页面转场结束后核对当前配置，回到前台时也会补查。只改偏好时刷新设置项和语言选择。有效语言列表变化时沿用主题切换的 `remount()`，保留窗口和长连接，按路由重新创建虚拟页面、侧栏及顶栏，恢复可用的列表位置。页面 View 会更换，新增页面需核对临时状态保存。旋转等其他配置变化仍遵循系统默认处理。
+- 参考 Telegram Android 的 [LocaleController](https://github.com/TelegramMessenger/Telegram-Android/blob/master/TMessagesProj/src/main/java/org/telegram/messenger/LocaleController.java#L1337-L1344)、[NotificationCenter](https://github.com/TelegramMessenger/Telegram-Android/blob/master/TMessagesProj/src/main/java/org/telegram/messenger/NotificationCenter.java#L426) 和 [LaunchActivity](https://github.com/TelegramMessenger/Telegram-Android/blob/master/TMessagesProj/src/main/java/org/telegram/ui/LaunchActivity.java#L7279-L7287)。涟音继续使用系统本地化资源，没有引入远程语言包和通用业务事件总线。
+
 开启 `allowBackup` 并按 [Android 自动备份规则](https://developer.android.com/identity/data/autobackup) 限定范围。API 24–30 的 [backup_rules.xml](../Client_Android/app/src/main/res/xml/backup_rules.xml) 和 API 31 起的 [data_extraction_rules.xml](../Client_Android/app/src/main/res/xml/data_extraction_rules.xml) 仅纳入 `appearance.xml`。会话、设备标识、连接设置、证书与键盘高度均不在应用备份白名单中。
 
 ## 功能分包
@@ -259,9 +266,19 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 ## MD3 与 Rust 的验证范围
 
+**2026-12-26 · 语言事件**
+
+- `EventCenter` 为每个事件提供一个具名 `Signal`。每个实例维护自己的订阅者，复用同一套生命周期和广播逻辑。现有语言事件不携带数据，收到通知后从 AppCompat 及当前配置读取实际状态。
+- 接口统一为 `subscribe`、`unsubscribe`、`broadcast` 后重新构建 [Ripple.apk](../Builds/Android/Ripple.apk)，SHA-256 为 `8543fec8be6850d6f8f5a462f439f53c196c6e434f8c3df98ca74b4c9d4d5374`。131 项单测通过，含 4 项事件测试。Lint 0 错误、48 个警告，四架构 JNI、R8、16 KiB 对齐核验通过。PJX110 已安装下述改名前的 EventCenter 版，经校验与当时的本地包一致。
+
+- 先将 `193e29a` 中的语言名称版覆盖安装至 PJX110，校验见下。后续本地 `dist/Ripple-20261226-eventcenter-Android-release.apk` 的 SHA-256 为 `39aa737ce6edea194d8a18382f05cc6f2bec9724740d1de33e06e20a7e970420`。四架构、16 KiB 对齐、R8 和每个 ABI 的 58 个 JNI 导出检查通过。单测 131 项通过，含 [EventCenterTest](../Client_Android/app/src/test/java/com/roy/android/ripple/base/EventCenterTest.kt) 的生命周期、派发中增删订阅和线程约束用例。Lint 0 错误、48 个警告。
+- API 37 模拟器采用隔离包名的 x86_64 Release，从登录页进入系统设置。改造前从中文改为英文触发 `wm_relaunch_resume_activity`、销毁和创建。改造后通过应用选择五种语言、重复选中、切换跟随系统，以及通过系统更改语言，均未观察到新的宿主销毁、创建或重启事件。验证了同语言下摘要和单选状态、语言页与帮助页打开时系统切换、快速返回、后台恢复和冷启动保持选择。未做耗时基准，未在旧版 Android 或已登录的真机上复测本次语言切换。
+
+**2026-12-26 · 首轮 MD3**
+
 2026-12-26 在 `Client_Android` 配置 `RIPPLE_TEST_SQLITE_LIBRARY` 指向宿主 SQLite JNI 动态库后运行 `.\gradlew.bat :app:assembleRelease :app:testDebugUnitTest :app:lintDebug`。127 项单测全部通过，含 17 项 `ChatHistoryTest`。[RippleThemeTest](../Client_Android/app/src/test/java/com/roy/android/ripple/modules/theme/RippleThemeTest.kt)检查五套明暗配色的角色、正文对比度、壁纸配色互斥。Lint 0 错误、48 个警告。四个 ABI 各验证 58 个 JNI 导出，R8 保留构造器和回调检查、16 KiB 对齐检查均通过。
 
-- 在真机安装后更新语言名并重新打包 [Builds/Android/Ripple.apk](../Builds/Android/Ripple.apk)，SHA-256 为 `b8b46a7630c4500bdd36d2fd8f27d63bc7cea15c4817f2ad5b6364633bae4a1b`。用 `aapt2 dump resources` 核对每个语言名仅有一个原文值，跟随系统保留五套翻译。127 项测试、Lint、R8、JNI 与 16 KiB 对齐重新核验，结果同上。此包未再次安装到手机。
+- 在真机安装后更新语言名并重新打包 [Builds/Android/Ripple.apk](../Builds/Android/Ripple.apk)，SHA-256 为 `b8b46a7630c4500bdd36d2fd8f27d63bc7cea15c4817f2ad5b6364633bae4a1b`。用 `aapt2 dump resources` 核对每个语言名仅有一个原文值，跟随系统保留五套翻译。127 项测试、Lint、R8、JNI 与 16 KiB 对齐重新核验，结果同上。此包随后已通过 `adb install -r` 覆盖安装到 PJX110，设备 APK 与该摘要一致。
 - PJX110 已覆盖安装 `dist/Ripple-20261226-md3-Android-release.apk`，设备上 APK 的 SHA-256 为 `4efe77cfa2b6df4c7b6aed00243e6cabf426459e7d31186b98e0bdfffc33800c`，与本机构建一致。未代替用户在真机上操作聊天。
 - API 37 模拟器以独立包名、测试 CA、隔离数据库和合成账号运行 x86_64 Release。授权局域网访问后验证登录、全高侧栏、紫色切到青绿、跟随系统切到深色。360 dp 单栏输入草稿后切换至 1024 dp 双栏，再以 1280 dp 和 1.3 倍字体验证导航栏。输入内容与隔离库的草稿逐字节相同，缩回手机宽度和进程重启后仍可见。
 - 模拟器检查后还修正了浅色登录 Logo 的前景色、竖排模式按钮间隙及已打开会话的底色。这三处已随最终包编译与安装，未再次逐屏截图。系统壁纸取色、屏幕阅读器和真实触感仍需设备复核。Rust 桥接覆盖 32 种本地标记组合，区分会话布尔值、草稿与隐藏范围。

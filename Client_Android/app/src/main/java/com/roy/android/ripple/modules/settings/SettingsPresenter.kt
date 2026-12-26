@@ -3,6 +3,7 @@ package com.roy.android.ripple.modules.settings
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.os.LocaleListCompat
 import com.roy.android.ripple.R
+import com.roy.android.ripple.base.EventCenter
 
 internal class SettingsPresenter {
   private val options = listOf(
@@ -48,6 +49,8 @@ internal class SettingsPresenter {
         done()
         if (tag != current) {
           AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(tag))
+          // Choosing the system language explicitly may leave the effective locale unchanged.
+          EventCenter.languagePreferenceChanged.broadcast()
         }
       }
     }

@@ -30,6 +30,7 @@
     </provider>
     <activity
       android:name=".modules.main.LauncherActivity"
+      android:configChanges="locale|layoutDirection"
       android:exported="true"
       android:windowSoftInputMode="adjustResize">
       <intent-filter>

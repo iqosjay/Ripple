@@ -137,6 +137,21 @@ class ActivityLayout(context: Context, attrs: AttributeSet?, style: Int, res: In
     }
   }
 
+  // A host configuration update must also survive a cancelled or reversed page transition.
+  fun afterPageMotion(action: () -> Unit) {
+    val motion = pageMotion
+    if (null == motion) {
+      action()
+      return
+    }
+    motion.addListener(object : AnimatorListenerAdapter() {
+      override fun onAnimationEnd(animation: Animator) {
+        animation.removeListener(this)
+        action()
+      }
+    })
+  }
+
   internal fun deferUntilTransitionEnds(source: VirtualActivity, action: () -> Unit): Boolean {
     val motion = pageMotion ?: return false
     if (!started || source !== currentActivity) {

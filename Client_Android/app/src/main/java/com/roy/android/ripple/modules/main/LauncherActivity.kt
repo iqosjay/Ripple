@@ -3,9 +3,11 @@ package com.roy.android.ripple.modules.main
 import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.LocaleList
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -18,6 +20,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -27,6 +30,7 @@ import com.google.android.material.color.MaterialColors
 import com.roy.android.ripple.R
 import com.roy.android.ripple.RippleRoutes
 import com.roy.android.ripple.base.BaseActivity
+import com.roy.android.ripple.base.EventCenter
 import com.roy.android.ripple.modules.about.AboutActivity
 import com.roy.android.ripple.modules.about.LicenseDetailActivity
 import com.roy.android.ripple.modules.about.LicenseNotice
@@ -74,6 +78,10 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
     const val DEBUG_PROMPT_SOURCE = "debug_prompt_source"
   }
 
+  private var mountedLocales = LocaleList.getEmptyLocaleList()
+  private var mountedPreference = ""
+  private var languagePending = false
+  private val languageRefresh = Runnable { refreshLanguage() }
   private lateinit var stage: FrameLayout
   private lateinit var reveal: ThemeReveal
   private lateinit var activityLayout: ActivityLayout
@@ -219,6 +227,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
     reveal = ThemeReveal(stage)
     setContentView(stage)
     mount(savedInstanceState?.getStringArrayList(RippleRoutes.STATE_KEY).orEmpty(), false)
+    EventCenter.languagePreferenceChanged.subscribe(this, ::scheduleLanguageRefresh)
     // Only the source survives recreation. A fresh prompt must verify the password again.
     val source = savedInstanceState?.getString(DEBUG_PROMPT_SOURCE)
     if (null != source && source == activityLayout.currentActivity?.route) {
@@ -283,6 +292,8 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
   }
 
   private fun mount(routes: List<String>, openDrawer: Boolean) {
+    mountedLocales = resources.configuration.locales
+    mountedPreference = AppCompatDelegate.getApplicationLocales().toLanguageTags()
     val themed = RippleTheme(this)
     val colors = themed.colors
     val controller = WindowCompat.getInsetsController(window, window.decorView)
@@ -376,32 +387,80 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
     ViewCompat.requestApplyInsets(stage)
   }
 
+  override fun onConfigurationChanged(newConfig: Configuration) {
+    super.onConfigurationChanged(newConfig)
+    // Android 13+ delivers the resources independently of the in-app selection event.
+    if (::stage.isInitialized && mountedLocales != resources.configuration.locales) {
+      scheduleLanguageRefresh()
+    }
+  }
+
+  private fun scheduleLanguageRefresh() {
+    if (languagePending || isFinishing || isDestroyed || !::activityLayout.isInitialized) {
+      return
+    }
+    languagePending = true
+    activityLayout.afterPageMotion { stage.post(languageRefresh) }
+  }
+
+  private fun refreshLanguage() {
+    languagePending = false
+    if (isFinishing || isDestroyed || !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+      return
+    }
+    if (mountedLocales == resources.configuration.locales) {
+      val preference = AppCompatDelegate.getApplicationLocales().toLanguageTags()
+      if (preference != mountedPreference) {
+        mountedPreference = preference
+        (activityLayout.lastMatching { it is SettingsActivity } as? SettingsActivity)?.refreshRows()
+        (activityLayout.currentActivity as? LanguageActivity)?.refreshRows()
+      }
+      return
+    }
+    reveal.cancel()
+    val draft = loginForm()?.capture(chat.auth.state)
+    remount()
+    if (null != draft) {
+      loginForm()?.restore(draft, chat.auth.state) ?: draft.clear()
+    }
+  }
+
   override fun changePalette(source: View, save: () -> Unit) {
     if (!source.isAttachedToWindow || isFinishing || isDestroyed) {
       return
     }
     reveal.start(source) {
-      val open = drawer.isVisible()
-      val scroll = activityLayout.findViewById<RecyclerView>(R.id.theme_palette)?.layoutManager?.onSaveInstanceState()
       save()
-      val routes = activityLayout.routes
-      // Retain the session, but discard every view with the old theme, including the window bar.
-      adaptive.reset()
-      bars.reset()
-      activityLayout.let {
-        it.onActivityChanged = null
-        it.close()
-      }
-      bars.bar.onHeaderColor = null
-      stage.removeView(drawer.root)
-      mount(routes, open)
-      if (null != scroll) {
-        activityLayout.findViewById<RecyclerView>(R.id.theme_palette)?.layoutManager?.onRestoreInstanceState(scroll)
-      }
-      activityLayout.start()
-      bars.start()
-      adaptive.start()
+      remount()
     }
+  }
+
+  // Replace localized views together, keeping the window, presenters and transport alive.
+  private fun remount() {
+    val open = drawer.isVisible()
+    val scroll = activityLayout.findViewById<RecyclerView>(R.id.theme_palette)?.layoutManager?.onSaveInstanceState()
+    val dialogs = activityLayout.lastMatching { it is DialogListActivity } as? DialogListActivity
+    val position = dialogs?.savePosition()
+    val routes = activityLayout.routes
+    adaptive.reset()
+    bars.reset()
+    activityLayout.let {
+      it.onActivityChanged = null
+      it.close()
+    }
+    bars.bar.onHeaderColor = null
+    stage.removeView(drawer.root)
+    mount(routes, open)
+    if (null != scroll) {
+      activityLayout.findViewById<RecyclerView>(R.id.theme_palette)?.layoutManager?.onRestoreInstanceState(scroll)
+    }
+    if (null != position) {
+      val restored = activityLayout.lastMatching { it is DialogListActivity && it.route == dialogs.route }
+      (restored as? DialogListActivity)?.restorePosition(position)
+    }
+    activityLayout.start()
+    bars.start()
+    adaptive.start()
   }
 
   private fun updateDrawer(forward: Boolean = false): Boolean {
@@ -678,6 +737,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
 
   override fun onStart() {
     super.onStart()
+    scheduleLanguageRefresh()
     chat.start(::showRoot)
     if (chat.signedIn != (RippleRoutes.DIALOGS == activityLayout.routes.firstOrNull())) {
       showRoot()
@@ -699,6 +759,8 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
     bars.stop()
     chat.stop()
     activityLayout.stop()
+    stage.removeCallbacks(languageRefresh)
+    languagePending = false
     super.onStop()
   }
 
