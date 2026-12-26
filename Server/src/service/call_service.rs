@@ -23,12 +23,16 @@ use crate::{
 mod registry;
 #[cfg(test)]
 mod tests;
+mod turn;
 
 use registry::Registry;
 type Result<T> = std::result::Result<T, ErrorCode>;
 
 #[derive(Clone, Default)]
-pub(super) struct Calls(Arc<Mutex<Registry>>);
+pub(super) struct Calls {
+    registry: Arc<Mutex<Registry>>,
+    turn: Option<Arc<turn::Turn>>,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Owner {
@@ -43,8 +47,17 @@ pub(super) struct Endpoint {
 }
 
 impl Calls {
+    pub(super) fn load() -> io::Result<Self> {
+        Ok(Self {
+            turn: turn::Turn::load()?.map(Arc::new),
+            ..Default::default()
+        })
+    }
+
     fn registry(&self) -> MutexGuard<'_, Registry> {
-        self.0.lock().unwrap_or_else(|error| error.into_inner())
+        self.registry
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
     }
 
     pub(super) fn watch(
@@ -188,6 +201,7 @@ impl Endpoint {
                     .change(self.owner, id, operation, state)?;
                 Ok(Response::ChangeCall(pb::ChangeCallResponse {
                     state: state as i32,
+                    ice: self.ice(id, state),
                 }))
             }
             Request::SendSignal(input) => {
@@ -201,6 +215,15 @@ impl Endpoint {
             }
             _ => Err(ErrorCode::UnsupportedMethod),
         }
+    }
+
+    fn ice(&self, id: Uuid, state: CallState) -> Option<pb::CallIce> {
+        let turn = self.calls.turn.as_ref()?;
+        // A repeated Answer after hangup can acknowledge the action but must not mint a new credential.
+        if state != CallState::Accepted || !self.calls.registry().accepted(self.owner, id) {
+            return None;
+        }
+        Some(turn.issue(self.owner.key.user_id, id))
     }
 
     async fn wait(&self) -> i32 {
@@ -237,7 +260,15 @@ impl Endpoint {
             .await?;
             // A competing request may cancel this future during authorization.
             // Only dequeue on the same poll that returns the event to the writer.
-            if let Some(event) = self.calls.registry().pop(self.owner, peer) {
+            let pending = self.calls.registry().pop(self.owner, peer);
+            if let Some(mut event) = pending {
+                if let Some(pb::call_event::Update::State(raw)) = event.update {
+                    if let (Ok(id), Ok(state)) =
+                        (Uuid::from_slice(&event.call_id), CallState::try_from(raw))
+                    {
+                        event.ice = self.ice(id, state);
+                    }
+                }
                 return Ok(event::Payload::Call(event));
             }
         }

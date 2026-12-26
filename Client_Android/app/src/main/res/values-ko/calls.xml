@@ -29,4 +29,5 @@
   <string name="call_unsupported">이 서버는 통화를 지원하지 않아요.</string>
   <string name="call_voice_permission">음성 통화를 하려면 마이크 권한이 필요해요.</string>
   <string name="call_video_permission">영상 통화를 하려면 마이크와 카메라 권한이 필요해요.</string>
+  <string name="call_network_permission">로컬 네트워크 통화에는 근처 기기 권한이 필요합니다. 사용 가능한 중계 서버가 없습니다.</string>
 </resources>

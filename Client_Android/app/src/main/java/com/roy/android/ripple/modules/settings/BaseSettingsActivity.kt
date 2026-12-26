@@ -14,7 +14,6 @@ internal abstract class BaseSettingsActivity<P> : BaseActivity<P>() {
   }
 
   override fun createBody(): View = RecyclerListView(context).apply {
-    this.trackBar()
     this.layoutManager = LinearLayoutManager(context)
     settingsAdapter = SettingsAdapter(rows())
     this.adapter = settingsAdapter

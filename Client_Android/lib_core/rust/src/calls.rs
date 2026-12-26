@@ -138,6 +138,42 @@ pub extern "system" fn take_call_event(mut env: JNIEnv, _class: JClass, handle: 
     })
 }
 
+pub(super) fn project_ice<'a>(env: &mut JNIEnv<'a>, ice: pb::CallIce) -> Result<JObject<'a>> {
+    let username = zeroize::Zeroizing::new(ice.username);
+    let credential = zeroize::Zeroizing::new(ice.credential);
+    let urls = env.new_object_array(ice.urls.len() as i32, "java/lang/String", JObject::null())?;
+    for (i, url) in ice.urls.iter().enumerate() {
+        let value = env.auto_local(env.new_string(url)?);
+        env.set_object_array_element(&urls, i as i32, &value)?;
+    }
+    let user = env.new_string(username.as_str())?;
+    let password = env.new_string(credential.as_str())?;
+    Ok(env.new_object(
+        "com/roy/android/ripple/core/RippleClient$CallIce",
+        "([Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
+        &[
+            JValue::Object(&urls),
+            JValue::Object(&user),
+            JValue::Object(&password),
+        ],
+    )?)
+}
+
+#[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativeTakeCallIce"]
+pub extern "system" fn take_call_ice(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: i64,
+    id: JByteArray,
+) -> jobject {
+    get(handle, |state| {
+        match state.client.take_call_ice(&bytes(&env, id, 16)?) {
+            Some(ice) => Ok(project_ice(&mut env, ice)?.into_raw()),
+            None => Ok(std::ptr::null_mut()),
+        }
+    })
+}
+
 #[export_name = "Java_com_roy_android_ripple_core_RippleCore_micLevel"]
 pub extern "system" fn mic_level(
     env: JNIEnv,

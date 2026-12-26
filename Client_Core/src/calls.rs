@@ -20,15 +20,44 @@ fn valid_signal(signal: &pb::Signal) -> bool {
 }
 
 #[derive(Default)]
-pub(crate) struct PendingCalls(VecDeque<CallEvent>);
+pub(crate) struct PendingCalls {
+    queue: VecDeque<CallEvent>,
+    ice: Option<(Vec<u8>, pb::CallIce)>,
+}
 
 impl PendingCalls {
+    fn remember(&mut self, id: &[u8], ice: Option<pb::CallIce>) {
+        // An invalid optional relay must not tear down the authenticated IM connection.
+        self.ice = ice
+            .filter(ripple_wire::ice::valid_config)
+            .map(|config| (id.to_owned(), config));
+    }
+
+    fn take_ice(&mut self, id: &[u8]) -> Option<pb::CallIce> {
+        if self.ice.as_ref().is_some_and(|(current, _)| current == id) {
+            return self.ice.take().map(|(_, ice)| ice);
+        }
+        None
+    }
+
+    fn pop(&mut self) -> Option<CallEvent> {
+        let mut event = self.queue.pop_front()?;
+        if let Some(Update::State(state)) = event.update {
+            if state == CallState::Accepted as i32 {
+                self.remember(&event.call_id, event.ice.take());
+            } else if state != CallState::Ringing as i32 {
+                self.take_ice(&event.call_id);
+            }
+        }
+        Some(event)
+    }
+
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.queue.is_empty()
     }
 
     pub fn push(&mut self, event: CallEvent) -> Result<()> {
-        if self.0.len() >= MAX_PENDING
+        if self.queue.len() >= MAX_PENDING
             || !valid_uuid(&event.call_id)
             || event.peer_id <= 0
             || event.kind() == CallKind::Unspecified
@@ -42,7 +71,7 @@ impl PendingCalls {
         {
             return Err(Status::Protocol);
         }
-        self.0.push_back(event);
+        self.queue.push_back(event);
         Ok(())
     }
 }
@@ -53,7 +82,7 @@ impl Client {
         match self.call(Input::WatchCalls(pb::WatchCallsRequest { enabled }))? {
             Output::WatchCalls(_) => {
                 if !enabled {
-                    self.link.calls.0.clear();
+                    self.link.calls = PendingCalls::default();
                 }
                 Ok(())
             }
@@ -104,8 +133,13 @@ impl Client {
             operation_id: operation.into(),
             state: state as i32,
         }))? {
-            Output::ChangeCall(reply) if reply.state() != CallState::Unspecified => {
-                Ok(reply.state())
+            Output::ChangeCall(reply) if reply.state() == state => {
+                if state == CallState::Accepted {
+                    self.link.calls.remember(id, reply.ice);
+                } else {
+                    self.link.calls.take_ice(id);
+                }
+                Ok(state)
             }
             _ => Err(Status::Protocol),
         }
@@ -122,7 +156,12 @@ impl Client {
     }
 
     pub fn take_call_event(&mut self) -> Option<CallEvent> {
-        self.link.calls.0.pop_front()
+        self.link.calls.pop()
+    }
+
+    /// Consume the relay configuration once, only for the matching accepted call.
+    pub fn take_call_ice(&mut self, id: &[u8]) -> Option<pb::CallIce> {
+        self.link.calls.take_ice(id)
     }
 }
 
@@ -136,6 +175,7 @@ mod tests {
             peer_id: 77,
             kind: CallKind::Voice as i32,
             update: Some(Update::State(CallState::Ringing as i32)),
+            ice: None,
         }
     }
 
@@ -148,7 +188,30 @@ mod tests {
             queue.push(event()).unwrap();
         }
         assert_eq!(queue.push(event()), Err(Status::Protocol));
-        assert_eq!(queue.0.pop_front(), Some(first));
+        assert_eq!(queue.queue.pop_front(), Some(first));
+    }
+
+    #[test]
+    fn relay_credentials_require_matching_acceptance_and_are_consumed_once() {
+        let mut calls = PendingCalls::default();
+        let mut item = event();
+        let id = item.call_id.clone();
+        item.ice = Some(pb::CallIce {
+            urls: vec!["turn:example.org:3478".into()],
+            username: "test".into(),
+            credential: "fixture".into(),
+        });
+        item.update = Some(Update::State(CallState::Accepted as i32));
+        calls.push(item.clone()).unwrap();
+        assert!(calls.take_ice(&id).is_none());
+        assert!(calls.pop().unwrap().ice.is_none());
+        assert!(calls.take_ice(&crate::operation()).is_none());
+        assert!(calls.take_ice(&id).is_some());
+        assert!(calls.take_ice(&id).is_none());
+        item.ice.as_mut().unwrap().urls[0] = "file://invalid".into();
+        calls.push(item).unwrap();
+        calls.pop().unwrap();
+        assert!(calls.take_ice(&id).is_none());
     }
 
     #[test]

@@ -27,4 +27,33 @@ class ArrivalTest {
     assertEquals(0, arrivalStart(emptyList(), pending, false))
     assertNull(arrivalStart(pending, listOf(row(5, 1, item.operation)), false))
   }
+
+  @Test
+  fun sendSurvivesCoalescedDiffAndReplacedHistory() {
+    val send = SendFollow()
+    val pending = Outbox().add(2, 1, "test")
+    val submitted = listOf(row(1), pending.row)
+    val confirmed = listOf(row(200), row(201, 1, pending.operation))
+    assertEquals(true, send.submit(listOf(row(1)), submitted))
+    assertEquals(false, send.submit(submitted, confirmed))
+    assertEquals(true, send.active)
+    send.laidOut(confirmed, false)
+    assertEquals(false, send.active)
+  }
+
+  @Test
+  fun dragOrFailureStopsFollowingAnUnconfirmedMessage() {
+    val send = SendFollow()
+    val pending = Outbox().add(2, 1, "test")
+    val rows = listOf(pending.row)
+    send.submit(emptyList(), rows)
+    send.laidOut(rows, false)
+    assertEquals(true, send.active)
+    send.cancel()
+    send.submit(rows, listOf(row(12, 1, pending.operation)))
+    assertEquals(false, send.active)
+    send.submit(emptyList(), rows)
+    send.laidOut(rows, true)
+    assertEquals(false, send.active)
+  }
 }

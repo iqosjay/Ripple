@@ -332,7 +332,6 @@ internal class DialogListActivity(
   override fun createBody(): View {
     val colors = context.palette()
     list = RecyclerListView(context).apply {
-      this.trackBar()
       this.isEmptyViewEnabled = false
       this.clipToPadding = false
       this.setPadding(0, 0, 0, 88.dpi)

@@ -342,7 +342,7 @@ internal class ChatMessageAdapter(
             }
           }
           row.isAudio                -> {
-            val duration = audioTime(row.durationMs)
+            val duration = context.audioTime(row.durationMs)
             bubble.voice(duration)
             contentDescription = context.getString(R.string.chat_sender, name, context.getString(R.string.voice_play, duration))
             setOnClickListener { playback.toggle(this, row.durationMs, holder.bubble) { presenter.download(row) } }

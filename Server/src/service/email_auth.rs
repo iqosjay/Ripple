@@ -145,7 +145,7 @@ impl EmailAuth {
             groups,
             group_events: Default::default(),
             inbox_events: Default::default(),
-            calls: Default::default(),
+            calls: super::call_service::Calls::load()?,
         }))
     }
 

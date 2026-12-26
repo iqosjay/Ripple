@@ -29,4 +29,5 @@
   <string name="call_unsupported">このサーバーは通話に対応していません。</string>
   <string name="call_voice_permission">音声通話にはマイクの許可が必要です。</string>
   <string name="call_video_permission">ビデオ通話にはマイクとカメラの許可が必要です。</string>
+  <string name="call_network_permission">ローカル通話には付近のデバイスの権限が必要です。利用できる中継サーバーがありません。</string>
 </resources>

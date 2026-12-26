@@ -14,7 +14,11 @@ mod model;
 #[cfg(windows)]
 mod native;
 #[cfg(windows)]
+mod player;
+#[cfg(windows)]
 mod storage;
+#[cfg(windows)]
+mod web_surface;
 #[cfg(windows)]
 mod window;
 #[cfg(windows)]

@@ -210,7 +210,10 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
     Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
   }
   private val callPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
-    chat.calls.permissionsGranted(grants.isNotEmpty() && grants.values.all { it })
+    // Android 17 can still use a public TURN relay when local network access is denied.
+    chat.calls.permissionsGranted(grants.isNotEmpty() && grants.all { (permission, granted) ->
+      granted || 37 <= Build.VERSION.SDK_INT && Manifest.permission.ACCESS_LOCAL_NETWORK == permission
+    })
   }
 
   private fun prepareCall(): Boolean {
@@ -312,7 +315,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
     val themed = RippleTheme(this)
     val colors = themed.colors
     val controller = WindowCompat.getInsetsController(window, window.decorView)
-    controller.isAppearanceLightStatusBars = MaterialColors.isColorLight(colors.surface)
+    controller.isAppearanceLightStatusBars = MaterialColors.isColorLight(colors.container)
     controller.isAppearanceLightNavigationBars = MaterialColors.isColorLight(colors.background)
     bars = ActionbarHost(themed)
     activityLayout = ActivityLayout(themed)
@@ -320,13 +323,12 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
     val header = FrameLayout(themed).apply {
       this.clipChildren = false
       this.clipToPadding = false
-      // Keep the shared avatar above the chat while it travels outside this flat surface.
-      this.outlineProvider = null
-      this.translationZ = 1.dpf
-      this.setBackgroundColor(colors.surface)
+      // Elevate the status inset and both pane headers as one uninterrupted surface.
+      this.elevation = 3.dpf
+      this.setBackgroundColor(colors.container)
       this.addView(bars.bar, MATCH_PARENT, 64.dpi)
     }
-    var headerColor = colors.surface
+    var headerColor = colors.container
     bars.bar.onHeaderColor = { color ->
       if (color != headerColor) {
         headerColor = color

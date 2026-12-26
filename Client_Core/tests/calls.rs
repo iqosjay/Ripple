@@ -122,6 +122,11 @@ fn android_desktop_call_flow() {
     receive(&mut phone, callee, &id, Video, state(Accepted));
     receive(&mut other, caller, &id, Video, state(Ended));
     assert!(other.change_call(&id, &operation(), Accepted).is_err());
+    let sender = phone.take_call_ice(&id).unwrap();
+    let receiver = pc.take_call_ice(&id).unwrap();
+    assert!(sender.username != receiver.username && sender.credential != receiver.credential);
+    assert_eq!(sender.urls.len(), 2);
+    assert!(phone.take_call_ice(&id).is_none() && other.take_call_ice(&id).is_none());
     let offer = signal(
         &id,
         1,

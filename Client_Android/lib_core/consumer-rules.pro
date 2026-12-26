@@ -6,6 +6,9 @@
     private static native <methods>;
 }
 # The native bridge looks up these classes and exact constructors by name.
+-keep class com.roy.android.ripple.core.RippleClient$CallIce {
+    public <init>(java.lang.String[], java.lang.String, java.lang.String);
+}
 -keep class com.roy.android.ripple.core.RippleClient$CallEvent {
     public <init>(byte[], int, int, int, long, int, byte[], byte[], int);
 }

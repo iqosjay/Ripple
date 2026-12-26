@@ -335,7 +335,7 @@ internal class ChatComposer(
       }
       null != media.preview               -> label.text = null
       else                                -> {
-        label.text = context.getString(R.string.media_play, audioTime(media.durationMs))
+        label.text = context.getString(R.string.media_play, context.audioTime(media.durationMs))
         label.setOnClickListener { playback.toggle(label, media.durationMs) { media.data } }
       }
     }

@@ -1,5 +1,12 @@
 # 正式服务部署记录
 
+## 2026-12-27 · 临时 TURN 凭据及中继
+
+- 02:18:36 更新 `ripple-email.service`，运行文件 SHA-256 为 `6c222afc311624afe0c0668d3299f791b5027c1206271368cae34997dd19be51`。先在 127.0.0.1:17445 预检，再切换 7444。7443 无监听，未改数据库。29 项服务端、6 项协议与 7 项分帧 Linux 测试通过。公网三种设备标识的 TLS 1.3、Hello、Ping 和 13 项未登录拒绝均通过。
+- `ripple-turn.service` 使用独立动态用户，运行从 [Coturn 4.19.2](https://github.com/coturn/coturn/releases/tag/4.19.2) 编译的 `/opt/ripple-turn/turnserver`。凭据在主机上生成，位于仅 root 可读的 `/etc/ripple-turn`，服务通过 systemd 获取副本。`ripple-email.service.d/95-turn.conf` 配置 STUN、TURN UDP 和 TURN TCP。两项服务为手动启动，重启主机后检查并执行 `sudo systemctl start ripple-turn ripple-email`。
+- **仍待公网放行**　主机内部 UDP 和 TCP 的 STUN 应答及带认证分配通过。Windows 通过受控 SSH 转发访问同一中继，强制双方仅选 relay 候选，分别完成语音、视频双向媒体测试。外网直连 3478 的 UDP、TCP 均超时。未更改云端防火墙。按[中继端口表](Calls.md#部署-turn)确认 3478 两种协议及 UDP 49160–49200，再用外网测试。此状态不能视作公网通话可用。
+- 如需停用中继，移走 `95-turn.conf`，执行 `systemctl daemon-reload`、重启 `ripple-email`、停止 `ripple-turn`，撤销为中继单独添加的防火墙规则。需要回退主程序时使用 `/var/backups/ripple/before-turn-20261227-021758/ripple-server`，先停止签发中继凭据。无数据库回滚步骤。
+
 ## 2026-12-26 23:15 · 通话和私有备注
 
 - `ripple-email.service` 在 23:15:35 切换到 `3a3450ac741ac0a6cf02f67a55ab3f355984e9724b3c4cbe6ad1d5e6e253e4e2`，复核运行进程摘要、端口 7444 监听和 7443 关闭。没有更改手动启动方式或防火墙。

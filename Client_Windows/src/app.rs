@@ -76,6 +76,7 @@ enum Action {
     Logout,
     Sync,
     Portrait(Room),
+    PreviewDraft,
     RemoveMedia,
     Latest,
     Link,
@@ -133,6 +134,8 @@ pub struct App {
     media: HashMap<Room, Attachment>,
     pending: Vec<Pending>,
     preview: Option<(i32, f32)>,
+    preview_id: usize,
+    player: Option<crate::player::Player>,
     emoji: bool,
     avatars: HashMap<Room, (Vec<u8>, Photo)>,
     large: Option<Photo>,
@@ -193,6 +196,8 @@ impl App {
             media: HashMap::new(),
             pending: vec![],
             preview: None,
+            preview_id: 0,
+            player: None,
             emoji: false,
             avatars: HashMap::new(),
             large: None,
@@ -262,7 +267,19 @@ impl App {
             invalidate(self.hwnd)
         }
     }
+    fn stop_player(&mut self) {
+        // Ignore a slow download if the user has since left or selected another clip.
+        self.preview_id = self.preview_id.wrapping_add(1);
+        self.player = None;
+    }
+    pub fn player_failed(&mut self, id: usize) {
+        if self.preview_id == id {
+            self.stop_player();
+            self.notice("无法启动内置播放器，请检查 WebView2 运行时。");
+        }
+    }
     pub fn close(&mut self, force: bool) {
+        self.stop_player();
         if !force && self.tray_ok && !self.settings.close_exits {
             unsafe {
                 ShowWindow(self.hwnd, SW_HIDE);
@@ -344,6 +361,9 @@ impl App {
 
     fn call_changed(&mut self, call: Option<CallInfo>) {
         let was_ringing = self.ringing().is_some();
+        if call.is_some() {
+            self.stop_player();
+        }
         self.call = call;
         self.hits.clear();
         self.hover = None;
@@ -409,6 +429,7 @@ impl App {
                     }
                 }
                 Event::Login => {
+                    self.stop_player();
                     self.call = None;
                     self.focus_before_ring = None;
                     self.home = Default::default();
@@ -523,7 +544,17 @@ impl App {
                     }
                     self.avatars.insert(id, (version, photo));
                 }
-                Event::Picture(photo) => {
+                Event::Preview(id, media::Preview::Play(clip)) if self.preview_id == id => {
+                    if self.call.is_some() {
+                        self.notice("请在通话结束后播放音视频。");
+                    } else {
+                        match crate::player::Player::open(clip, self.hwnd, id) {
+                            Ok(handle) => self.player = Some(handle),
+                            Err(_) => self.player_failed(id),
+                        }
+                    }
+                }
+                Event::Preview(id, media::Preview::Image(photo)) if self.preview_id == id => {
                     self.preview = Some((PREVIEW, photo.width as f32 / photo.height as f32));
                     if let Some(c) = self.canvas.as_ref() {
                         c.upload(PREVIEW, &photo)
@@ -586,6 +617,7 @@ impl App {
         }
     }
     fn open(&mut self, r: Room) {
+        self.stop_player();
         self.capture();
         if self.room != 0 {
             self.positions.insert(self.room, self.offset);
@@ -622,6 +654,7 @@ impl App {
         invalidate(self.hwnd)
     }
     fn panel(&mut self, pane: Pane) {
+        self.stop_player();
         self.capture();
         self.pane = pane;
         self.emoji = false;
@@ -721,6 +754,7 @@ impl App {
     }
     pub fn attach(&mut self, item: Attachment) {
         if self.writable() && self.room > 0 {
+            self.stop_player();
             self.media.insert(self.room, item);
             self.input.focus(CHAT);
             invalidate(self.hwnd)
@@ -847,7 +881,7 @@ impl App {
         let file = file_of(m);
         let mut items = vec![(1, "复制")];
         if file.is_some() {
-            items.extend([(2, "打开附件"), (3, "另存为…")])
+            items.extend([(2, "在涟音中打开"), (3, "另存为…")])
         }
         if self.room > 0 {
             items.push((4, "为我删除"));
@@ -868,7 +902,7 @@ impl App {
                 let (Some(key), Some(file)) = (m.key, file.cloned()) else {
                     return;
                 };
-                let Some((_, _, ext)) = media::kind(&file.mime_type) else {
+                let Some(ext) = media::extension(&file.mime_type) else {
                     self.notice("暂不支持此类型的附件。");
                     return;
                 };
@@ -882,17 +916,11 @@ impl App {
                     }
                     Some(path)
                 } else {
-                    if ext != "jpg"
-                        && !ask(
-                            self.hwnd,
-                            "使用系统默认应用打开附件？请仅打开可信来源的文件。",
-                        )
-                    {
-                        return;
-                    }
+                    self.stop_player();
                     None
                 };
-                self.bridge.send(UserAction::Download(key, file, path));
+                self.bridge
+                    .send(UserAction::Download(key, file, path, self.preview_id));
             }
             4 | 5
                 if ask(
@@ -980,7 +1008,15 @@ impl App {
                     self.attach(Attachment::File(file))
                 }
             }
+            PreviewDraft => {
+                if let Some(item) = self.media.get(&r).cloned() {
+                    self.stop_player();
+                    self.bridge
+                        .send(UserAction::PreviewDraft(item, self.preview_id));
+                }
+            }
             RemoveMedia => {
+                self.stop_player();
                 self.media.remove(&r);
             }
             Emoji => {
@@ -1116,6 +1152,7 @@ impl App {
             }
             Sync => self.bridge.send(UserAction::Sync),
             Portrait(id) => {
+                self.stop_player();
                 if id == BOT {
                     self.preview = Some((BRAND, 1.))
                 } else if self.avatars.contains_key(&id) {

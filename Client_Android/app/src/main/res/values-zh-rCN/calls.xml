@@ -29,4 +29,5 @@
   <string name="call_unsupported">当前服务器不支持通话。</string>
   <string name="call_voice_permission">语音通话需要麦克风权限。</string>
   <string name="call_video_permission">视频通话需要麦克风和相机权限。</string>
+  <string name="call_network_permission">局域网通话需要附近设备权限，当前没有可用的中继。</string>
 </resources>

@@ -278,7 +278,6 @@ internal class ProfileActivity(
       this.addView(status, MATCH_PARENT, WRAP_CONTENT)
     }
     val scroll = ScrollView(context).apply {
-      this.trackBar()
       this.addView(details, MATCH_PARENT, WRAP_CONTENT)
       if (fromChat || self) {
         actionbar.profileAvatar = ProfileAvatar(presenter.userId, this, avatar, if (editable) { camera } else { null })

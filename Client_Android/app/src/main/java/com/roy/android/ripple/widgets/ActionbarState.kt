@@ -36,13 +36,6 @@ internal class ActionbarState(@param:IdRes internal val menuButtonId: Int) {
   internal var search: Search? = null
     private set
   internal lateinit var colors: RipplePalette
-  internal var scrolled = false
-    set(value) {
-      if (value != field) {
-        field = value
-        changed?.invoke()
-      }
-    }
   internal var searchText = ""
   internal var requestKeyboard = false
 

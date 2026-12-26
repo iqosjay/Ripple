@@ -56,6 +56,7 @@ internal class CallSession(val id: ByteArray, val peer: Int, val video: Boolean,
   var muted = false
   var speaker = video
   var connectedAt = 0L
+  var receivingVideo = false
   var dialSent = false
   var accepted = false
   private var received = 0L

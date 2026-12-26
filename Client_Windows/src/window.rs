@@ -155,6 +155,9 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: usize, l: isize) -> isize {
                 defer(|pending| pending.data = true);
             }
         }
+        crate::player::FAILED => {
+            handle(|a| a.player_failed(w));
+        }
         EDIT if w <= SECOND => {
             if handle(|a| a.changed(w)).is_none() {
                 defer(|pending| pending.edits[w] = true);

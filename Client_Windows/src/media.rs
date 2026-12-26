@@ -58,7 +58,11 @@ fn picture(data: &[u8]) -> Prepared {
     })
 }
 
-fn prepare(path: &Path) -> Prepared {
+fn prepare(item: &Attachment) -> Prepared {
+    let path = match item {
+        Attachment::Bitmap(data) => return picture(data),
+        Attachment::File(path) => path,
+    };
     let file = File::open(path).map_err(|_| "无法打开本地文件")?;
     let meta = file.metadata().map_err(|_| "无法读取文件信息")?;
     if !meta.is_file() || !(1..=MAX).contains(&meta.len()) {
@@ -112,26 +116,32 @@ fn prepare(path: &Path) -> Prepared {
     })
 }
 
-pub fn kind(mime: &str) -> Option<(&'static str, &'static str, &'static str)> {
+pub fn extension(mime: &str) -> Option<&'static str> {
     Some(match mime {
-        "image/jpeg" => ("图片", "图片查看器", "jpg"),
-        "video/mp4" => ("视频", "视频播放器", "mp4"),
-        "audio/mp4" => ("音频", "音频播放器", "m4a"),
-        "audio/mpeg" => ("音频", "音频播放器", "mp3"),
-        "audio/wav" => ("音频", "音频播放器", "wav"),
-        "audio/flac" => ("音频", "音频播放器", "flac"),
-        "audio/opus" => ("音频", "音频播放器", "opus"),
-        "audio/ogg" => ("音频", "音频播放器", "ogg"),
-        "audio/aac" => ("音频", "音频播放器", "aac"),
-        "audio/webm" => ("音频", "音频播放器", "webm"),
-        "audio/3gpp" => ("音频", "音频播放器", "3gp"),
+        "image/jpeg" => "jpg",
+        "image/png" => "png",
+        "image/webp" => "webp",
+        "image/bmp" => "bmp",
+        "video/mp4" => "mp4",
+        "audio/mp4" => "m4a",
+        "audio/mpeg" => "mp3",
+        "audio/wav" => "wav",
+        "audio/flac" => "flac",
+        "audio/opus" => "opus",
+        "audio/ogg" => "ogg",
+        "audio/aac" => "aac",
+        "audio/webm" => "webm",
+        "audio/3gpp" => "3gp",
         _ => return None,
     })
 }
 
 fn matches_type(ext: &str, bytes: &[u8]) -> bool {
     match ext {
-        "jpg" => bytes.starts_with(&[0xff, 0xd8, 0xff]) && decode(bytes, 4096).is_some(),
+        "jpg" | "png" | "webp" | "bmp" => {
+            image::guess_format(bytes).is_ok_and(|format| format.extensions_str().contains(&ext))
+                && decode(bytes, 4096).is_some()
+        }
         "m4a" | "mp4" | "3gp" => bytes.get(4..8) == Some(b"ftyp"),
         "wav" => bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WAVE"),
         "opus" | "ogg" => bytes.starts_with(b"OggS"),
@@ -145,11 +155,7 @@ fn matches_type(ext: &str, bytes: &[u8]) -> bool {
 }
 
 pub fn send(c: &mut Client, peer: i32, op: &[u8], item: &Attachment) -> Result<(), Status> {
-    let upload = match item {
-        Attachment::File(file) => prepare(file),
-        Attachment::Bitmap(data) => picture(data),
-    }
-    .map_err(|_| Status::Invalid)?;
+    let upload = prepare(item).map_err(|_| Status::Invalid)?;
     let (w, h, ms) = match upload.kind {
         Kind::Image(w, h) => (w as i32, h as i32, 0),
         Kind::Voice(duration) => (0, 0, duration as i64),
@@ -178,8 +184,10 @@ pub fn pixels(data: &[u8], limit: u32, round: bool) -> Option<Photo> {
     let im = decode(data, 4096)?;
     let im = if round {
         im.resize_to_fill(limit, limit, FilterType::Triangle)
-    } else {
+    } else if im.width() > limit || im.height() > limit {
         im.thumbnail(limit, limit)
+    } else {
+        im
     };
     let (width, height) = (im.width(), im.height());
     let mut rgba = im.to_rgba8();
@@ -205,8 +213,8 @@ pub fn pixels(data: &[u8], limit: u32, round: bool) -> Option<Photo> {
 }
 pub fn save(bytes: &[u8], mime: &str, path: &Path) -> Result<(), Status> {
     use std::io::Write;
-    let (_, _, ext) = kind(mime)
-        .filter(|(_, _, ext)| matches_type(ext, bytes))
+    let ext = extension(mime)
+        .filter(|ext| matches_type(ext, bytes))
         .ok_or(Status::Invalid)?;
     if !path
         .extension()
@@ -221,38 +229,65 @@ pub fn save(bytes: &[u8], mime: &str, path: &Path) -> Result<(), Status> {
         .map_err(|_| Status::Unavailable)?;
     file.write_all(bytes).map_err(|_| Status::Unavailable)
 }
-pub fn view(bytes: &[u8], mime: &str) -> Result<(), Status> {
-    use std::{os::windows::ffi::OsStrExt, ptr};
-    use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
-    let (_, _, ext) = kind(mime).ok_or(Status::Invalid)?;
-    let dir = crate::storage::endpoint()
-        .map_err(|_| Status::Unavailable)?
-        .2
-        .join("Preview");
-    std::fs::create_dir_all(&dir).map_err(|_| Status::Unavailable)?;
-    let name: String = ripple_client_core::operation()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    let file = dir.join(format!("{name}.{ext}"));
-    save(bytes, mime, &file)?;
-    let path: Vec<u16> = file.as_os_str().encode_wide().chain([0]).collect();
-    let result = unsafe {
-        ShellExecuteW(
-            ptr::null_mut(),
-            windows_sys::w!("open"),
-            path.as_ptr(),
-            ptr::null(),
-            ptr::null(),
-            SW_SHOWNORMAL,
-        )
-    } as isize;
-    if result <= 32 {
-        let _ = std::fs::remove_file(file);
-        return Err(Status::Unavailable);
-    }
-    Ok(())
+pub struct Clip {
+    pub bytes: Vec<u8>,
+    pub mime: &'static str,
 }
+
+pub enum Preview {
+    Image(Photo),
+    Play(Clip),
+}
+
+// Select a decoder by the actual container. Android recorders can tag AAC in M4A as raw AAC.
+// Never pass a server-selected filename or arbitrary MIME string to the player.
+fn playback_type(mime: &str, data: &[u8]) -> Option<&'static str> {
+    if mime == "video/mp4" {
+        return matches_type("mp4", data).then_some("video/mp4");
+    }
+    if !mime.starts_with("audio/") || extension(mime).is_none() {
+        return None;
+    }
+    Some(if matches_type("m4a", data) {
+        "audio/mp4"
+    } else if matches_type("wav", data) {
+        "audio/wav"
+    } else if matches_type("ogg", data) {
+        "audio/ogg"
+    } else if matches_type("webm", data) {
+        "audio/webm"
+    } else if matches_type("flac", data) {
+        "audio/flac"
+    } else if matches!(data, [0xff, b, ..] if b & 0xf6 == 0xf0)
+        || mime == "audio/aac" && data.starts_with(b"ID3")
+    {
+        "audio/aac"
+    } else if matches_type("mp3", data) {
+        "audio/mpeg"
+    } else {
+        return None;
+    })
+}
+
+pub fn preview(data: Vec<u8>, mime: &str) -> Option<Preview> {
+    if data.is_empty() || data.len() > MAX as usize {
+        return None;
+    }
+    if mime.starts_with("image/") && extension(mime).is_some() {
+        return pixels(&data, 4096, false).map(Preview::Image);
+    }
+    Some(Preview::Play(Clip {
+        mime: playback_type(mime, &data)?,
+        bytes: data,
+    }))
+}
+
+pub fn preview_draft(item: &Attachment) -> Option<Preview> {
+    let upload = prepare(item).ok()?;
+    preview(upload.data, upload.mime)
+}
+
+// Remove legacy external-player files. In-app playback no longer creates these.
 pub fn purge_previews() {
     let Ok((_, _, root)) = crate::storage::endpoint() else {
         return;
@@ -276,9 +311,51 @@ pub fn purge_previews() {
 mod tests {
     use super::*;
     #[test]
-    fn shell_rejects_arbitrary_content() {
-        assert!(kind("application/x-msdownload").is_none());
+    fn preview_rejects_arbitrary_content() {
+        assert!(extension("application/x-msdownload").is_none());
+        assert!(preview(b"MZ".to_vec(), "audio/mp4").is_none());
+        assert!(preview(b"<script>".to_vec(), "image/jpeg").is_none());
         assert!(!matches_type("mp4", b"MZ"));
         assert!(decode(b"not an image", 384).is_none());
+    }
+
+    #[test]
+    fn preview_trusts_container_within_the_voice_allowlist() {
+        let mp4 = b"0000ftypM4A ";
+        assert_eq!(playback_type("audio/aac", mp4), Some("audio/mp4"));
+        assert_eq!(
+            playback_type("audio/mp4", &[0xff, 0xf1, 0x50]),
+            Some("audio/aac")
+        );
+        assert_eq!(playback_type("audio/opus", b"OggS"), Some("audio/ogg"));
+        assert_eq!(
+            playback_type("audio/mpeg", &[0xff, 0xfb]),
+            Some("audio/mpeg")
+        );
+        assert_eq!(playback_type("audio/unknown", mp4), None);
+        assert_eq!(playback_type("text/html", mp4), None);
+        assert_eq!(playback_type("video/mp4", b"OggS"), None);
+    }
+
+    #[test]
+    fn photos_decode_in_process_with_or_without_jpeg_conversion() {
+        use image::ImageFormat::*;
+        for (format, mime) in [
+            (Jpeg, "image/jpeg"),
+            (Png, "image/png"),
+            (WebP, "image/webp"),
+            (Bmp, "image/bmp"),
+        ] {
+            let mut image = Cursor::new(vec![]);
+            DynamicImage::new_rgb8(24, 12)
+                .write_to(&mut image, format)
+                .unwrap();
+            let bytes = image.into_inner();
+            assert!(matches_type(extension(mime).unwrap(), &bytes));
+            let Some(Preview::Image(photo)) = preview(bytes, mime) else {
+                panic!()
+            };
+            assert_eq!((photo.width, photo.height), (24, 12));
+        }
     }
 }

@@ -282,6 +282,10 @@ impl Worker {
                     media::purge_previews();
                     break;
                 }
+                Some(PreviewDraft(item, id)) => {
+                    self.preview(*id, media::preview_draft(item));
+                    continue;
+                }
                 Some(Settings(s)) => {
                     if self.db.put("settings", s).is_err() {
                         self.notify.send(Event::Info("设置未保存。"))
@@ -402,6 +406,12 @@ impl Worker {
                 self.notify.send(Event::Ready)
             }
         }
+    }
+    fn preview(&self, id: usize, result: Option<media::Preview>) {
+        self.notify.send(match result {
+            Some(data) => Event::Preview(id, data),
+            None => Event::Info("无法预览该附件，请检查文件是否完整或格式是否受支持。"),
+        });
     }
     fn load_profile(&mut self, c: &mut Client) -> Rpc {
         let R::GetProfile(p) = c.call(Q::GetProfile(Default::default()))? else {
@@ -899,7 +909,7 @@ impl Worker {
                     0,
                 )?;
             }
-            Download(key, file, save) => {
+            Download(key, file, save, id) => {
                 let data = c.download(
                     Source::Message(key),
                     &file.file_id,
@@ -909,12 +919,8 @@ impl Worker {
                 if let Some(path) = save {
                     media::save(&data, &file.mime_type, &path)?;
                     self.notify.send(Event::Info("附件已保存。"))
-                } else if file.mime_type == "image/jpeg" {
-                    self.notify.send(Event::Picture(
-                        media::pixels(&data, 2048, false).ok_or(Status::Invalid)?,
-                    ))
                 } else {
-                    media::view(&data, &file.mime_type)?
+                    self.preview(id, media::preview(data, &file.mime_type));
                 }
                 return Ok(());
             }

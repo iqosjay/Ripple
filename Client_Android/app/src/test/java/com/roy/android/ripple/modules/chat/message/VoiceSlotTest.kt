@@ -3,6 +3,7 @@ package com.roy.android.ripple.modules.chat.message
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.roy.android.ripple.modules.media.recordingSeconds
 
 class VoiceSlotTest {
   @Test
@@ -27,5 +28,12 @@ class VoiceSlotTest {
         assertEquals(slot.width, slot.label + slot.track + 30)
       }
     }
+  }
+
+  @Test
+  fun voiceDurationUsesWholeSecondsEvenForShortRecordings() {
+    assertEquals(1L, recordingSeconds(120))
+    assertEquals(3L, recordingSeconds(3000))
+    assertEquals(61L, recordingSeconds(60001))
   }
 }

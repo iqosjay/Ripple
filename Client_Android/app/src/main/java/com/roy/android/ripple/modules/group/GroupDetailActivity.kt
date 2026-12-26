@@ -53,7 +53,6 @@ internal class GroupDetailActivity(
 
   override fun createBody(): View {
     list = RecyclerListView(context).apply {
-      this.trackBar()
       this.layoutManager = LinearLayoutManager(context)
       this.adapter = rows
       this.clipToPadding = false

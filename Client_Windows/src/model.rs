@@ -78,7 +78,7 @@ pub fn summary(msg: &pb::ChatMessage) -> String {
     match msg.body.as_ref().and_then(|b| b.content.as_ref()) {
         Some(Content::Text(t)) => t.text.clone(),
         Some(Content::Image(_)) => "图片".into(),
-        Some(Content::Audio(a)) => format!("语音  {}″", a.duration_ms.div_ceil(1000)),
+        Some(Content::Audio(a)) => format!("{}″", a.duration_ms.div_ceil(1000)),
         Some(Content::File(x)) if x.mime_type == "video/mp4" => "视频".into(),
         Some(Content::File(_)) => "文件".into(),
         Some(Content::System(s)) => match s.action {
@@ -92,6 +92,17 @@ pub fn summary(msg: &pb::ChatMessage) -> String {
         _ => "消息".into(),
     }
 }
+pub fn bubble_label(msg: &pb::ChatMessage) -> String {
+    let label = summary(msg);
+    match msg.body.as_ref().and_then(|b| b.content.as_ref()) {
+        Some(Content::Audio(_)) => label,
+        _ => match file_of(msg) {
+            Some(f) => format!("{label}    {:.1} KiB", f.size_bytes as f64 / 1024.),
+            None => label,
+        },
+    }
+}
+
 pub fn stamp(ms: i64) -> String {
     let Ok(time) = time::OffsetDateTime::from_unix_timestamp(ms / 1000) else {
         return String::new();
@@ -288,7 +299,8 @@ pub enum UserAction {
     Older(Room, Vec<u8>),
     Read(Room, Vec<i64>),
     Send(SendItem),
-    Download(pb::MessageKey, pb::FileInfo, Option<PathBuf>),
+    Download(pb::MessageKey, pb::FileInfo, Option<PathBuf>, usize),
+    PreviewDraft(Attachment, usize),
     Patch(Room, i32, bool, i64),
     Draft(Room, String),
     Delete(Room, i64, bool),
@@ -316,7 +328,7 @@ pub enum Event {
     History(Room, pb::GetHistoryResponse, bool),
     Members(Room, Vec<pb::GroupMember>),
     Avatar(i32, Vec<u8>, Photo),
-    Picture(Photo),
+    Preview(usize, crate::media::Preview),
     Notice(Room, String, String),
     Sent(Vec<u8>, bool),
     Info(&'static str),
@@ -326,6 +338,27 @@ pub enum Event {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn voice_labels_only_show_seconds() {
+        for (ms, expected) in [(80, "1″"), (2300, "3″"), (61000, "61″")] {
+            let message = pb::ChatMessage {
+                body: Some(pb::MessageBody {
+                    content: Some(Content::Audio(pb::AudioContent {
+                        file: Some(pb::FileInfo {
+                            size_bytes: 61440,
+                            mime_type: "audio/mp4".into(),
+                            ..Default::default()
+                        }),
+                        duration_ms: ms,
+                    })),
+                }),
+                ..Default::default()
+            };
+            assert_eq!(summary(&message), expected);
+            assert_eq!(bubble_label(&message), expected);
+        }
+    }
+
     fn data() -> Snapshot {
         Snapshot {
             me: Some(pb::User {

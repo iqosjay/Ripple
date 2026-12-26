@@ -43,7 +43,6 @@ internal class CacheActivity(source: CacheSource) : BaseActivity<CachePresenter>
 
   override fun createBody(): View {
     list = RecyclerListView(context).apply {
-      this.trackBar()
       this.layoutManager = LinearLayoutManager(context)
       this.itemAnimator = null
     }

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <string name="voice_seconds">%1$d秒</string>
   <string name="media_image">图片</string>
   <string name="media_audio_time">音频 · %1$s</string>
   <string name="media_play">▶  播放 · %1$s</string>

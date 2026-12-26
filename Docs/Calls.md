@@ -3,8 +3,8 @@
 ## 试用
 
 1. 用两个不同的正式账号登录，两人互为已接受的联系人。一个账号可以同时在三端登录，同账号的另一台设备不能充当通话对方。机器人及群聊不提供通话入口。
-2. 手机和电脑连接可互通的局域网。Android 保持应用前台，Windows 打开桌面程序。Windows CLI 只处理聊天，不订阅来电。
-3. 在 Android 好友聊天顶栏点电话图标，选择语音或视频。桌面好友聊天顶栏可直接选择语音或视频。接听后允许麦克风，视频还需摄像头。桌面通话窗口由系统 WebView2 Runtime 承载。
+2. 优先使用可互通的局域网。跨网前须先确认中继的公网验证通过。Android 保持应用前台，Windows 打开桌面程序。Windows CLI 只处理聊天，不订阅来电。
+3. 在 Android 好友聊天顶栏点电话图标，选择语音或视频。桌面好友聊天顶栏可直接选择语音或视频。允许麦克风，视频还需摄像头。Android 17 起请允许本地网络访问，拒绝后只能走可达的中继。桌面摄像头不可用时仍可接收画面并进行语音通话。桌面通话窗口由系统 WebView2 Runtime 承载。
 4. 可静音、挂断。Android 可切换扬声器及前后摄像头，Windows 可开关视频。Android 退到后台会结束通话，旋转屏幕保留会话。尚未接入系统电话框架、后台来电推送或通话记录。
 
 ## 连接和隐私
@@ -13,7 +13,23 @@
 - `StartCall`（100）使用 UUIDv4 和好友 ID。有效联系人两个在线端同时收到邀请。一人同一时间仅占一个通话。服务端振铃 45 秒，忙线和不在线分别返回 `CALL_BUSY` 和 `PEER_OFFLINE`。
 - `ChangeCall`（101）带操作 UUID。被叫可以接听或拒绝，主叫可取消。最先成功接听的设备取得通话，其他设备结束响铃，后续信令仅发给通话双方。接通后任一方可挂断。接听后 45 秒没有完成信令建立则释放。
 - `SendSignal`（102）按方向各自从 1 开始递增。最多 256 个序号，SDP 最多 64 KiB，候选串最多 4096 字节，MID 最多 256 字节。客户端可缓存提前到达的 ICE，待设置远端描述后按序应用。信令失败后结束本次呼叫，不会在新连接自动开启麦克风。
-- 媒体由 WebRTC 直接传输，只使用本机 ICE 候选。建立连接时对方可能获知本机网络地址。没有公网 STUN、TURN 或服务器媒体转发。访客 Wi-Fi、客户端隔离、系统防火墙、mDNS 解析受限和跨 NAT 都可能导致失败。请勿向公网开放额外的信令端口。
+- 媒体由 WebRTC 负责。优先尝试点对点，配置了中继时也允许服务器反射和中继候选。直连时对方可能获知本机网络地址。过期网卡的单个候选被拒绝时继续尝试其他候选。麦克风状态相同则不重复设置，避免把 WebRTC 返回的“未改变”误判为启动失败。
+- 当且仅当被叫接听且通话仍然有效时，被叫在 `ChangeCallResponse.ice`、主叫在 `CallEvent.ice` 各收到自己的 `CallIce`。未接听的设备不获得任何配置。客户端按本次通话 ID 取用一次。服务端给两端生成不同的临时用户名，签发的凭据有效 2 小时，超长通话的中继刷新未验证。共享密钥只存在于服务器。双方的媒体流经 TURN 时仍由 WebRTC 保护，中继可见网络地址和流量。
+
+## 部署 TURN
+
+1. 可复用现有公网主机。使用 [Coturn](https://github.com/coturn/coturn/releases/tag/4.19.2) 4.19.2 的 `turnserver`，安装至 `/opt/ripple-turn/turnserver`。云主机采用 IPv4 一对一映射时须保留端口。只使用 UDP 和 TCP 的 TURN 监听，若需要 `turns:` 还须配置域名和对应证书。
+2. 在服务端创建仅 root 可读的 `/etc/ripple-turn` 目录，用安全随机源生成 32 字节随机值，以 64 位十六进制文本保存为 `turn.secret`。从 [中继模板](../Server/deploy/turnserver.conf.in) 生成同目录下的 `turn.conf`，替换公网地址、主机网卡地址以及共享密钥。两文件权限设为 0600。模板禁止转发至内网及环回地址，限制每个临时用户名 6 个分配、全机 24 个分配，按实际带宽调整限额。仅允许受信任的服务器进程读取配置。
+3. 将 [服务单元](../Server/deploy/ripple-turn.service) 装到 `/etc/systemd/system/`。将 [Ripple 配置模板](../Server/deploy/turn.conf.in) 填入同一个公网地址后装到 `/etc/systemd/system/ripple-email.service.d/95-turn.conf`。执行 `systemctl daemon-reload`，启动 `ripple-turn` 并重启 `ripple-email`。凭据经 systemd 的 `LoadCredential` 注入。若没有中继，移除该附加配置并重启 Ripple，保持两项环境变量同时未设置。
+4. 在[腾讯云轻量应用服务器防火墙](https://cloud.tencent.com/document/product/1207/44577)及主机防火墙允许下表中的入站端口。来源按测试范围设置。媒体走中继会消耗云主机流量，放行前检查带宽、流量包和告警。
+
+| 协议 | 端口 | 用途 |
+| --- | --- | --- |
+| UDP | 3478 | STUN、TURN 监听 |
+| TCP | 3478 | UDP 不可用时的 TURN 连接 |
+| UDP | 49160–49200 | WebRTC 媒体中继端口范围 |
+
+5. 从外部网络验证 STUN、带认证的 TURN 分配和双向媒体，最后在手机蜂窝网络和另一网络上的桌面端互拨。仅监听成功或能建立 TCP 连接无法证明媒体可达。正式使用仍用 TCP 7444 传输信令，7443 保持关闭。
 
 ## 实现和复验
 
@@ -22,3 +38,6 @@
 - 两端共用 [音频电平计算](../Client_Core/src/audio.rs)，使用 [FFmpeg libavutil](../Client_Core/third_party/ffmpeg/README.md) 的浮点点积计算本地 PCM 的均方根电平。音视频编解码、回声消除和媒体链路由 WebRTC 负责。不保存录音。
 - 服务端及共享核心测试以 `cargo test -p ripple-server -p ripple-client-core` 执行。编译本地测试服务后，`py -3 -B tools/check_calls.py --mysql-bin <MySQL的bin目录>` 用临时库、临时证书和离线邮件桩验证两端呼叫及本人备注隔离。
 - `cargo test -p ripple-desktop --bin RippleDesktop media_loopback -- --ignored` 使用虚拟采集源，在实际 WebView2 内对两端接收的音频字节及视频解码帧逐一确认。Android 使用 [隔离验证工具](../Client_Android/tools/webrtc_loopback/) 与合成视频。两套媒体测试和服务端信令测试分开运行，仍需复核真机与电脑互拨、扬声器、相机切换及网络切换。
+
+- `media_loopback` 默认验证直连语音、不可达中继下的直连和视频。临时设置 `RIPPLE_TEST_TURN_URL`、`RIPPLE_TEST_TURN_USERNAME`、`RIPPLE_TEST_TURN_CREDENTIAL` 后会强制仅用中继，并检查双方确实生成中继候选和解码媒体。仅使用短期测试凭据，勿将凭据写入日志或仓库。
+- Android 在 `Client_Android` 下执行 `gradlew.bat -p tools/webrtc_loopback assembleVoice`，在隔离的 x86_64 模拟器上安装测试 APK 并授权麦克风和本地网络。连接虚拟 Wi-Fi 后运行 `adb shell am instrument -w -r com.roy.android.ripple.webrtctest/.VoiceLoopback`。该测试复用实际通话引擎，检查主叫与被叫发送音频及重复静音后的恢复。

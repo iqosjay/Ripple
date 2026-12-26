@@ -99,7 +99,6 @@ internal class QRCodeActivity(override val presenter: RippleCode, private val ad
       hint.setText(R.string.qr_unavailable)
     }
     val scroll = ScrollView(context).apply {
-      this.trackBar()
       this.isFillViewport = true
       this.setBackgroundColor(colors.surface)
       this.addView(content, MATCH_PARENT, WRAP_CONTENT)

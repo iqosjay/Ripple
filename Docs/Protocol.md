@@ -65,7 +65,7 @@ v1 Ping 示例，版本 1，请求号 1，类型 4，方法为 0，Ping 为空�
 | 70–72 | [receipt](../Protocol/ripple/v1/receipt.proto) | 批量送达、批量已读、作者查询已读名单 |
 | 80–85 | [transfer](../Protocol/ripple/v1/transfer.proto) | 初始化、上传块、查询偏移、完成、取消、下载块 |
 | 90–91 | [sync](../Protocol/ripple/v1/sync.proto) | 快照边界、增量事件 |
-| 100–103 | [call](../Protocol/ripple/v1/call.proto) | 发起通话、改变通话状态、交换信令、订阅来电，见[通话说明](Calls.md) |
+| 100–103 | [call](../Protocol/ripple/v1/call.proto) | 发起通话、改变通话状态、交换信令、订阅来电。仅在已接听的 `ChangeCallResponse.ice` 和 `CallEvent.ice` 下发本端临时配置，见[通话说明](Calls.md) |
 
 ### 私聊和资料字段
 

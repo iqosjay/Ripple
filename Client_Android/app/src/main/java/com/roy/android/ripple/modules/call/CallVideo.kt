@@ -18,12 +18,15 @@ import org.webrtc.VideoSource
 import org.webrtc.VideoTrack
 
 // A virtual page may be rebuilt during a call. Tracks retain these sinks, never the page's views.
-internal class CallVideo {
-  private class Sink : VideoSink {
+internal class CallVideo(onRemoteVideo: () -> Unit) {
+  private class Sink(private var first: (() -> Unit)? = null) : VideoSink {
     private var renderer: SurfaceViewRenderer? = null
 
     @Synchronized
     override fun onFrame(frame: VideoFrame) {
+      // A receive-only peer has no frames. Keep the contact visible instead of an empty stage.
+      first?.invoke()
+      first = null
       renderer?.onFrame(frame)
     }
 
@@ -47,7 +50,7 @@ internal class CallVideo {
   }
 
   private val preview = Sink()
-  private val playback = Sink()
+  private val playback = Sink(onRemoteVideo)
   private var context: EglBase.Context? = null
   private var local: SurfaceViewRenderer? = null
   private var remote: SurfaceViewRenderer? = null

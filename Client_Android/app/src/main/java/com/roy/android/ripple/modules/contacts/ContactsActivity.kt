@@ -85,7 +85,6 @@ internal class ContactsActivity(
       this.isVisible = false
     }
     list = RecyclerListView(context).apply {
-      this.trackBar()
       this.layoutManager = LinearLayoutManager(context)
       this.addItemDecoration(DialogListAdapter.Divider(colors))
       this.adapter = contacts

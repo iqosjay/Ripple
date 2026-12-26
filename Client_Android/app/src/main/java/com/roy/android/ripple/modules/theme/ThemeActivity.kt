@@ -18,7 +18,6 @@ internal class ThemeActivity : BaseActivity<ThemePresenter>() {
 
   override fun createBody(): View {
     list = RecyclerListView(context).apply {
-      this.trackBar()
       this.id = R.id.theme_palette
       this.layoutManager = LinearLayoutManager(context)
       this.itemAnimator = null

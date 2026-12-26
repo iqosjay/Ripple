@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.Instrumentation
 import android.os.Bundle
 import android.os.SystemClock
+import com.roy.android.ripple.modules.call.applyMute
 import java.io.Closeable
 import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -54,6 +55,7 @@ class Loopback : Instrumentation() {
         .setVideoDecoderFactory(SoftwareVideoDecoderFactory())
         .createPeerConnectionFactory()
       try {
+        checkMicrophone(factory, result)
         Endpoint(factory, 64, 192).use { left ->
           Endpoint(factory, 192, 64).use { right ->
             negotiate(left, right)
@@ -69,6 +71,26 @@ class Loopback : Instrumentation() {
       result.putString("loopback", "FAIL")
       result.putString("error", x.stackTraceToString())
       finish(Activity.RESULT_CANCELED, result)
+    }
+  }
+
+  private fun checkMicrophone(factory: PeerConnectionFactory, result: Bundle) {
+    val source = factory.createAudioSource(MediaConstraints())
+    try {
+      val track = factory.createAudioTrack("microphone", source)
+      try {
+        check(track.enabled())
+        result.putBoolean("alreadyEnabledResult", track.setEnabled(true))
+        for (muted in listOf(false, true, true, false, false)) {
+          track.applyMute(muted)
+          check(muted != track.enabled())
+        }
+        result.putString("mute", "PASS")
+      } finally {
+        track.dispose()
+      }
+    } finally {
+      source.dispose()
     }
   }
 
@@ -90,30 +112,6 @@ class Loopback : Instrumentation() {
       Thread.sleep(100L)
     }
     error("Missing media after 15 s. Left $left. Right $right")
-  }
-
-  private fun description(operation: (SdpObserver) -> Unit): SessionDescription? {
-    val done = CountDownLatch(1)
-    var result: SessionDescription? = null
-    var failure: String? = null
-    operation(object : SdpObserver {
-      override fun onCreateSuccess(description: SessionDescription) {
-        result = description
-        done.countDown()
-      }
-
-      override fun onSetSuccess() = done.countDown()
-
-      override fun onCreateFailure(message: String) {
-        failure = message
-        done.countDown()
-      }
-
-      override fun onSetFailure(message: String) = onCreateFailure(message)
-    })
-    check(done.await(5, TimeUnit.SECONDS)) { "Timed out waiting for SDP" }
-    check(null == failure) { failure.orEmpty() }
-    return result
   }
 
   private class Endpoint(factory: PeerConnectionFactory, private val luma: Int, private val expected: Int) : Closeable, PeerConnection.Observer {
@@ -199,4 +197,28 @@ class Loopback : Instrumentation() {
       source.dispose()
     }
   }
+}
+
+internal fun description(operation: (SdpObserver) -> Unit): SessionDescription? {
+  val done = CountDownLatch(1)
+  var result: SessionDescription? = null
+  var failure: String? = null
+  operation(object : SdpObserver {
+    override fun onCreateSuccess(description: SessionDescription) {
+      result = description
+      done.countDown()
+    }
+
+    override fun onSetSuccess() = done.countDown()
+
+    override fun onCreateFailure(message: String) {
+      failure = message
+      done.countDown()
+    }
+
+    override fun onSetFailure(message: String) = onCreateFailure(message)
+  })
+  check(done.await(5, TimeUnit.SECONDS)) { "Timed out waiting for SDP" }
+  check(null == failure) { failure.orEmpty() }
+  return result
 }

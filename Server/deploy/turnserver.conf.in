@@ -1,0 +1,36 @@
+# Substitute the NAT mapping and a server-only shared secret before installation.
+listening-port=3478
+listening-ip=@PRIVATE_IP@
+relay-ip=@PRIVATE_IP@
+external-ip=@PUBLIC_IP@/@PRIVATE_IP@
+min-port=49160
+max-port=49200
+realm=ripple
+fingerprint
+use-auth-secret
+static-auth-secret=@SECRET@
+no-dynamic-realms
+no-tls
+no-tcp-relay
+no-multicast-peers
+no-auth-pings
+relay-threads=2
+user-quota=6
+total-quota=24
+max-bps=512000
+bps-capacity=3072000
+log-file=stdout
+log-min-level=warning
+pidfile=/run/ripple-turn/turn.pid
+userdb=/run/ripple-turn/turn.db
+# Never forward to loopback, metadata or LAN destinations. The unit restricts sockets to IPv4.
+denied-peer-ip=0.0.0.0-0.255.255.255
+denied-peer-ip=10.0.0.0-10.255.255.255
+denied-peer-ip=100.64.0.0-100.127.255.255
+denied-peer-ip=127.0.0.0-127.255.255.255
+denied-peer-ip=169.254.0.0-169.254.255.255
+denied-peer-ip=172.16.0.0-172.31.255.255
+denied-peer-ip=192.0.0.0-192.0.0.255
+denied-peer-ip=192.168.0.0-192.168.255.255
+denied-peer-ip=198.18.0.0-198.19.255.255
+denied-peer-ip=224.0.0.0-255.255.255.255

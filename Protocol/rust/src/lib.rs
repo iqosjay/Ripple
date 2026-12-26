@@ -5,6 +5,7 @@ pub mod pb {
 }
 
 pub mod codec;
+pub mod ice;
 pub use envelope::request_method;
 mod envelope;
 mod frame;

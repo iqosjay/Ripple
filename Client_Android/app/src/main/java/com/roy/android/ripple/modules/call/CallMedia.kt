@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.MainThread
+import com.roy.android.ripple.core.RippleClient
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import org.webrtc.AudioSource
@@ -32,6 +33,7 @@ internal class CallMedia(context: Context, private val video: Boolean, private v
     fun onAnswer(sdp: String)
     fun onIce(mid: String, index: Int, candidate: String)
     fun onConnected()
+    fun onRemoteVideo()
     fun onFailure()
     fun onLevel(level: Float)
   }
@@ -60,7 +62,7 @@ internal class CallMedia(context: Context, private val video: Boolean, private v
   private val app = context.applicationContext
   private val main = Handler(Looper.getMainLooper())
   private val route = CallAudio(app, ::fail)
-  private val camera = if (video) { CallVideo() } else { null }
+  private val camera = if (video) { CallVideo { deliver(listener::onRemoteVideo) } } else { null }
   private val disconnected = Runnable { fail() }
   private var started = false
   private var connected = false
@@ -83,6 +85,7 @@ internal class CallMedia(context: Context, private val video: Boolean, private v
   private var audio: AudioSource? = null
   private var microphone: AudioTrack? = null
   private var caller = false
+  private var configured = false
   private var localSent = false
   private var remoteSet = false
   private var pendingDescription: SessionDescription? = null
@@ -121,7 +124,7 @@ internal class CallMedia(context: Context, private val video: Boolean, private v
   }
 
   @MainThread
-  fun start(caller: Boolean) {
+  fun start(caller: Boolean, ice: RippleClient.CallIce?, localNetwork: Boolean) {
     if (closed || started) {
       return
     }
@@ -137,10 +140,10 @@ internal class CallMedia(context: Context, private val video: Boolean, private v
       fail()
       return
     }
-    work { open(caller) }
+    work { open(caller, ice, localNetwork) }
   }
 
-  private fun open(caller: Boolean) {
+  private fun open(caller: Boolean, ice: RippleClient.CallIce?, localNetwork: Boolean) {
     this.caller = caller
     initialize(app)
     if (closed) {
@@ -169,18 +172,15 @@ internal class CallMedia(context: Context, private val video: Boolean, private v
     if (closed) {
       return
     }
-    // Direct ICE only. Never disclose candidates to a third-party STUN or TURN service.
-    val config = PeerConnection.RTCConfiguration(emptyList()).apply {
-      this.sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
-      this.bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
-    }
+    val config = CallIce.configuration(ice, localNetwork)
+    configured = config.iceServers.isNotEmpty()
     val connection = requireNotNull(engine.createPeerConnection(config, events))
     peer = connection
     val source = engine.createAudioSource(MediaConstraints())
     audio = source
     val track = engine.createAudioTrack("ripple-audio", source)
     microphone = track
-    check(track.setEnabled(!muted))
+    track.applyMute(muted)
     connection.addTrack(track, listOf("ripple"))
     if (!closed && null != camera) {
       camera.start(app, engine, connection, requireNotNull(egl).eglBaseContext, ::fail, ::facing)
@@ -207,7 +207,7 @@ internal class CallMedia(context: Context, private val video: Boolean, private v
   private fun publish(description: SessionDescription) {
     val connection = requireNotNull(peer)
     connection.setLocalDescription(DescriptionObserver(applied = {
-      val sdp = CallIce.description(description.description)
+      val sdp = CallIce.description(description.description, configured)
       deliver {
         if (caller) {
           listener.onOffer(sdp)
@@ -231,7 +231,7 @@ internal class CallMedia(context: Context, private val video: Boolean, private v
   private fun receive(type: SessionDescription.Type, sdp: String) {
     work {
       check(null == pendingDescription && !remoteSet)
-      pendingDescription = SessionDescription(type, CallIce.description(sdp))
+      pendingDescription = SessionDescription(type, CallIce.description(sdp, configured))
       applyRemote()
     }
   }
@@ -258,7 +258,7 @@ internal class CallMedia(context: Context, private val video: Boolean, private v
   @MainThread
   fun receiveIce(mid: String, index: Int, candidate: String) {
     work {
-      if (!CallIce.accepts(candidate)) {
+      if (!CallIce.accepts(candidate, configured)) {
         return@work
       }
       val ice = IceCandidate(mid, index, candidate)
@@ -279,7 +279,7 @@ internal class CallMedia(context: Context, private val video: Boolean, private v
   private val events = object : PeerConnection.Observer {
     override fun onIceCandidate(candidate: IceCandidate) {
       work {
-        if (!CallIce.accepts(candidate.sdp)) {
+        if (!CallIce.accepts(candidate.sdp, configured)) {
           return@work
         }
         if (localSent) {
@@ -307,7 +307,7 @@ internal class CallMedia(context: Context, private val video: Boolean, private v
           }
           PeerConnection.PeerConnectionState.FAILED,
           PeerConnection.PeerConnectionState.CLOSED       -> fail()
-          else                                             -> Unit
+          else                                            -> Unit
         }
       }
     }
@@ -351,7 +351,7 @@ internal class CallMedia(context: Context, private val video: Boolean, private v
     }
     work {
       module?.setMicrophoneMute(muted)
-      microphone?.let { check(it.setEnabled(!muted)) }
+      microphone?.applyMute(muted)
     }
   }
 

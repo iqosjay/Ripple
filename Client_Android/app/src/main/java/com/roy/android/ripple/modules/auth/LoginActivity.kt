@@ -138,7 +138,6 @@ internal class LoginActivity(override val presenter: LoginPresenter, private val
       })
     }
     return ScrollView(context).apply {
-      this.trackBar()
       this.setBackgroundColor(colors.surface)
       this.isFillViewport = true
       this.addView(content, MATCH_PARENT, WRAP_CONTENT)

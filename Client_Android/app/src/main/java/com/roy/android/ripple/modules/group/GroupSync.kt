@@ -405,7 +405,7 @@ internal class GroupSync(
           continue
         }
         val recent = history.messages.lastOrNull()
-        room = if (room.newer && command?.method != GroupReply.SEND) {
+        room = if (room.newer && (command?.method != GroupReply.SEND || command.id != id)) {
           room.copy(revision = group.revision, recent = recent)
         } else {
           room.latest(history.messages, history.cursor, group.revision).copy(recent = recent, newer = false)

@@ -25,6 +25,23 @@ public final class RippleClient implements AutoCloseable {
   public static final int MAX_AVATAR_BYTES = 1024 * 1024;
   public static final int MAX_MESSAGE_IDS = 256;
 
+  // Credentials are scoped to one accepted call and never enter the account cache.
+  public static final class CallIce {
+    private final String[] urls;
+    public final String username;
+    public final String credential;
+
+    public CallIce(final String[] urls, final String username, final String credential) {
+      this.urls = urls.clone();
+      this.username = username;
+      this.credential = credential;
+    }
+
+    public String[] getURLs() {
+      return urls.clone();
+    }
+  }
+
   public static final class CallEvent {
     public final byte[] id;
     public final int peer;
@@ -284,6 +301,10 @@ public final class RippleClient implements AutoCloseable {
     return 0 == handle ? null : nativeTakeCallEvent(handle);
   }
 
+  public synchronized CallIce takeCallIce(final byte[] id) {
+    return 0 == handle ? null : nativeTakeCallIce(handle, id);
+  }
+
   private static native int nativeWatchCalls(final long handle, final boolean enabled);
   private static native int nativeStartCall(final long handle, final byte[] id, final int peer, final int kind);
   private static native int nativeChangeCall(final long handle, final byte[] id, final byte[] operation, final int state);
@@ -291,6 +312,7 @@ public final class RippleClient implements AutoCloseable {
     final long handle, final byte[] id, final long sequence, final int type, final byte[] data, final byte[] mid, final int line
   );
   private static native CallEvent nativeTakeCallEvent(final long handle);
+  private static native CallIce nativeTakeCallIce(final long handle, final byte[] id);
 
   public synchronized boolean takeInboxChange() {
     return 0 != handle && nativeTakeInboxChange(handle);

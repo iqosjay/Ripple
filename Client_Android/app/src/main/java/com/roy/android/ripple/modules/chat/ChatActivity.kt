@@ -25,6 +25,7 @@ import com.roy.android.ripple.modules.chat.message.ChatItemAnimator
 import com.roy.android.ripple.modules.chat.message.ChatMessage
 import com.roy.android.ripple.modules.chat.message.ChatMessageAdapter
 import com.roy.android.ripple.modules.chat.message.MessageMenu
+import com.roy.android.ripple.modules.chat.message.SendFollow
 import com.roy.android.ripple.modules.chat.message.VisibleMessages
 import com.roy.android.ripple.modules.chat.message.arrivalStart
 import com.roy.android.ripple.modules.chat.message.message
@@ -97,6 +98,8 @@ internal class ChatActivity(
   }
   private var awaitingLayout = false
   private var jump = false
+  private val sending = SendFollow()
+  private var scrollGeneration = 0L
   private val newer get() = if (null != groupId) { presenter.groups.threads[groupId]?.newer ?: false } else { presenter.direct.newer }
 
   override fun configureActionbar() {
@@ -260,7 +263,6 @@ internal class ChatActivity(
       this.setOnClickListener { scrollToLatest() }
     }
     list = RecyclerListView(context).apply {
-      this.trackBar()
       this.isEmptyViewEnabled = false
       this.layoutManager = LinearLayoutManager(context).apply {
         this.stackFromEnd = true
@@ -272,7 +274,7 @@ internal class ChatActivity(
       this.addOnScrollListener(object : RecyclerView.OnScrollListener() {
         override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
           latest.isVisible = newer || recyclerView.canScrollVertically(1)
-          if (0 < dy && newer && !awaitingLayout && !recyclerView.canScrollVertically(1)) {
+          if (0 < dy && newer && !sending.active && !awaitingLayout && !recyclerView.canScrollVertically(1)) {
             if (null != groupId) {
               presenter.groups.moreRecent(groupId, false)
             } else {
@@ -282,6 +284,9 @@ internal class ChatActivity(
         }
 
         override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+          if (RecyclerView.SCROLL_STATE_DRAGGING == newState) {
+            cancelFollow()
+          }
           if (RecyclerView.SCROLL_STATE_IDLE == newState) {
             remember()
           }
@@ -317,8 +322,15 @@ internal class ChatActivity(
     mediaPreview().open(row)
   }
 
+  private fun cancelFollow() {
+    ++scrollGeneration
+    awaitingLayout = false
+    sending.cancel()
+    jump = false
+  }
+
   private fun remember() {
-    if (!started || null != restore || awaitingLayout || !presenter.signedIn || 0 == list.childCount || displayed.isEmpty()) {
+    if (!started || null != restore || sending.active || jump || awaitingLayout || !presenter.signedIn || 0 == list.childCount || displayed.isEmpty()) {
       return
     }
     val layout = list.layoutManager as LinearLayoutManager
@@ -373,6 +385,7 @@ internal class ChatActivity(
 
   override fun onStop() {
     remember()
+    cancelFollow()
     started = false
     pendingHistory = null
     list.removeCallbacks(bindHistory)
@@ -508,36 +521,58 @@ internal class ChatActivity(
     // DiffUtil can coalesce a send and its acknowledgement before either reaches the screen.
     val previous = messages.currentList
     val arrival = arrivalStart(previous, rows, wasEmpty)
-    val last = rows.lastOrNull()
-    val outgoing = null != last && 0L > last.id && null == previous.message(last.id)
-    val follow = outgoing || (!newer && (jump || (!previewing && (previous.isEmpty() || (null != arrival && !list.canScrollVertically(1))))))
-    if (outgoing) {
+    val atBottom = !newer && !list.canScrollVertically(1)
+    if (sending.submit(displayed, rows)) {
       restore = null
+      presenter.history.remember(key, null)
+      if (null != friendId) {
+        presenter.direct.anchor = 0L
+      }
+      list.stopScroll()
     }
+    val follow = !previewing && (previous.isEmpty() || (null != arrival && atBottom))
+    val generation = scrollGeneration
     displayed = rows
     messages.userId = state.userId
     messages.show(list, rows) {
-      if (!started || rows !== displayed || rows.isEmpty()) {
+      if (!started || rows !== displayed || rows.isEmpty() || generation != scrollGeneration) {
         return@show
       }
       val saved = restore
-      if (null != saved || follow) {
-        awaitingLayout = true
-        if (null != saved) {
-          val index = saved.resolve(rows.map { it.id })
-          (list.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(index, saved.offset)
-        } else {
-          if (null != arrival && !jump && !previewing && !newer) {
-            animator.arriving(list, arrival)
+      if (null == saved && !sending.active && !follow && (!jump || newer)) {
+        return@show
+      }
+      awaitingLayout = true
+      val layout = list.layoutManager as LinearLayoutManager
+      if (null != saved) {
+        layout.scrollToPositionWithOffset(saved.resolve(rows.map { it.id }), saved.offset)
+      } else {
+        if (null != arrival && !jump && !previewing && atBottom) {
+          animator.arriving(list, arrival)
+        }
+        list.scrollToPosition(rows.lastIndex)
+      }
+      list.doOnPreDraw {
+        if (generation != scrollGeneration || !started) {
+          return@doOnPreDraw
+        }
+        awaitingLayout = false
+        if (rows !== displayed) {
+          return@doOnPreDraw
+        }
+        if (null == saved) {
+          // A resized composer or a changed time footer can leave the last row partly visible.
+          layout.findViewByPosition(rows.lastIndex)?.let { tail ->
+            val remaining = layout.getDecoratedBottom(tail) + list.paddingBottom - list.height
+            if (0 < remaining) {
+              list.scrollBy(0, remaining)
+            }
           }
-          list.scrollToPosition(rows.lastIndex)
+          sending.laidOut(rows, presenter.outbox.canRetry(key, rows.last()))
         }
-        list.doOnPreDraw {
-          awaitingLayout = false
-          restore = null
-          jump = false
-          remember()
-        }
+        restore = null
+        jump = false
+        remember()
       }
     }
   }

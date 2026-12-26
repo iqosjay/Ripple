@@ -38,7 +38,6 @@ internal class LicenseDetailActivity(private val notice: LicenseNotice) : BaseAc
       this.setTextIsSelectable(true)
     }
     return ScrollView(context).apply {
-      this.trackBar()
       this.setBackgroundColor(colors.background)
       this.addView(body, MATCH_PARENT, WRAP_CONTENT)
     }

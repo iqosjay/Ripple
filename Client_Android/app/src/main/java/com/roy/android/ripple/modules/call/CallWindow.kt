@@ -105,6 +105,7 @@ internal class CallWindow(
   private val end = Control(actions::hangUp)
   private val answer = Control(actions::accept)
   private var lastPhase: CallPhase? = null
+  private var lastStreaming = false
 
   init {
     dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -186,9 +187,10 @@ internal class CallWindow(
   fun render() {
     val incoming = CallPhase.INCOMING == call.phase
     val connected = CallPhase.CONNECTED == call.phase
-    val streaming = connected && call.video
+    val streaming = connected && call.receivingVideo
     val live = connected || CallPhase.CONNECTING == call.phase
-    if (lastPhase != call.phase) {
+    if (lastPhase != call.phase || streaming != lastStreaming) {
+      lastStreaming = streaming
       lastPhase = call.phase
       kind.setText(when {
         incoming && call.video -> R.string.call_incoming_video
@@ -210,6 +212,7 @@ internal class CallWindow(
       summary.isVisible = !streaming
       timer.isVisible = connected && !streaming
       if (connected) {
+        timer.stop()
         val clock = if (streaming) { videoTimer } else { timer }
         clock.let {
           it.base = call.connectedAt

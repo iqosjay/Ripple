@@ -102,6 +102,11 @@ def main(suite=call_suite, description=__doc__):
         listener.bind(("127.0.0.1", 0))
         listener.listen()
         listener.settimeout(12)
+        if suite is call_suite:
+            secret_file = folder / "turn.secret"
+            secret_file.write_text(secrets.token_hex(32), encoding="ascii")
+            os.environ.update(RIPPLE_TURN_SECRET_FILE=str(secret_file),
+                              RIPPLE_TURN_URLS="turn:example.test:3478?transport=udp,turn:example.test:3478?transport=tcp")
         with temporary_database(args.mysql_bin.resolve(strict=True), folder) as url:
             run(folder, binaries, url, listener, False, suite=suite)
 

@@ -82,6 +82,7 @@ impl Call {
             peer_id: self.participants[sender].key.user_id,
             kind: self.kind as i32,
             update: Some(update),
+            ice: None,
         }
     }
 }
@@ -208,6 +209,12 @@ impl Registry {
                 .rev()
                 .find_map(|(_, old, call)| (*old == id).then_some(call))
         })
+    }
+
+    pub(super) fn accepted(&self, owner: Owner, id: Uuid) -> bool {
+        self.active
+            .get(&id)
+            .is_some_and(|call| call.state == State::Accepted && call.participants.contains(&owner))
     }
 
     pub(super) fn peer(&mut self, owner: Owner, id: Uuid) -> Result<i32> {

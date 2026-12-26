@@ -15,6 +15,7 @@ CORE = "com/roy/android/ripple/core/"
 JAVA = ROOT / "lib_core/src/main/java"
 JAVA_TYPES = {
     "void": "V", "byte": "B", "float": "F", "CallEvent": f"L{CORE}RippleClient$CallEvent;", "int": "I", "long": "J", "boolean": "Z", "double": "D",
+    "CallIce": f"L{CORE}RippleClient$CallIce;",
     "String": "Ljava/lang/String;", "Profile": f"L{CORE}RippleClient$Profile;",
     **{name: f"L{CORE}{name};" for name in ("ContactReply", "DialogReply", "DirectReply", "GroupReply")},
 }
@@ -33,6 +34,7 @@ GROUP_CALLBACKS = {
     "next": "([BZ)V",
 }
 CONSTRUCTORS = {
+    "RippleClient$CallIce": "([Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
     "RippleClient$CallEvent": "([BIIIJI[B[BI)V",
     "RippleClient$Profile": "(I[BJ[B[BI)V",
     "RippleClient$Message": "(JJI[B[BIIJJ[B[BZZ[B)V",

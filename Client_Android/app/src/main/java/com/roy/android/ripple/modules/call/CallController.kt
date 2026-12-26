@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.os.Build
 import android.os.SystemClock
 import android.widget.Toast
 import androidx.annotation.StringRes
@@ -47,12 +48,7 @@ internal class CallController(
     host = Host(activity, prepare, request)
     application = activity.applicationContext
     subscription.attach()
-    current?.let { call ->
-      show(call)
-      if (call.accepted && null == media) {
-        connect(call)
-      }
-    }
+    current?.let(::show)
   }
 
   fun detach(rotating: Boolean) {
@@ -108,11 +104,15 @@ internal class CallController(
     val owner = host ?: return
     call.phase = CallPhase.PERMISSION
     window?.render()
-    val permissions = if (call.video) {
-      arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
-    } else {
-      arrayOf(Manifest.permission.RECORD_AUDIO)
-    }
+    val permissions = buildList {
+      add(Manifest.permission.RECORD_AUDIO)
+      if (call.video) {
+        add(Manifest.permission.CAMERA)
+      }
+      if (37 <= Build.VERSION.SDK_INT) {
+        add(Manifest.permission.ACCESS_LOCAL_NETWORK)
+      }
+    }.toTypedArray()
     permission = call
     if (permissions.all { PackageManager.PERMISSION_GRANTED == ContextCompat.checkSelfPermission(owner.activity, it) }) {
       permissionsGranted(true)
@@ -228,13 +228,20 @@ internal class CallController(
     queue(Command(call, Action.SIGNAL) { -it.sendSignal(call.id, sequence, type, data, mid, line) })
   }
 
-  private fun connect(call: CallSession) {
+  private fun connect(link: RippleClient, call: CallSession) {
     if (null != media || current !== call) {
       return
     }
     call.phase = CallPhase.CONNECTING
     timeout(call, 30_000, R.string.call_failed)
     val context = application ?: return
+    val ice = link.takeCallIce(call.id)
+    val localNetwork = 37 > Build.VERSION.SDK_INT ||
+      PackageManager.PERMISSION_GRANTED == context.checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK)
+    if (!localNetwork && !CallIce.canRelay(ice)) {
+      finish(call, R.string.call_network_permission)
+      return
+    }
     try {
       val engine = CallMedia(context, call.video, object : CallMedia.Listener {
         override fun onOffer(sdp: String) = signal(call, CallWire.OFFER, sdp)
@@ -250,6 +257,13 @@ internal class CallController(
           }
         }
 
+        override fun onRemoteVideo() {
+          if (current === call) {
+            call.receivingVideo = true
+            window?.render()
+          }
+        }
+
         override fun onFailure() = finish(call, R.string.call_failed)
 
         override fun onLevel(level: Float) {
@@ -261,13 +275,13 @@ internal class CallController(
       media = engine
       window?.attach(engine)
       window?.render()
-      engine.start(call.caller)
+      engine.start(call.caller, ice, localNetwork)
     } catch (x: Throwable) {
       finish(call, R.string.call_failed)
     }
   }
 
-  private fun state(call: CallSession, result: Int) {
+  private fun state(link: RippleClient, call: CallSession, result: Int) {
     if (CallWire.ACCEPTED == result) {
       // A remote state update alone must never grant microphone or camera access.
       if (!call.canConnect()) {
@@ -284,7 +298,7 @@ internal class CallController(
         call.phase = CallPhase.RINGING
         window?.render()
       }
-      CallWire.ACCEPTED  -> connect(call)
+      CallWire.ACCEPTED  -> connect(link, call)
       CallWire.REJECTED  -> finish(call, R.string.call_declined, false)
       CallWire.MISSED    -> finish(call, R.string.call_missed, false)
       CallWire.BUSY      -> finish(call, R.string.call_busy, false)
@@ -294,7 +308,7 @@ internal class CallController(
     }
   }
 
-  private fun receive(event: RippleClient.CallEvent) {
+  private fun receive(link: RippleClient, event: RippleClient.CallEvent) {
     val call = current
     if (null == call || !call.matches(event.id, event.peer, event.kind)) {
       val ending = commands.firstOrNull { Action.FINISH == it.action && it.call.matches(event.id, event.peer, event.kind) }
@@ -318,7 +332,7 @@ internal class CallController(
       return
     }
     if (0 != event.state) {
-      state(call, event.state)
+      state(link, call, event.state)
       return
     }
     val engine = media
@@ -336,7 +350,7 @@ internal class CallController(
   private fun drain(link: RippleClient) {
     while (true) {
       // A local dequeue only. No blocking RPC can run concurrently with this loop.
-      receive(link.takeCallEvent() ?: return)
+      receive(link, link.takeCallEvent() ?: return)
     }
   }
 
@@ -397,7 +411,7 @@ internal class CallController(
           }
           finish(call, message, Action.DIAL != command.action)
         } else if (Action.SIGNAL != command.action) {
-          state(call, result)
+          state(link, call, result)
         }
       }
       drain(link)

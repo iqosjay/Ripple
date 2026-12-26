@@ -9,7 +9,7 @@ internal typealias ChatMessage = RippleClient.Message
 
 internal fun ChatMessage.summary(context: Context) = when {
   isImage -> context.getString(R.string.media_image)
-  isAudio -> context.getString(R.string.media_audio_time, audioTime(durationMs))
+  isAudio -> context.getString(R.string.media_audio_time, context.audioTime(durationMs))
   isVideo -> context.getString(R.string.video_message)
   else    -> text
 }
@@ -42,4 +42,33 @@ internal fun arrivalStart(previous: List<ChatMessage>, rows: List<ChatMessage>, 
     return null
   }
   return start
+}
+
+// ListAdapter can discard a pending diff if the server echo arrives before the next frame.
+// Keep the intent across submissions, but let a finger drag take ownership immediately.
+internal class SendFollow {
+  private var key: Any? = null
+  val active get() = null != key
+
+  fun submit(previous: List<ChatMessage>, rows: List<ChatMessage>): Boolean {
+    val tail = rows.lastOrNull()
+    if (null != tail && 0L > tail.id && null == previous.message(tail.id)) {
+      key = tail.rowKey
+      return true
+    }
+    if (active && rows.none { it.rowKey == key }) {
+      cancel()
+    }
+    return false
+  }
+
+  fun laidOut(rows: List<ChatMessage>, failed: Boolean) {
+    if (failed || rows.none { 0L > it.id && it.rowKey == key }) {
+      cancel()
+    }
+  }
+
+  fun cancel() {
+    key = null
+  }
 }

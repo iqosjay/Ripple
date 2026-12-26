@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src blob:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>涟音</title>
+<style>
+  * { box-sizing: border-box }
+  body {
+    margin: 0;
+    height: 100dvh;
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+    background: #14131b;
+    color: #f5f1ff;
+    font: 14px "Segoe UI Variable", "Microsoft YaHei UI", sans-serif;
+    user-select: none;
+    overflow: hidden;
+  }
+  [hidden] { display: none !important }
+  main { position: relative; display: grid; place-items: center; min-height: 0 }
+  video { width: 100%; height: 100%; position: absolute; inset: 0; object-fit: contain; background: #08080c; cursor: pointer }
+  #disc {
+    display: grid;
+    place-items: center;
+    aspect-ratio: 1;
+    height: min(90px, 35vh);
+    border-radius: 50%;
+    background: #3c305f;
+    color: #d6c6ff;
+    box-shadow: 0 0 0 10px #2b253e, 0 0 0 20px #201d2d;
+    transition: transform .22s ease;
+  }
+  #disc svg { height: 56%; width: 56% }
+  #disc.active { transform: scale(1.08) }
+  #status { z-index: 1; padding: 12px 18px; text-align: center; color: #ddd8ee; margin: 0 }
+  #status:empty { display: none }
+  footer { padding: 4px clamp(14px, 4vw, 32px) 16px; background: #211f2d }
+  section { display: flex; align-items: center; gap: 10px }
+  button {
+    border: 0;
+    border-radius: 50%;
+    width: 36px;
+    height: 36px;
+    color: #f5efff;
+    background: none;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    transition: background .15s, transform .15s;
+  }
+  button:disabled { cursor: default; opacity: .48 }
+  button:enabled:hover { background: #423b55 }
+  button:enabled:active { transform: scale(.9) }
+  button:focus-visible, input:focus-visible { outline: 2px solid #ede4ff; outline-offset: 2px }
+  #play { width: 42px; height: 42px; background: #cbb5ff; color: #34205c }
+  #play:enabled:hover { background: #dfd0ff }
+  svg { width: 22px; height: 22px; fill: currentColor }
+  #clock { font-variant-numeric: tabular-nums; margin-right: auto; white-space: nowrap }
+  #duration { color: #c3bbd6 }
+  input { cursor: pointer; accent-color: #cbb5ff; margin: 0; height: 28px }
+  #position { width: 100%; display: block; margin-bottom: 4px }
+  #volume { width: clamp(48px, 15vw, 104px) }
+  #speed { border-radius: 8px; width: 46px; font-variant-numeric: tabular-nums }
+  @media(max-width: 410px) { section { gap: 4px } #clock { font-size: 12px } }
+  @media(prefers-reduced-motion: reduce) { * { transition: none !important } }
+</style>
+<main>
+  <video id="media" playsinline disablepictureinpicture disableremoteplayback hidden></video>
+  <div id="disc" aria-hidden="true" hidden>
+    <svg viewBox="0 0 24 24"><path d="M3 9h2v6H3zm4-4h2v14H7zm4-3h2v20h-2zm4 4h2v12h-2zm4 3h2v6h-2z"/></svg>
+  </div>
+  <p id="status" role="status">正在加载…</p>
+</main>
+<footer>
+  <input id="position" type="range" min="0" max="1" value="0" step="0.01" aria-label="播放进度" disabled>
+  <section>
+    <button id="play" aria-label="播放" title="播放（空格）" disabled>
+      <svg viewBox="0 0 24 24"><path id="symbol" d="M7 4v16l13-8z"/></svg>
+    </button>
+    <div id="clock"><span id="elapsed">0:00</span><span id="duration"> / 0:00</span></div>
+    <button id="speed" aria-label="播放速度" title="切换播放速度">1×</button>
+    <button id="mute" aria-label="静音" title="静音">
+      <svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9z"/><path id="sound" fill="none" stroke="currentColor" stroke-width="2" d="M15 8q4 4 0 8m3-11q7 7 0 14"/></svg>
+    </button>
+    <input id="volume" type="range" min="0" max="1" value="1" step="0.05" aria-label="音量">
+  </section>
+</footer>
+<script>
+  "use strict";
+  const el = id => document.getElementById(id);
+  const media = el("media"), position = el("position"), play = el("play");
+  let source, video = false, scrubbing = false;
+  function clock(seconds) {
+    const s = Math.floor(Number.isFinite(seconds) ? seconds : 0);
+    return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+  }
+  function progress() {
+    if (scrubbing) return;
+    position.value = media.currentTime;
+    el("elapsed").textContent = clock(media.currentTime);
+  }
+  function state() {
+    const idle = media.paused || media.ended;
+    const label = media.ended ? "重播" : idle ? "播放" : "暂停";
+    el("symbol").setAttribute("d", idle ? "M7 4v16l13-8z" : "M6 5h4v14H6zm8 0h4v14h-4z");
+    play.setAttribute("aria-label", label);
+    play.title = label + "（空格）";
+    el("disc").classList.toggle("active", !idle);
+  }
+  function failure() {
+    el("disc").hidden = true;
+    el("status").textContent = "无法播放此媒体，请检查文件格式或在消息菜单中另存为。";
+    play.disabled = position.disabled = true;
+  }
+  async function toggle() {
+    if (play.disabled) return;
+    if (!media.paused) {
+      media.pause();
+      return;
+    }
+    try {
+      await media.play();
+    } catch (e) {
+      if (e.name !== "NotAllowedError" && e.name !== "AbortError") failure();
+    }
+  }
+  function duration() {
+    const ready = Number.isFinite(media.duration) && media.duration > 0;
+    position.disabled = !ready;
+    position.max = ready ? media.duration : 1;
+    el("duration").textContent = " / " + clock(media.duration);
+  }
+  media.onloadedmetadata = () => {
+    play.disabled = false;
+    el("disc").hidden = video;
+    el("status").textContent = "";
+    duration();
+    toggle();
+  };
+  media.onplay = media.onpause = media.onended = state;
+  media.ontimeupdate = progress;
+  media.ondurationchange = duration;
+  media.onerror = failure;
+  media.onclick = play.onclick = toggle;
+  position.oninput = () => {
+    scrubbing = true;
+    el("elapsed").textContent = clock(Number(position.value));
+  };
+  position.onchange = () => {
+    scrubbing = false;
+    media.currentTime = Number(position.value);
+  };
+  position.onpointercancel = () => { scrubbing = false; progress() };
+  el("speed").onclick = () => {
+    const speeds = [1, 1.25, 1.5, 2, .75];
+    media.playbackRate = speeds[(speeds.indexOf(media.playbackRate) + 1) % speeds.length];
+    el("speed").textContent = media.playbackRate + "×";
+  };
+  el("volume").oninput = e => { media.muted = false; media.volume = Number(e.target.value) };
+  el("mute").onclick = () => {
+    if (media.volume === 0) { media.volume = 1; media.muted = false }
+    else media.muted = !media.muted;
+  };
+  media.onvolumechange = () => {
+    const silent = media.muted || media.volume === 0;
+    el("volume").value = media.muted ? 0 : media.volume;
+    el("sound").setAttribute("d", silent ? "M15 9l6 6m0-6l-6 6" : "M15 8q4 4 0 8m3-11q7 7 0 14");
+    el("mute").title = silent ? "取消静音" : "静音";
+    el("mute").setAttribute("aria-label", el("mute").title);
+  };
+  document.onkeydown = e => {
+    if (e.key === "Escape") chrome.webview.postMessage("close");
+    if (e.key === " " && !e.target.matches("button")) { e.preventDefault(); toggle() }
+    if (e.target.matches("input") || position.disabled) return;
+    if (e.key === "ArrowLeft") media.currentTime = Math.max(0, media.currentTime - 5);
+    if (e.key === "ArrowRight") media.currentTime = Math.min(media.duration, media.currentTime + 5);
+  };
+  chrome.webview.addEventListener("sharedbufferreceived", event => {
+    const data = event.getBuffer();
+    try {
+      const type = event.additionalData;
+      video = type === "video/mp4";
+      media.hidden = !video;
+      source = URL.createObjectURL(new Blob([data], {type}));
+      media.src = source;
+    } finally {
+      chrome.webview.releaseBuffer(data);
+    }
+  }, {once: true});
+  window.onpagehide = () => {
+    media.pause();
+    if (source) URL.revokeObjectURL(source);
+  };
+  chrome.webview.postMessage("ready");
+</script>
+</html>

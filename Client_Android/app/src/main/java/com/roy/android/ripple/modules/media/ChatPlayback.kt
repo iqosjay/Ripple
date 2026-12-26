@@ -5,7 +5,6 @@ import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.os.Build
-import android.text.format.DateUtils
 import android.widget.SeekBar
 import android.widget.TextView
 import com.roy.android.ripple.R
@@ -18,7 +17,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
-internal fun audioTime(durationMs: Long): String = DateUtils.formatElapsedTime(maxOf(1L, durationMs / 1000L))
+internal fun recordingSeconds(durationMs: Long): Long = 1L + (durationMs.coerceAtLeast(1L) - 1L) / 1000L
+
+internal fun Context.audioTime(durationMs: Long): String = getString(R.string.voice_seconds, recordingSeconds(durationMs))
 
 @Suppress("DEPRECATION")
 internal class ChatPlayback(context: Context) {
@@ -47,7 +48,7 @@ internal class ChatPlayback(context: Context) {
     }
     target = label
     description = label.contentDescription
-    val duration = audioTime(durationMs)
+    val duration = label.context.audioTime(durationMs)
     idle = if (null != bubble) { duration } else { label.context.getString(R.string.media_play, duration) }
     loadingHint = scope.launch {
       delay(140L)
@@ -92,7 +93,7 @@ internal class ChatPlayback(context: Context) {
                   control?.playing(true, true)
                   showProgress(ready, label, bubble, durationMs)
                 } else {
-                  label.text = label.context.getString(R.string.media_stop, audioTime(durationMs))
+                  label.text = label.context.getString(R.string.media_stop, duration)
                 }
               } catch (x: Throwable) {
                 stop(true)
@@ -119,7 +120,7 @@ internal class ChatPlayback(context: Context) {
       val seconds = position / 1000L
       if (seconds != shownSecond) {
         shownSecond = seconds
-        val elapsed = DateUtils.formatElapsedTime(seconds)
+        val elapsed = label.context.getString(R.string.voice_seconds, seconds)
         label.let {
           it.text = elapsed
           it.contentDescription = it.context.getString(R.string.voice_stop, elapsed)

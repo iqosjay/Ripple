@@ -50,8 +50,16 @@ message ChangeCallRequest {
   CallState state = 3;
 }
 
+// Only the two accepted endpoints get temporary credentials, never the signing key.
+message CallIce {
+  repeated string urls = 1;
+  string username = 2;
+  string credential = 3;
+}
+
 message ChangeCallResponse {
   CallState state = 1;
+  CallIce ice = 2;
 }
 
 message IceCandidate {
@@ -76,7 +84,7 @@ message SendSignalRequest {
 
 message SendSignalResponse {}
 
-// Route signaling only to online participants. Retain only the final CallRecord.
+// Live signaling is not replayed or written to message history.
 message CallEvent {
   bytes call_id = 1;
   int32 peer_id = 2;
@@ -85,4 +93,5 @@ message CallEvent {
     CallState state = 4;
     Signal signal = 5;
   }
+  CallIce ice = 6;
 }

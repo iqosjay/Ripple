@@ -70,6 +70,7 @@ public final class BridgeTest {
       require(-RippleClient.IO_ERROR == client.changeCall(empty, empty, 2));
       require(RippleClient.IO_ERROR == client.sendSignal(empty, 1L, 3, "v=0", "", -1));
       require(null == client.takeCallEvent());
+      require(null == client.takeCallIce(new byte[16]));
       require(1f == RippleCore.micLevel(new byte[] {0, -128}, 1));
       require(0f == RippleCore.micLevel(new byte[] {0, -128}, 2));
       require(RippleClient.IO_ERROR == client.direct(DirectReply.LIST, 0, empty, "", empty, new long[0], false, 0, 0).status);

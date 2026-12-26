@@ -12,9 +12,8 @@ use ripple_client_core::{
 };
 use std::{
     sync::{
-        atomic::{AtomicBool, Ordering},
         mpsc::{sync_channel, Receiver, TryRecvError},
-        Arc,
+        Arc, OnceLock,
     },
     time::{Duration, Instant},
 };
@@ -30,7 +29,7 @@ struct Session {
     started: Instant,
     media: Option<CallMedia>,
     reports: Option<Receiver<Content>>,
-    ending: Arc<AtomicBool>,
+    ending: Arc<OnceLock<&'static str>>,
     sent: u64,
     received: u64,
     description: bool,
@@ -43,7 +42,7 @@ impl Session {
             started: Instant::now(),
             media: None,
             reports: None,
-            ending: Arc::new(AtomicBool::new(false)),
+            ending: Arc::new(OnceLock::new()),
             sent: 0,
             received: 0,
             description: false,
@@ -60,14 +59,17 @@ impl Session {
         }
     }
 
-    fn attach(&mut self, c: &Client) -> Result<(), String> {
+    fn attach(&mut self, c: &mut Client) -> Result<(), String> {
         let (tx, rx) = sync_channel(256);
         let ending = Arc::clone(&self.ending);
         let wake = c.signal();
-        let media = CallMedia::start(self.info.outgoing, self.info.video, move |data| {
+        let ice = c.take_call_ice(&self.info.id);
+        let media = CallMedia::start(self.info.outgoing, self.info.video, ice, move |data| {
             // A hangup must preempt queued ICE, and the browser's UI thread must never block.
-            if data.is_none_or(|signal| tx.try_send(signal).is_err()) {
-                ending.store(true, Ordering::Release);
+            if let Err(reason) =
+                data.and_then(|signal| tx.try_send(signal).map_err(|_| "通话信令积压，请重试。"))
+            {
+                let _ = ending.set(reason);
             }
             wake.wake();
         })?;
@@ -304,8 +306,8 @@ impl Calls {
             let Some(active) = self.current.as_mut() else {
                 return Ok(());
             };
-            if active.ending.load(Ordering::Acquire) {
-                return self.hang_up(c, notify, Some("通话已结束。"));
+            if let Some(&reason) = active.ending.get() {
+                return self.hang_up(c, notify, Some(reason));
             }
             let Some(rx) = &active.reports else {
                 if active.started.elapsed() > Duration::from_secs(48) {

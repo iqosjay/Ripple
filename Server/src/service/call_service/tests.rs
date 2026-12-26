@@ -418,3 +418,47 @@ fn backpressure_preserves_sequence_and_never_evicts_terminal_state() {
     state(&b, ALICE, id, Ended);
     assert!(calls.registry().pop(b.owner, ALICE).is_none());
 }
+
+#[test]
+fn relay_grants_only_for_the_answering_endpoints_and_not_for_hangup_replay() {
+    use aws_lc_rs::hmac;
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let secret = Uuid::new_v4().simple().to_string();
+    let urls = "stun:example.org:3478,turn:example.org:3478?transport=udp,turn:example.org:3478?transport=tcp";
+    assert!(turn::Turn::new(urls, "short").is_err());
+    assert!(turn::Turn::new("https://example.org", &secret).is_err());
+    let calls = Calls {
+        turn: Some(Arc::new(turn::Turn::new(urls, &secret).unwrap())),
+        ..Default::default()
+    };
+    let caller = subscribe(&calls, ALICE, Android);
+    let receiver = subscribe(&calls, BOB, WindowsDesktop);
+    let other = subscribe(&calls, BOB, Android);
+    let id = Uuid::new_v4();
+    rpc(&caller, start(id, BOB)).unwrap();
+    assert!(caller.ice(id, Accepted).is_none());
+    let request = change(id, Accepted);
+    let Response::ChangeCall(reply) = rpc(&receiver, request.clone()).unwrap() else {
+        unreachable!()
+    };
+    let alice = caller.ice(id, Accepted).unwrap();
+    let bob = reply.ice.unwrap();
+    assert!(other.ice(id, Accepted).is_none());
+    assert!(alice.username != bob.username);
+    let key = hmac::Key::new(hmac::HMAC_SHA1_FOR_LEGACY_USE_ONLY, secret.as_bytes());
+    for config in [alice, bob] {
+        assert!(ripple_wire::ice::valid_config(&config));
+        assert_eq!(config.urls.len(), 3);
+        hmac::verify(
+            &key,
+            config.username.as_bytes(),
+            &STANDARD.decode(config.credential).unwrap(),
+        )
+        .unwrap();
+    }
+    rpc(&caller, change(id, Ended)).unwrap();
+    let Response::ChangeCall(reply) = rpc(&receiver, request).unwrap() else {
+        unreachable!()
+    };
+    assert!(reply.ice.is_none());
+}

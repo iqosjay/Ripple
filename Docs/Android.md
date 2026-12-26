@@ -134,9 +134,10 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 录音和圆形视频共用自定义 [RecordModeDrawable](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/recording/RecordModeDrawable.kt)。内置图标为 24 dp，按钮保留 48 dp 触控区域，按下显示无边框波纹。
 
 - 私聊点击回形针直接调用系统图片选择器，不申请相册读取权限。系统选择器打开期间保留发起选图的聊天页引用，返回时核对登录状态与当前聊天页，取消时不更改草稿。图片按最长边不超过 2048 像素采样，校正 EXIF 方向，去除原始元数据并编码为 JPEG。透明背景铺白色，动态图仅保留静态画面。预览后点发送，保留原有文字草稿。输入栏的图片点击区域为 48 dp，居中的缩略图为 36 dp，四周留 6 dp 空隙。输入栏和缩略图圆角均为 12 dp。图片不重复显示文字标签。点缩略图可进入全屏预览。
+- 发送时 [ChatActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/ChatActivity.kt) 按消息发送标识追踪待发和确认项，从浏览历史切回末尾时暂缓记录旧阅读位置。快速回执合并列表差异、替换历史窗口或输入区改变高度时，按布局后的实际底边修正偏移。用户拖动、离开或发送失败会结束跟随。
 - 输入为空时轻点右侧按钮切换语音和视频，按住开始录制。语音需要麦克风权限，视频还需要相机权限。首次授权后要重新按住。录制不足半秒会丢弃。在线时松手即发送，离线时保留待确认的附件。
 - [录制手势](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/recording/HoldToRecord.kt) 支持左滑取消、上滑锁定。锁定后松手继续录制，可直接发送、取消或点停止后预览。返回、窗口失焦或离开页面均取消正在进行的录制。计时从录制就绪开始。
-- 列表里的语音气泡上下内边距由 6 dp 调为 4 dp，保留 44 dp 的正文最小高度。[语音图标](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/media/VoicePlaybackDrawable.kt) 在播放和停止之间以 180° 旋转同步变形。播放时将波形原位换成可拖动的进度条，显示已播放时间。两者共用 48 dp 触控区，时间标签尺寸固定，避免输入法打开时播放引起列表跳动和顶栏阴影变化。按住暂停并预览时间，松开后从目标位置继续播放。播完、停止、切换消息、失去音频焦点或列表项被回收时收起进度条。录音草稿继续使用输入区原来的预览控件。
+- 列表里的语音气泡使用上下 2 dp 内边距和 48 dp 触控区，仅展示向上取整的录音时长秒数，不显示文件大小。[语音图标](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/media/VoicePlaybackDrawable.kt) 在播放和停止之间以 180° 旋转同步变形。播放时将波形原位换成可拖动的进度条，显示已播放秒数。两者共用 48 dp 触控区，时间标签尺寸固定，避免输入法打开时播放引起列表跳动和顶栏阴影变化。按住暂停并预览时间，松开后从目标位置继续播放。播完、停止、切换消息、失去音频焦点或列表项被回收时收起进度条。录音草稿继续使用输入区原来的预览控件。
 - 语音使用单声道 AAC，封装为 M4A，最长 5 分钟。[视频](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/recording/RoundVideoRecorder.kt) 使用 CameraX，最长 60 秒，优先前置镜头，按硬件能力提供切换镜头和补光。预览和播放采用圆形裁剪，保存的标准 MP4 可能包含圆外画面。应用与 `lib_core` 使用相同的 `rippleAbi`，默认将 armeabi-v7a、arm64-v8a、x86、x86_64 打入同一个 APK。
 - 点按图片或圆形视频时，[ChatMediaPreview](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/media/ChatMediaPreview.kt) 从气泡内的缩略图或视频封面展开，过渡时长 280 毫秒。大图按比例完整显示，支持双指放大至 4 倍及拖动。视频封面在首帧开始渲染时让位给圆形播放器。语音点按播放或停止。
 - 点按预览或返回时按消息 ID 重新查找气泡，目标仍可见时收回原处。消息被删除、页面退出或目标已离屏时直接清理预览。预览期间暂停可见已读判定和新消息自动跟随，列表项解绑会取消缩略图加载。
@@ -193,7 +194,7 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 [RipplePalette](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/theme/RipplePalette.kt) 提供五套固定的明暗色彩方案，种子为涟音紫 `#4014B8`、海蓝 `#0061A4`、青绿 `#006B5F`、玫瑰 `#A33964` 和琥珀 `#8B5000`。旧版主色与强调色编辑器及其路由已移除。支持动态取色的 Android 12 及以上设备可开启「使用壁纸配色」，默认关闭。关闭后恢复上次的固定配色，选择任一固定配色会关闭壁纸取色。配色与明暗模式独立保存。切换后沿用圆形揭露，从触控位置展开，并恢复页面栈和外观页滚动位置。
 
-每次挂载页面栈时创建一个主题上下文和一套共用 [Actionbar](../Client_Android/app/src/main/java/com/roy/android/ripple/widgets/Actionbar.kt)。小型顶栏高 64 dp，状态栏另留安全距离。标题用 Title Large，副标题用 Body Medium。导航与操作图标为 24 dp，波纹直径 40 dp，触控区域 48 × 48 dp。页面通过 `ActionbarState` 保留自己的滚动状态。静止时顶栏使用表面色，内容滚到其下方时切换到容器色，多选时切换到次要容器色。搜索框保留圆形揭露。状态栏图标和导航栏图标分别根据背景明度调整。
+每次挂载页面栈时创建一个主题上下文和一套共用 [Actionbar](../Client_Android/app/src/main/java/com/roy/android/ripple/widgets/Actionbar.kt)。小型顶栏高 64 dp，状态栏另留安全距离。标题用 Title Large，副标题用 Body Medium。导航与操作图标为 24 dp，波纹直径 40 dp，触控区域 48 × 48 dp。状态栏和顶栏共用 3 dp 高度的容器，宽屏双栏也只绘制一次投影。普通状态使用容器色，多选时切换到次要容器色。移除各页的滚动监听，列表下拉和键盘高度变化不会再改变顶栏色阶或阴影。搜索框保留圆形揭露。状态栏图标和导航栏图标分别根据背景明度调整。
 
 [MainDrawer](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/MainDrawer.kt) 的模态侧栏从窗口顶部延伸至底部，覆盖主页顶栏。宽度上限 360 dp，并给另一侧至少留出 64 dp。末端两个圆角半径 16 dp，遮罩不透明度为 32%。侧栏和主内容分别处理状态栏、屏幕缺口与底部安全距离。资料区最小高度 176 dp，菜单项最小高度 56 dp。保留屏幕中间右滑跟手、头像共享元素和返回时保持侧栏关闭的交互。
 
@@ -307,4 +308,4 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 - 聊天页性能采样使用同一 x86_64 模拟器、隔离服务和约 180 条合成消息，每个版本首次进入后重复打开 8 次。`dumpsys gfxinfo framestats` 读取 Flags 为 0 的帧。起点为 IntendedVsync。以 SwapBuffers 为终点时，基线 `58a0be1` 的 88 帧中位数和 P95 为 58.5 / 142.2 ms，最终测试版 87 帧为 47.5 / 69.4 ms。最终测试版的 FrameCompleted 中位数和 P95 为 79.3 / 103.2 ms，基线没有保留这一列。模拟器有负载波动，最终数据还多一条语音，不能据此推断真机端到端耗时。
 - 本轮多次在 PJX110 覆盖安装。中间版验证了系统选图及取消返回、发送图标可见、语音拖动与播放结束复位、缓存管理分类及取消清理。未对真实聊天执行发送、删除或缓存清理。宿主用例覆盖超时重试、迟到回执、账号及设备隔离、缓存清理和草稿恢复。
 - 18:14 覆盖安装交付版至 PJX110，安装后的 APK 与 `Builds/Android/Ripple.apk` 的 SHA-256 一致。私聊图片摘要已显示单色 Material 图标。在系统选择器中使用工程自带图片，确认无额外图片文字、可打开全屏预览、返回保留首页草稿。初次真机测试发现重启恢复异常，草稿数据库改为与阅读位置相同的规范目录路径。移除临时诊断后，用交付版重新选图，删除临时来源、终止进程再冷启动，确认首页保留草稿，重进聊天已恢复图片且可发送。最后点 × 移除测试草稿并复核会话列表。
-- 仍需验证真实服务下的发送失败及红色按钮重试、锁定录音后预览和发送、视频草稿、相机权限、不同输入法及长列表快速返回。音视频通话暂不实现。
+- 仍需验证真实服务下的发送失败及红色按钮重试、锁定录音后预览和发送、视频草稿、相机权限、不同输入法及长列表快速返回。好友通话的权限、测试及限制见[通话说明](Calls.md)。

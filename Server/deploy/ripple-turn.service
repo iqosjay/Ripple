@@ -1,0 +1,41 @@
+[Unit]
+Description=Ripple TURN relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+DynamicUser=yes
+RuntimeDirectory=ripple-turn
+RuntimeDirectoryMode=0700
+WorkingDirectory=/run/ripple-turn
+LoadCredential=turn.conf:/etc/ripple-turn/turn.conf
+ExecStart=/opt/ripple-turn/turnserver -c ${CREDENTIALS_DIRECTORY}/turn.conf
+Restart=on-failure
+RestartSec=5
+UMask=0077
+LimitCORE=0
+LimitNOFILE=1024
+TasksMax=32
+MemoryMax=192M
+CPUQuota=80%
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

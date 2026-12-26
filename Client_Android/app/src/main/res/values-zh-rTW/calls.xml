@@ -29,4 +29,5 @@
   <string name="call_unsupported">目前的伺服器不支援通話。</string>
   <string name="call_voice_permission">語音通話需要麥克風權限。</string>
   <string name="call_video_permission">視訊通話需要麥克風和相機權限。</string>
+  <string name="call_network_permission">區域網路通話需要附近裝置權限，目前沒有可用的中繼。</string>
 </resources>

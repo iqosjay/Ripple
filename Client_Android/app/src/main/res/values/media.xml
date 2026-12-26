@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <string name="voice_seconds">%1$ds</string>
   <string name="media_image">Photo</string>
   <string name="media_audio_time">Audio · %1$s</string>
   <string name="media_play">▶  Play · %1$s</string>

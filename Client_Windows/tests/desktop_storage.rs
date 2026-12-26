@@ -9,6 +9,8 @@ mod media;
 mod model;
 #[path = "../src/storage.rs"]
 mod storage;
+#[path = "../src/web_surface.rs"]
+mod web_surface;
 #[path = "../src/worker.rs"]
 mod worker;
 

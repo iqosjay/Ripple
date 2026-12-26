@@ -175,7 +175,6 @@ internal class DebugActivity(
     }
     row(done)
     return ScrollView(context).apply {
-      this.trackBar()
       this.addView(content, MATCH_PARENT, WRAP_CONTENT)
     }
   }

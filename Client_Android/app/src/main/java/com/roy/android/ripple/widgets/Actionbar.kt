@@ -463,17 +463,12 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
       }
     }
     owner.colors.let {
-      surfaceColor = when {
-        owner.selectionActions.isNotEmpty() -> it.secondaryContainer
-        owner.scrolled                      -> it.container
-        else                                -> it.surface
-      }
+      surfaceColor = if (owner.selectionActions.isNotEmpty()) { it.secondaryContainer } else { it.container }
       onSurface = if (owner.selectionActions.isNotEmpty()) { it.onSecondaryContainer } else { it.text }
       searchSurface = it.containerHigh
       searchTint = it.secondaryContainer
     }
     setBackgroundColor(surfaceColor)
-    elevation = if (owner.scrolled && owner.selectionActions.isEmpty()) { 3.dpf } else { 0f }
     onHeaderColor?.invoke(surfaceColor)
     normal.bind(owner, owner.subtitle, onSurface)
     updateNavigation(interactive && owner.animated)

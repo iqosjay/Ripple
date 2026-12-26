@@ -51,6 +51,7 @@ fn fixtures(env: &mut JNIEnv, test: &JObject) -> Result<()> {
         env,
         pb::CallEvent {
             peer_id: 17,
+            ice: None,
             call_id: vec![1; 16],
             kind: 2,
             update: Some(pb::call_event::Update::Signal(pb::Signal {
@@ -67,6 +68,25 @@ fn fixtures(env: &mut JNIEnv, test: &JObject) -> Result<()> {
     assert_eq!(env.get_field(&call, "sequence", "J")?.j()?, 7);
     assert_eq!(env.get_field(&call, "line", "I")?.i()?, 2);
     assert_eq!(env.get_field(&call, "type", "I")?.i()?, 5);
+    let ice = calls::project_ice(
+        env,
+        pb::CallIce {
+            urls: vec!["turn:one.invalid".into(), "turns:two.invalid".into()],
+            username: "fixture".into(),
+            credential: "example".into(),
+        },
+    )?;
+    let urls = env
+        .call_method(&ice, "getURLs", "()[Ljava/lang/String;", &[])?
+        .l()?;
+    let urls = jni::objects::JObjectArray::from(urls);
+    assert_eq!(env.get_array_length(&urls)?, 2);
+    let second = JString::from(env.get_object_array_element(urls, 1)?);
+    assert_eq!(String::from(env.get_string(&second)?), "turns:two.invalid");
+    for (field, expected) in [("username", "fixture"), ("credential", "example")] {
+        let value = JString::from(env.get_field(&ice, field, "Ljava/lang/String;")?.l()?);
+        assert_eq!(String::from(env.get_string(&value)?), expected);
+    }
     let direct = env
         .get_field(test, "direct", "Lcom/roy/android/ripple/core/DirectReply;")?
         .l()?;

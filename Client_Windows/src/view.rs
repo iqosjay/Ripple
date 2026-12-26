@@ -570,6 +570,7 @@ impl App {
         );
         if let Some(name) = attachment {
             let chip = Rect(x + 32., foot + 42., (w - 80.).min(278.), 31.);
+            self.hitbox(chip, PreviewDraft);
             c.fill(chip, 7., p.selected);
             c.text(
                 Rect(chip.0 + 10., chip.1, chip.2 - 43., 31.),
@@ -629,11 +630,7 @@ impl App {
             let id = message_id(m);
             let mine = m.sender_id == self.home.uid();
             let file = file_of(m);
-            let text = if let Some(f) = file {
-                format!("{}    {:.1} KiB", summary(m), f.size_bytes as f64 / 1024.)
-            } else {
-                summary(m)
-            };
+            let text = bubble_label(m);
             let (tw, th) = c.measure(&text, 15, max);
             let icon = if file.is_some() { 30. } else { 0. };
             let bw = tw + 28. + icon;

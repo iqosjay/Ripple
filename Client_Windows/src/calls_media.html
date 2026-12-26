@@ -293,11 +293,15 @@
   let videoReceived = false;
   let reconnecting = false;
   let measuring = false;
+  let extendedIce = false;
+  let remoteVideo = false;
+  let cameraUnavailable = false;
 
   function status(text, live = false) {
     document.body.className = stopped ? "ended" : live ? "live" : "connecting";
     el("status").textContent = text;
-    el("centerText").textContent = live ? "语音通话中" : text;
+    el("centerText").textContent = !live ? text
+      : withVideo && !remoteVideo ? "对方未开启摄像头" : "语音通话中";
   }
 
   function level(value) {
@@ -305,7 +309,7 @@
     document.documentElement.style.setProperty("--level", String(amplitude));
   }
 
-  function finish(reason, notify = true) {
+  function finish(reason, code = "ended") {
     if (stopped) return;
     stopped = true;
     clearInterval(meter);
@@ -327,23 +331,23 @@
     mic.disabled = camera.disabled = el("end").disabled = true;
     level(0);
     status(reason);
-    if (notify && bridge) post({type: "end"});
+    if (code && bridge) post({type: "end", reason: code});
   }
 
   function fail(error) {
     if (stopped) return;
     if (error?.name === "NotAllowedError") {
-      finish(withVideo ? "未获得麦克风或摄像头权限" : "未获得麦克风权限");
+      finish(withVideo ? "未获得麦克风或摄像头权限" : "未获得麦克风权限", withVideo ? "videoPermission" : "permission");
     } else if (error?.name === "NotFoundError" || error?.name === "NotReadableError") {
-      finish("无法使用通话设备");
+      finish("无法使用通话设备", "device");
     } else {
-      finish("无法建立通话连接");
+      finish("无法建立通话连接", "negotiation");
     }
   }
 
   function deadline() {
     clearTimeout(timeout);
-    timeout = setTimeout(() => finish("连接超时"), 35000);
+    timeout = setTimeout(() => finish("连接超时", "timeout"), 35000);
   }
 
   function tick() {
@@ -365,18 +369,20 @@
         if (report.kind === "audio") audioReceived = true;
         if (report.kind === "video" && report.framesDecoded > 0) videoReceived = true;
       });
-      if (audioReceived && (!withVideo || videoReceived)) {
+      if (audioReceived && (!remoteVideo || videoReceived)) {
         clearInterval(monitor);
         clearTimeout(timeout);
         connectedAt = performance.now();
         tick();
         ticker = setInterval(tick, 1000);
         el("elapsed").hidden = false;
-        center.hidden = withVideo;
-        remote.classList.toggle("visible", withVideo);
+        center.hidden = remoteVideo;
+        remote.classList.toggle("visible", remoteVideo);
         status("通话中", true);
         post({type: "connected"});
       }
+    } catch {
+      // A transient statistics failure does not invalidate the negotiated connection.
     } finally {
       measuring = false;
     }
@@ -386,7 +392,7 @@
     if (stopped) return;
     const state = peer.connectionState;
     if (state === "failed" || state === "closed") {
-      finish("通话连接已断开");
+      finish("通话连接已断开", "network");
     } else if (state === "disconnected" && !reconnecting) {
       reconnecting = true;
       status("正在重新连接…");
@@ -398,7 +404,7 @@
         status("通话中", true);
       } else {
         status("正在接收媒体…");
-        inspect().catch(fail);
+        inspect();
       }
     }
   }
@@ -420,9 +426,25 @@
     }, 125);
   }
 
-  function hostCandidate(candidate) {
-    return typeof candidate === "string" && encoder.encode(candidate).length <= 4096
-      && !/[\r\n\0]/.test(candidate) && /(?:^|\s)typ host(?:\s|$)/i.test(candidate);
+  function candidateAllowed(candidate) {
+    if (typeof candidate !== "string" || encoder.encode(candidate).length > 4096
+        || /[\x00-\x1f\x7f-\x9f]/.test(candidate)) return false;
+    const match = /^(?:a=)?candidate:\S+ +\d+ +\S+ +\d+ +\S+ +\d+ +typ +(host|srflx|prflx|relay)(?: |$)/i.exec(candidate);
+    return !!match && (extendedIce || match[1].toLowerCase() === "host");
+  }
+
+  function descriptionSDP(sdp) {
+    return sdp.split(/\r?\n/).filter(line =>
+      !/^a=candidate:/i.test(line) || candidateAllowed(line)).join("\r\n").trimEnd() + "\r\n";
+  }
+
+  async function addCandidate(ice) {
+    try {
+      await peer.addIceCandidate(ice);
+    } catch (error) {
+      // A stale MID or a discarded interface can reject one candidate. Other pairs still work.
+      if (!stopped && error.name !== "OperationError") throw error;
+    }
   }
 
   async function describe() {
@@ -431,14 +453,14 @@
     await peer.setLocalDescription(description);
     if (stopped) return;
     if (encoder.encode(description.sdp).length > 65536) throw new Error("SDP too large");
-    post({type: description.type, sdp: description.sdp});
+    post({type: description.type, sdp: descriptionSDP(description.sdp)});
     sentDescription = true;
     for (const ice of localIce.splice(0)) post(ice);
   }
 
   async function consume(message) {
     if (message.type === "ice") {
-      if (!hostCandidate(message.candidate)) return;
+      if (!candidateAllowed(message.candidate)) return;
       const sdpMid = message.sdpMid || null;
       const sdpMLineIndex = message.sdpMLineIndex ?? null;
       if ((sdpMid === null && sdpMLineIndex === null)
@@ -449,7 +471,7 @@
         if (remoteIce.length >= 256) throw new Error("Too many ICE candidates");
         remoteIce.push(ice);
       } else {
-        await peer.addIceCandidate(ice);
+        await addCandidate(ice);
       }
       return;
     }
@@ -457,13 +479,10 @@
         || typeof message.sdp !== "string" || encoder.encode(message.sdp).length > 65536) {
       throw new Error("Unexpected description");
     }
-    // Keep trickled and embedded candidates under the same host-only policy.
-    const sdp = message.sdp.split(/\r?\n/).filter(line =>
-      !line.startsWith("a=candidate:") || hostCandidate(line)).join("\r\n");
-    await peer.setRemoteDescription({type: message.type, sdp});
+    await peer.setRemoteDescription({type: message.type, sdp: descriptionSDP(message.sdp)});
     for (const ice of remoteIce.splice(0)) {
       if (stopped) return;
-      await peer.addIceCandidate(ice);
+      await addCandidate(ice);
     }
     if (!stopped && !caller) await describe();
   }
@@ -499,25 +518,46 @@
     status(withVideo ? "正在启用摄像头和麦克风…" : "正在启用麦克风…");
     deadline();
     // Capture starts only after the authenticated call has been accepted.
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true},
-      video: withVideo ? {width: {ideal: 1280}, height: {ideal: 720}, frameRate: {ideal: 24, max: 30}} : false
-    });
+    const audio = {echoCancellation: true, noiseSuppression: true, autoGainControl: true};
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio,
+        video: withVideo ? {width: {ideal: 1280}, height: {ideal: 720}, frameRate: {ideal: 24, max: 30}} : false
+      });
+    } catch (error) {
+      // Desktops without a free camera can still receive video and exchange audio.
+      if (stopped || !withVideo || !["NotFoundError", "NotReadableError"].includes(error.name)) throw error;
+      cameraUnavailable = true;
+      stream = await navigator.mediaDevices.getUserMedia({audio, video: false});
+    }
     if (stopped) {
       stream.getTracks().forEach(track => track.stop());
       return;
     }
     capture = stream;
-    if (withVideo) {
+    if (cameraUnavailable) {
+      el("title").textContent = "视频通话 · 本机摄像头不可用";
+      camera.hidden = true;
+    } else if (withVideo) {
       preview.srcObject = stream;
       el("preview").hidden = false;
       camera.disabled = false;
     }
     mic.disabled = false;
     el("level").hidden = false;
-    startMeter();
+    try {
+      startMeter();
+    } catch {
+      // A disabled Web Audio context must not prevent WebRTC from using the microphone.
+      el("level").hidden = true;
+    }
     status("正在连接…");
-    peer = new RTCPeerConnection({iceServers: []});
+    const iceServers = message.iceServers || [];
+    extendedIce = iceServers.length > 0;
+    peer = new RTCPeerConnection({
+      iceServers, bundlePolicy: "max-bundle", iceTransportPolicy: message.relayOnly === true ? "relay" : "all"
+    });
     const received = new MediaStream();
     remote.srcObject = received;
     peer.ontrack = ({track}) => {
@@ -525,22 +565,24 @@
         track.stop();
         return;
       }
+      if (track.kind === "video") remoteVideo = true;
       received.addTrack(track);
       playRemote();
     };
     peer.onconnectionstatechange = connectionChanged;
     peer.onicecandidate = ({candidate}) => {
-      if (stopped || !candidate || !hostCandidate(candidate.candidate)) return;
+      if (stopped || !candidate || !candidateAllowed(candidate.candidate)) return;
       const data = {type: "ice", candidate: candidate.candidate, sdpMid: candidate.sdpMid ?? "",
                     sdpMLineIndex: candidate.sdpMLineIndex};
       if (sentDescription) post(data);
       else localIce.push(data);
     };
     for (const track of stream.getTracks()) {
-      track.onended = () => finish("通话设备已断开");
+      track.onended = () => finish("通话设备已断开", "device");
       peer.addTrack(track, stream);
     }
-    monitor = setInterval(() => inspect().catch(fail), 400);
+    if (cameraUnavailable) peer.addTransceiver("video", {direction: "recvonly"});
+    monitor = setInterval(inspect, 400);
     if (caller) await describe();
     ready = true;
     await drain();
