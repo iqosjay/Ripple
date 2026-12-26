@@ -1,6 +1,6 @@
 use crate::{bytes, projection, request, utf8, Result};
 use jni::{
-    objects::{JByteArray, JLongArray, JObject},
+    objects::{JByteArray, JClass, JLongArray, JObject},
     sys::jboolean,
     JNIEnv,
 };
@@ -34,9 +34,10 @@ fn operation(env: &JNIEnv, input: JByteArray) -> Result<Vec<u8>> {
     bytes(env, input, 16)
 }
 
-#[no_mangle]
-pub extern "C" fn ripple_direct(
+#[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativeDirect"]
+pub extern "system" fn ripple_direct(
     mut env: JNIEnv,
+    _class: JClass,
     handle: i64,
     method: i32,
     peer: i32,
@@ -68,9 +69,10 @@ pub extern "C" fn ripple_direct(
     })
 }
 
-#[no_mangle]
-pub extern "C" fn ripple_group(
+#[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativeGroup"]
+pub extern "system" fn ripple_group(
     mut env: JNIEnv,
+    _class: JClass,
     handle: i64,
     method: i32,
     id: i32,
@@ -102,9 +104,10 @@ pub extern "C" fn ripple_group(
     })
 }
 
-#[no_mangle]
-pub extern "C" fn ripple_contacts(
+#[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativeContacts"]
+pub extern "system" fn ripple_contacts(
     mut env: JNIEnv,
+    _class: JClass,
     handle: i64,
     method: i32,
     id: i64,
@@ -129,9 +132,10 @@ fn dialog_flag_mask(dirty: i32) -> i32 {
     dirty & 0b111
 }
 
-#[no_mangle]
-pub extern "C" fn ripple_dialogs(
+#[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativeDialogs"]
+pub extern "system" fn ripple_dialogs(
     mut env: JNIEnv,
+    _class: JClass,
     handle: i64,
     room: i32,
     revision: i64,
@@ -161,9 +165,10 @@ pub extern "C" fn ripple_dialogs(
     })
 }
 
-#[no_mangle]
-pub extern "C" fn ripple_send_media(
+#[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativeSendMedia"]
+pub extern "system" fn ripple_send_media(
     env: JNIEnv,
+    _class: JClass,
     handle: i64,
     peer: i32,
     id: JByteArray,
@@ -183,9 +188,10 @@ pub extern "C" fn ripple_send_media(
     })
 }
 
-#[no_mangle]
-pub extern "C" fn ripple_download(
+#[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativeDownload"]
+pub extern "system" fn ripple_download(
     env: JNIEnv,
+    _class: JClass,
     handle: i64,
     peer: i32,
     message_id: i64,

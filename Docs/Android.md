@@ -6,7 +6,7 @@
 
 ### Windows x64 开发机准备
 
-配置 Gradle 使用的 JDK 17 或 21，并通过 `ANDROID_HOME` 或 `Client_Android/local.properties` 指定 SDK。安装 Android SDK 37、NDK 28.2.13676358、CMake 3.22.1 和 Rust stable。先确认当前终端及 Android Studio 能找到 `cargo`。缺少工具或目标标准库时，在仓库根目录按需执行下面的命令。首次获取 Rust 依赖时需要访问 Cargo 源。
+配置 Gradle 使用的 JDK 17 或 21，并通过 `ANDROID_HOME` 或 `Client_Android/local.properties` 指定 SDK。安装 Android SDK 37、NDK 28.2.13676358 和 Rust stable。先确认当前终端及 Android Studio 能找到 `cargo`。缺少工具或目标标准库时，在仓库根目录按需执行下面的命令。首次获取 Rust 依赖时需要访问 Cargo 源。
 
 ```powershell
 rustup target add armv7-linux-androideabi aarch64-linux-android i686-linux-android x86_64-linux-android
@@ -14,11 +14,11 @@ cargo install cargo-ndk --version 4.1.2 --locked
 powershell.exe -NoProfile -File .\Client_Android\tools\restore_native_deps.ps1
 ```
 
-[恢复脚本](../Client_Android/tools/restore_native_deps.ps1) 从工程附带的依赖包补齐宿主 `protoc.exe`、SQLite 源码和各 ABI 所需的 OpenSSL 头文件与 `libcrypto.a`。默认目录 `.local/native-deps/` 不随 Git 同步。若覆盖路径，[Gradle](../Client_Android/lib_core/build.gradle.kts) 依次读取属性 `rippleNativeDeps`、环境变量 `RIPPLE_NATIVE_DEPS` 和默认目录。前两项使用绝对路径，脚本始终写入默认目录。详见[原生依赖说明](../Client_Android/lib_core/README.md)。
+[恢复脚本](../Client_Android/tools/restore_native_deps.ps1) 默认从仓库离线包中提取宿主 `protoc.exe` 和 SQLite 3.55.0 的 `sqlite3.c`、`sqlite3.h`。如需自行准备压缩包，使用 `-UseOfficialArchives` 和 `-ArchiveDirectory` 指定缓存目录，或用 `-Download` 下载缺失的官方压缩包。默认输出目录 `.local/native-deps/` 不随 Git 同步。自定义依赖目录时，建议在恢复和构建前统一设置绝对路径 `RIPPLE_NATIVE_DEPS`。详见[原生依赖快速恢复](../Client_Android/lib_core/README.md#原生依赖快速恢复)。
 
 ### 四架构打包
 
-[lib_core/CMakeLists.txt](../Client_Android/lib_core/CMakeLists.txt) 使用 Gradle 传入的 NDK、ABI 和 API 级别，在 [Android Rust 适配器](../Client_Android/lib_core/rust/) 目录执行 `cargo ndk -t <ABI> -P <API> build --locked -p ripple-android`。Debug 使用 Cargo 的 dev 配置，其他 CMake 构建类型追加 `--release`。依赖版本由仓库根目录的 [Cargo.lock](../Cargo.lock) 锁定。[协议构建脚本](../Protocol/rust/build.rs) 调用宿主 `protoc`，通过 prost-build 生成 Rust 类型。
+[lib_core 的 Gradle 任务](../Client_Android/lib_core/build.gradle.kts) 通过 `cargo ndk` 4.1.2 为各 ABI 指定最低版本 `-P 24`，构建 [ripple-android](../Client_Android/lib_core/rust/Cargo.toml)。Debug 使用 Cargo 的 dev 配置，Release 追加 `--release`。构建使用 `--locked` 和仓库根目录的 [Cargo.lock](../Cargo.lock)。[协议构建脚本](../Protocol/rust/build.rs) 调用宿主 `protoc`，通过 prost-build 生成 Rust 类型。
 
 | Android ABI | Rust 目标 |
 | --- | --- |
@@ -27,7 +27,7 @@ powershell.exe -NoProfile -File .\Client_Android\tools\restore_native_deps.ps1
 | `x86` | `i686-linux-android` |
 | `x86_64` | `x86_64-linux-android` |
 
-各 ABI 的静态库输出到 `Client_Android/lib_core/build/rust/<Rust 目标>/<debug 或 release>/libripple_android.a`。CMake 将其与 JNI、SQLite、调试密码校验依赖的 libcrypto 和静态 libc++ 链接为 `libripple.so`。Gradle 会驱动上述步骤，从仓库根目录运行以下命令即可打包。
+[Cargo 构建脚本](../Client_Android/lib_core/rust/build.rs) 用 `cc` 和 NDK 编译 SQLite 官方 C 源码。每个 ABI 由 Rust 直接生成一份 `libripple.so`，包含通信核心、会话状态机、调试密码校验和 SQLite JNI。输出位于 `Client_Android/lib_core/build/rust/<Rust 目标>/<debug 或 release>/libripple.so`。`buildDebugRippleNative` 和 `buildReleaseRippleNative` 只同步本次指定的 ABI，Android Gradle 插件通过 `jniLibs` 打入 APK。从仓库根目录运行以下命令即可打包。
 
 ```powershell
 Set-Location -LiteralPath Client_Android
@@ -38,19 +38,25 @@ Set-Location -LiteralPath Client_Android
 
 Release 启用 R8 混淆、代码优化和资源压缩。应用 [proguard-rules.pro](../Client_Android/app/proguard-rules.pro) 保留堆栈位置，[lib_core 的消费规则](../Client_Android/lib_core/consumer-rules.pro) 保留 JNI 导出名、[Rust 应答转换](../Client_Android/lib_core/rust/src/projection.rs) 查找的构造函数与回调，以及 SQLite 异常构造函数。虚拟 Activity 通过代码创建，允许混淆。每次构建后将 `app/build/outputs/mapping/release/mapping.txt` 与对应 APK 摘要配对保管，后续堆栈还原必须使用同一构建的映射。不要将映射打入分发包。
 
-[Release 检查脚本](../Client_Android/tools/check_release.py) 读取构建好的 APK 和映射，默认核对每个原生库的四种 ELF 架构、各 ABI 的 JNI 导出与 DEX 是否一致，以及 R8 混淆、构造函数、回调、内置邮箱服务公开 CA 和表情包的存储方式。脚本检查私聊、会话列表、联系人和群聊的 JNI 回调。Ripple 自研原生代码只能随 `libripple.so` 分发，另允许 CameraX 自带的两项 JNI 库。单架构 Release 包可给检查脚本加 `--abi arm64-v8a`。在 `Client_Android` 目录执行下列检查，示例使用 SDK Build Tools 37.0.0，需先设置 `ANDROID_HOME`。
+在 `Client_Android` 目录运行 `py -3 -I -B tools/check_release.py --sources-only`，可单独核对 Java 与 Rust 源码的 JNI 导出名称及参数和返回类型，无需构建 APK。
+
+完整的 [Release 检查脚本](../Client_Android/tools/check_release.py) 同时读取 APK 和映射，核对四种 ELF 架构、64 位 ELF 加载段的 16 KiB 对齐、各 ABI 的 JNI 导出与 DEX 是否一致，以及 R8 混淆、构造函数、回调、内置邮箱服务公开 CA 和表情包的存储方式。脚本检查私聊、会话列表、联系人和群聊的 JNI 回调。Ripple 自研原生代码只能随 `libripple.so` 分发，另允许 CameraX 自带的两项 JNI 库。单架构 Release 包可给检查脚本加 `--abi arm64-v8a`。在 `Client_Android` 目录执行下列检查，示例使用 SDK Build Tools 37.0.0，需先设置 `ANDROID_HOME`。
 
 ```powershell
 $buildTools = Join-Path $env:ANDROID_HOME 'build-tools/37.0.0'
 $nm = Join-Path $env:ANDROID_HOME 'ndk/28.2.13676358/toolchains/llvm/prebuilt/windows-x86_64/bin/llvm-nm.exe'
-python -I -B tools/check_release.py --dexdump "$buildTools/dexdump.exe" --nm $nm
+py -3 -I -B tools/check_release.py --dexdump "$buildTools/dexdump.exe" --nm $nm
 & "$buildTools/apksigner.bat" verify --verbose app/build/outputs/apk/release/app-release.apk
 & "$buildTools/zipalign.exe" -c -P 16 4 app/build/outputs/apk/release/app-release.apk
 ```
 
+### 宿主数据库测试
+
+在 Windows 仓库根目录指定 `PROTOC`，使用 `cargo build --locked -p ripple-android --features host-sqlite` 构建宿主库。将 `RIPPLE_TEST_SQLITE_LIBRARY` 指向 `target/debug/ripple.dll` 的绝对路径后，再运行 Android 单元测试。完整命令和可选的 JNI、调试密码检查见[宿主回归测试](../Client_Android/lib_core/README.md#宿主回归测试)。
+
 ## 启动、语言和备份
 
-[App](../Client_Android/app/src/main/java/com/roy/android/ripple/App.kt) 在 `onCreate()` 内加载一次 `libripple.so`。[Java 桥接类](../Client_Android/lib_core/src/main/java/com/roy/android/ripple/core/) 保留调用接口。通信与会话控制通过 [JNI 转发层](../Client_Android/lib_core/src/main/cpp/) 进入 [Rust 适配器](../Client_Android/lib_core/rust/src/)。宿主通过 [AndroidX 的返回分发器](https://developer.android.com/guide/navigation/custom-back/predictive-back-gesture) 处理返回，清单中不再手写 `enableOnBackInvokedCallback`。
+[App](../Client_Android/app/src/main/java/com/roy/android/ripple/App.kt) 在 `onCreate()` 内加载一次 `libripple.so`。[Java 桥接类](../Client_Android/lib_core/src/main/java/com/roy/android/ripple/core/) 保留调用接口。通信、会话控制、调试密码校验与 SQLite 方法由 [Rust 适配器](../Client_Android/lib_core/rust/src/) 直接导出 [JNI 符号](../Client_Android/lib_core/README.md#jni-桥接)。宿主通过 [AndroidX 的返回分发器](https://developer.android.com/guide/navigation/custom-back/predictive-back-gesture) 处理返回，清单中不再手写 `enableOnBackInvokedCallback`。
 
 应用沿用 AppCompat 的应用内语言切换和旧系统语言偏好保存。在 [Android Gradle 配置](../Client_Android/app/build.gradle.kts) 中开启[自动生成 LocaleConfig](https://developer.android.com/guide/topics/resources/app-languages)，通过 `localeFilters` 限定支持的语言，默认资源为英语。APK 的系统语言列表为英语、日语、韩语、简体中文、繁体中文。
 
@@ -92,11 +98,11 @@ python -I -B tools/check_release.py --dexdump "$buildTools/dexdump.exe" --nm $nm
 
 自定义地址须先导入 CA 才能测试、保存或连接。手动导入的 CA 优先，TLS 校验失败时不会换用其他 CA 或服务器重试。应用更新保留已有设置和设备 UUID。
 
-Debug 和 Release 都提供相同入口。未登录时点按登录页的版本号，登录后点按侧栏底部版本号。同一入口最近 5 次点按的时间跨度不超过 1,200 毫秒时弹出密码框，触发后清空计数。弹窗获得焦点后主动调起数字键盘。输入六位固定调试密码后，工作线程通过 JNI 调用 [C++ 校验](../Client_Android/lib_core/src/main/cpp/debug_password.cpp)。输入错误会清空密码并再次调起键盘。弹窗提供「取消」和「验证」。点击「取消」会结束本次请求、清空输入并关闭弹窗。即使原生校验稍后才返回，也不会再进入调试页。返回键可收起键盘，返回键和点击弹窗外都不会关闭弹窗。应用进入后台时会清空输入并中止校验，回到同一入口或重建窗口时重新显示空密码框。切换到其他界面会结束请求。
+Debug 和 Release 都提供相同入口。未登录时点按登录页的版本号，登录后点按侧栏底部版本号。同一入口最近 5 次点按的时间跨度不超过 1,200 毫秒时弹出密码框，触发后清空计数。弹窗获得焦点后主动调起数字键盘。输入六位固定调试密码后，工作线程通过 JNI 调用 [Rust 校验](../Client_Android/lib_core/rust/src/debug_password.rs)。输入错误会清空密码并再次调起键盘。弹窗提供「取消」和「验证」。点击「取消」会结束本次请求、清空输入并关闭弹窗。即使原生校验稍后才返回，也不会再进入调试页。返回键可收起键盘，返回键和点击弹窗外都不会关闭弹窗。应用进入后台时会清空输入并中止校验，回到同一入口或重建窗口时重新显示空密码框。切换到其他界面会结束请求。
 
-本机调试密码保存在 Git 忽略的 `.local/debug-password.txt` 中。按项目要求，[DebugActivity.kt](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/debug/DebugActivity.kt) 类上方的注释也记录当前调试密码，源码读者可见。常规构建只需[校验数据头文件](../Client_Android/lib_core/src/main/cpp/debug_password_data.h)，不会读取密码文件或重新生成密码。如需更换，先在该本机文件写入六位半角数字，保留开头的零，再于仓库根目录运行 `python -B tools/set_debug_password.py`，同步修改或移除旧注释后重新构建 APK。脚本每次生成 16 字节随机盐，更新 600,000 次 PBKDF2-HMAC-SHA256 的派生值。旧安装包仍使用原密码。
+本机调试密码保存在 Git 忽略的 `.local/debug-password.txt` 中。按项目要求，[DebugActivity.kt](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/debug/DebugActivity.kt) 类上方的注释也记录当前调试密码，源码读者可见。常规构建只需[Rust 校验数据](../Client_Android/lib_core/rust/src/debug_password_data.rs)，不会读取密码文件或重新生成密码。如需更换，先在该本机文件写入六位半角数字，保留开头的零，再于仓库根目录运行 [`py -3 -B tools/set_debug_password.py`](../tools/set_debug_password.py)，同步修改或移除旧注释后重新构建 APK。脚本每次生成 16 字节随机盐，更新 600,000 次 PBKDF2-HMAC-SHA256 的派生值。旧安装包仍使用原密码。
 
-调试页沿用 VirtualActivity 和全局 Actionbar。已登录时可临时编辑 IPv4 和端口。点击「测试连接」时，应用按上述规则选择目标地址的 CA，生成临时设备 UUID，建立独立探测连接，不带入原设备标识或登录凭据。「测试连接」不写入配置。「保存」校验地址、端口和 CA 配置，不依赖探测结果。未登录时立即启用保存的地址。已登录时新地址单独保存，原生弹窗提供「稍后」和「退出」。选择「稍后」或关闭弹窗后继续使用原连接，重启仍保持原连接。确认「退出」或以后通过侧栏退出登录时，清除旧会话，再启用新地址。重新保存当前生效的地址可撤销待切换的地址。更换 CA 需退出登录。连点边界可用 `:app:testDebugUnitTest` 运行[本地测试](../Client_Android/app/src/test/java/com/roy/android/ripple/modules/debug/DebugTapCounterTest.kt)。真机验证范围见[交接记录](Handoff.md#本轮)。
+调试页沿用 VirtualActivity 和全局 Actionbar。已登录时可临时编辑 IPv4 和端口。点击「测试连接」时，应用按上述规则选择目标地址的 CA，生成临时设备 UUID，建立独立探测连接，不带入原设备标识或登录凭据。「测试连接」不写入配置。「保存」校验地址、端口和 CA 配置，不依赖探测结果。未登录时立即启用保存的地址。已登录时新地址单独保存，原生弹窗提供「稍后」和「退出」。选择「稍后」或关闭弹窗后继续使用原连接，重启仍保持原连接。确认「退出」或以后通过侧栏退出登录时，清除旧会话，再启用新地址。重新保存当前生效的地址可撤销待切换的地址。更换 CA 需退出登录。连点边界可用 `:app:testDebugUnitTest` 运行[本地测试](../Client_Android/app/src/test/java/com/roy/android/ripple/modules/debug/DebugTapCounterTest.kt)。真机验证范围见[交接记录](Handoff.md)。
 
 ## 共用资料页
 
@@ -262,9 +268,11 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 [传输层](../Client_Core/src/transport.rs) 基于 Tokio 的非阻塞 TCP 和 rustls，Android 使用 ring 后端。自研 RPC 直接在 TLS 1.3 上发送 Protobuf，协商 `TLS_AES_256_GCM_SHA384`。四字节大端长度只计算后续正文。服务端可以读取消息，帮助页应明确说明当前未提供端到端加密。音视频通话暂未实现。
 
-本地使用 SQLite 官方源码，沿用 Reader 的 [Java 数据库接口](https://github.com/iqosjay/Reader/tree/0bd63052d9a71c695546ddfce57eac286648c827/lib_common/src/main/java/com/roy/android/reader/common/sqlite) 和 [JNI 实现](https://github.com/iqosjay/Reader/blob/0bd63052d9a71c695546ddfce57eac286648c827/lib_common/src/main/cpp/jni_sqlite.cpp)。连接和语句仅由所属数据库线程操作。适配包名时同步更新 JNI 导出符号与异常类路径。敏感内容用 AES-GCM 加密后再绑定 BLOB，读取时校验并解密。这只保护已加密的字段。不得保留明文备份或把消息原文写入搜索索引、日志和未加密缓存。
+本地使用 SQLite 官方源码，沿用 Reader 的 [Java 数据库接口](https://github.com/iqosjay/Reader/tree/0bd63052d9a71c695546ddfce57eac286648c827/lib_common/src/main/java/com/roy/android/reader/common/sqlite)，由 [Rust JNI](../Client_Android/lib_core/rust/src/jni_sqlite.rs) 调用 SQLite C 接口。连接和语句仅由所属数据库线程操作。适配包名时同步更新 JNI 导出符号与异常类路径。敏感内容用 AES-GCM 加密后再绑定 BLOB，读取时校验并解密。这只保护已加密的字段。不得保留明文备份或把消息原文写入搜索索引、日志和未加密缓存。
 
 ## MD3 与 Rust 的验证范围
+
+2026-12-26 改为 Rust 直接导出 JNI 后，四架构 Release 从 36.00 MiB 降至 19.59 MiB，arm64-v8a 的 `libripple.so` 从 8.09 MiB 降至 3.51 MiB。每个 ABI 的自研库只有 `libripple.so`，依赖自带的 CameraX 库单独保留。131 项 Android 测试通过，Lint 0 错误、48 警告。检查了 58 个 JNI 接口、DEX 和 16 KiB 对齐，并在 API 37 的 16 KiB x86_64 模拟器验证安装和冷启动。此结果对应加入实时通话依赖前的版本。
 
 **2026-12-26 · 语言事件**
 

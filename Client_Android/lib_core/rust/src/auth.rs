@@ -1,14 +1,18 @@
 use crate::{array, bytes, get, guard, projection, request, utf8};
 use jni::{
-    objects::JByteArray,
+    objects::{JByteArray, JClass},
     sys::{jboolean, jbyteArray, jobject},
     JNIEnv,
 };
 use ripple_client_core::valid_email;
 use zeroize::Zeroizing;
 
-#[no_mangle]
-pub extern "C" fn ripple_valid_email(env: JNIEnv, address: JByteArray) -> jboolean {
+#[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativeValidEmail"]
+pub extern "system" fn ripple_valid_email(
+    env: JNIEnv,
+    _class: JClass,
+    address: JByteArray,
+) -> jboolean {
     guard(0, || {
         utf8(&env, address, 254)
             .is_ok_and(|email| valid_email(&email))
@@ -16,9 +20,10 @@ pub extern "C" fn ripple_valid_email(env: JNIEnv, address: JByteArray) -> jboole
     })
 }
 
-#[no_mangle]
-pub extern "C" fn ripple_request_code(
+#[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativeRequestCode"]
+pub extern "system" fn ripple_request_code(
     env: JNIEnv,
+    _class: JClass,
     handle: i64,
     address: JByteArray,
     operation: JByteArray,
@@ -38,19 +43,20 @@ pub extern "C" fn ripple_request_code(
     })
 }
 
-#[no_mangle]
-pub extern "C" fn ripple_challenge_id(env: JNIEnv, handle: i64) -> jbyteArray {
+#[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativeChallengeId"]
+pub extern "system" fn ripple_challenge_id(env: JNIEnv, _class: JClass, handle: i64) -> jbyteArray {
     get(handle, |s| array(&env, &s.challenge.challenge_id))
 }
 
-#[no_mangle]
-pub extern "C" fn ripple_resend_after_ms(_env: JNIEnv, handle: i64) -> i64 {
+#[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativeResendAfterMs"]
+pub extern "system" fn ripple_resend_after_ms(_env: JNIEnv, _class: JClass, handle: i64) -> i64 {
     get(handle, |s| Ok(s.challenge.resend_after_ms.into()))
 }
 
-#[no_mangle]
-pub extern "C" fn ripple_register(
+#[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativeRegister"]
+pub extern "system" fn ripple_register(
     env: JNIEnv,
+    _class: JClass,
     handle: i64,
     address: JByteArray,
     code: JByteArray,
@@ -71,9 +77,10 @@ pub extern "C" fn ripple_register(
     })
 }
 
-#[no_mangle]
-pub extern "C" fn ripple_password_login(
+#[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativePasswordLogin"]
+pub extern "system" fn ripple_password_login(
     env: JNIEnv,
+    _class: JClass,
     handle: i64,
     address: JByteArray,
     password: JByteArray,
@@ -87,8 +94,13 @@ pub extern "C" fn ripple_password_login(
     })
 }
 
-#[no_mangle]
-pub extern "C" fn ripple_resume(env: JNIEnv, handle: i64, token: JByteArray) -> i32 {
+#[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativeResume"]
+pub extern "system" fn ripple_resume(
+    env: JNIEnv,
+    _class: JClass,
+    handle: i64,
+    token: JByteArray,
+) -> i32 {
     request(handle, |s| {
         let access = Zeroizing::new(bytes(&env, token, 32)?);
         s.client.resume(&access)?;
@@ -96,9 +108,10 @@ pub extern "C" fn ripple_resume(env: JNIEnv, handle: i64, token: JByteArray) -> 
     })
 }
 
-#[no_mangle]
-pub extern "C" fn ripple_refresh(
+#[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativeRefresh"]
+pub extern "system" fn ripple_refresh(
     env: JNIEnv,
+    _class: JClass,
     handle: i64,
     token: JByteArray,
     operation: JByteArray,
@@ -111,18 +124,23 @@ pub extern "C" fn ripple_refresh(
     })
 }
 
-#[no_mangle]
-pub extern "C" fn ripple_token(env: JNIEnv, handle: i64, refresh: jboolean) -> jbyteArray {
+#[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativeToken"]
+pub extern "system" fn ripple_token(
+    env: JNIEnv,
+    _class: JClass,
+    handle: i64,
+    refresh: jboolean,
+) -> jbyteArray {
     get(handle, |s| array(&env, s.client.token(refresh != 0)))
 }
 
-#[no_mangle]
-pub extern "C" fn ripple_user_id(_env: JNIEnv, handle: i64) -> i32 {
+#[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativeUserId"]
+pub extern "system" fn ripple_user_id(_env: JNIEnv, _class: JClass, handle: i64) -> i32 {
     get(handle, |s| Ok(s.client.user_id()))
 }
 
-#[no_mangle]
-pub extern "C" fn ripple_logout(_env: JNIEnv, handle: i64) -> i32 {
+#[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativeLogout"]
+pub extern "system" fn ripple_logout(_env: JNIEnv, _class: JClass, handle: i64) -> i32 {
     request(handle, |s| {
         s.client.logout()?;
         s.profile = None;
@@ -131,13 +149,22 @@ pub extern "C" fn ripple_logout(_env: JNIEnv, handle: i64) -> i32 {
     })
 }
 
-#[no_mangle]
-pub extern "C" fn ripple_supports_profiles(_env: JNIEnv, handle: i64) -> jboolean {
+#[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativeSupportsProfiles"]
+pub extern "system" fn ripple_supports_profiles(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: i64,
+) -> jboolean {
     get(handle, |s| Ok(s.client.supports_profiles().into()))
 }
 
-#[no_mangle]
-pub extern "C" fn ripple_find_user(_env: JNIEnv, handle: i64, user_id: i32) -> i32 {
+#[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativeFindUser"]
+pub extern "system" fn ripple_find_user(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: i64,
+    user_id: i32,
+) -> i32 {
     request(handle, |s| {
         s.profile = None;
         s.profile = Some(s.client.find_user(user_id)?);
@@ -145,9 +172,10 @@ pub extern "C" fn ripple_find_user(_env: JNIEnv, handle: i64, user_id: i32) -> i
     })
 }
 
-#[no_mangle]
-pub extern "C" fn ripple_update_profile(
+#[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativeUpdateProfile"]
+pub extern "system" fn ripple_update_profile(
     env: JNIEnv,
+    _class: JClass,
     handle: i64,
     operation: JByteArray,
     nickname: JByteArray,
@@ -170,8 +198,8 @@ pub extern "C" fn ripple_update_profile(
     })
 }
 
-#[no_mangle]
-pub extern "C" fn ripple_profile(mut env: JNIEnv, handle: i64) -> jobject {
+#[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativeProfile"]
+pub extern "system" fn ripple_profile(mut env: JNIEnv, _class: JClass, handle: i64) -> jobject {
     get(handle, |s| match &s.profile {
         Some(user) => Ok(projection::profile(&mut env, user)?.into_raw()),
         None => Ok(std::ptr::null_mut()),

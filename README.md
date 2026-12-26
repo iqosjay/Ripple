@@ -39,7 +39,7 @@
 
 接手开发请先读[开发交接](Docs/Handoff.md)和[工程约定](AGENTS.md)。服务端持久化授权历史，登录新设备可以恢复账号有权查看的消息。传输和本地缓存已加密，服务端可读取消息与同步的文字草稿。后续计划包括 @ 提及、群聊媒体、逐条群已读名单、入群审批及一对一音视频通话。
 
-Windows x64 首次打开 Android 工程前，在仓库根目录运行以下命令恢复 [四种 Android 架构的原生依赖](Client_Android/lib_core/README.md#原生依赖快速恢复)。仅安装过 ARM64 依赖的开发机也需再执行一次。默认 APK 包含 armeabi-v7a、arm64-v8a、x86 和 x86_64。
+Windows x64 首次打开 Android 工程前，在仓库根目录运行以下命令恢复 [SQLite 源码和 protoc](Client_Android/lib_core/README.md#原生依赖快速恢复)。Rust 直接导出 JNI，静态链接官方 SQLite C 源码。每个架构仅生成一个自研 `libripple.so`，CameraX 自带库独立保留。默认 APK 包含 armeabi-v7a、arm64-v8a、x86 和 x86_64。
 
 ```powershell
 powershell.exe -NoProfile -File .\Client_Android\tools\restore_native_deps.ps1

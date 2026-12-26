@@ -17,8 +17,6 @@ Thumbs.db
 .cxx/
 .externalNativeBuild/
 build/
-/Client_Android/lib_core/src/main/cpp/pb/*.pb.cc
-/Client_Android/lib_core/src/main/cpp/pb/*.pb.h
 target/
 out/
 __pycache__/

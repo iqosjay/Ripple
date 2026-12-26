@@ -1,10 +1,16 @@
 # 涟音 Ripple · 开发交接
 
-## 2026-12-26 · dev · MD3、Rust 通信与 Windows 桌面
+## 2026-12-26 · Android 原生代码迁移
+
+- **构建**　移除本仓库自研 C++、JNI 转发文件和 Android CMake 目标。Gradle 使用 cargo-ndk 将 Rust `cdylib` 按 ABI 打包，原有 Java 接口不变。SQLite 仍为官方 3.55.0 C 源码，由 `cc` 静态编入同一 `libripple.so`。CameraX 的两个自带库保留。旧 OpenSSL、Protobuf C++ 和 Abseil 离线开发包已由精简的 SQLite 源码与 protoc 工具包取代。见[依赖和测试](../Client_Android/lib_core/README.md)。
+- **本地数据**　保留 Reader 风格 Java API、现有数据库结构及加密流程。数据库和语句由所属线程管理。调试入口继续验证原有盐、迭代次数和校验值，使用 ring 校验，不轮换密码。
+- **验证**　Windows 上 13 项 Rust 测试、单独的 JVM 回调测试、`-Xcheck:jni` 桥接检查和 17 项聊天历史宿主测试通过。未提供真实调试入口密码文件，未运行该可选用例。Android 131 项测试通过，Lint 无错误、48 条警告。四架构 Release 已通过 58 个 JNI 接口、DEX 和 16 KiB 对齐检查，安装到 API 37 的 16 KiB x86_64 模拟器，安装包散列一致，启动页进入前台。迁移版未覆盖安装到手机。
+
+## 同日 · MD3、Rust 通信与 Windows 桌面
 
 - **分支**　GitHub `dev_m2` 已备份 MD2 版 `ee4bf13`，核对远端指针和 LFS 对象。`dev` 的 [Builds](../Builds/) 通过 Git LFS 分发四架构 Android 安装包、桌面便携包和服务端。既有 CLI 程序保持不变。
 - **Android**　[设计约定与验收](Design.md)和 `AGENTS.md` 已收录四项偏好及原句。标准 MD3 外观页取代旧编辑器，提供五套完整色彩方案、明暗模式和可选壁纸配色。默认取自 Logo 紫，取消任意调色。主页从 840 dp 起列表和详情并排，从 1200 dp 起增加导航栏。侧栏、聊天及多选行为见[会话管理](Dialogs.md)。
-- **手机**　PJX110 已从 `193e29a` 的[语言名称版](../Builds/Android/Ripple.apk) 保留数据升级到本地 `dist/Ripple-20261226-eventcenter-Android-release.apk`。安装后设备 APK 与本地文件的 SHA-256 一致。仓库的 [Ripple.apk](../Builds/Android/Ripple.apk) 已更新为事件接口改名后的四架构 Release，手机上保留改名前的 EventCenter 版。
+- **手机**　PJX110 已从 `193e29a` 的语言名称版 保留数据升级到本地 `dist/Ripple-20261226-eventcenter-Android-release.apk`。安装后设备 APK 与本地文件的 SHA-256 一致。手机上保留事件接口改名前的 EventCenter 版。
 - **语言切换**　新增 Kotlin [EventCenter](../Client_Android/app/src/main/java/com/roy/android/ripple/base/EventCenter.kt)。事件接口统一为 `subscribe`、`unsubscribe`、`broadcast`，宿主销毁时自动取消订阅。语言偏好变化和系统配置回调由宿主统一处理。有效语言改变时保留宿主、窗口和通信会话，按路由重建虚拟页。只改偏好时刷新选中项和设置摘要。详见 [Android 说明](Android.md#启动语言和备份)。
 - **语言验证**　131 项单测通过，Lint 0 错误、48 个警告。API 37 模拟器切换五种语言和跟随系统，未出现宿主重建。已登录真机和旧系统上的语言切换仍待复核。
 - **桌面**　[Windows 客户端](../Client_Windows/README.md)使用 Rust、Win32、Direct2D、DirectWrite 与原生输入框。便携包 [RippleDesktop.zip](../Builds/Windows/RippleDesktop.zip) 已核验 x64 可执行文件、许可和依赖声明。界面目前为简体中文，离屏渲染和工作线程联调已通过，真实键鼠、输入法、托盘与通知仍待人工验收。

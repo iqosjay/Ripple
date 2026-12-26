@@ -1405,7 +1405,9 @@ dependencies = [
 name = "ripple-android"
 version = "0.1.0"
 dependencies = [
+ "cc",
  "jni",
+ "ring",
  "ripple-client-core",
  "zeroize",
 ]

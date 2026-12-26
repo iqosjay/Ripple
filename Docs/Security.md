@@ -22,7 +22,7 @@ Hello 的能力字段用于协商。读取联系人、聊天、资料与文件�
 
 登录页和侧栏底部的版本号均需在 1.2 秒内连点 5 次并输入六位固定调试密码。「取消」按钮终止本次请求，清除密码输入并丢弃迟到的验证结果。返回键和点击弹窗外均不会关闭密码框。进入后台会清空输入并中止本次校验。已登录时可以临时编辑 IP 和端口。探测使用目标地址对应的 CA 与新生成的临时设备 UUID，不发送原设备标识和登录凭据，不更新已保存的连接。Debug 和 Release 均执行该检查。
 
-调试密码仅用于防止误入本机配置页，独立于邮箱注册验证码。APK 中的原生代码只保存随机盐、迭代次数和派生值。源码中 DebugActivity 类上方的注释公开了调试密码，分发源码时应视为已公开。六位数字的选择范围有限，不能作为服务端鉴权凭据，也不能替代 TLS 身份验证。原生实现使用 [PBKDF2-HMAC-SHA256](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html#pbkdf2) 派生 32 字节结果，通过 [CRYPTO_memcmp](https://docs.openssl.org/3.0/man3/CRYPTO_memcmp/) 比较固定长度的字节串。更换方式见[调试入口](Android.md#调试入口与会话边界)。
+调试密码仅用于防止误入本机配置页，独立于邮箱注册验证码。APK 中的原生代码只保存随机盐、迭代次数和派生值。源码中 DebugActivity 类上方的注释公开了调试密码，分发源码时应视为已公开。六位数字的选择范围有限，不能作为服务端鉴权凭据，也不能替代 TLS 身份验证。[Rust 入口](../Client_Android/lib_core/rust/src/debug_password.rs) 检查 6 位 ASCII 数字后调用 `ring::pbkdf2::verify`，使用 [PBKDF2-HMAC-SHA256](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html#pbkdf2)、16 字节盐和 600,000 次迭代核对 32 字节派生值。校验结束后清空原生输入副本。更换方式见[调试入口](Android.md#调试入口与会话边界)。
 
 Android Keystore 保护 AES-256-GCM 密钥，令牌与下一次刷新操作 ID 加密后作为一条记录保存，关联数据绑定版本、用途、账号、地址、端口、设备及 CA。Android 使用 SQLite 保存加密消息、同步游标和待处理删除。离线删除先在本机隐藏，只有服务端确认后才会跨设备生效。草稿、公开资料、头像和聊天媒体原始字节不写入该历史库。缓存密钥随会话一起由 Keystore 保护，刷新凭证时保留，重新登录时轮换。
 
@@ -63,7 +63,7 @@ Android 的 [SessionController](../Client_Android/lib_core/src/main/java/com/roy
 
 - TCP 上使用 TLS 1.3 和 TLS_AES_256_GCM_SHA384，校验证书链、有效期和连接身份。设置页输入 IP 时必须匹配证书中的 IP SAN。局域网联调使用受信任的开发 CA，禁止跳过验证或降级明文。禁止在 TLS 早期数据中发送写操作。
 - Android 兼容 API 24，由共享 Rust 核心使用 [rustls](../Protocol/rust/src/tls.rs) 和 ring 实现 TLS 1.3。使用成熟库，不自行封装 RSA 密钥分发或 CBC 加密流程。不得混用网络密钥与本地存储密钥。
-- Android 使用官方 SQLite 源码和 Reader 封装。将敏感字段加密为 BLOB，使用 Android Keystore 保护密钥。AES-256-GCM 同密钥下每次加密使用唯一 nonce，并持久化版本、nonce、密文和认证标签。将账号、记录标识和字段用途绑定到关联数据。验证失败不展示内容。
+- Android 沿用 Reader 的 Java 接口，经 [Rust JNI](../Client_Android/lib_core/rust/src/jni_sqlite.rs) 调用官方 SQLite。将敏感字段加密为 BLOB，使用 Android Keystore 保护密钥。AES-256-GCM 同密钥下每次加密使用唯一 nonce，并持久化版本、nonce、密文和认证标签。将账号、记录标识和字段用途绑定到关联数据。验证失败不展示内容。
 - 附件、缩略图、草稿、搜索索引、通知预览、缓存及系统备份均要单独控制。不能依靠字段加密隐藏表结构或索引。不同账号与不同服务器的凭证、游标和数据应隔离。Windows CLI 目前不保存可恢复的登录凭证。未来如需持久化凭证，应使用操作系统保护。
 - 服务端有能力处理明文。数据库可检索元数据与加密正文的边界见 [Database.md](Database.md)。密钥、证书私钥和令牌不能入库到项目仓库或出现在交接、日志和崩溃报告中。
 

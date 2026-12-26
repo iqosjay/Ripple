@@ -1,6 +1,12 @@
 package com.roy.android.ripple.core;
 
-// Exercise the C++ export signatures with the real Rust library and a host JDK.
+import com.roy.android.ripple.core.sqlite.SQLiteCursor;
+import com.roy.android.ripple.core.sqlite.SQLiteDatabase;
+import com.roy.android.ripple.core.sqlite.SQLiteException;
+import com.roy.android.ripple.core.sqlite.SQLiteStatement;
+import java.util.Arrays;
+
+// Exercise the same Java declarations against the Rust JNI library with checked JNI enabled.
 public final class BridgeTest {
   private static void require(final boolean condition) {
     if (!condition) {
@@ -8,8 +14,38 @@ public final class BridgeTest {
     }
   }
 
+  private static void checkDatabase() {
+    final String text = "Ripple\u0000\u6d9f\u97f3\ud83c\udf0a";
+    final byte[] blob = {0, 17, -1, 0};
+    try (final SQLiteDatabase db = SQLiteDatabase.open(":memory:")) {
+      db.execute("CREATE TABLE sample (id INTEGER, value REAL, title TEXT, media BLOB, missing BLOB, empty BLOB)");
+      db.execute("INSERT INTO sample VALUES (?, ?, ?, ?, ?, ?)", Long.MAX_VALUE, 1.25, text, blob, null, new byte[0]);
+      try (
+        final SQLiteStatement query = db.compile("SELECT * FROM sample WHERE title = ?");
+        final SQLiteCursor cursor = query.query(text)
+      ) {
+        require(cursor.next() && 6 == cursor.getCount());
+        require(Long.MAX_VALUE == cursor.getInt64(0) && 1.25 == cursor.getDouble(1));
+        require(text.equals(cursor.getString(2)) && Arrays.equals(blob, cursor.getBlob(3)));
+        require(cursor.columnIsNull(4) && 0 == cursor.getBlob(5).length);
+        require(!cursor.next());
+      }
+      try {
+        db.execute("DELETE FROM no_such_table");
+        throw new AssertionError();
+      } catch (final Throwable x) {
+        require(x instanceof SQLiteException && 1 == ((SQLiteException) x).code);
+      }
+    }
+  }
+
   public static void main(final String[] args) {
     System.load(args[0]);
+    require(RippleCore.INVALID_INPUT == RippleCore.probe(null, 0, null, null));
+    require(!RippleCore.verifyDebugPassword(null));
+    require(!RippleCore.verifyDebugPassword(new byte[7]));
+    require(!RippleCore.verifyDebugPassword(new byte[6]));
+    checkDatabase();
     try (final SessionController controller = new SessionController(SessionController.SAVED_ACCOUNT)) {
       require(SessionController.DIALOGS == controller.currentScreen());
       require(SessionController.RESUME == controller.onTransportReady());

@@ -17,11 +17,11 @@ Android 默认使用内置地址和公开 CA。Windows CLI 可使用已解压的
 .\target\release\ripple-cli.exe login --server 127.0.0.1:7444 --ca .\ca.pem
 ```
 
-4. Android 在[调试页](Android.md#调试入口与会话边界)填写电脑的 IPv4 和端口，导入公开 CA，在同一局域网测试。[连接探测](../Client_Android/lib_core/README.md) 使用独立连接完成 Hello 和 Ping，探测过程不发送账号凭证。不要将服务器私钥交给客户端。连接失败按监听地址、主机防火墙、端口、证书信任、IP SAN 和系统时间依次排查。登录失败另查服务启动模式和会话状态。
+4. Android 在[调试页](Android.md#调试入口与会话边界)填写电脑的 IPv4 和端口，导入公开 CA，在同一局域网测试。[RippleCore.probe](../Client_Android/lib_core/src/main/java/com/roy/android/ripple/core/RippleCore.java) 由 [Rust JNI](../Client_Android/lib_core/rust/src/lib.rs) 直接处理，使用独立连接完成 Hello 和 Ping，探测过程不发送账号凭证。不要将服务器私钥交给客户端。连接失败按监听地址、主机防火墙、端口、证书信任、IP SAN 和系统时间依次排查。登录失败另查服务启动模式和会话状态。
 
 ## 隔离验证
 
-每个集成套件使用单独的已迁移本机空库。通过环境提供 `RIPPLE_MYSQL_URL`，目标必须为 `127.0.0.1`、显式端口及以 `_test` 结尾的数据库名。准备 Python、protobuf、protoc、OpenSSL 和 Windows Release 程序，伪终端用例还需 pywinpty 与 pyte。套件独立启动回环服务，使用临时密钥和模拟邮件，不需要生产凭据。
+每个集成套件使用单独的已迁移本机空库。通过环境提供 `RIPPLE_MYSQL_URL`，目标必须为 `127.0.0.1`、显式端口及以 `_test` 结尾的数据库名。准备 Python、protobuf、protoc 和 Windows Release 程序，伪终端用例还需 pywinpty 与 pyte。[本机 TLS 测试工具](../tools/check_mysql.py) 使用宿主 `openssl.exe` 生成临时证书，可复用 Git for Windows 自带的命令。该工具仅供联调，Android 的 Rust 核心使用 rustls 和 ring。套件独立启动回环服务，使用临时密钥和模拟邮件，不需要生产凭据。
 
 | 命令 | 检查范围 |
 | --- | --- |

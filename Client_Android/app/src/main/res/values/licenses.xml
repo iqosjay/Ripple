@@ -10,7 +10,6 @@
   <string name="component_zxing" translatable="false">ZXing Core</string>
   <string name="component_material" translatable="false">Material Components</string>
   <string name="component_kotlin" translatable="false">Kotlin</string>
-  <string name="component_openssl" translatable="false">OpenSSL</string>
   <string name="component_sqlite" translatable="false">SQLite</string>
   <string name="license_sqlite" translatable="false">SQLite Dedication</string>
   <string name="component_rust" translatable="false">Rust · Tokio, Rustls, ring, Prost, JNI</string>

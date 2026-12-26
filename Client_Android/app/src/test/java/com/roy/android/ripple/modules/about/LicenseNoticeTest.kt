@@ -32,7 +32,8 @@ class LicenseNoticeTest {
     for (notice in LicenseNotice.entries) {
       assertSame(notice, LicenseNotice.fromRoute(notice.route))
     }
-    assertEquals("licenses/openssl", LicenseNotice.OPENSSL.route)
+    assertEquals("licenses/zxing", LicenseNotice.ZXING.route)
+    assertNull(LicenseNotice.fromRoute("licenses/openssl"))
     for (route in listOf("licenses", "licenses/", "licenses/unknown", "licenses/../emoji/LICENSE", "licenses/apache.txt")) {
       assertNull(LicenseNotice.fromRoute(route))
     }

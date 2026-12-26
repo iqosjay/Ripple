@@ -6,10 +6,18 @@ license = "GPL-3.0-only"
 publish = false
 
 [lib]
-crate-type = ["staticlib"]
+name = "ripple"
+crate-type = ["cdylib"]
+
+[features]
+host-sqlite = []
+
+[build-dependencies]
+cc = "1"
 
 [dependencies]
 jni = "0.21.1"
+ring = "0.17"
 zeroize = "1"
 ripple-client-core = { path = "../../../Client_Core" }
 

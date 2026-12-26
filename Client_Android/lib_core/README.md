@@ -17,26 +17,24 @@
 
 宿主 [App.onCreate](../app/src/main/java/com/roy/android/ripple/App.kt) 是应用内唯一的 `System.loadLibrary("ripple")` 入口。Java 桥接类不自行加载。独立测试宿主需在调用原生方法前准备好库。
 
-所有 `jni_xxx.h` 和 `jni_xxx.cpp` 都直接放在 [C++ 源码根目录](src/main/cpp/)。头文件声明 Java 原生方法的导出符号。通信和会话控制的 C++ 文件只转发到 [Rust 适配器](rust/src/lib.rs)。沿用 Reader 的 SQLite 封装，三个数据库类共用一组 JNI 文件。
+[Java 接口](src/main/java/com/roy/android/ripple/core/)继续用 `static native` 声明入口。[Rust 模块](rust/src/)使用 `extern "system"` 和 `#[export_name = "Java_…"]` 直接导出 JNI 符号。静态方法先接收 `JNIEnv` 和 `JClass`，再接收与 Java 声明同序的参数。变更包名、参数、构造器或回调时，同时核对 Rust 入口、[R8 规则](consumer-rules.pro)与[宿主测试](#宿主回归测试)。
 
-| Java 类 | 头文件 | 实现 |
-| --- | --- | --- |
-| RippleCore | [jni_ripple_core.h](src/main/cpp/jni_ripple_core.h) | [jni_ripple_core.cpp](src/main/cpp/jni_ripple_core.cpp) |
-| RippleClient | [jni_ripple_client.h](src/main/cpp/jni_ripple_client.h) | [jni_ripple_client.cpp](src/main/cpp/jni_ripple_client.cpp) |
-| SessionController | [jni_session_controller.h](src/main/cpp/jni_session_controller.h) | [jni_session_controller.cpp](src/main/cpp/jni_session_controller.cpp) |
-| SQLiteDatabase、SQLiteStatement、SQLiteCursor | [jni_sqlite.h](src/main/cpp/jni_sqlite.h) | [jni_sqlite.cpp](src/main/cpp/jni_sqlite.cpp) |
+| Java 接口 | 实现与职责 |
+| --- | --- |
+| [RippleCore](src/main/java/com/roy/android/ripple/core/RippleCore.java) | [连接探测](rust/src/lib.rs)、[本机调试密码校验](rust/src/debug_password.rs) |
+| [RippleClient](src/main/java/com/roy/android/ripple/core/RippleClient.java) | [连接与通知](rust/src/lib.rs)、[鉴权和用户资料](rust/src/auth.rs)、[会话和媒体](rust/src/messaging.rs) |
+| [SessionController](src/main/java/com/roy/android/ripple/core/SessionController.java) | [会话状态机](rust/src/session.rs) |
+| [SQLiteDatabase、SQLiteStatement、SQLiteCursor](src/main/java/com/roy/android/ripple/core/sqlite/) | [SQLite JNI](rust/src/jni_sqlite.rs) 管理线程内的数据库及语句句柄，通过 SQLite C 接口执行查询、绑定和读取 |
 
 ## 调试页密码
 
-在工作线程调用 `RippleCore.verifyDebugPassword(byte[] input)`，传入 6 位 ASCII 数字。JNI 和 C++ 均检查长度，原生校验拒绝非数字字节。调用方在 `finally` 中清空自己的字节数组。JNI 使用有界的栈上副本，校验结束后立即清空副本。
-
-[原生校验](src/main/cpp/debug_password.cpp) 使用已静态链接的 OpenSSL，以 16 字节盐和 600,000 次 PBKDF2-HMAC-SHA256 迭代派生 32 字节结果，用 `CRYPTO_memcmp` 做恒定时间比较。派生失败时拒绝访问，成功和失败路径均用 `OPENSSL_cleanse` 清空派生缓冲区。客户端只内置盐、迭代次数和校验值。
+在工作线程调用 `RippleCore.verifyDebugPassword(byte[] input)`，只接受 6 位 ASCII 数字。调用方在 `finally` 中清空自己的字节数组，JNI 入口通过 `Zeroizing` 清空栈上的输入副本。原生层通过 [ring::pbkdf2::verify](rust/src/debug_password.rs) 校验 PBKDF2-HMAC-SHA256，沿用[校验数据](rust/src/debug_password_data.rs)中的 16 字节盐、600,000 次迭代和 32 字节派生值。普通构建只使用这组数据。需要更换时按[调试入口说明](../../Docs/Android.md#调试入口与会话边界)重新生成。
 
 该密码仅限制本机调试页入口。服务端仍需独立完成用户认证和权限检查。客户端内置的校验值可能被提取，禁止复用账号密码或将调试页密码用于服务端授权。
 
 ## 原生传输分层
 
-[Rust 适配器](rust/) 把 Java 参数转成 [Client_Core](../../Client_Core/) 的阻塞调用。应用在现有工作线程上使用同一组 Java 方法。Android 和 Windows 桌面共享请求构造、鉴权、TLS、同步和附件传输。Android 的 SQLite、密钥存储和应用内缓存沿用原实现。
+[Rust 适配器](rust/) 把 Java 参数转成 [Client_Core](../../Client_Core/) 的阻塞调用。应用在现有工作线程上使用同一组 Java 方法。Android 和 Windows 桌面共享请求构造、鉴权、TLS、同步和附件传输。Android 沿用 Reader 的 Java 数据库接口，密钥由 Android Keystore 保护。SQLite 的 JNI 实现与通信层一起编入 `libripple.so`。
 
 | 层 | 职责 |
 | --- | --- |
@@ -82,168 +80,90 @@
 
 ## 外部构建输入
 
-模块使用 SDK 37、最低 API 24、Java 11、NDK 28.2.13676358、CMake 3.22.1、C++17 与静态 libc++。app 和 lib_core 默认使用 [gradle.properties](../gradle.properties) 的 `armeabi-v7a,arm64-v8a,x86,x86_64` 一次生成兼容包。开发时可用 `-PrippleAbi=x86_64` 单独编译一个目标。Gradle 按优先级依次读取属性 `rippleNativeDeps`、环境变量 `RIPPLE_NATIVE_DEPS`、仓库根目录下的 `.local/native-deps/`。前两项需使用绝对路径。该目录需要以下内容。
-
-```text
-bin/protoc.exe                         Windows 宿主，其他系统放 bin/protoc
-sqlite-amalgamation-3550000/           需要 sqlite3.c 和 sqlite3.h
-openssl-3.5.10/<ABI>/include/openssl/  对应该 ABI 的安装头文件
-openssl-3.5.10/<ABI>/lib/libcrypto.a
-```
-
-[CMake](CMakeLists.txt) 按当前 NDK、API 和 ABI 调用 `cargo ndk`。Rust 工程在 [Protocol/rust](../../Protocol/rust/build.rs) 通过 prost-build 把共享协议生成到 Cargo 的构建目录。依赖锁文件使用仓库根目录的 `Cargo.lock`。Debug 使用 Cargo dev 配置，Release 和 RelWithDebInfo 使用 release 配置。各 ABI 的 `libripple_android.a` 位于 `build/rust/<target>/<profile>/`。最终只有 `libripple.so` 打包到 APK，静态链接 Rust、SQLite、用于调试页校验的 libcrypto 和 libc++。Rust 传输层使用 rustls，Android 使用 ring 后端。
-
-首次构建需要可在终端使用 Rust stable、Cargo、cargo-ndk 和四个目标的标准库。首次获取依赖需要访问 Cargo 源。下面的安装命令只在缺少对应组件时运行。Windows 上确保 Android Studio 启动时能从 PATH 找到 Cargo。
+Android 构建使用 SDK 37、最低 API 24、Java 11 源码级别、NDK 28.2.13676358、Rust stable 和 cargo-ndk 4.1.2。Gradle 运行在 JDK 17 或 21 上，启动 Android Studio 前需确保它能在 `PATH` 中找到 `cargo`。首次获取依赖需要访问 Cargo 源。
 
 ```powershell
 rustup target add armv7-linux-androideabi aarch64-linux-android i686-linux-android x86_64-linux-android
 cargo install cargo-ndk --version 4.1.2 --locked
 ```
 
+[Gradle](build.gradle.kts) 依照 [rippleAbi](../gradle.properties) 调用 `cargo ndk`，指定最低系统版本 `-P 24`。默认四种 ABI 共用同一套输入。开发时可用 `-PrippleAbi=x86_64` 只编译模拟器版本。依赖由仓库根目录的 [Cargo.lock](../../Cargo.lock) 锁定。
+
+- [协议构建脚本](../../Protocol/rust/build.rs) 使用宿主 `protoc` 和 prost-build 将 [v1 契约](../../Protocol/ripple/v1/) 生成到 Cargo 的 `OUT_DIR`。
+- [原生构建脚本](rust/build.rs) 用 `cc` 编译官方 SQLite 3.55.0 的 `sqlite3.c`，定义 `SQLITE_OMIT_LOAD_EXTENSION`、`SQLITE_SECURE_DELETE`、`SQLITE_TEMP_STORE=3` 和 `SQLITE_DQS=0`。Android 自动包含 SQLite，宿主测试通过 `host-sqlite` 启用。
+- [ripple-android](rust/Cargo.toml) 直接生成名为 `ripple` 的 `cdylib`。Rust JNI、共享通信核心、ring 和 SQLite 在每种 Android ABI 下合为一份 `libripple.so`，使用 16 KiB 最大页对齐。Gradle 通过 `jniLibs` 打包，CameraX 的原生库另计。
+
 ## 原生依赖快速恢复
 
-Windows x64 开发机拉取代码后在仓库根目录执行一次。仅有 ARM64 输入的旧工程也请执行。
+Windows x64 开发机从仓库根目录执行下列命令。默认使用仓库的[离线依赖包](../third_party/native-deps-windows-x64.zip)。只提取宿主工具与 SQLite 源码，四种 ABI 均可使用。
 
 ```powershell
 powershell.exe -NoProfile -File .\Client_Android\tools\restore_native_deps.ps1
+& .\.local\native-deps\bin\protoc.exe --version
 ```
 
-[恢复脚本](../tools/restore_native_deps.ps1) 先校验[基础依赖包](../third_party/native-deps-windows-x64-arm64.zip) 和[其余三种 ABI 的 OpenSSL](../third_party/openssl-3.5.10-android-extra.zip)，再用 .NET ZIP 读入 `.local/native-deps/`，只补缺失的 protoc、SQLite、OpenSSL 头文件及 libcrypto，保留已有文件和时间戳。脚本不会编译、联网或改变 SDK 设置。若本机已通过 `rippleNativeDeps` 或 `RIPPLE_NATIVE_DEPS` 覆盖默认路径，请核对其指向。已有同名文件版本不符时，先保留旧目录的副本，再在空目录中恢复。
+默认输出目录为 `.local/native-deps/`，预期版本为 `libprotoc 37.1`。目录结构如下，非 Windows 宿主使用对应平台的 `bin/protoc`。
 
-基础包包含 protoc 37.1 Windows x64、Protobuf 37.1、Abseil 20250814.1、SQLite 3.55.0，以及按下文流程构建的 OpenSSL 3.5.10 ARM64 静态库和头文件。第三方许可随包保留。基础包 SHA-256 为 `17bfcb793d4e6e18091841ab7a9dcdb1ea8e5809930ca1c396fa651a5b8ad0d7`。补充包包含 ARMv7、x86、x86_64 的 OpenSSL 静态库、各自配置的头文件和许可，SHA-256 为 `a5c8ef5ad189dbe7bd6bdf5bb5acd97e29d41a74413ee2956c2c9ec1a5dfc8e5`。包内没有 Android SDK、NDK、CMake 或 Gradle 缓存。恢复后按 [Android 构建说明](../../Docs/Android.md#release-构建和签名) 打开工程。需要自行准备或核对来源时参考下文。
+```text
+bin/protoc.exe
+sqlite-amalgamation-3550000/sqlite3.c
+sqlite-amalgamation-3550000/sqlite3.h
+```
+
+[恢复脚本](../tools/restore_native_deps.ps1)也支持官方压缩包。以下两种方式任选其一。
+
+- 已有文件时，用 `-UseOfficialArchives` 读取 `.local/native-archives/` 中的 SQLite 和 Windows protoc 压缩包。可通过 `-ArchiveDirectory` 更改缓存位置，单独使用该选项也会启用官方包模式。
+- 允许联网时，用 `-Download` 启用官方包模式。脚本调用 `curl.exe` 下载缺少的压缩包，核对 SHA-256 后放入缓存。
+
+恢复时先校验压缩包，再单独校验三个构建输入。现有文件不匹配时保留文件并报告错误，可改用空目录恢复。脚本的输出目录优先级为 `-Destination`、`RIPPLE_NATIVE_DEPS`、默认目录。Gradle 的输入目录优先级为属性 `rippleNativeDeps`、环境变量 `RIPPLE_NATIVE_DEPS`、默认目录。使用自定义路径时两者应指向同一绝对路径。直接运行 Cargo 时用 `RIPPLE_NATIVE_DEPS` 指定 SQLite 源码所在的依赖根目录，另用 `PROTOC` 指向宿主可执行文件。
 
 ### 官方发布包 SHA-256
 
 | 发布包 | SHA-256 |
 | --- | --- |
 | [sqlite-amalgamation-3550000.zip](https://www.sqlite.org/2026/sqlite-amalgamation-3550000.zip) | `c3408626159420e3096ff78825648787eb92e3e1250ecbae1ea096cfeb1fd782` |
-| [openssl-3.5.10.tar.gz](https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz) | `809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03` |
 | [protoc-37.1-win64.zip](https://github.com/protocolbuffers/protobuf/releases/download/v37.1/protoc-37.1-win64.zip) | `45c8ba4bd45cee831504da9a1bd410e5c50e3a48bf658553de5586071e7640c0` |
 | [protoc-37.1-linux-x86_64.zip](https://github.com/protocolbuffers/protobuf/releases/download/v37.1/protoc-37.1-linux-x86_64.zip) | `46f17ec11a31c78aee697c1e588924b8a3c85d72ffbd10690f6b617a331e4bd8` |
-| [make-4.4.1-3-x86_64.pkg.tar.zst](https://repo.msys2.org/msys/x86_64/make-4.4.1-3-x86_64.pkg.tar.zst) | `af0bdba17f06fe037f0194069adaa31a8fe45f1a11381501896aea1fae37bd5d` |
-| [perl-5.44.0-1-x86_64.pkg.tar.zst](https://repo.msys2.org/msys/x86_64/perl-5.44.0-1-x86_64.pkg.tar.zst) | `ac867944ae3ba31d50893acf8e77d03584cd8756a61d89778b8c8db8835e420b` |
-| [Locale-Maketext-Simple-0.21.tar.gz](https://cpan.metacpan.org/authors/id/J/JE/JESSE/Locale-Maketext-Simple-0.21.tar.gz) | `b009ff51f4fb108d19961a523e99b4373ccf958d37ca35bf1583215908dca9a9` |
-| [ExtUtils-MakeMaker-7.78.tar.gz](https://cpan.metacpan.org/authors/id/B/BI/BINGOS/ExtUtils-MakeMaker-7.78.tar.gz) | `43b33c20f8d82dba7cc48f8cd702f8fc9811e9d07880886dfd31b7077bd4a3a6` |
 
-## Windows 从源码准备四种 ABI
-
-**已有可信的依赖目录时**，直接复制整份 `.local/native-deps` 到新机器，执行第 3 步。该目录已被 Git 忽略。重新准备时从工程根目录开始，建议使用不含空格的短路径。以下命令只调整当前终端环境，使用 Git for Windows 2.53.0.windows.2 自带的 Perl 5.38.2 和支持 Zstandard 的 Windows `tar.exe`（本机 bsdtar 3.8.9）。
-
-### 1. 在 PowerShell 下载、核对并解压
-
-脚本直接读取上表，复用已下载的同名文件。离线时可把上述七个 Windows 所需的压缩包拷入 `.local/native-archives`。OpenSSL 的摘要针对源码包。为补齐 Git Bash 缺少的 make 和 Perl 模块，只提取 MSYS2 包的指定内容，不替换本机 Perl。
-
-```powershell
-$ErrorActionPreference = 'Stop'
-$cache = '.local/native-archives'
-$work = '.local/native-work'
-$deps = '.local/native-deps'
-New-Item -ItemType Directory -Force -Path $cache,$work,$deps | Out-Null
-$rows = Get-Content -LiteralPath Client_Android/lib_core/README.md -Encoding UTF8
-$count = 0
-foreach ($row in $rows) {
-  if ($row -notmatch '^\| \[([\w.-]+)\]\((https://[^)]+)\) \| `([0-9a-f]{64})` \|$') { continue }
-  $name, $url, $sha = $Matches[1], $Matches[2], $Matches[3]
-  if ($name -like '*-linux-*') { continue }
-  $file = Join-Path $cache $name
-  if (-not (Test-Path -LiteralPath $file)) {
-    curl.exe -fsSL --retry 3 $url -o $file
-    if ($LASTEXITCODE) { throw "Download failed for $name" }
-  }
-  if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $sha) { throw "SHA-256 mismatch for $name" }
-  switch -Wildcard ($name) {
-    'make-*' { tar.exe -xf $file -C $work usr/bin/make.exe }
-    'perl-*' { tar.exe -xf $file -C $work usr/share/perl5/core_perl }
-    'openssl-*' { tar.exe -xf $file -C $work }
-    'Locale-*' { tar.exe -xf $file -C $work }
-    'ExtUtils-*' { tar.exe -xf $file -C $work }
-    default { tar.exe -xf $file -C $deps }
-  }
-  if ($LASTEXITCODE) { throw "Extraction failed for $name" }
-  ++$count
-}
-if ($count -ne 7) { throw 'Check the package table' }
-```
-
-### 2. 在 Git Bash 交叉编译 OpenSSL
-
-将 `ANDROID_NDK_ROOT` 改为本机 NDK 的 Git Bash 路径。显式指定 Clang 的目标，避免为每个源文件启动一次包装脚本。使用 [Android 配置](https://github.com/openssl/openssl/blob/openssl-3.5.10/NOTES-ANDROID.md) 时，NDK 与 Configure 均定义 API 24，可能出现同值宏重定义警告。仅构建静态库，无需向设备或系统目录安装文件。
-
-```bash
-set -eu
-export ANDROID_NDK_ROOT=/e/SDK/Android/ndk/28.2.13676358
-work="$PWD/.local/native-work"
-root="$PWD"
-export PATH="$work/usr/bin:$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/windows-x86_64/bin:/usr/bin:$PATH"
-export PERL5LIB="$work/Locale-Maketext-Simple-0.21/lib:$work/ExtUtils-MakeMaker-7.78/lib:/usr/lib/perl5/core_perl:/usr/share/perl5/core_perl:$work/usr/share/perl5/core_perl"
-export TMPDIR="$work/tmp" TEMP="$work/tmp" TMP="$work/tmp"
-mkdir -p "$TMPDIR"
-for abi in armeabi-v7a arm64-v8a x86 x86_64; do
-  case "$abi" in
-    armeabi-v7a) target=android-arm; arch=armv7a-linux-androideabi24;;
-    arm64-v8a)   target=android-arm64; arch=aarch64-linux-android24;;
-    x86)         target=android-x86; arch=i686-linux-android24;;
-    x86_64)      target=android-x86_64; arch=x86_64-linux-android24;;
-  esac
-  dest="$root/.local/native-deps/openssl-3.5.10/$abi"
-  build="$(mktemp -d "$work/ssl-$abi-XXXXXX")"
-  mkdir -p "$dest/include/openssl" "$dest/lib"
-  tar -xzf "$root/.local/native-archives/openssl-3.5.10.tar.gz" -C "$build"
-  cd "$build/openssl-3.5.10"
-  perl ./Configure "$target" -D__ANDROID_API__=24 -fPIC no-shared no-module no-tests no-zlib \
-    --libdir=lib --prefix=/system/etc/ripple --openssldir=/system/etc/ripple/ssl
-  make -j8 "CC=clang --target=$arch" build_libs
-  cp include/openssl/*.h "$dest/include/openssl/"
-  cp libcrypto.a "$dest/lib/"
-  llvm-readelf -h libcrypto.a | grep 'Machine:' | sort | uniq -c
-done
-```
-
-每次迭代的库应只出现当前目标对应的机器类型。按上面的顺序依次为 ARM、AArch64、Intel 80386、Advanced Micro Devices X86-64。若缺少 `Pod/Usage.pm`，检查 `PERL5LIB` 末尾的 MSYS2 纯 Perl 模块路径。若已生成 `configdata.pm` 但尚未生成 Makefile，修正路径后可执行 `perl configdata.pm`，再从 make 继续。
-
-### 3. 从仓库根目录核对宿主工具
-
-```powershell
-& ./.local/native-deps/bin/protoc.exe --version
-```
-
-预期输出 `libprotoc 37.1`。默认目录无需额外设置，可直接用 Android Studio 打开 `Client_Android`。如需使用其他目录，可在用户级 `~/.gradle/gradle.properties` 设置 `rippleNativeDeps`，使用本机绝对路径和正斜杠。换机后不要复用旧项目的 `.cxx` 构建缓存。
+准备好工具后参阅 [Android 构建和签名](../../Docs/Android.md#release-构建和签名)。
 
 ## 宿主回归测试
 
-在仓库根目录配置 `JAVA_HOME` 和 `PROTOC` 后运行。Rust 测试覆盖 Android 静默登录、会话编号和邮箱地址边界。带 `--include-ignored` 的命令额外运行[宿主 JVM 测试](rust/src/jvm_test.rs)，用 JDK 编译生产 Java 类并在开启 `-Xcheck:jni` 的 JVM 中检查构造函数及回调，包括含 129 个会话的列表、媒体、群成员、联系人和草稿。不需要手机或网络服务。
+以下示例从仓库根目录运行，使用 Windows x64 MSVC 工具链和完整 JDK，`JAVA_HOME` 指向 JDK 根目录。示例采用默认依赖目录和 Cargo 输出目录。
 
 ```powershell
 $env:PROTOC = (Resolve-Path '.local/native-deps/bin/protoc.exe').Path
-cargo test --locked -p ripple-android -- --include-ignored
+cargo test --locked -p ripple-android
+cargo test --locked -p ripple-android jvm_test::java_callbacks -- --ignored
 cargo test --locked -p ripple-wire -p ripple-client-core
+& .\Client_Android\lib_core\rust\tests\bridge_windows.ps1
 ```
 
-[Windows JNI 桥接测试](rust/tests/bridge_windows.ps1) 覆盖 Java 至 C++ 再至 Rust 的调用方向，检查静默会话恢复、邮箱校验、错误输入和连接关闭后的操作。沿用上述 `PROTOC`，在 MSVC x64 Developer PowerShell 中将 `JAVA_HOME` 设为包含 `include/jni.h` 的完整 JDK 17，运行 `& .\Client_Android\lib_core\rust\tests\bridge_windows.ps1`。测试只使用本地输入，不向服务器申请验证码。
-
-可选的 C++ 宿主检查仍使用独立的 CMake 工程。在 MSVC x64 Developer PowerShell 中准备好 CMake 和 Ninja 后执行。
-
-```powershell
-$deps = (Resolve-Path '.local/native-deps').Path
-$build = 'Client_Android/lib_core/build/native-host'
-cmake.exe -S Client_Android/lib_core -B $build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl "-DRIPPLE_NATIVE_DEPS:PATH=$deps"
-```
+Rust 测试覆盖 Android 静默登录、会话编号和邮箱地址边界。第二条测试命令单独运行[宿主 JVM 测试](rust/src/jvm_test.rs)，使用生产 Java 类并在开启 `-Xcheck:jni` 的 JVM 中检查构造器及回调，涵盖 129 个会话的列表、媒体、群成员、联系人和草稿。[Windows 桥接测试](rust/tests/bridge_windows.ps1) 通过 Cargo 构建宿主动态库，由 [Java 测试](rust/tests/java/BridgeTest.java) 直接调用 Rust JNI，检查会话恢复、邮箱校验、错误输入及连接关闭后的调用。这些检查无需手机或邮件服务。
 
 ### 可选的调试密码回归测试
 
-该测试默认关闭。启用时需要宿主机的 OpenSSL 3 开发头文件和 Crypto 库。沿用上一步的构建目录，将环境变量 `RIPPLE_TEST_DEBUG_PASSWORD_FILE` 设为本机私有输入文件的绝对路径。文件只含正确的 6 位 ASCII 数字，末尾可有一个 LF 或 CRLF。不要提交输入文件，也不要在命令行传入密码内容。
+若要用本机正确密码测试[真实校验逻辑](rust/src/debug_password.rs)，将 `RIPPLE_TEST_DEBUG_PASSWORD_FILE` 指向仅含六位 ASCII 数字的私有文件。末尾可附带一个 LF 或 CRLF，保留开头的零。请勿在命令行中传入密码内容或提交测试文件。常规测试使用独立的示例数据。此处单独运行需要本机文件的忽略用例。
 
 ```powershell
-cmake.exe -S Client_Android/lib_core -B $build "-DRIPPLE_TEST_DEBUG_PASSWORD_FILE:FILEPATH=$env:RIPPLE_TEST_DEBUG_PASSWORD_FILE"
-cmake.exe --build $build --target ripple_debug_password_test
-ctest.exe --test-dir $build -R '^ripple_debug_password$' --output-on-failure
+$env:RIPPLE_TEST_DEBUG_PASSWORD_FILE = (Resolve-Path '.local/debug-password.txt').Path
+try {
+    cargo test --locked -p ripple-android debug_password_private_fixture -- --ignored
+} finally {
+    Remove-Item Env:RIPPLE_TEST_DEBUG_PASSWORD_FILE
+}
 ```
-
-CMake 和 CTest 只记录文件路径。[测试程序](src/test/cpp/debug_password_test.cpp) 运行时读取输入，直接调用 Android 使用的 `verify_debug_password()`。它检查正确输入、单个数字变化、空值、长度不足或超出、非数字、末尾及中间的 NUL 字节。程序退出前清空输入缓冲区，失败信息不含密码。用 `cmake.exe -S Client_Android/lib_core -B $build -U RIPPLE_TEST_DEBUG_PASSWORD_FILE` 可关闭该测试。
 
 ### 可选的 SQLite 检查
 
-使用上述宿主测试工程时，设置 `-DRIPPLE_TEST_SQLITE_JNI=ON` 并提供 JDK 的 JNI 头文件，构建 `ripple_sqlite_jni`。运行 Android 单元测试前把环境变量 `RIPPLE_TEST_SQLITE_LIBRARY` 设为生成的宿主动态库绝对路径，以验证真实 SQLite 的事务回滚、重启恢复和损坏处理。旧版依赖压缩包没有 SQLite，需单独补齐上表中的 SQLite 源码包。
+Windows 上启用 `host-sqlite`，在宿主生成带 SQLite JNI 的 `ripple.dll`。将 `RIPPLE_TEST_SQLITE_LIBRARY` 指向该 DLL 后运行 [ChatHistoryTest](../app/src/test/java/com/roy/android/ripple/modules/storage/ChatHistoryTest.kt)，覆盖真实 SQLite 的事务回滚、重启恢复和损坏处理。未提供该路径时，相应用例会跳过。
+
+```powershell
+cargo test --locked -p ripple-android --features host-sqlite
+cargo build --locked -p ripple-android --features host-sqlite
+$env:RIPPLE_TEST_SQLITE_LIBRARY = (Resolve-Path 'target/debug/ripple.dll').Path
+.\Client_Android\gradlew.bat -p Client_Android :app:testDebugUnitTest --tests '*ChatHistoryTest'
+```
 
 ## 联调验收
 

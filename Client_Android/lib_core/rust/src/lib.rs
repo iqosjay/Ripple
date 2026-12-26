@@ -1,6 +1,6 @@
-//! The JNI boundary of the shared Ripple client. Java owns thread scheduling and local storage.
+//! JNI entry points for Android. Java owns scheduling, Rust owns communication and storage.
 use jni::{
-    objects::{JByteArray, JLongArray, JString},
+    objects::{JByteArray, JClass, JLongArray, JString},
     sys::{jboolean, jbyteArray},
     JNIEnv,
 };
@@ -15,6 +15,10 @@ use std::{
 };
 
 mod auth;
+mod debug_password;
+mod debug_password_data;
+#[cfg(any(target_os = "android", feature = "host-sqlite"))]
+mod jni_sqlite;
 #[cfg(all(test, not(target_os = "android")))]
 mod jvm_test;
 mod messaging;
@@ -40,7 +44,7 @@ fn next_handle() -> i64 {
     HANDLE.fetch_add(1, Ordering::Relaxed)
 }
 
-// Never unwind through C++. Leave any pending Java exception intact.
+// Never unwind through JNI. Leave any pending Java exception intact.
 fn guard<T>(fallback: T, body: impl FnOnce() -> T) -> T {
     catch_unwind(AssertUnwindSafe(body)).unwrap_or(fallback)
 }
@@ -120,9 +124,10 @@ fn open(env: &JNIEnv, ip: &str, port: i32, pem: JByteArray, device: JByteArray) 
     Ok(Client::open(ip, port, &ca, &device, pb::Platform::Android)?)
 }
 
-#[no_mangle]
-pub extern "C" fn ripple_probe(
+#[export_name = "Java_com_roy_android_ripple_core_RippleCore_probe"]
+pub extern "system" fn ripple_probe(
     mut env: JNIEnv,
+    _class: JClass,
     ip: JString,
     port: i32,
     pem: JByteArray,
@@ -139,9 +144,10 @@ pub extern "C" fn ripple_probe(
     .min(Status::Protocol as i32)
 }
 
-#[no_mangle]
-pub extern "C" fn ripple_open(
+#[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativeOpen"]
+pub extern "system" fn ripple_open(
     env: JNIEnv,
+    _class: JClass,
     output: JLongArray,
     ip: JByteArray,
     port: i32,
@@ -169,8 +175,8 @@ pub extern "C" fn ripple_open(
     })
 }
 
-#[no_mangle]
-pub extern "C" fn ripple_close(_env: JNIEnv, handle: i64) {
+#[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativeClose"]
+pub extern "system" fn ripple_close(_env: JNIEnv, _class: JClass, handle: i64) {
     guard((), || {
         // Drop the connection and its Tokio runtime outside the registry lock.
         let entry = CONNECTIONS
@@ -181,8 +187,8 @@ pub extern "C" fn ripple_close(_env: JNIEnv, handle: i64) {
     });
 }
 
-#[no_mangle]
-pub extern "C" fn ripple_cancel_transfer(_env: JNIEnv, handle: i64) {
+#[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativeCancelTransfer"]
+pub extern "system" fn ripple_cancel_transfer(_env: JNIEnv, _class: JClass, handle: i64) {
     guard((), || {
         if let Ok(entry) = connection(handle) {
             entry.signal.cancel_transfer();
@@ -190,8 +196,8 @@ pub extern "C" fn ripple_cancel_transfer(_env: JNIEnv, handle: i64) {
     });
 }
 
-#[no_mangle]
-pub extern "C" fn ripple_wake(_env: JNIEnv, handle: i64) {
+#[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativeWake"]
+pub extern "system" fn ripple_wake(_env: JNIEnv, _class: JClass, handle: i64) {
     guard((), || {
         if let Ok(entry) = connection(handle) {
             entry.signal.wake();
@@ -199,14 +205,15 @@ pub extern "C" fn ripple_wake(_env: JNIEnv, handle: i64) {
     });
 }
 
-#[no_mangle]
-pub extern "C" fn ripple_poll(_env: JNIEnv, handle: i64, after: i64) -> i32 {
+#[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativePoll"]
+pub extern "system" fn ripple_poll(_env: JNIEnv, _class: JClass, handle: i64, after: i64) -> i32 {
     request(handle, |s| Ok(s.client.poll(after)?))
 }
 
-#[no_mangle]
-pub extern "C" fn ripple_await_updates(
+#[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativeAwaitUpdates"]
+pub extern "system" fn ripple_await_updates(
     _env: JNIEnv,
+    _class: JClass,
     handle: i64,
     after: i64,
     timeout_ms: i32,
@@ -214,13 +221,21 @@ pub extern "C" fn ripple_await_updates(
     request(handle, |s| Ok(s.client.await_updates(after, timeout_ms)?))
 }
 
-#[no_mangle]
-pub extern "C" fn ripple_take_group_change(_env: JNIEnv, handle: i64) -> jboolean {
+#[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativeTakeGroupChange"]
+pub extern "system" fn ripple_take_group_change(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: i64,
+) -> jboolean {
     get(handle, |s| Ok(s.client.take_group_change().into()))
 }
 
-#[no_mangle]
-pub extern "C" fn ripple_take_inbox_change(_env: JNIEnv, handle: i64) -> jboolean {
+#[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativeTakeInboxChange"]
+pub extern "system" fn ripple_take_inbox_change(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: i64,
+) -> jboolean {
     get(handle, |s| Ok(s.client.take_inbox_change().into()))
 }
 
@@ -246,13 +261,13 @@ mod tests {
 
     #[test]
     fn session_handles_are_opaque_and_not_interchangeable() {
-        let controller = session::session_create(2);
+        let controller = session::create(2);
         for id in [controller, -1, 0, i64::MAX] {
             assert_eq!(
                 request(id, |_| panic!("invalid handle reached client")),
                 Status::Io as i32
             );
         }
-        session::session_destroy(controller);
+        session::destroy(controller);
     }
 }

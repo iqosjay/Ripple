@@ -1,36 +1,53 @@
-# Run in an x64 Developer PowerShell with JAVA_HOME pointing to a JDK including JNI headers.
+# Run from Windows x64 with the MSVC toolchain, a host JDK and restored native inputs.
 $ErrorActionPreference = 'Stop'
-$core = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
-$cpp = Join-Path $core 'src/main/cpp'
+$core = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
+$workspace = (Resolve-Path -LiteralPath (Join-Path $core '../..')).Path
 $java = Join-Path $core 'src/main/java/com/roy/android/ripple/core'
 $build = Join-Path $core 'build/host-jni'
-$target = Join-Path $core 'build/rust-host'
-if (!(Test-Path -LiteralPath "$env:JAVA_HOME/include/jni.h")) {
-    throw 'A JDK containing include/jni.h is required.'
+$target = Join-Path $workspace 'target'
+$library = Join-Path $target 'debug/ripple.dll'
+$jdkBin = "$env:JAVA_HOME/bin"
+if (!$env:JAVA_HOME -or !(Test-Path -LiteralPath "$jdkBin/javac.exe" -PathType Leaf)) {
+    # Windows may expose the JDK through a javapath directory rather than its actual bin.
+    $compiler = Get-Command javac.exe -CommandType Application -ErrorAction SilentlyContinue
+    if (!$compiler) {
+        throw 'Set JAVA_HOME to a JDK 11 or later.'
+    }
+    $jdkBin = Split-Path -Parent $compiler.Source
 }
+if (!(Test-Path -LiteralPath "$jdkBin/java.exe" -PathType Leaf)) {
+    throw 'Set JAVA_HOME to a JDK 11 or later.'
+}
+
+$previousDeps = $env:RIPPLE_NATIVE_DEPS
+$previousProtoc = $env:PROTOC
+$deps = if ($previousDeps) { $previousDeps } else { Join-Path $workspace '.local/native-deps' }
+if (!(Test-Path -LiteralPath (Join-Path $deps 'sqlite-amalgamation-3550000/sqlite3.c') -PathType Leaf)) {
+    throw 'Run Client_Android/tools/restore_native_deps.ps1 before testing the host JNI library.'
+}
+$deps = (Resolve-Path -LiteralPath $deps).Path
+$protoc = if ($previousProtoc) { $previousProtoc } else { Join-Path $deps 'bin/protoc.exe' }
+$protoc = (Resolve-Path -LiteralPath $protoc).Path
 [void][IO.Directory]::CreateDirectory($build)
-Push-Location -LiteralPath $build
+Push-Location -LiteralPath $workspace
 try {
-    cargo build --locked -p ripple-android --manifest-path "$core/rust/Cargo.toml" --target-dir $target
-    if ($LASTEXITCODE) {
-        throw 'Rust host build failed.'
+    $env:RIPPLE_NATIVE_DEPS = $deps
+    $env:PROTOC = $protoc
+    cargo build --locked -p ripple-android --features host-sqlite --target-dir $target
+    if ($LASTEXITCODE -or !(Test-Path -LiteralPath $library -PathType Leaf)) {
+        throw 'Rust JNI host build failed.'
     }
-    & cl.exe /nologo /MD /EHsc /std:c++17 /LD "/I$env:JAVA_HOME/include" "/I$env:JAVA_HOME/include/win32" `
-        "$cpp/jni_session_controller.cpp" "$cpp/jni_ripple_client.cpp" "$target/debug/ripple_android.lib" `
-        kernel32.lib ntdll.lib userenv.lib ws2_32.lib dbghelp.lib /link /out:ripple-jni.dll
-    if ($LASTEXITCODE) {
-        throw 'JNI export build failed.'
-    }
-    & "$env:JAVA_HOME/bin/javac.exe" --release 11 -encoding UTF-8 -d $build `
-        "$java/RippleCore.java" "$java/RippleClient.java" "$java/SessionController.java" "$java/GroupReply.java" `
-        "$java/DirectReply.java" "$java/DialogReply.java" "$java/ContactReply.java" "$PSScriptRoot/java/BridgeTest.java"
+    $sources = Get-ChildItem -LiteralPath $java -Recurse -File -Filter '*.java' | ForEach-Object { $_.FullName }
+    & "$jdkBin/javac.exe" --release 11 -encoding UTF-8 -d $build @sources "$PSScriptRoot/java/BridgeTest.java"
     if ($LASTEXITCODE) {
         throw 'Java host build failed.'
     }
-    & "$env:JAVA_HOME/bin/java.exe" -Xcheck:jni -cp $build com.roy.android.ripple.core.BridgeTest "$build/ripple-jni.dll"
+    & "$jdkBin/java.exe" -Xcheck:jni -cp $build com.roy.android.ripple.core.BridgeTest $library
     if ($LASTEXITCODE) {
         throw 'JNI bridge checks failed.'
     }
 } finally {
+    $env:RIPPLE_NATIVE_DEPS = $previousDeps
+    $env:PROTOC = $previousProtoc
     Pop-Location
 }

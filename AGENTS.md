@@ -17,7 +17,7 @@
 - Android 界面沿用 Reader 的 VirtualActivity、MVP、纯 Kotlin 布局和 标准 Material Design 3，优先于全局 Android MVVM 与 DataBinding 默认约定。所有界面文案放在本地化资源中。
 - Android 普通页面统一使用 VirtualActivity 公共转场。进入时渐显并水平滑入，返回时渐隐并水平滑出。会话列表进入聊天和返回均使用公共转场。侧栏头像进入本人资料时使用共享元素，返回使用公共转场并保持侧栏关闭。私聊顶栏头像与对方资料、消息图片或视频封面与预览保留共享元素动画。明确指定的共享元素、从下到上、揭露等特殊动画优先，避免重复叠加。
 - Android 应用包名固定为 `com.roy.android.ripple`。保持 namespace、applicationId 与主包名一致。app 下 `modules` 按功能组织，登录注册放在 `auth`，首页放在 `main`，联系人放在 `contacts`，会话凭据放在 `session`，本地缓存放在 `storage`，聊天输入、消息行、录制和表情分别放在 `chat/composer`、`chat/message`、`chat/recording`、`chat/emoji`。测试与源代码的包结构一致。
-- Android 的 JNI 桥接类使用 Java，配套的 `jni_xxx.h` 和 `jni_xxx.cpp` 一律直接放在 C++ 源码根目录 `Client_Android/lib_core/src/main/cpp/`，不得放入功能子目录。Prost 由 `Protocol/rust/build.rs` 生成到 Cargo 的输出目录，不提交生成文件。
+- Android 的 JNI 桥接类使用 Java，自研原生方法由 `Client_Android/lib_core/rust/src/` 中的 Rust 代码以 `extern "system"` 直接导出，保持 Java 声明、Rust 参数和返回类型一致。Prost 由 `Protocol/rust/build.rs` 生成到 Cargo 的输出目录，不提交生成文件。
 - 已登录用户冷启动直接进主界面，后台静默恢复。除首次登录外，只有用户主动退出、或服务端明确拒绝鉴权且静默重试也被明确拒绝才返回登录页。临时网络或服务故障不得清除会话。
 - 需随 Git 分发的构建产物统一放入 `Builds/`，使用 Git LFS 跟踪。调试日志、混淆映射、部署配置和私密凭据不得放入该目录。
 - 不得重新引入已取消的一小时过期规则或依赖旧设备的历史迁移方案。服务器持久化授权历史，逐条已读与同步进度分开。
@@ -26,7 +26,7 @@
 
 - iOS 客户端已确认采用 Swift + UIKit，见 [iOS 调研](Docs/iOS.md)。目前只保留调研结论，等用户明确要求后再启动开发。
 - Android 与 Windows 桌面共享 `Client_Core` 的 Rust 通信代码。协议、TLS、帧、鉴权、附件和同步 RPC 在核心维护。两端独立处理本地存储、交互和系统集成。CLI 继续单独实现，未明确要求时不迁移。
-- Android 通过 `lib_core/rust` 构建静态库，Java/JNI 入口、C++17 SQLite 封装与 Rust 核心链接到同一个 `libripple.so`。使用 Tokio/Mio 的 Android epoll ET 后端。保留四种 ABI 和 API 24。
+- Android 通过 `lib_core/rust` 构建 `cdylib`。自研 JNI、通信和 SQLite 封装均使用 Rust，官方 SQLite C 源码静态链接。每个 ABI 的自研原生核心只产出一个 `libripple.so`，CameraX 等第三方组件自带的库单独保留。使用 Tokio/Mio 的 Android epoll ET 后端。保留四种 ABI 和 API 24。
 - Windows 桌面使用 Rust、Win32、Direct2D、DirectWrite 与原生编辑框。三端平台编号固定为 Android 1、CLI 2、Windows 桌面 3，按平台独立登录。
 - Android 使用标准 MD3，默认配色由 Logo 紫 `#4014B8` 生成。只允许内置的完整 MD3 色彩方案和系统壁纸动态取色。禁止自由选色、独立修改主色或强调色、重新引入旧配色编辑器。旧 MD2 源码在 `dev_m2`。
 

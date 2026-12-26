@@ -10,7 +10,7 @@
 | --- | --- |
 | Android `app` | 标准 Material 3、Kotlin 布局、虚拟页面及 Presenter。只向核心提交操作、消费状态。登录页使用[内置地址与 CA](Android.md#调试入口与会话边界)，保留自定义配置和已登录会话。调试页可设置服务器 IP 与端口。 |
 | [Client_Core](../Client_Core/) | Rust 共享通信层，使用 ripple-wire 编解码和 TLS 配置，按连接管理 RPC、凭证、通知、同步和附件。 |
-| Android `lib_core` | 保留 Java 接口、C++17 JNI 和 SQLite，Rust 适配层与通信核心静态链接至 `libripple.so`。 |
+| [Android `lib_core`](../Client_Android/lib_core/README.md) | 保留 Java 接口，Rust 直接导出 JNI，负责通信、会话控制、调试密码校验与本地数据库访问。官方 SQLite C 源码随 Rust 核心编入同一个 `libripple.so`。 |
 | [Windows 桌面](../Client_Windows/) | Win32 原生编辑框和窗口、Direct2D / DirectWrite 绘制，独立工作线程访问共享核心。 |
 | Windows CLI | Rust，使用 `ripple-wire`。`probe` 检查连接，`login` 提供邮箱登录和好友私聊，`ripple-email` 用于独立分发。 |
 | Rust 服务端 | Tokio 管理连接，按账号和平台维护在线路由。校验身份与权限、提交业务事务、通知在线会话、提供历史分页。 |
@@ -32,7 +32,7 @@
 
 登录后订阅变更通知。客户端在前台、重连或收到通知时按账号刷新列表和授权历史。连接断开结束收发任务，未注销的设备可以恢复会话。邮件只参与注册。
 
-通信核心每条连接使用单线程 Tokio 运行时。Android 的 Mio 使用 epoll 边缘触发，Windows 使用系统异步网络后端。前台操作通过 `Signal` 中断空闲等待，解析器保留半帧偏移和首字节后的截止时间。RPC 收发共用一个 15 秒期限，连接内的推送合并成刷新标记。文件按 64 KiB 分块，重试复用操作 ID。Android SQLite 连接仍按 Reader 约定由所属线程管理。参阅 [Android 接入](Android.md)。
+通信核心每条连接使用单线程 Tokio 运行时。Android 的 Mio 使用 epoll 边缘触发，Windows 使用系统异步网络后端。前台操作通过 `Signal` 中断空闲等待，解析器保留半帧偏移和首字节后的截止时间。RPC 收发共用一个 15 秒期限，连接内的推送合并成刷新标记。文件按 64 KiB 分块，重试复用操作 ID。Android 的 [SQLite 适配器](../Client_Android/lib_core/rust/src/jni_sqlite.rs) 按线程管理数据库和语句句柄。参阅 [Android 接入](Android.md)。
 
 ## 共享主机试运行建议
 
