@@ -5,7 +5,7 @@
   <string name="call_video">視訊通話</string>
   <string name="call_incoming_video">視訊通話邀請</string>
   <string name="call_incoming_voice">語音通話邀請</string>
-  <string name="call_incoming_hint">正在呼叫你…</string>
+  <string name="call_incoming_hint">按住接聽或拒絕按鈕，向上滑動後放開</string>
   <string name="call_accept">接聽</string>
   <string name="call_decline">拒絕</string>
   <string name="call_end">掛斷</string>

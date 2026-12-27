@@ -544,7 +544,15 @@ mod tests {
                 credential: std::env::var("RIPPLE_TEST_TURN_CREDENTIAL")
                     .expect("Missing test TURN credential"),
             };
-            vec![(false, Some(relay.clone())), (true, Some(relay))]
+            // Run each call with fresh temporary credentials when diagnosing a relay in isolation.
+            match std::env::var("RIPPLE_TEST_TURN_MEDIA").as_deref() {
+                Ok("voice") => vec![(false, Some(relay))],
+                Ok("video") => vec![(true, Some(relay))],
+                Err(std::env::VarError::NotPresent) => {
+                    vec![(false, Some(relay.clone())), (true, Some(relay))]
+                }
+                _ => panic!("Expected voice or video in RIPPLE_TEST_TURN_MEDIA"),
+            }
         } else {
             // The second voice run uses an unreachable optional relay. A working LAN pair must win.
             vec![

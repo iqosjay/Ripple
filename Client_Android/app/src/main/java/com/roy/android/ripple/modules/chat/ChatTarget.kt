@@ -1,6 +1,5 @@
 package com.roy.android.ripple.modules.chat
 
-import android.content.Context
 import com.roy.android.ripple.RippleRoutes
 import com.roy.android.ripple.modules.group.GroupRepository
 
@@ -13,6 +12,9 @@ internal sealed interface ChatTarget {
   val id: Int
   val name: String
   val route: String
+  val groupId get() = (this as? Group)?.id
+  val friendId get() = (this as? Private)?.id
+  val key get() = if (this is Group) { -id } else { id }
 
   data class Private(override val id: Int, override val name: String) : ChatTarget {
     override val route = RippleRoutes.direct(id)

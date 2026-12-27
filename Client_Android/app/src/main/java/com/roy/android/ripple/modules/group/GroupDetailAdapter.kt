@@ -21,11 +21,13 @@ import com.roy.android.ripple.modules.theme.palette
 import com.roy.android.ripple.utils.dpi
 import com.roy.android.ripple.widgets.AvatarView
 
-internal class GroupDetailAdapter(private val select: (GroupRow) -> Unit) :
+internal class GroupDetailAdapter :
   BaseListAdapter<GroupRow, GroupDetailAdapter.Holder>({ it.key }) {
   private enum class Kind {
     HEADER, STATUS, MUTE, SECTION, PERSON, EXIT
   }
+
+  var onSelect: ((GroupRow) -> Unit)? = null
 
   class Holder(
     val root: LinearLayout,
@@ -143,7 +145,7 @@ internal class GroupDetailAdapter(private val select: (GroupRow) -> Unit) :
     val row = getItem(position)
     val context = holder.root.context
     holder.run {
-      val clickable = when (row) {
+      val available = when (row) {
         is GroupRow.Header    -> {
           EmojiText.show(title, row.name.ifBlank { context.getString(R.string.group_details) })
           avatar?.bind(-row.groupId, row.name, row.photo)
@@ -205,7 +207,8 @@ internal class GroupDetailAdapter(private val select: (GroupRow) -> Unit) :
       }
       subtitle.isVisible = !subtitle.text.isNullOrEmpty()
       root.let {
-        it.setOnClickListener(if (clickable) { View.OnClickListener { select(row) } } else { null })
+        val clickable = available && null != onSelect
+        it.setOnClickListener(if (clickable) { View.OnClickListener { onSelect?.invoke(row) } } else { null })
         it.isClickable = clickable
         it.isFocusable = clickable
       }

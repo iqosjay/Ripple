@@ -23,11 +23,11 @@ import com.roy.android.ripple.modules.theme.palette
 import com.roy.android.ripple.utils.dpf
 import com.roy.android.ripple.utils.dpi
 
-internal class EmojiAdapter(
-  private val choose: (EmojiGroup) -> Unit,
-  private val variants: ((EmojiGroup) -> Unit)? = null,
-  private val categories: IntArray? = null
-) : BaseListAdapter<EmojiGroup, EmojiAdapter.Holder>({ it.choices.first() }) {
+internal class EmojiAdapter(private val grid: Boolean) : BaseListAdapter<EmojiGroup, EmojiAdapter.Holder>({ it.choices.first() }) {
+  var onChoose: ((EmojiGroup) -> Unit)? = null
+  var onVariants: ((EmojiGroup) -> Unit)? = null
+  var categories: IntArray? = null
+
   class Holder(root: FrameLayout, val icon: EmojiIcon, val marker: TextView) : RecyclerView.ViewHolder(root)
 
   var selectedCategory = 0
@@ -44,7 +44,7 @@ internal class EmojiAdapter(
     val context = parent.context
     val colors = context.palette()
     val size = 48.dpi
-    val itemWidth = if (null != variants) { MATCH_PARENT } else { size }
+    val itemWidth = if (grid) { MATCH_PARENT } else { size }
     val iconSize = if (null == categories) { 32.dpi } else { 24.dpi }
     val icon = EmojiIcon(context).apply {
       this.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -81,21 +81,24 @@ internal class EmojiAdapter(
   override fun onBindViewHolder(holder: Holder, position: Int) {
     val group = getItem(position)
     val symbol = group.choices.first()
-    val hasVariants = null != variants && 1 < group.choices.size
+    val labels = categories
+    val hasVariants = null != onVariants && 1 < group.choices.size
     holder.icon.bind(symbol)
     holder.marker.isVisible = hasVariants
     holder.itemView.let { cell ->
       val context = cell.context
       cell.isSelected = null != categories && selectedCategory == group.category
       cell.contentDescription = when {
-        null != categories -> context.getString(categories[group.category])
-        hasVariants        -> context.getString(R.string.emoji_variants, symbol)
-        else               -> symbol
+        null != labels -> context.getString(labels[group.category])
+        hasVariants    -> context.getString(R.string.emoji_variants, symbol)
+        else           -> symbol
       }
-      cell.setOnClickListener { choose(group) }
+      cell.setOnClickListener { onChoose?.invoke(group) }
+      cell.isClickable = null != onChoose
       if (hasVariants) {
         cell.setOnLongClickListener {
-          variants?.invoke(group)
+          val show = onVariants ?: return@setOnLongClickListener false
+          show(group)
           true
         }
       } else {

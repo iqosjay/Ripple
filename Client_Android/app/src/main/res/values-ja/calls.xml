@@ -5,7 +5,7 @@
   <string name="call_video">ビデオ通話</string>
   <string name="call_incoming_video">ビデオ通話の着信</string>
   <string name="call_incoming_voice">音声通話の着信</string>
-  <string name="call_incoming_hint">呼び出し中…</string>
+  <string name="call_incoming_hint">応答または拒否のボタンを上にスライドして離します</string>
   <string name="call_accept">応答</string>
   <string name="call_decline">拒否</string>
   <string name="call_end">終了</string>

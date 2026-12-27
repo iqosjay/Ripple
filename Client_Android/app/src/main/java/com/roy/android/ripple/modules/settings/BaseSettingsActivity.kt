@@ -17,13 +17,13 @@ internal abstract class BaseSettingsActivity<P> : BaseActivity<P>() {
     settingsAdapter.submitList(rows())
   }
 
-  protected fun prepareReturn(strings: Resources, items: List<SettingsRow>) {
+  protected fun prepareReturn(resources: Resources, items: List<SettingsRow>) {
     actionbar.let {
-      it.title = strings.getString(titleRes)
-      it.navigation(MenuDrawable.Icon.BACK, strings.getString(R.string.back)) { finish() }
+      it.title = resources.getString(titleRes)
+      it.navigation(MenuDrawable.Icon.BACK, resources.getString(R.string.back)) { finish() }
     }
     // Resource IDs stay identical across languages. Bind the hidden list synchronously before pop.
-    settingsAdapter = SettingsAdapter(items, strings)
+    settingsAdapter = SettingsAdapter(items).apply { this.strings = resources }
     list.swapAdapter(settingsAdapter, true)
   }
 

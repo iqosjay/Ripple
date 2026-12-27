@@ -14,10 +14,10 @@ import com.roy.android.ripple.base.BaseActivity
 import com.roy.android.ripple.core.ContactReply
 import com.roy.android.ripple.modules.chat.ChatPresenter
 import com.roy.android.ripple.modules.chat.ChatState
-import com.roy.android.ripple.modules.chat.composer.MediaChoice
 import com.roy.android.ripple.modules.main.DialogListAdapter
 import com.roy.android.ripple.modules.main.DialogSummary
 import com.roy.android.ripple.modules.profile.ProfileActivity
+import com.roy.android.ripple.modules.profile.ProfileOrigin
 import com.roy.android.ripple.modules.theme.palette
 import com.roy.android.ripple.modules.theme.rippleDialog
 import com.roy.android.ripple.utils.dpi
@@ -30,10 +30,9 @@ import kotlinx.coroutines.launch
 
 internal class ContactsActivity(
   override val presenter: ChatPresenter,
-  private val choose: (MediaChoice) -> Unit,
-  private val strangers: Boolean = false,
-  private val initialId: Int? = null
+  private val strangers: Boolean
 ) : BaseActivity<ChatPresenter>(), ChatPresenter.View {
+  var initialId: Int? = null
   override val route get() = if (strangers) {
     RippleRoutes.STRANGERS
   } else {
@@ -44,12 +43,15 @@ internal class ContactsActivity(
   private var query = ""
   private var submitted: Int? = null
   private var latest: ChatState? = null
-  private var lookupPending = null != initialId
   private lateinit var status: TextView
   private val scope = MainScope()
   private var review: Job? = null
   private var online = false
-  private val contacts = DialogListAdapter(presenter::previewProfile, contacts = true, addContact = if (strangers) { null } else { ::add }, openChat = ::select)
+  private val contacts = DialogListAdapter(contacts = true).apply {
+    this.onPreviewProfile = presenter::previewProfile
+    this.onAddContact = if (strangers) { null } else { ::add }
+    this.onOpen = ::select
+  }
 
   override fun configureActionbar() {
     super.configureActionbar()
@@ -120,7 +122,7 @@ internal class ContactsActivity(
   private fun select(row: DialogSummary) {
     val person = row.contact
     if (null == person) {
-      presentActivity(ProfileActivity(row.peerId, presenter, choose = choose))
+      presentActivity(ProfileActivity(row.peerId, presenter, ProfileOrigin.CONTACTS))
     } else if (person.incoming && person.pending) {
       if (online && !presenter.contacts.busy && null == review) {
         review = scope.launch {
@@ -135,7 +137,7 @@ internal class ContactsActivity(
         }
       }
     } else {
-      presentActivity(ProfileActivity(person.id, presenter, choose = choose))
+      presentActivity(ProfileActivity(person.id, presenter, ProfileOrigin.CONTACTS))
     }
   }
 
@@ -157,15 +159,15 @@ internal class ContactsActivity(
   }
 
   override fun onStart() {
-    if (null == submitted && !lookupPending) {
+    val id = initialId
+    initialId = null
+    if (null == submitted && null == id) {
       presenter.contacts.search(0)
     }
     presenter.contacts.review(strangers)
     presenter.contacts.show(true)
     presenter.attach(this)
-    if (lookupPending) {
-      lookupPending = false
-      val id = checkNotNull(initialId)
+    if (null != id) {
       if (presenter.contacts.found?.data?.id == id) {
         query = id.toString()
         submitted = id

@@ -21,7 +21,6 @@ import com.google.android.material.color.MaterialColors
 import com.roy.android.ripple.R
 import com.roy.android.ripple.base.BaseActivity
 import com.roy.android.ripple.modules.chat.composer.ChatComposer
-import com.roy.android.ripple.modules.chat.composer.MediaChoice
 import com.roy.android.ripple.modules.chat.message.ChatItemAnimator
 import com.roy.android.ripple.modules.chat.message.ChatMessage
 import com.roy.android.ripple.modules.chat.message.ChatMessageAdapter
@@ -35,6 +34,7 @@ import com.roy.android.ripple.modules.group.GroupDetailActivity
 import com.roy.android.ripple.modules.media.ChatMediaPreview
 import com.roy.android.ripple.modules.media.ChatPlayback
 import com.roy.android.ripple.modules.profile.ProfileActivity
+import com.roy.android.ripple.modules.profile.ProfileOrigin
 import com.roy.android.ripple.modules.storage.ReadingPosition
 import com.roy.android.ripple.modules.theme.palette
 import com.roy.android.ripple.modules.theme.rippleDialog
@@ -50,10 +50,9 @@ import kotlinx.coroutines.launch
 
 internal class ChatActivity(
   override val presenter: ChatPresenter,
-  private val target: ChatTarget,
-  private val choose: (MediaChoice) -> Unit,
-  private val cache: ChatViewCache = ChatViewCache()
+  private val target: ChatTarget
 ) : BaseActivity<ChatPresenter>(), ChatPresenter.View {
+  var preloadedViews: ChatViewCache? = null
   override val route = target.route
   override val titleRes = R.string.chat_dialogs
 
@@ -70,7 +69,8 @@ internal class ChatActivity(
   private var callPicker: AlertDialog? = null
   private val previewing get() = preview?.root?.isVisible ?: false
 
-  private fun mediaPreview() = preview ?: ChatMediaPreview(context, presenter) { id -> messages.thumbnail(list, id) }.also {
+  private fun mediaPreview() = preview ?: ChatMediaPreview(context, presenter).also {
+    it.thumbnail = { id -> messages.thumbnail(list, id) }
     preview = it
     stage.addView(it.root, MATCH_PARENT, MATCH_PARENT)
   }
@@ -86,10 +86,10 @@ internal class ChatActivity(
   private val animator = ChatItemAnimator()
   private var emptyConversation = false
   private var displayed = emptyList<ChatMessage>()
-  private val groupId = (target as? ChatTarget.Group)?.id
-  private val friendId = (target as? ChatTarget.Private)?.id
+  private val groupId = target.groupId
+  private val friendId = target.friendId
   private var earlier: MaterialButton? = null
-  private val key = groupId?.let { -it } ?: target.id
+  private val key = target.key
   private val viewport = ChatViewport()
   private var submittedWithNewer: Boolean? = null
   private var awaitingLayout = false
@@ -108,7 +108,7 @@ internal class ChatActivity(
         it.action(R.id.chat_call, R.drawable.ic_call_phone, context.getString(R.string.call_choose)) { chooseCall(friendId) }
       }
       val photo = if (target is ChatTarget.Private) { presenter.profile(target.id)?.photo } else { presenter.groups.threads[target.id]?.photo }
-      it.avatar = ActionbarState.Avatar(groupId?.let { id -> -id } ?: target.id, nickname, ::openDetails, photo)
+      it.avatar = ActionbarState.Avatar(target.key, nickname, ::openDetails, photo)
     }
   }
 
@@ -138,7 +138,7 @@ internal class ChatActivity(
 
   private fun openDetails() {
     val details = when (target) {
-      is ChatTarget.Private -> ProfileActivity(target.id, presenter, fromChat = true)
+      is ChatTarget.Private -> ProfileActivity(target.id, presenter, ProfileOrigin.CHAT)
       is ChatTarget.Group   -> groupDetails(target.id) ?: return
     }
     presentActivity(details)
@@ -149,7 +149,9 @@ internal class ChatActivity(
     if (id != group.id) {
       return null
     }
-    return GroupDetailActivity(group.id, group.name, group.repository, ::groupExited, presenter)
+    return GroupDetailActivity(group, presenter).apply {
+      this.onExit = ::groupExited
+    }
   }
 
   private fun groupExited(id: Int) {
@@ -160,14 +162,21 @@ internal class ChatActivity(
   }
 
   override fun createBody(): View {
+    val cache = preloadedViews ?: ChatViewCache()
     notice = ChatNotice(context, presenter::retry, cache)
     playback = ChatPlayback(context)
-    messages = ChatMessageAdapter(context, presenter, playback, groupId, target.id, ::showMedia, ::showMenu, cache)
+    messages = ChatMessageAdapter(context, presenter, playback, target, cache).apply {
+      this.onPreview = ::showMedia
+      this.onMenu = ::showMenu
+    }
     val history = historyView()
-    composer = ChatComposer(context, presenter, playback, choose, ::scrollToLatest, groupId, friendId, cache) { draft, source ->
-      playback.stop()
-      messages.finishSelection()
-      mediaPreview().openDraft(draft, source)
+    composer = ChatComposer(context, presenter, playback, target, cache).apply {
+      this.onScrollToLatest = ::scrollToLatest
+      this.onPreviewDraft = { draft, source ->
+        playback.stop()
+        messages.finishSelection()
+        mediaPreview().openDraft(draft, source)
+      }
     }
     visible = VisibleMessages(list, target.id, ::uncovered) {
       if (null != friendId) {

@@ -46,9 +46,11 @@ internal class CacheActivity(source: CacheSource) : BaseActivity<CachePresenter>
       this.layoutManager = LinearLayoutManager(context)
       this.itemAnimator = null
     }
-    rows = CacheAdapter(list) {
-      presenter.toggle(it)
-      updateSelection()
+    rows = CacheAdapter(list).apply {
+      this.onToggle = {
+        presenter.toggle(it)
+        updateSelection()
+      }
     }
     list.adapter = rows
     clear = rippleButton(context).apply {

@@ -19,6 +19,19 @@ abstract class VirtualActivity {
   protected fun deferUntilTransitionEnds(action: () -> Unit) = owner.deferUntilTransitionEnds(this, action)
   protected fun finish() = owner.pop(this)
 
+  // A configuration change can replace the window before the animator's last frame is drawn.
+  protected fun finishThen(action: () -> Unit) {
+    if (finish()) {
+      owner.afterPageMotion {
+        if (owner.isAttachedToWindow) {
+          owner.post(action)
+        } else {
+          action()
+        }
+      }
+    }
+  }
+
   internal fun attach(layout: ActivityLayout): View {
     check(!::owner.isInitialized)
     owner = layout

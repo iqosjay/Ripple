@@ -5,7 +5,7 @@
   <string name="call_video">视频通话</string>
   <string name="call_incoming_video">视频通话邀请</string>
   <string name="call_incoming_voice">语音通话邀请</string>
-  <string name="call_incoming_hint">正在呼叫你…</string>
+  <string name="call_incoming_hint">按住接听或拒绝按钮，上滑后松手</string>
   <string name="call_accept">接听</string>
   <string name="call_decline">拒绝</string>
   <string name="call_end">挂断</string>

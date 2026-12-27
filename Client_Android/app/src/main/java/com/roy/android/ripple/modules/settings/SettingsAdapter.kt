@@ -23,7 +23,9 @@ internal data class SettingsRow(
   val action: (() -> Unit)? = null
 )
 
-internal class SettingsAdapter(rows: List<SettingsRow>, private val strings: Resources? = null) : BaseListAdapter<SettingsRow, SettingsAdapter.Holder>({ it.title }) {
+internal class SettingsAdapter(rows: List<SettingsRow>) : BaseListAdapter<SettingsRow, SettingsAdapter.Holder>({ it.title }) {
+  var strings: Resources? = null
+
   class Holder(
     val root: LinearLayout,
     val title: TextView,

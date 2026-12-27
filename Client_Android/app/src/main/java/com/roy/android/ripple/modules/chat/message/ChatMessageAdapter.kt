@@ -23,6 +23,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.roy.android.ripple.R
 import com.roy.android.ripple.common.BaseListAdapter
 import com.roy.android.ripple.modules.chat.ChatPresenter
+import com.roy.android.ripple.modules.chat.ChatTarget
 import com.roy.android.ripple.modules.chat.ChatViewCache
 import com.roy.android.ripple.modules.chat.emoji.EmojiText
 import com.roy.android.ripple.modules.media.ChatAttachment
@@ -57,12 +58,13 @@ internal class ChatMessageAdapter(
   context: Context,
   private val presenter: ChatPresenter,
   private val playback: ChatPlayback,
-  private val groupId: Int?,
-  chatId: Int,
-  private val preview: (ChatMessage) -> Unit,
-  private val menu: (View, ChatMessage, Boolean) -> Unit,
+  target: ChatTarget,
   private val cache: ChatViewCache
 ) : BaseListAdapter<ChatMessage, ChatMessageAdapter.Holder>({ it.rowKey }) {
+  var onPreview: ((ChatMessage) -> Unit)? = null
+  var onMenu: ((View, ChatMessage, Boolean) -> Unit)? = null
+
+  private val groupId = target.groupId
   private val colors = context.palette()
   private val dateFormat = DateFormat.getMediumDateFormat(context)
   private val timeFormat = DateFormat.getTimeFormat(context)
@@ -74,7 +76,7 @@ internal class ChatMessageAdapter(
   private var submitted = emptyList<ChatMessage>()
   // The presenter and media cache use chronological IDs. Adapter position zero is the newest row.
   val chronological get() = currentList.asReversed()
-  private val peer = groupId?.let { -it } ?: chatId
+  private val peer = target.key
   var userId = 0
 
   class Holder(
@@ -106,8 +108,9 @@ internal class ChatMessageAdapter(
       if (0L > row.id) {
         return@OnLongClickListener false
       }
+      val show = onMenu ?: return@OnLongClickListener false
       finishSelection()
-      menu(bubble, row, false)
+      show(bubble, row, false)
       true
     }
     if (null == groupId) {
@@ -115,7 +118,7 @@ internal class ChatMessageAdapter(
       val actions = object : View.AccessibilityDelegate() {
         override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
           super.onInitializeAccessibilityNodeInfo(host, info)
-          if (0L < (holder.row?.id ?: 0L)) {
+          if (null != onMenu && 0L < (holder.row?.id ?: 0L)) {
             info.addAction(AccessibilityNodeInfo.AccessibilityAction(R.id.chat_delete_message, host.context.getText(R.string.chat_delete_message)))
           }
         }
@@ -128,8 +131,9 @@ internal class ChatMessageAdapter(
           if (!active || 0L >= row.id || RecyclerView.NO_POSITION == holder.bindingAdapterPosition) {
             return false
           }
+          val show = onMenu ?: return false
           finishSelection()
-          menu(bubble, row, true)
+          show(bubble, row, true)
           return true
         }
       }
@@ -153,7 +157,7 @@ internal class ChatMessageAdapter(
       }
       selection = mode
       selectedHolder = holder
-      if (null == groupId && 0L < (holder.row?.id ?: 0L)) {
+      if (null != onMenu && null == groupId && 0L < (holder.row?.id ?: 0L)) {
         menu.add(Menu.NONE, R.id.chat_delete_message, Menu.NONE, R.string.chat_delete_message)
       }
       return true
@@ -168,7 +172,7 @@ internal class ChatMessageAdapter(
       val row = holder.row
       if (selection === mode && active && null != row) {
         finishSelection()
-        menu(holder.bubble, row, true)
+        onMenu?.invoke(holder.bubble, row, true)
       }
       return true
     }
@@ -305,7 +309,7 @@ internal class ChatMessageAdapter(
     if (null != old && 0L > old.id && 0L < row.id && old.rowKey == row.rowKey &&
       !row.isImage && !row.isVideo && !row.isAudio && old.text == row.text && holder.message.isTextSelectable) {
       holder.row = row
-      holder.bubble.isLongClickable = null == groupId
+      holder.bubble.isLongClickable = null != onMenu && null == groupId
       return
     }
     if (null != holder.row) {
@@ -322,9 +326,9 @@ internal class ChatMessageAdapter(
         row.isAudio -> bubble.setPadding(12.dpi, 2.dpi, 12.dpi, 2.dpi)
         else        -> bubble.setPadding(12.dpi, 10.dpi, 12.dpi, 10.dpi)
       }
-      bubble.isLongClickable = null == groupId && 0L < row.id
+      bubble.isLongClickable = null != onMenu && null == groupId && 0L < row.id
       photo.isLongClickable = bubble.isLongClickable
-      photo.isFocusable = row.isImage || row.isVideo
+      photo.isFocusable = null != onPreview && (row.isImage || row.isVideo)
       val name = senderName(context, row.sender)
       val description = context.getString(R.string.chat_sender, name, row.summary(context))
       message.run {
@@ -349,7 +353,7 @@ internal class ChatMessageAdapter(
                 if (row.isVideo) { size } else { maxOf(80.dpi, (row.width * scale).toInt()) },
                 if (row.isVideo) { size } else { maxOf(64.dpi, (row.height * scale).toInt()) }
               )
-              setOnClickListener { preview(row) }
+              bindPreview(row)
             }
           }
           row.isAudio                -> {
@@ -367,6 +371,11 @@ internal class ChatMessageAdapter(
     }
   }
 
+  private fun View.bindPreview(row: ChatMessage) {
+    setOnClickListener { onPreview?.invoke(row) }
+    isClickable = null != onPreview
+  }
+
   private fun loadMedia(holder: Holder) {
     val row = holder.row ?: return
     if (!active || null != holder.loading || null == submitted.message(row.id)) {
@@ -379,7 +388,7 @@ internal class ChatMessageAdapter(
       if (row.isVideo) {
         holder.message.setText(R.string.video_play)
       }
-      holder.photo.setOnClickListener { this.preview(row) }
+      holder.photo.bindPreview(row)
       return
     }
     if (row.isAudio && null == groupId && row.sizeBytes in 1L..2L * 1024 * 1024) {
@@ -431,7 +440,7 @@ internal class ChatMessageAdapter(
           } else if (row.isVideo) {
             it.isFocusable = true
             it.setText(R.string.video_play)
-            it.setOnClickListener { preview(row) }
+            it.bindPreview(row)
           }
         }
       }

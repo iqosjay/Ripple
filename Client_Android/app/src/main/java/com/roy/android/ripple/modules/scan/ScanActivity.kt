@@ -42,7 +42,8 @@ internal interface ScanPermission {
   fun chooseCode()
 }
 
-internal class ScanActivity(override val presenter: ChatPresenter, private val open: (RippleCode) -> Unit) : BaseActivity<ChatPresenter>() {
+internal class ScanActivity(override val presenter: ChatPresenter) : BaseActivity<ChatPresenter>() {
+  var onScan: ((RippleCode) -> Unit)? = null
   override val route = RippleRoutes.SCAN
   override val titleRes = R.string.qr_scan_title
   private lateinit var preview: PreviewView
@@ -272,7 +273,7 @@ internal class ScanActivity(override val presenter: ChatPresenter, private val o
       else                                                             -> 0
     }
     if (0 == error && presenter.signedIn && null != code && finish()) {
-      open(code)
+      onScan?.invoke(code)
     }
     return error
   }

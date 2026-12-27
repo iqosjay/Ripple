@@ -62,9 +62,9 @@ py -3 -I -B tools/check_release.py --dexdump "$buildTools/dexdump.exe" --nm $nm
 
 **语言切换与宿主生命周期**
 
-- [LanguageActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/settings/LanguageActivity.kt) 是虚拟页。重复选择当前项只返回。更改语言时，[SettingsActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/settings/SettingsActivity.kt) 先用目标配置的资源绑定隐藏的设置页，同步更新标题、返回说明、分类、列表及当前语言摘要，再启动返回动画。跟随系统时读取 `LocaleManagerCompat.getSystemLocales`。离开中的选择页保留原先语言。更改选项后 [SettingsPresenter](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/settings/SettingsPresenter.kt) 调用 `AppCompatDelegate.setApplicationLocales` 并发布 `EventCenter.languagePreferenceChanged`。空语言列表表示跟随系统。
+- [LanguageActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/settings/LanguageActivity.kt) 是虚拟页。重复选择当前项只返回。更改语言时，[SettingsActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/settings/SettingsActivity.kt) 先用目标配置的资源绑定隐藏的设置页，同步更新标题、返回说明、分类、列表及当前语言摘要，再启动返回动画。跟随系统时读取 `LocaleManagerCompat.getSystemLocales`。离开中的选择页保留原先语言。[VirtualActivity.finishThen](../Client_Android/lib_ktv/src/main/java/lib/roy/android/ktv/base/VirtualActivity.kt) 只在返回成功时等待实际页面动画结束，再将语言设置投递到下一轮主线程消息，避免系统资源切换提前打断第一帧。动画被中断或关闭时同样提交一次，不等待固定时长。[SettingsPresenter](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/settings/SettingsPresenter.kt) 调用 `AppCompatDelegate.setApplicationLocales` 并发布 `EventCenter.languagePreferenceChanged`。空语言列表表示跟随系统。
 - [EventCenter](../Client_Android/app/src/main/java/com/roy/android/ripple/base/EventCenter.kt) 是进程内 Kotlin 单例。在主线程调用 `subscribe(owner, observer)` 订阅事件，调用 `broadcast()` 同步广播。订阅者可通过 `subscription.unsubscribe()` 主动取消订阅，宿主销毁时也会自动取消。广播过程中新增的订阅从下一次生效，已取消的订阅不会继续收到本次广播。事件只提示偏好改变，实际状态读取 AppCompat 和 Android 资源。登录状态、消息、草稿和会话数据仍由各自的 Presenter 与存储管理。
-- [LauncherActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/LauncherActivity.kt) 通过 [`configChanges`](https://developer.android.com/guide/topics/manifest/activity-element#config) 自行处理 `locale` 和 `layoutDirection`。设置事件与系统配置回调可能先后到达，宿主在页面转场结束后核对当前配置，回到前台时也会补查。只改偏好时刷新设置项和语言选择。有效语言列表变化时沿用主题切换的 `remount()`，保留窗口和长连接，按路由重新创建虚拟页面、侧栏及顶栏，恢复可用的列表位置。页面 View 会更换，新增页面需核对临时状态保存。旋转等其他配置变化仍遵循系统默认处理。
+- [LauncherActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/LauncherActivity.kt) 通过 [`configChanges`](https://developer.android.com/guide/topics/manifest/activity-element#config) 自行处理 `locale`、`layoutDirection` 和 `screenLayout`。PJX110 首次切换时同时报告这三项，遗漏 `screenLayout` 会导致宿主重建，原机实测有 4 帧黑屏。设置事件与系统配置回调可能先后到达，宿主在页面转场结束后核对当前配置，回到前台时也会补查。只改偏好时刷新设置项和语言选择。有效语言列表或屏幕布局配置变化时沿用主题切换的 `remount()`，保留窗口和长连接，按路由重新创建虚拟页面、侧栏及顶栏，恢复可用的列表位置。页面 View 会更换，新增页面需核对临时状态保存。旋转等其他配置变化仍遵循系统默认处理。
 - 参考 Telegram Android 的 [LocaleController](https://github.com/TelegramMessenger/Telegram-Android/blob/master/TMessagesProj/src/main/java/org/telegram/messenger/LocaleController.java#L1337-L1344)、[NotificationCenter](https://github.com/TelegramMessenger/Telegram-Android/blob/master/TMessagesProj/src/main/java/org/telegram/messenger/NotificationCenter.java#L426) 和 [LaunchActivity](https://github.com/TelegramMessenger/Telegram-Android/blob/master/TMessagesProj/src/main/java/org/telegram/ui/LaunchActivity.java#L7279-L7287)。涟音继续使用系统本地化资源，没有引入远程语言包和通用业务事件总线。
 
 开启 `allowBackup` 并按 [Android 自动备份规则](https://developer.android.com/identity/data/autobackup) 限定范围。API 24–30 的 [backup_rules.xml](../Client_Android/app/src/main/res/xml/backup_rules.xml) 和 API 31 起的 [data_extraction_rules.xml](../Client_Android/app/src/main/res/xml/data_extraction_rules.xml) 仅纳入 `appearance.xml`。会话、设备标识、连接设置、证书与键盘高度均不在应用备份白名单中。
@@ -180,6 +180,9 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 ## 界面与交互约定
 
+- VirtualActivity 和列表适配器只在构造函数接收页面身份、来源与运行必需的依赖。可选事件声明为默认 `null` 的 `var on…`，在挂载页面或绑定列表前通过 `apply` 按需配置，在事件发生时调用。缺少处理器时不消费对应长按，不提供无效的操作。恢复页面栈时也要重新绑定事件。
+- 首页在 `LauncherActivity.bindActivities()` 中选择根页，交给 `ActivityLayout.bind()` 入栈。`ProfileActivity` 的 `ProfileOrigin` 从侧栏、联系人、私聊和群详情四种入口中显式选择，恢复时根据上一页还原。选择附件和录制授权由输入区通过宿主的 `MediaPicker` 调用。
+
 采用标准 Material Design 3（Views）、MVP、纯 Kotlin 布局和 [Reader](https://github.com/iqosjay/Reader) 的 VirtualActivity 机制。这是本工程对全局 Android MVVM 和 DataBinding 规则的特例。`app` 定义泛型 `BaseActivity<P>`，其中 `P` 为 Presenter，最终继承 `VirtualActivity`。`VirtualActivity`、`BaseActivity<P>`、`BaseSettingsActivity<P>` 的构造函数均无参数。具体 Activity 实现 `route`、`presenter` 和 `titleRes` 抽象属性，基类在挂载时读取这些属性。所有原生列表均使用 [RecyclerListView](../Client_Android/app/src/main/java/com/roy/android/ripple/widgets/RecyclerListView.kt)，适配器独立成文件。
 
 列表参考 [Reader](https://github.com/iqosjay/Reader/tree/0bd63052d9a71c695546ddfce57eac286648c827/lib_common/src/main/java/com/roy/android/reader/common/widgets) 的做法，挂载时观察适配器，切换适配器或脱离窗口时解除旧观察。空列表使用 [EmptyView](../Client_Android/app/src/main/java/com/roy/android/ripple/widgets/EmptyView.kt) 显示图标、说明和可选提示。占位图不占用列表位置，也不参与已读统计。无会话、搜索无结果、联系人为空和私聊暂无消息各有对应的插图或图标。键盘弹出时优先保留文本。连接中和表情分类条等非内容区域按需关闭占位。
@@ -265,7 +268,7 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 ### 缓存管理
 
-登录后进入「设置 → 缓存管理」。[CacheActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/settings/cache/CacheActivity.kt) 在转场完成后逐项统计语音、图片和头像、视频、文件、消息摘要。数字、图例和分段条使用同一动画进度。磁盘数字按 SQLite 加密字段的实际长度统计，未计数据库页与索引开销。解码预览的内存另列，文本项只统计已缓存的首页快照。可勾选类别并二次确认清理，取消时不删数据。登录凭据、草稿、阅读位置和服务端记录均保留。
+登录后进入「设置 → 缓存管理」。[CacheActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/settings/cache/CacheActivity.kt) 在转场完成后逐项统计语音、图片和头像、视频、文件、消息摘要。汇总、分类数字、内存和分段条共用 [CacheAdapter](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/settings/cache/CacheAdapter.kt) 的 560 ms 动画。新结果从当前显示值继续，不推迟统计。磁盘数字按 SQLite 加密字段的实际长度统计，未计数据库页与索引开销。解码预览的内存另列，文本项只统计已缓存的首页快照。可勾选类别并二次确认清理，取消时不删数据。登录凭据、草稿、阅读位置和服务端记录均保留。
 
 ## 消息与本地数据
 

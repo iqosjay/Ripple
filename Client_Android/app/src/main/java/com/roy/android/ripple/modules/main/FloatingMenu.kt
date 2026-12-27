@@ -26,12 +26,13 @@ import kotlin.math.roundToInt
 internal class FloatingMenu(
   private val stage: FrameLayout,
   private val body: FrameLayout,
-  private val list: RecyclerView,
-  private val changed: () -> Unit,
-  contact: () -> Unit,
-  group: () -> Unit,
-  scan: () -> Unit
+  private val list: RecyclerView
 ) {
+  var onChanged: (() -> Unit)? = null
+  var onContact: (() -> Unit)? = null
+  var onGroup: (() -> Unit)? = null
+  var onScan: (() -> Unit)? = null
+
   private val context = body.context
   private val scrim = context.palette().surface.toDrawable()
   private val layer = FrameLayout(context).apply {
@@ -42,9 +43,9 @@ internal class FloatingMenu(
     this.isFocusable = false
   }
   private val controls = FloatingMenuButtons(context) { toggle(!expanded) }
-  private val scanner = controls.action(R.drawable.ic_qr_scan, R.string.qr_scan) { choose(scan) }
-  private val contacts = controls.action(R.drawable.ic_contacts, R.string.chat_contacts) { choose(contact) }
-  private val groups = controls.action(R.drawable.ic_group_people, R.string.menu_group_chat) { choose(group) }
+  private val scanner = controls.action(R.drawable.ic_qr_scan, R.string.qr_scan) { onScan?.let(::choose) }
+  private val contacts = controls.action(R.drawable.ic_contacts, R.string.chat_contacts) { onContact?.let(::choose) }
+  private val groups = controls.action(R.drawable.ic_group_people, R.string.menu_group_chat) { onGroup?.let(::choose) }
   private val actions = ScrollView(context).apply {
     this.isVerticalScrollBarEnabled = false
     this.overScrollMode = View.OVER_SCROLL_NEVER
@@ -178,7 +179,7 @@ internal class FloatingMenu(
         isClickable = true
       }
       stage.addView(layer, MATCH_PARENT, MATCH_PARENT)
-      changed()
+      onChanged?.invoke()
       if (!layer.isInTouchMode) {
         controls.main.requestFocus()
       }
@@ -240,7 +241,7 @@ internal class FloatingMenu(
         setPadding(0, 0, 0, 0)
       }
       body.addView(layer, MATCH_PARENT, MATCH_PARENT)
-      changed()
+      onChanged?.invoke()
       if (!layer.isInTouchMode) {
         controls.main.requestFocus()
       }

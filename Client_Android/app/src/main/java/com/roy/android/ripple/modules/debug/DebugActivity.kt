@@ -36,12 +36,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 // Debug PIN: 276612. Verification runs in lib_core.
-internal class DebugActivity(
-  override val presenter: DebugPresenter,
-  private val pickCA: () -> Unit,
-  private val probe: () -> Unit,
-  private val logout: () -> Unit
-) : BaseActivity<DebugPresenter>(), DebugPresenter.View {
+internal class DebugActivity(override val presenter: DebugPresenter) : BaseActivity<DebugPresenter>(), DebugPresenter.View {
+  var onPickCA: (() -> Unit)? = null
+  var onProbe: (() -> Unit)? = null
+  var onLogout: (() -> Unit)? = null
+
   override val route = RippleRoutes.DEBUG
   override val titleRes = R.string.debug_title
 
@@ -132,10 +131,10 @@ internal class DebugActivity(
     row(ca)
     select = rippleButton(context, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
       this.setText(R.string.server_ca_choose)
-      this.isVisible = !presenter.signedIn
+      this.isVisible = null != onPickCA && !presenter.signedIn
       this.setOnClickListener {
         hideKeyboard()
-        pickCA()
+        onPickCA?.invoke()
       }
     }
     row(select)
@@ -148,7 +147,7 @@ internal class DebugActivity(
       this.setText(R.string.server_test)
       this.setOnClickListener {
         hideKeyboard()
-        probe()
+        onProbe?.invoke()
       }
     }
     row(test, 2)
@@ -200,7 +199,7 @@ internal class DebugActivity(
       confirmation = null
       presenter.choiceHandled()
       if (DialogInterface.BUTTON_POSITIVE == button && !host.isFinishing && !host.isDestroyed) {
-        logout()
+        onLogout?.invoke()
       }
     }
   }
@@ -233,7 +232,7 @@ internal class DebugActivity(
     port.isEnabled = !busy
     select.isEnabled = !busy && !presenter.signedIn
     remove.isEnabled = !busy && !presenter.signedIn
-    test.isEnabled = !busy
+    test.isEnabled = null != onProbe && !busy
     save.isEnabled = !busy
     remove.isVisible = !presenter.signedIn && null != settings.importedFingerprint
     val label = if (null == settings.importedFingerprint) { R.string.server_ca_bundled } else { R.string.server_ca_fingerprint }

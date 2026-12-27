@@ -24,6 +24,7 @@ import com.google.android.material.color.MaterialColors
 import com.roy.android.ripple.R
 import com.roy.android.ripple.modules.chat.ChatPresenter
 import com.roy.android.ripple.modules.chat.ChatState
+import com.roy.android.ripple.modules.chat.ChatTarget
 import com.roy.android.ripple.modules.chat.ChatViewCache
 import com.roy.android.ripple.modules.chat.emoji.EmojiText
 import com.roy.android.ripple.modules.chat.recording.HoldToRecord
@@ -34,22 +35,29 @@ import com.roy.android.ripple.modules.media.ChatAttachment
 import com.roy.android.ripple.modules.media.ChatPlayback
 import com.roy.android.ripple.modules.media.audioTime
 import com.roy.android.ripple.modules.theme.palette
+import com.roy.android.ripple.modules.theme.themeHost
 import com.roy.android.ripple.utils.dpf
 import com.roy.android.ripple.utils.dpi
 
-internal enum class MediaChoice { IMAGE, VOICE, VIDEO }
+enum class MediaChoice { IMAGE, VOICE, VIDEO }
+
+internal interface MediaPicker {
+  fun chooseMedia(choice: MediaChoice)
+}
 
 internal class ChatComposer(
   private val context: Context,
   private val presenter: ChatPresenter,
   private val playback: ChatPlayback,
-  private val choose: (MediaChoice) -> Unit,
-  private val scroll: () -> Unit,
-  private val groupId: Int?,
-  private val friendId: Int?,
-  cache: ChatViewCache,
-  private val previewDraft: (ChatAttachment, ImageView) -> Unit
+  target: ChatTarget,
+  cache: ChatViewCache
 ) {
+  var onScrollToLatest: (() -> Unit)? = null
+  var onPreviewDraft: ((ChatAttachment, ImageView) -> Unit)? = null
+
+  private val picker = context.themeHost() as MediaPicker
+  private val groupId = target.groupId
+  private val friendId = target.friendId
   private val colors = context.palette()
   private val ink = colors.text
   private val size = 48.dpi
@@ -127,7 +135,7 @@ internal class ChatComposer(
   private val attach = button(R.drawable.ic_chat_attach, R.string.chat_attach_photo).apply {
     this.setOnClickListener {
       hideKeyboard()
-      choose(MediaChoice.IMAGE)
+      picker.chooseMedia(MediaChoice.IMAGE)
     }
   }
   private val cancel = button(R.drawable.ic_bar_close, R.string.media_cancel).apply {
@@ -223,17 +231,11 @@ internal class ChatComposer(
     this.addView(keyboard.space, MATCH_PARENT, 0)
   }
 
-  private val record: HoldToRecord = HoldToRecord(
-    send,
-    overlay,
-    camera,
-    presenter,
-    ::canRecord,
-    choose,
-    ::beginRecording,
-    ::updateMode,
-    { elapsed -> label.text = context.getString(R.string.voice_elapsed, DateUtils.formatElapsedTime(elapsed / 1000L)) }
-  )
+  private val record = HoldToRecord(send, overlay, camera, presenter, ::canRecord, picker::chooseMedia).apply {
+    this.onStart = ::beginRecording
+    this.onMode = ::updateMode
+    this.onClock = { elapsed -> label.text = context.getString(R.string.voice_elapsed, DateUtils.formatElapsedTime(elapsed / 1000L)) }
+  }
 
   val recording get() = record.active || record.tracking || record.finishing
 
@@ -252,7 +254,7 @@ internal class ChatComposer(
 
   private fun togglePanel() {
     if (0 == keyboard.space.height) {
-      scroll()
+      onScrollToLatest?.invoke()
     }
     keyboard.toggle()
   }
@@ -315,9 +317,10 @@ internal class ChatComposer(
       target.contentDescription = context.getText(if ("video/mp4" == media?.mimeType) { R.string.video_play } else { R.string.chat_preview_photo })
       target.setOnClickListener(null)
       target.isClickable = false
-      target.isFocusable = null != media?.preview && !state.sending
+      target.isFocusable = null != onPreviewDraft && null != media?.preview && !state.sending
       if (null != media?.preview && !state.sending) {
-        target.setOnClickListener { previewDraft(media, photo) }
+        target.setOnClickListener { onPreviewDraft?.invoke(media, photo) }
+        target.isClickable = null != onPreviewDraft
       }
     }
     label.isVisible = !composing

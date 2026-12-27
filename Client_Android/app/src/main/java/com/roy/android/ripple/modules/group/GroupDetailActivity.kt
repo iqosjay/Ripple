@@ -11,7 +11,9 @@ import com.roy.android.ripple.R
 import com.roy.android.ripple.RippleRoutes
 import com.roy.android.ripple.base.BaseActivity
 import com.roy.android.ripple.modules.chat.ChatPresenter
+import com.roy.android.ripple.modules.chat.ChatTarget
 import com.roy.android.ripple.modules.profile.ProfileActivity
+import com.roy.android.ripple.modules.profile.ProfileOrigin
 import com.roy.android.ripple.modules.scan.QRCodeActivity
 import com.roy.android.ripple.modules.scan.RippleCode
 import com.roy.android.ripple.modules.theme.palette
@@ -22,21 +24,21 @@ import com.roy.android.ripple.widgets.RecyclerListView
 import kotlinx.coroutines.CompletableDeferred
 
 internal class GroupDetailActivity(
-  groupId: Int,
-  groupName: String,
-  repository: GroupRepository?,
-  private val onExit: (Int) -> Unit,
+  group: ChatTarget.Group,
   private val chat: ChatPresenter
 ) : BaseActivity<GroupDetailPresenter>(), GroupDetailPresenter.View {
-  override val route = RippleRoutes.groupDetails(groupId)
-  override val presenter = GroupDetailPresenter(groupId, groupName, repository)
+  var onExit: ((Int) -> Unit)? = null
+  override val route = RippleRoutes.groupDetails(group.id)
+  override val presenter = GroupDetailPresenter(group.id, group.name, group.repository)
   override val titleRes = R.string.group_details
 
-  private val rows = GroupDetailAdapter {
-    if (it is GroupRow.Header) {
-      copyGroupId()
-    } else {
-      presenter.select(this, it)
+  private val rows = GroupDetailAdapter().apply {
+    this.onSelect = { row ->
+      if (row is GroupRow.Header) {
+        copyGroupId()
+      } else {
+        presenter.select(this@GroupDetailActivity, row)
+      }
     }
   }
   private lateinit var list: RecyclerListView
@@ -89,7 +91,7 @@ internal class GroupDetailActivity(
   }
 
   override fun profile(userId: Int) {
-    presentActivity(ProfileActivity(userId, chat))
+    presentActivity(ProfileActivity(userId, chat, ProfileOrigin.GROUP))
   }
 
   override fun failed() {
@@ -98,7 +100,7 @@ internal class GroupDetailActivity(
 
   override fun exited() {
     if (finish()) {
-      onExit(presenter.groupId)
+      onExit?.invoke(presenter.groupId)
     }
   }
 

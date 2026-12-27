@@ -34,16 +34,12 @@ import kotlinx.coroutines.launch
 internal class MainDrawer(
   private val host: AppCompatActivity,
   content: View,
-  private val onSlide: (Float) -> Unit,
-  private val profile: () -> Unit,
-  private val contacts: (Boolean) -> Unit,
-  private val settings: () -> Unit,
-  private val about: () -> Unit,
-  private val licenses: () -> Unit,
-  private val logout: () -> Unit,
-  private val theme: () -> Unit,
-  private val requestDebug: () -> Unit
+  private val currentList: () -> DialogListActivity?
 ) {
+  var onSlide: ((Float) -> Unit)? = null
+  var onRequestDebug: (() -> Unit)? = null
+  var onLogout: (() -> Unit)? = null
+
   private val context = content.context
   private val colors = context.palette()
   private val dialogs = DrawerDialogs(context)
@@ -96,10 +92,16 @@ internal class MainDrawer(
     this.addView(panel, DrawerLayout.LayoutParams(panelWidth(host.resources.displayMetrics.widthPixels), MATCH_PARENT, Gravity.START))
     this.setDrawerLockMode(DrawerLayout.LOCK_MODE_LOCKED_CLOSED, panel)
     this.addDrawerListener(object : DrawerLayout.SimpleDrawerListener() {
-      override fun onDrawerSlide(drawerView: View, slideOffset: Float) = onSlide(slideOffset)
-      override fun onDrawerOpened(drawerView: View) = onSlide(1f)
+      override fun onDrawerSlide(drawerView: View, slideOffset: Float) {
+        onSlide?.invoke(slideOffset)
+      }
+
+      override fun onDrawerOpened(drawerView: View) {
+        onSlide?.invoke(1f)
+      }
+
       override fun onDrawerClosed(drawerView: View) {
-        onSlide(0f)
+        onSlide?.invoke(0f)
         version.reset()
       }
     })
@@ -122,7 +124,7 @@ internal class MainDrawer(
     root.doOnLayout {
       updateLock()
       // Restoring an open drawer before the first layout skips onDrawerSlide.
-      onSlide(if (root.isDrawerOpen(panel)) { 1f } else { 0f })
+      onSlide?.invoke(if (root.isDrawerOpen(panel)) { 1f } else { 0f })
     }
     // doOnDetach would run immediately because the new drawer is not attached yet.
     root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
@@ -177,7 +179,15 @@ internal class MainDrawer(
     // Locking the drawer should preserve scroll position within the same account.
     if (owner != account) {
       account = owner
-      menu.adapter = if (0 == owner) { null } else { MainDrawerAdapter(owner, colors, ::showProfile, ::select, profile) }
+      menu.adapter = if (0 == owner) {
+        null
+      } else {
+        MainDrawerAdapter(owner, colors).apply {
+          this.onOpenProfile = ::showProfile
+          this.onSelect = ::select
+          this.updateProfile(profile)
+        }
+      }
     } else if (enabled) {
       updateProfile(profile)
     }
@@ -233,21 +243,21 @@ internal class MainDrawer(
       confirmation = null
       if (DialogInterface.BUTTON_POSITIVE == button && enabled && userId == account && root.isAttachedToWindow && !host.isFinishing && !host.isDestroyed) {
         root.closeDrawer(panel, false)
-        logout()
+        onLogout?.invoke()
       }
     }
   }
 
   private fun showProfile(userId: Int) {
     if (enabled && userId == account && root.isAttachedToWindow && root.isDrawerOpen(panel)) {
-      profile()
+      currentList()?.openProfile()
     }
   }
 
   private fun showDebug() {
     if (enabled && root.isAttachedToWindow && root.isDrawerOpen(panel)) {
       root.closeDrawer(panel, false)
-      requestDebug()
+      onRequestDebug?.invoke()
     }
   }
 
@@ -258,12 +268,12 @@ internal class MainDrawer(
     // Bind the target bar before updateLock closes the drawer. Its back arrow is already in place.
     when (item) {
       DrawerEntry.HEADER   -> context.toggleMode(source)
-      DrawerEntry.THEME    -> theme()
-      DrawerEntry.CONTACTS -> contacts(false)
-      DrawerEntry.REQUESTS -> contacts(true)
-      DrawerEntry.SETTINGS -> settings()
-      DrawerEntry.ABOUT    -> about()
-      DrawerEntry.LICENSES -> licenses()
+      DrawerEntry.THEME    -> currentList()?.openTheme()
+      DrawerEntry.CONTACTS -> currentList()?.openContacts(false)
+      DrawerEntry.REQUESTS -> currentList()?.openContacts(true)
+      DrawerEntry.SETTINGS -> currentList()?.openSettings()
+      DrawerEntry.ABOUT    -> currentList()?.openAbout()
+      DrawerEntry.LICENSES -> currentList()?.openLicenses()
       DrawerEntry.LOGOUT   -> confirmLogout()
     }
   }

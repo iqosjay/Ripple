@@ -46,12 +46,13 @@ internal class SettingsPresenter {
     return options.map { (tag, label) ->
       SettingsRow(label, selected = tag == current) {
         done(tag.takeUnless { it == current })
-        if (tag != current) {
-          AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(tag))
-          // Choosing the system language explicitly may leave the effective locale unchanged.
-          EventCenter.languagePreferenceChanged.broadcast()
-        }
       }
     }
+  }
+
+  fun applyLanguage(tag: String) {
+    AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(tag))
+    // Choosing the system language explicitly may leave the effective locale unchanged.
+    EventCenter.languagePreferenceChanged.broadcast()
   }
 }

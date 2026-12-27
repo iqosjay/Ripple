@@ -35,6 +35,7 @@ internal class CallController(
   private var host: Host? = null
   private var application: Context? = null
   private var window: CallWindow? = null
+  private var alert: IncomingCallAlert? = null
   private var current: CallSession? = null
   private var permission: CallSession? = null
   private var media: CallMedia? = null
@@ -93,6 +94,14 @@ internal class CallController(
     val context = RippleTheme(owner.activity)
     val label = name(call.peer) ?: context.getString(R.string.profile_default_name, call.peer.toString())
     window = CallWindow(context, call, label, photo(call.peer), this).also { it.show(media) }
+    if (CallPhase.INCOMING == call.phase && null == alert) {
+      alert = IncomingCallAlert(owner.activity, scope)
+    }
+  }
+
+  private fun stopAlert() {
+    alert?.stop()
+    alert = null
   }
 
   private fun dismiss() {
@@ -102,6 +111,7 @@ internal class CallController(
 
   private fun requestPermission(call: CallSession) {
     val owner = host ?: return
+    stopAlert()
     call.phase = CallPhase.PERMISSION
     window?.render()
     val permissions = buildList {
@@ -188,6 +198,7 @@ internal class CallController(
       return
     }
     current = null
+    stopAlert()
     deadline?.cancel()
     deadline = null
     commands.removeAll { it.call === call }

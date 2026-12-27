@@ -38,10 +38,11 @@ import kotlinx.coroutines.withContext
 
 internal class ChatMediaPreview(
   private val context: Context,
-  private val presenter: ChatPresenter,
-  private val onVisibility: (Boolean) -> Unit = {},
-  private val thumbnail: (Long) -> ImageView? = { null }
+  private val presenter: ChatPresenter
 ) {
+  var onVisibility: ((Boolean) -> Unit)? = null
+  var thumbnail: ((Long) -> ImageView?)? = null
+
   private val scope = MainScope()
   private val backdrop = ColorDrawable(Color.BLACK)
   private val image = MediaPreviewImage(context).apply {
@@ -114,14 +115,14 @@ internal class ChatMediaPreview(
   private fun enter(video: Boolean, loading: Boolean = false): CompletableDeferred<Unit> {
     root.contentDescription = context.getString(if (video) { R.string.video_close } else { R.string.media_close })
     root.isVisible = true
-    onVisibility(true)
+    onVisibility?.invoke(true)
     val entered = CompletableDeferred<Unit>()
     // The lazily attached viewer needs its first layout to resolve thumbnail coordinates.
     progress(0f)
     pending = root.doOnPreDraw {
       pending = null
       if (root.isVisible && !closing) {
-        val source = anchor ?: messageId?.let(thumbnail)
+        val source = anchor ?: messageId?.let { thumbnail?.invoke(it) }
         if (null != source && image.locate(source, anchor is ImageView)) {
           source.alpha = 0f
         } else {
@@ -216,7 +217,7 @@ internal class ChatMediaPreview(
     hideSpinner()
     image.isVisible = true
     // Recheck both identity and bounds after scrolling, new messages or keyboard changes.
-    val target = anchor ?: messageId?.let(thumbnail)
+    val target = anchor ?: messageId?.let { thumbnail?.invoke(it) }
     if (null == target || !image.locate(target, anchor is ImageView)) {
       hide()
       return
@@ -234,11 +235,11 @@ internal class ChatMediaPreview(
     player?.hide()
     anchor?.alpha = 1f
     anchor = null
-    messageId?.let(thumbnail)?.alpha = 1f
+    messageId?.let { thumbnail?.invoke(it) }?.alpha = 1f
     messageId = null
     if (root.isVisible) {
       root.visibility = View.INVISIBLE
-      onVisibility(false)
+      onVisibility?.invoke(false)
     }
     image.isVisible = true
     image.display(null, false)

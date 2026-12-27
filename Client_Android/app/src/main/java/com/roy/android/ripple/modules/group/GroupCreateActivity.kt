@@ -35,10 +35,8 @@ import com.roy.android.ripple.utils.dpi
 import com.roy.android.ripple.widgets.AvatarView
 import com.roy.android.ripple.widgets.MenuDrawable
 
-internal class GroupCreateActivity(
-  private val chat: ChatPresenter,
-  private val entered: (Int) -> Unit
-) : BaseActivity<GroupCreatePresenter>(), ChatPresenter.View {
+internal class GroupCreateActivity(private val chat: ChatPresenter) : BaseActivity<GroupCreatePresenter>(), ChatPresenter.View {
+  var onEntered: ((Int) -> Unit)? = null
   override val route = RippleRoutes.GROUP_CREATE
   override val titleRes = R.string.group_create
   override val presenter = chat.groups.creation
@@ -64,7 +62,7 @@ internal class GroupCreateActivity(
       hideKeyboard()
       if (finish()) {
         presenter.reset()
-        entered(id)
+        onEntered?.invoke(id)
       }
     }
   }

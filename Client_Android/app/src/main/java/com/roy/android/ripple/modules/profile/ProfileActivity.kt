@@ -31,7 +31,6 @@ import com.roy.android.ripple.base.BaseActivity
 import com.roy.android.ripple.modules.chat.ChatActivity
 import com.roy.android.ripple.modules.chat.ChatPresenter
 import com.roy.android.ripple.modules.chat.ChatState
-import com.roy.android.ripple.modules.chat.composer.MediaChoice
 import com.roy.android.ripple.modules.chat.friendChat
 import com.roy.android.ripple.modules.contacts.canSetRemark
 import com.roy.android.ripple.modules.contacts.normalizeRemark
@@ -58,17 +57,19 @@ internal interface ProfilePicker {
   fun chooseAvatar()
 }
 
+internal enum class ProfileOrigin { DRAWER, CONTACTS, CHAT, GROUP }
+
 internal class ProfileActivity(
   userId: Int,
   private val chat: ChatPresenter,
-  private val fromChat: Boolean = false,
-  private val choose: ((MediaChoice) -> Unit)? = null
+  private val origin: ProfileOrigin
 ) : BaseActivity<ProfilePresenter>(), ChatPresenter.View {
   override val route = RippleRoutes.profile(userId)
   override val presenter = ProfilePresenter(userId)
   override val titleRes = R.string.profile_title
   // IDs must keep the same ungrouped ASCII digits when displayed and copied.
   private val idText = userId.toString()
+  private val fromChat = ProfileOrigin.CHAT == origin
   private val self = userId == chat.userId
   private val editable = self
   private val scope = MainScope()
@@ -142,7 +143,8 @@ internal class ProfileActivity(
     } else {
       user?.photo
     } ?: return
-    val viewer = preview ?: ChatMediaPreview(context, chat, ::previewVisibility).also {
+    val viewer = preview ?: ChatMediaPreview(context, chat).also {
+      it.onVisibility = ::previewVisibility
       preview = it
       stage.addView(it.root, MATCH_PARENT, MATCH_PARENT)
     }
@@ -296,8 +298,8 @@ internal class ProfileActivity(
             // A chat-origin profile must not push a duplicate conversation onto the stack.
             if (fromChat) {
               finish()
-            } else if (null != choose) {
-              chat.friendChat(presenter.userId)?.let { target -> presentActivity(ChatActivity(chat, target, choose)) }
+            } else if (ProfileOrigin.CONTACTS == origin) {
+              chat.friendChat(presenter.userId)?.let { target -> presentActivity(ChatActivity(chat, target)) }
             }
           }
         }
@@ -374,7 +376,7 @@ internal class ProfileActivity(
     val profiles = state.profiles
     val user = profiles.entries[presenter.userId]
     val friend = chat.contacts.friend(presenter.userId)
-    sendButton?.isVisible = fromChat || (null != choose && null != friend)
+    sendButton?.isVisible = fromChat || (ProfileOrigin.CONTACTS == origin && null != friend)
     val remark = friend?.remark?.takeIf { it.isNotEmpty() }
     val original = if (null != friend && (user?.data?.revision ?: -1L) <= friend.profile.revision) {
       friend.profile.nickname

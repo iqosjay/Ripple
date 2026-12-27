@@ -4,7 +4,7 @@
 
 - 02:18:36 更新 `ripple-email.service`，运行文件 SHA-256 为 `6c222afc311624afe0c0668d3299f791b5027c1206271368cae34997dd19be51`。先在 127.0.0.1:17445 预检，再切换 7444。7443 无监听，未改数据库。29 项服务端、6 项协议与 7 项分帧 Linux 测试通过。公网三种设备标识的 TLS 1.3、Hello、Ping 和 13 项未登录拒绝均通过。
 - `ripple-turn.service` 使用独立动态用户，运行从 [Coturn 4.19.2](https://github.com/coturn/coturn/releases/tag/4.19.2) 编译的 `/opt/ripple-turn/turnserver`。凭据在主机上生成，位于仅 root 可读的 `/etc/ripple-turn`，服务通过 systemd 获取副本。`ripple-email.service.d/95-turn.conf` 配置 STUN、TURN UDP 和 TURN TCP。两项服务为手动启动，重启主机后检查并执行 `sudo systemctl start ripple-turn ripple-email`。
-- **仍待公网放行**　主机内部 UDP 和 TCP 的 STUN 应答及带认证分配通过。Windows 通过受控 SSH 转发访问同一中继，强制双方仅选 relay 候选，分别完成语音、视频双向媒体测试。外网直连 3478 的 UDP、TCP 均超时。未更改云端防火墙。按[中继端口表](Calls.md#部署-turn)确认 3478 两种协议及 UDP 49160–49200，再用外网测试。此状态不能视作公网通话可用。
+- **公网验证**　用户在腾讯云防火墙放行 [UDP 和 TCP 3478、UDP 49160–49200](Calls.md#部署-turn)。17:08 公网两种传输的 STUN 均返回有效响应。分别用短期凭据从 Windows 验证 TURN 分配、权限以及与外部 UDP 端点双向传输成功。强制 WebView2 双端走公网中继，使用独立进程及每次新签发的临时凭据，UDP 语音、UDP 视频、TCP 语音、TCP 视频四项均确认双向收到音频，视频项确认双向解码。此前同一进程复用测试凭据连续拨打时，部分测试未收到中继候选，尤其 UDP 的第二通，具体原因未定位。用户确认手机蜂窝网络与 Windows 实测接通，未采集该次通话选中的 ICE 地址对。未修改服务器配置。
 - 如需停用中继，移走 `95-turn.conf`，执行 `systemctl daemon-reload`、重启 `ripple-email`、停止 `ripple-turn`，撤销为中继单独添加的防火墙规则。需要回退主程序时使用 `/var/backups/ripple/before-turn-20261227-021758/ripple-server`，先停止签发中继凭据。无数据库回滚步骤。
 
 ## 2026-12-26 23:15 · 通话和私有备注

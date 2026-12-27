@@ -6,7 +6,7 @@
   <string name="call_video">Video call</string>
   <string name="call_incoming_video">Incoming video call</string>
   <string name="call_incoming_voice">Incoming voice call</string>
-  <string name="call_incoming_hint">Calling you…</string>
+  <string name="call_incoming_hint">Drag either button up and release</string>
   <string name="call_accept">Accept</string>
   <string name="call_decline">Decline</string>
   <string name="call_end">End</string>

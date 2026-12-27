@@ -7,3 +7,8 @@
 
 # WebRTC registers native methods and resolves callbacks by their Java names.
 -keep class org.webrtc.** { *; }
+
+# libjingle looks up this class and its private static init() during JNI_OnLoad.
+-keep class org.jni_zero.JniZero {
+    private static java.lang.Object[] init();
+}

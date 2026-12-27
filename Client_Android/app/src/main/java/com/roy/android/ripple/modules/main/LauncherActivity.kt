@@ -45,6 +45,7 @@ import com.roy.android.ripple.modules.auth.RegisterActivity
 import com.roy.android.ripple.modules.chat.ChatActivity
 import com.roy.android.ripple.modules.chat.ChatPresenter
 import com.roy.android.ripple.modules.chat.composer.MediaChoice
+import com.roy.android.ripple.modules.chat.composer.MediaPicker
 import com.roy.android.ripple.modules.chat.friendChat
 import com.roy.android.ripple.modules.connection.ServerStore
 import com.roy.android.ripple.modules.contacts.ContactsActivity
@@ -57,6 +58,7 @@ import com.roy.android.ripple.modules.media.ChatAttachment
 import com.roy.android.ripple.modules.profile.AvatarCropActivity
 import com.roy.android.ripple.modules.profile.AvatarCropPresenter
 import com.roy.android.ripple.modules.profile.ProfileActivity
+import com.roy.android.ripple.modules.profile.ProfileOrigin
 import com.roy.android.ripple.modules.profile.ProfilePicker
 import com.roy.android.ripple.modules.scan.QRCodeActivity
 import com.roy.android.ripple.modules.scan.QRPermission
@@ -77,15 +79,16 @@ import java.io.File
 import lib.roy.android.ktv.base.VirtualActivity
 import lib.roy.android.ktv.widget.ActivityLayout
 
-class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPermission, QRPermission {
+class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, MediaPicker, ScanPermission, QRPermission {
   private companion object {
     const val DEBUG_PROMPT_SOURCE = "debug_prompt_source"
   }
 
   private var mountedLocales = LocaleList.getEmptyLocaleList()
+  private var mountedScreenLayout = Configuration.SCREENLAYOUT_SIZE_UNDEFINED
   private var mountedPreference = ""
-  private var languagePending = false
-  private val languageRefresh = Runnable { refreshLanguage() }
+  private var configurationPending = false
+  private val configurationRefresh = Runnable { refreshConfiguration() }
   private lateinit var stage: FrameLayout
   private lateinit var reveal: ThemeReveal
   private lateinit var activityLayout: ActivityLayout
@@ -249,7 +252,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
     reveal = ThemeReveal(stage)
     setContentView(stage)
     mount(savedInstanceState?.getStringArrayList(RippleRoutes.STATE_KEY).orEmpty(), false)
-    EventCenter.languagePreferenceChanged.subscribe(this, ::scheduleLanguageRefresh)
+    EventCenter.languagePreferenceChanged.subscribe(this, ::scheduleConfigurationRefresh)
     // Only the source survives recreation. A fresh prompt must verify the password again.
     val source = savedInstanceState?.getString(DEBUG_PROMPT_SOURCE)
     if (null != source && source == activityLayout.currentActivity?.route) {
@@ -314,7 +317,10 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
   }
 
   private fun mount(routes: List<String>, openDrawer: Boolean) {
-    mountedLocales = resources.configuration.locales
+    resources.configuration.let {
+      mountedLocales = it.locales
+      mountedScreenLayout = it.screenLayout
+    }
     mountedPreference = AppCompatDelegate.getApplicationLocales().toLanguageTags()
     val themed = RippleTheme(this)
     val colors = themed.colors
@@ -375,19 +381,11 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
       view.setPadding(edges.left, 0, edges.right, edges.bottom)
       insets
     }
-    drawer = MainDrawer(
-      this,
-      adaptive.root,
-      onSlide = adaptive::drawerOffset,
-      profile = { currentList()?.openProfile() },
-      contacts = { strangers -> currentList()?.openContacts(strangers) },
-      settings = { currentList()?.openSettings() },
-      about = { currentList()?.openAbout() },
-      licenses = { currentList()?.openLicenses() },
-      logout = chat::logout,
-      theme = { currentList()?.openTheme() },
-      requestDebug = ::requestDebug
-    )
+    drawer = MainDrawer(this, adaptive.root, ::currentList).apply {
+      this.onSlide = adaptive::drawerOffset
+      this.onLogout = chat::logout
+      this.onRequestDebug = ::requestDebug
+    }
     activityLayout.onActivityChanged = { activity, forward ->
       ViewCompat.requestApplyInsets(adaptive.root)
       debugAccess.cancel()
@@ -427,26 +425,30 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
 
   override fun onConfigurationChanged(newConfig: Configuration) {
     super.onConfigurationChanged(newConfig)
-    // Android 13+ delivers the resources independently of the in-app selection event.
-    if (::stage.isInitialized && mountedLocales != resources.configuration.locales) {
-      scheduleLanguageRefresh()
+    // Some devices report screenLayout together with the first application locale change.
+    if (::stage.isInitialized && configurationChanged()) {
+      scheduleConfigurationRefresh()
     }
   }
 
-  private fun scheduleLanguageRefresh() {
-    if (languagePending || isFinishing || isDestroyed || !::activityLayout.isInitialized) {
+  private fun configurationChanged() = resources.configuration.let {
+    mountedLocales != it.locales || mountedScreenLayout != it.screenLayout
+  }
+
+  private fun scheduleConfigurationRefresh() {
+    if (configurationPending || isFinishing || isDestroyed || !::activityLayout.isInitialized) {
       return
     }
-    languagePending = true
-    activityLayout.afterPageMotion { stage.post(languageRefresh) }
+    configurationPending = true
+    activityLayout.afterPageMotion { stage.post(configurationRefresh) }
   }
 
-  private fun refreshLanguage() {
-    languagePending = false
+  private fun refreshConfiguration() {
+    configurationPending = false
     if (isFinishing || isDestroyed || !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
       return
     }
-    if (mountedLocales == resources.configuration.locales) {
+    if (!configurationChanged()) {
       val preference = AppCompatDelegate.getApplicationLocales().toLanguageTags()
       if (preference != mountedPreference) {
         mountedPreference = preference
@@ -536,17 +538,26 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
     return debugActivity(presenter)
   }
 
-  private fun debugActivity(presenter: DebugPresenter) = DebugActivity(presenter, ::selectCA, ::probe) {
-    if (presenters.debug === presenter && activityLayout.currentActivity is DebugActivity && chat.signedIn) {
-      chat.logout()
+  private fun debugActivity(debug: DebugPresenter) = DebugActivity(debug).apply {
+    this.onPickCA = ::selectCA
+    this.onProbe = ::probe
+    this.onLogout = {
+      if (presenters.debug === debug && activityLayout.currentActivity === this && chat.signedIn) {
+        chat.logout()
+      }
     }
   }
 
   private fun bindActivities(routes: List<String>) {
     val root = if (chat.signedIn) {
-      DialogListActivity(chat, stage, drawer::toggle, { updateDrawer() }, ::chooseMedia, drawer::updateProfile, drawer::updateRequests)
+      DialogListActivity(chat, stage, archived = false).apply {
+        this.onOpenDrawer = drawer::toggle
+        this.onMenuChanged = { updateDrawer() }
+        this.onProfileChanged = drawer::updateProfile
+        this.onRequestsChanged = drawer::updateRequests
+      }
     } else {
-      LoginActivity(chat.auth, ::requestDebug)
+      LoginActivity(chat.auth).apply { this.onRequestDebug = ::requestDebug }
     }
     val restored = mutableListOf<VirtualActivity>()
     if (root.route == routes.firstOrNull()) {
@@ -564,9 +575,9 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
       RippleRoutes.REGISTER     -> if (previous is LoginActivity && !chat.signedIn) { RegisterActivity(chat.auth) } else { null }
       // Only a retained, verified presenter can reopen the debug activity.
       RippleRoutes.DEBUG        -> presenters.debug?.takeIf { it.signedIn == chat.signedIn }?.let(::debugActivity)
-      RippleRoutes.CONTACTS     -> if (previous is DialogListActivity) { ContactsActivity(chat, ::chooseMedia) } else { null }
+      RippleRoutes.CONTACTS     -> if (previous is DialogListActivity) { ContactsActivity(chat, strangers = false) } else { null }
       RippleRoutes.GROUP_CREATE -> (previous as? DialogListActivity)?.takeIf { chat.signedIn }?.groupCreate()
-      RippleRoutes.STRANGERS    -> if (previous is DialogListActivity) { ContactsActivity(chat, ::chooseMedia, strangers = true) } else { null }
+      RippleRoutes.STRANGERS    -> if (previous is DialogListActivity) { ContactsActivity(chat, strangers = true) } else { null }
       RippleRoutes.SCAN         -> (previous as? DialogListActivity)?.scanner()
       RippleRoutes.ARCHIVED     -> (previous as? DialogListActivity)?.archivePage()
       RippleRoutes.AVATAR_CROP  -> presenters.crop?.takeIf {
@@ -577,7 +588,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
         is GroupDetailActivity -> previous.qrCode()
         else                   -> null
       }
-      RippleRoutes.SETTINGS     -> SettingsActivity(chat.cache.takeIf { chat.signedIn })
+      RippleRoutes.SETTINGS     -> SettingsActivity().apply { this.cache = chat.cache.takeIf { chat.signedIn } }
       RippleRoutes.CACHE        -> (previous as? SettingsActivity)?.cacheActivity()
       RippleRoutes.LANGUAGE     -> (previous as? SettingsActivity)?.languageActivity()
       RippleRoutes.HELP         -> HelpActivity()
@@ -596,16 +607,25 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
       return LicenseNotice.fromRoute(route)?.let(::LicenseDetailActivity)
     }
     RippleRoutes.lookupId(route)?.let {
-      return if (previous is DialogListActivity) { ContactsActivity(chat, ::chooseMedia, initialId = it) } else { null }
+      return if (previous is DialogListActivity) { ContactsActivity(chat, strangers = false).apply { this.initialId = it } } else { null }
     }
     RippleRoutes.directId(route)?.let { id ->
-      return chat.friendChat(id)?.let { ChatActivity(chat, it, ::chooseMedia) }
+      return chat.friendChat(id)?.let { ChatActivity(chat, it) }
     }
-    RippleRoutes.profileId(route)?.let { return ProfileActivity(it, chat, fromChat = previous is ChatActivity, choose = ::chooseMedia) }
+    RippleRoutes.profileId(route)?.let { id ->
+      val origin = when (previous) {
+        is ChatActivity        -> ProfileOrigin.CHAT
+        is GroupDetailActivity -> ProfileOrigin.GROUP
+        is ContactsActivity    -> ProfileOrigin.CONTACTS
+        is DialogListActivity  -> ProfileOrigin.DRAWER
+        else                   -> return null
+      }
+      return ProfileActivity(id, chat, origin)
+    }
     RippleRoutes.groupDetailsId(route)?.let { return (previous as? ChatActivity)?.groupDetails(it) }
     val id = RippleRoutes.groupChatId(route) ?: return null
     val group = chat.selectedGroup?.takeIf { it.id == id } ?: return null
-    return ChatActivity(chat, group, ::chooseMedia)
+    return ChatActivity(chat, group)
   }
 
   private fun showRoot() {
@@ -706,7 +726,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
     }
   }
 
-  private fun chooseMedia(choice: MediaChoice) {
+  override fun chooseMedia(choice: MediaChoice) {
     if (activityLayout.currentActivity !is ChatActivity || !chat.signedIn) {
       return
     }
@@ -777,7 +797,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
 
   override fun onStart() {
     super.onStart()
-    scheduleLanguageRefresh()
+    scheduleConfigurationRefresh()
     chat.calls.attach(this, ::prepareCall) { callPermissions.launch(it) }
     chat.start(::showRoot)
     if (chat.signedIn != (RippleRoutes.DIALOGS == activityLayout.routes.firstOrNull())) {
@@ -801,8 +821,8 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
     bars.stop()
     chat.stop()
     activityLayout.stop()
-    stage.removeCallbacks(languageRefresh)
-    languagePending = false
+    stage.removeCallbacks(configurationRefresh)
+    configurationPending = false
     super.onStop()
   }
 

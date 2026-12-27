@@ -43,11 +43,12 @@ internal enum class DrawerEntry(val label: Int = 0, val icon: Int = 0, val divid
 
 internal class MainDrawerAdapter(
   private val account: Int,
-  private val colors: RipplePalette,
-  private val openProfile: (Int) -> Unit,
-  private val select: (DrawerEntry, View) -> Unit,
-  private var current: UserProfile?
+  private val colors: RipplePalette
 ) : BaseListAdapter<DrawerEntry, MainDrawerAdapter.Holder>({ it }) {
+  var onOpenProfile: ((Int) -> Unit)? = null
+  var onSelect: ((DrawerEntry, View) -> Unit)? = null
+  private var current: UserProfile? = null
+
   class Holder(
     root: View,
     val button: View,
@@ -93,7 +94,8 @@ internal class MainDrawerAdapter(
     val item = getItem(position)
     holder.bindProfile?.invoke(current)
     holder.badge?.show(requests)
-    holder.button.setOnClickListener { select(item, it) }
+    holder.button.setOnClickListener { onSelect?.invoke(item, it) }
+    holder.button.isClickable = null != onSelect
   }
 
   private fun header(context: Context): Holder {
@@ -148,7 +150,7 @@ internal class MainDrawerAdapter(
     return Holder(root, toggle, avatar = avatar) { user ->
       val display = user?.name ?: name ?: context.getString(R.string.profile_name_unavailable)
       nickname.text = display
-      avatar.bind(account, display, user?.photo) { openProfile(account) }
+      avatar.bind(account, display, user?.photo) { onOpenProfile?.invoke(account) }
     }
   }
 

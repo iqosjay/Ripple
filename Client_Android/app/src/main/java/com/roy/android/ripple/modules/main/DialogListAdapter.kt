@@ -29,6 +29,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.roy.android.ripple.R
 import com.roy.android.ripple.common.BaseListAdapter
 import com.roy.android.ripple.core.ContactReply
+import com.roy.android.ripple.core.RippleClient
 import com.roy.android.ripple.modules.chat.emoji.EmojiText
 import com.roy.android.ripple.modules.chat.message.ChatMessage
 import com.roy.android.ripple.modules.chat.message.summary
@@ -62,14 +63,34 @@ internal data class DialogSummary(
   val key get() = if (null == groupName) { peerId } else { -peerId }
 }
 
-internal class DialogListAdapter(
-  private val previewProfile: (com.roy.android.ripple.core.RippleClient.Profile) -> Unit,
-  private val contacts: Boolean = false,
-  private val addContact: ((Int) -> Unit)? = null,
-  private val select: ((DialogSummary) -> Unit)? = null,
-  private val openChat: (DialogSummary) -> Unit
-) :
+internal class DialogListAdapter(private val contacts: Boolean) :
   BaseListAdapter<DialogSummary, DialogListAdapter.Holder>({ it.key }) {
+  var onPreviewProfile: ((RippleClient.Profile) -> Unit)? = null
+  var onAddContact: ((Int) -> Unit)? = null
+    set(value) {
+      val old = field
+      field = value
+      refreshActions(old, value)
+    }
+  var onSelect: ((DialogSummary) -> Unit)? = null
+    set(value) {
+      val old = field
+      field = value
+      refreshActions(old, value)
+    }
+  var onOpen: ((DialogSummary) -> Unit)? = null
+    set(value) {
+      val old = field
+      field = value
+      refreshActions(old, value)
+    }
+
+  // Existing holders only need rebinding when the set of available actions changes.
+  private fun refreshActions(old: Function<*>?, current: Function<*>?) {
+    if (0 < itemCount && (null == old) != (null == current)) {
+      notifyItemRangeChanged(0, itemCount)
+    }
+  }
 
   // The private list RPC uses a framed-picture marker for an image. Never replace emoji inside user text.
   private class PhotoIcon(context: Context, color: Int) : ReplacementSpan() {
@@ -205,7 +226,7 @@ internal class DialogListAdapter(
       this.addView(portrait, 48.dpi, 48.dpi)
       this.addView(details, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
     }
-    val add = addContact?.let {
+    val add = if (contacts) {
       val colors = context.palette()
       ImageButton(context).apply {
         this.scaleType = ImageView.ScaleType.CENTER
@@ -219,22 +240,23 @@ internal class DialogListAdapter(
         this.background = RippleDrawable(ColorStateList.valueOf(0x44FFFFFF), circle, null)
         root.addView(this, LinearLayout.LayoutParams(48.dpi, 48.dpi).apply { this.marginStart = 8.dpi })
       }
+    } else {
+      null
     }
     val holder = Holder(root, avatar, tick, pin, mute, name, time, summary, badge, add)
-    if (null != select) {
-      root.setOnLongClickListener {
-        val row = currentList.getOrNull(holder.bindingAdapterPosition) ?: return@setOnLongClickListener false
-        if (0 == row.key) {
-          return@setOnLongClickListener false
-        }
-        select.invoke(row)
-        true
+    root.setOnLongClickListener {
+      val select = onSelect ?: return@setOnLongClickListener false
+      val row = currentList.getOrNull(holder.bindingAdapterPosition) ?: return@setOnLongClickListener false
+      if (0 == row.key) {
+        return@setOnLongClickListener false
       }
+      select(row)
+      true
     }
     add?.setOnClickListener {
-      currentList.getOrNull(holder.bindingAdapterPosition)?.takeIf { it.canAdd }?.let { addContact?.invoke(it.peerId) }
+      currentList.getOrNull(holder.bindingAdapterPosition)?.takeIf { it.canAdd }?.let { onAddContact?.invoke(it.peerId) }
     }
-    root.setOnClickListener { currentList.getOrNull(holder.bindingAdapterPosition)?.let(openChat) }
+    root.setOnClickListener { currentList.getOrNull(holder.bindingAdapterPosition)?.let { onOpen?.invoke(it) } }
     return holder
   }
 
@@ -243,8 +265,10 @@ internal class DialogListAdapter(
   override fun onBindViewHolder(holder: Holder, position: Int) {
     val row = getItem(position)
     val context = holder.itemView.context
+    holder.itemView.isLongClickable = null != onSelect && 0 != row.key
+    holder.itemView.isClickable = null != onOpen
     val peer = row.groupName ?: row.contact?.nickname ?: row.profile?.name ?: context.getString(R.string.profile_name_unavailable)
-    row.contact?.profile?.let(previewProfile)
+    row.contact?.profile?.let { onPreviewProfile?.invoke(it) }
     val last = row.last
     holder.run {
       avatar.bind(row.key, peer, row.groupPhoto ?: row.profile?.photo)
@@ -272,7 +296,7 @@ internal class DialogListAdapter(
       })
       name.text = peer
       add?.let {
-        it.isVisible = row.canAdd
+        it.isVisible = null != onAddContact && row.canAdd
         it.contentDescription = context.getString(R.string.contact_add_person, peer)
       }
       time.isVisible = null != last

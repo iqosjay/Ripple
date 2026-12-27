@@ -5,7 +5,7 @@
   <string name="call_video">영상 통화</string>
   <string name="call_incoming_video">영상 통화 수신</string>
   <string name="call_incoming_voice">음성 통화 수신</string>
-  <string name="call_incoming_hint">전화가 왔어요</string>
+  <string name="call_incoming_hint">원하는 버튼을 위로 드래그한 후 놓으세요</string>
   <string name="call_accept">받기</string>
   <string name="call_decline">거절</string>
   <string name="call_end">종료</string>

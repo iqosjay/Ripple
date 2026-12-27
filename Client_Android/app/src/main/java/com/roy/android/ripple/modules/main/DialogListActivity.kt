@@ -21,7 +21,6 @@ import com.roy.android.ripple.modules.chat.ChatPresenter
 import com.roy.android.ripple.modules.chat.ChatState
 import com.roy.android.ripple.modules.chat.ChatTarget
 import com.roy.android.ripple.modules.chat.ChatViewCache
-import com.roy.android.ripple.modules.chat.composer.MediaChoice
 import com.roy.android.ripple.modules.chat.connecting
 import com.roy.android.ripple.modules.chat.friendChat
 import com.roy.android.ripple.modules.contacts.ContactsActivity
@@ -30,6 +29,7 @@ import com.roy.android.ripple.modules.debug.DebugActivity
 import com.roy.android.ripple.modules.group.GroupCreateActivity
 import com.roy.android.ripple.modules.group.GroupThread
 import com.roy.android.ripple.modules.profile.ProfileActivity
+import com.roy.android.ripple.modules.profile.ProfileOrigin
 import com.roy.android.ripple.modules.profile.UserProfile
 import com.roy.android.ripple.modules.scan.RippleCode
 import com.roy.android.ripple.modules.scan.ScanActivity
@@ -45,14 +45,13 @@ import com.roy.android.ripple.widgets.RecyclerListView
 internal class DialogListActivity(
   override val presenter: ChatPresenter,
   private val menuHost: FrameLayout,
-  private val openDrawer: () -> Unit,
-  private val menuChanged: () -> Unit,
-  private val choose: (MediaChoice) -> Unit,
-  private val updateProfile: (UserProfile?) -> Unit,
-  private val updateRequests: (Int) -> Unit,
-  private val archived: Boolean = false
-) :
-  BaseActivity<ChatPresenter>(), ChatPresenter.View {
+  private val archived: Boolean
+) : BaseActivity<ChatPresenter>(), ChatPresenter.View {
+  var onOpenDrawer: (() -> Unit)? = null
+  var onMenuChanged: (() -> Unit)? = null
+  var onProfileChanged: ((UserProfile?) -> Unit)? = null
+  var onRequestsChanged: ((Int) -> Unit)? = null
+
   override val route = if (archived) { RippleRoutes.ARCHIVED } else { RippleRoutes.DIALOGS }
   override val titleRes = if (archived) { R.string.dialogs_archived } else { R.string.app_brand }
 
@@ -91,9 +90,15 @@ internal class DialogListActivity(
     presenter.observeList(this, started)
   }
   val allowsDrawer get() = !archived && selected.isEmpty()
-  private val dialogs = DialogListAdapter(presenter::previewProfile, select = ::select) { row ->
+  private val dialogs = DialogListAdapter(contacts = false).apply {
+    this.onPreviewProfile = presenter::previewProfile
+    this.onSelect = ::select
+    this.onOpen = ::openDialog
+  }
+
+  private fun openDialog(row: DialogSummary) {
     if (0 != activeRoom && row.key == activeRoom && selected.isEmpty()) {
-      return@DialogListAdapter
+      return
     }
     if (0 == row.key) {
       archivePage()?.let(::presentActivity)
@@ -116,7 +121,11 @@ internal class DialogListActivity(
   fun archivePage() = if (archived) {
     null
   } else {
-    DialogListActivity(presenter, menuHost, openDrawer, menuChanged, choose, updateProfile, updateRequests, archived = true)
+    DialogListActivity(presenter, menuHost, archived = true).apply {
+      this.onMenuChanged = this@DialogListActivity.onMenuChanged
+      this.onProfileChanged = this@DialogListActivity.onProfileChanged
+      this.onRequestsChanged = this@DialogListActivity.onRequestsChanged
+    }
   }
 
   private fun revealArchive(visible: Boolean) {
@@ -183,7 +192,7 @@ internal class DialogListActivity(
       }
       latest?.let(::filter)
     }
-    menuChanged()
+    onMenuChanged?.invoke()
   }
 
   private fun confirmDelete(keys: List<Int>) {
@@ -244,9 +253,13 @@ internal class DialogListActivity(
     }
   }
 
-  fun scanner() = ScanActivity(presenter) { code ->
+  fun scanner() = ScanActivity(presenter).apply {
+    this.onScan = ::openCode
+  }
+
+  private fun openCode(code: RippleCode) {
     when (code.kind) {
-      RippleCode.Kind.USER  -> presentActivity(ContactsActivity(presenter, choose, initialId = code.id))
+      RippleCode.Kind.USER  -> presentActivity(ContactsActivity(presenter, strangers = false).apply { this.initialId = code.id })
       RippleCode.Kind.GROUP -> {
         val room = presenter.groups.threads[code.id]
         if (null != room) {
@@ -265,27 +278,29 @@ internal class DialogListActivity(
     }
   }
 
-  fun groupCreate() = GroupCreateActivity(presenter) { id ->
-    entering = id
-    latest?.let(::filter)
+  fun groupCreate() = GroupCreateActivity(presenter).apply {
+    this.onEntered = { id ->
+      entering = id
+      latest?.let(::filter)
+    }
   }
 
   fun openChat(target: ChatTarget) {
     if (presenter.signedIn) {
       presenter.selectedGroup = target as? ChatTarget.Group
-      presentActivity(ChatActivity(presenter, target, choose, chatViews))
+      presentActivity(ChatActivity(presenter, target).apply { this.preloadedViews = chatViews })
     }
   }
 
   fun openProfile() {
     if (presenter.signedIn && 0 < presenter.userId) {
-      presentActivity(ProfileActivity(presenter.userId, presenter))
+      presentActivity(ProfileActivity(presenter.userId, presenter, ProfileOrigin.DRAWER))
     }
   }
 
   fun openContacts(strangers: Boolean = false) {
     if (presenter.signedIn) {
-      presentActivity(ContactsActivity(presenter, choose, strangers))
+      presentActivity(ContactsActivity(presenter, strangers))
     }
   }
 
@@ -301,7 +316,7 @@ internal class DialogListActivity(
     }
   }
 
-  fun openSettings() = presentActivity(SettingsActivity(presenter.cache))
+  fun openSettings() = presentActivity(SettingsActivity().apply { this.cache = this@DialogListActivity.presenter.cache })
   fun openAbout() = presentActivity(AboutActivity())
   fun openLicenses() = presentActivity(LicensesActivity())
   fun openTheme() = presentActivity(ThemeActivity())
@@ -315,7 +330,7 @@ internal class DialogListActivity(
       } else {
         bar.navigation(MenuDrawable.Icon.MENU, context.getString(R.string.bar_open_drawer)) {
           menu?.reset()
-          openDrawer()
+          onOpenDrawer?.invoke()
         }
       }
       bar.searchBackDescription = context.getString(R.string.back)
@@ -345,11 +360,20 @@ internal class DialogListActivity(
       this.addView(list, MATCH_PARENT, MATCH_PARENT)
     }
     gestures = DialogGestures(body, list, archived, { started && selected.isEmpty() && !menuExpanded && !actionbar.searchOpen },
-      { dialogs.currentList.getOrNull(it) }, { row -> move(listOf(row.key)) }, ::revealArchive) { visible ->
-      menu?.showButton(visible)
+      { dialogs.currentList.getOrNull(it) }).apply {
+      this.onMove = { row -> move(listOf(row.key)) }
+      if (!archived) {
+        this.onReveal = ::revealArchive
+        this.onButtonVisibility = { menu?.showButton(it) }
+      }
     }
     if (!archived) {
-      menu = FloatingMenu(menuHost, body, list, menuChanged, { openContacts() }, ::startGroup) { presentActivity(scanner()) }
+      menu = FloatingMenu(menuHost, body, list).apply {
+        this.onChanged = { onMenuChanged?.invoke() }
+        this.onContact = { openContacts() }
+        this.onGroup = ::startGroup
+        this.onScan = { presentActivity(scanner()) }
+      }
     }
     body.setBackgroundColor(colors.surface)
     return body
@@ -381,10 +405,10 @@ internal class DialogListActivity(
 
   override fun render(state: ChatState) {
     latest = state
-    updateProfile(state.profiles.entries[state.userId])
+    onProfileChanged?.invoke(state.profiles.entries[state.userId])
     val requests = presenter.contacts.unseen
     actionbar.requests = requests
-    updateRequests(requests)
+    onRequestsChanged?.invoke(requests)
     val offline = !state.online && !state.connecting
     val title = context.getString(when {
       archived         -> titleRes

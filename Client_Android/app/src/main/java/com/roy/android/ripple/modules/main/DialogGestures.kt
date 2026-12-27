@@ -25,11 +25,12 @@ internal class DialogGestures(
   private val list: RecyclerView,
   private val archived: Boolean,
   private val enabled: () -> Boolean,
-  private val row: (Int) -> DialogSummary?,
-  private val move: (DialogSummary) -> Unit,
-  private val reveal: (Boolean) -> Unit,
-  private val showButton: (Boolean) -> Unit
+  private val row: (Int) -> DialogSummary?
 ) : RecyclerView.SimpleOnItemTouchListener() {
+  var onMove: ((DialogSummary) -> Unit)? = null
+  var onReveal: ((Boolean) -> Unit)? = null
+  var onButtonVisibility: ((Boolean) -> Unit)? = null
+
   private val colors = list.context.palette()
   private val slop = ViewConfiguration.get(list.context).scaledTouchSlop
   private val pull = ArchivePull(slop, 1.dpf)
@@ -58,7 +59,7 @@ internal class DialogGestures(
     if (!archived && !opening && enabled() && 1 == event.pointerCount) {
       when (event.actionMasked) {
         MotionEvent.ACTION_DOWN -> buttonDrag.begin()
-        MotionEvent.ACTION_MOVE -> buttonDrag.move(event.rawX - startX, event.rawY - startY)?.let(showButton)
+        MotionEvent.ACTION_MOVE -> buttonDrag.move(event.rawX - startX, event.rawY - startY)?.let { onButtonVisibility?.invoke(it) }
         else                    -> buttonDrag.cancel()
       }
     } else {
@@ -68,7 +69,7 @@ internal class DialogGestures(
       MotionEvent.ACTION_DOWN -> {
         startX = event.rawX
         startY = event.rawY
-        eligible = !archived && !opening && enabled() && (canReveal || folderVisible())
+        eligible = null != onReveal && !archived && !opening && enabled() && (canReveal || folderVisible())
       }
       MotionEvent.ACTION_MOVE -> if (eligible) {
         val dy = event.rawY - startY
@@ -82,7 +83,7 @@ internal class DialogGestures(
         }
         if (folderVisible() && HomeGesture.SCROLL == direction && dy < -slop) {
           // Also tuck the folder away on a short list that cannot scroll on its own.
-          reveal(false)
+          onReveal?.invoke(false)
         } else if (HomeGesture.PULL == direction && canReveal && !rv.canScrollVertically(-1)) {
           rv.animate().cancel()
           indicator.animate().cancel()
@@ -142,7 +143,7 @@ internal class DialogGestures(
     pulling = false
     opening = pull.release(allowed)
     if (opening) {
-      reveal(true)
+      onReveal?.invoke(true)
       return
     }
     list.animate().translationY(0f).setInterpolator(settle).setDuration(180L).start()
@@ -202,7 +203,7 @@ internal class DialogGestures(
 
     override fun getSwipeDirs(rv: RecyclerView, holder: RecyclerView.ViewHolder): Int {
       val item = row(holder.bindingAdapterPosition)
-      return if (enabled() && null != item && 0 != item.key) { ItemTouchHelper.LEFT } else { 0 }
+      return if (null != onMove && enabled() && null != item && 0 != item.key) { ItemTouchHelper.LEFT } else { 0 }
     }
 
     override fun getSwipeThreshold(holder: RecyclerView.ViewHolder) = .35f
@@ -210,7 +211,7 @@ internal class DialogGestures(
     override fun onMove(rv: RecyclerView, holder: RecyclerView.ViewHolder, target: RecyclerView.ViewHolder) = false
 
     override fun onSwiped(holder: RecyclerView.ViewHolder, direction: Int) {
-      row(holder.bindingAdapterPosition)?.let(move)
+      row(holder.bindingAdapterPosition)?.let { onMove?.invoke(it) }
     }
 
     override fun onChildDraw(canvas: Canvas, rv: RecyclerView, holder: RecyclerView.ViewHolder, dX: Float, dY: Float, state: Int, active: Boolean) {

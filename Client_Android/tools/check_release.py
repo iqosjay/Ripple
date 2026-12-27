@@ -26,6 +26,7 @@ RUST_TYPES = {
 }
 # (ELF class, machine) per Android ABI.
 ABI_HEADERS = {"armeabi-v7a": (1, 40), "arm64-v8a": (2, 183), "x86": (1, 3), "x86_64": (2, 62)}
+DEX_METHOD = re.compile(r"name\s*:\s*'([^']+)'\s+type\s*:\s*'([^']+)'\s+access\s*:\s*[^(\n]+\(([^)]*)\)")
 GROUP_CALLBACKS = {
     "addGroup": "(II[BJ[B[B[B)V",
     "addMember": "(I[B)V",
@@ -153,6 +154,7 @@ def main():
     )
     check(changed, "No obfuscated application classes")
     natives, constructors, callbacks = {}, set(), set()
+    webrtc_init = False
     direct_callbacks = set()
     direct_signatures = {"add": "(IJILcom/roy/android/ripple/core/RippleClient$Message;)V", "next": "([BZ)V"}
     dialog_callback = False
@@ -181,12 +183,17 @@ def main():
             if not re.fullmatch(r"classes\d*\.dex", name):
                 continue
             dex = subprocess.check_output([args.dexdump, apk.extract(name, temp)]).decode("utf-8", "replace")
+            # WebRTC loads this method by name from JNI_OnLoad, before the first peer can be created.
+            bootstrap = dex.partition("Class descriptor  : 'Lorg/jni_zero/JniZero;'")[2]
+            if bootstrap:
+                webrtc_init = any(
+                    method == "init" and signature == "()[Ljava/lang/Object;" and "STATIC" in flags
+                    for method, signature, flags in DEX_METHOD.findall(bootstrap.partition("Class descriptor  : ")[0])
+                )
             for block in dex.split("Class descriptor  : 'L" + CORE)[1:]:
                 clazz = block.split(";", 1)[0]
                 body = block.split("Class descriptor  : ", 1)[0]
-                for method, signature, flags in re.findall(
-                    r"name\s*:\s*'([^']+)'\s+type\s*:\s*'([^']+)'\s+access\s*:\s*[^(\n]+\(([^)]*)\)", body
-                ):
+                for method, signature, flags in DEX_METHOD.findall(body):
                     if "NATIVE" in flags:
                         check("STATIC" in flags, f"Expected static JNI method: {clazz}.{method}")
                         add_native(natives, clazz, method, signature)
@@ -200,6 +207,8 @@ def main():
                         callbacks.add(method)
                     if clazz == "ContactReply" and method == "add" and signature == "(JLcom/roy/android/ripple/core/RippleClient$Profile;ZZLjava/lang/String;)V":
                         contact_callback = True
+        check(webrtc_init, "Missing WebRTC JNI bootstrap after R8: static org.jni_zero.JniZero.init()[Ljava/lang/Object;")
+        print("Verified WebRTC JniZero.init after R8")
         check(natives == declarations, f"Java source / R8 DEX mismatch: {declarations.items() ^ natives.items()}")
         for abi in sorted(expected):
             for name in libraries:

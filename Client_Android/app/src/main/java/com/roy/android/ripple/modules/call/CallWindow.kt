@@ -48,6 +48,7 @@ internal class CallWindow(
   private val colors = context.palette()
   private val dialog = Dialog(context, R.style.Theme_Ripple)
   private val root = LinearLayout(context).apply {
+    this.isMotionEventSplittingEnabled = false
     this.orientation = LinearLayout.VERTICAL
     this.setBackgroundColor(colors.surface)
     this.keepScreenOn = true
@@ -58,7 +59,9 @@ internal class CallWindow(
   private val halo = View(context).apply {
     this.background = shape(colors.primaryContainer, 72)
   }
+  private val waves = if (CallPhase.INCOMING == call.phase) { IncomingCallWaves(context) } else { null }
   private val identity = FrameLayout(context).apply {
+    waves?.let { this.addView(it, MATCH_PARENT, MATCH_PARENT) }
     this.addView(halo, FrameLayout.LayoutParams(128.dpi, 128.dpi, Gravity.CENTER))
     this.addView(AvatarView(context).apply {
       this.setTextAppearance(Material.style.TextAppearance_Material3_DisplaySmall)
@@ -103,7 +106,14 @@ internal class CallWindow(
   private val route = Control(actions::speaker)
   private val flip = Control(actions::switchCamera)
   private val end = Control(actions::hangUp)
-  private val answer = Control(actions::accept)
+  private val incomingActions = if (CallPhase.INCOMING == call.phase) { createIncomingActions() } else { null }
+  private val activeActions = HorizontalScrollView(context).apply {
+    this.isFillViewport = true
+    this.isHorizontalScrollBarEnabled = false
+    this.background = shape(colors.container, 28)
+    this.elevation = 3.dpf
+    this.addView(controls, WRAP_CONTENT, WRAP_CONTENT)
+  }
   private var lastPhase: CallPhase? = null
   private var lastStreaming = false
 
@@ -128,13 +138,8 @@ internal class CallWindow(
       it.addView(summary, MATCH_PARENT, MATCH_PARENT)
     }
     root.addView(stage, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
-    root.addView(HorizontalScrollView(context).apply {
-      this.isFillViewport = true
-      this.isHorizontalScrollBarEnabled = false
-      this.background = shape(colors.container, 28)
-      this.elevation = 3.dpf
-      this.addView(controls, WRAP_CONTENT, WRAP_CONTENT)
-    }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+    incomingActions?.let { root.addView(it, MATCH_PARENT, WRAP_CONTENT) }
+    root.addView(activeActions, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
       this.setMargins(12.dpi, 12.dpi, 12.dpi, 16.dpi)
     })
     ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
@@ -143,7 +148,39 @@ internal class CallWindow(
       insets
     }
     flip.bind(R.string.call_flip, R.drawable.ic_chat_flip)
-    answer.bind(R.string.call_accept, if (call.video) { R.drawable.ic_chat_video } else { R.drawable.ic_call_phone }, colors.brand, colors.onBrand)
+    end.bind(R.string.call_end, R.drawable.ic_call_end, colors.error, colors.onError)
+  }
+
+  private fun createIncomingActions() = LinearLayout(context).apply {
+    this.gravity = Gravity.CENTER_HORIZONTAL
+    this.setPadding(12.dpi, 8.dpi, 12.dpi, 24.dpi)
+    // A second finger cancels the first gesture instead of starting a second response.
+    this.isMotionEventSplittingEnabled = false
+    val decline = IncomingCallButton(context).apply {
+      this.bind(R.string.call_decline, R.drawable.ic_call_end, colors.error, colors.onError)
+      this.setOnClickListener {
+        if (dialog.isShowing && CallPhase.INCOMING == call.phase) {
+          actions.hangUp()
+        }
+      }
+    }
+    val accept = IncomingCallButton(context).apply {
+      val image = if (call.video) { R.drawable.ic_chat_video } else { R.drawable.ic_call_phone }
+      this.bind(R.string.call_accept, image, colors.brand, colors.onBrand)
+      this.setOnClickListener {
+        if (dialog.isShowing && CallPhase.INCOMING == call.phase) {
+          actions.accept()
+        }
+      }
+    }
+    this.addView(decline, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+    this.addView(accept, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+    waves?.onPulse = { pulse ->
+      halo.scaleX = 1f + .04f * pulse
+      halo.scaleY = halo.scaleX
+      decline.hint(pulse)
+      accept.hint(pulse)
+    }
   }
 
   fun show(media: CallMedia?) {
@@ -219,18 +256,18 @@ internal class CallWindow(
           it.start()
         }
       }
-      if (incoming) {
-        end.bind(R.string.call_decline, R.drawable.ic_call_end, colors.error, colors.onError)
-      } else {
-        end.bind(R.string.call_end, R.drawable.ic_call_end, colors.error, colors.onError)
-      }
+      incomingActions?.isVisible = incoming
+      waves?.isVisible = incoming
+      activeActions.isVisible = !incoming
       mic.root.isVisible = live
       route.root.isVisible = live
       flip.root.isVisible = live && call.video
-      answer.root.isVisible = incoming
-      controls.animate().cancel()
-      controls.translationY = 6.dpf
-      controls.animate().translationY(0f).setDuration(160L).start()
+      val panel = if (incoming) { incomingActions } else { controls }
+      panel?.let {
+        it.animate().cancel()
+        it.translationY = 6.dpf
+        it.animate().translationY(0f).setDuration(160L).start()
+      }
     }
     if (call.muted) {
       level(0f)

@@ -30,11 +30,12 @@ internal class HoldToRecord(
   private val cameraHolder: Lazy<RecordingCamera>,
   private val presenter: ChatPresenter,
   private val canRecord: () -> Boolean,
-  private val permission: (MediaChoice) -> Unit,
-  private val onStart: () -> Unit,
-  private val onMode: () -> Unit,
-  private val onClock: (Long) -> Unit
+  private val permission: (MediaChoice) -> Unit
 ) {
+  var onStart: (() -> Unit)? = null
+  var onMode: (() -> Unit)? = null
+  var onClock: ((Long) -> Unit)? = null
+
   private val context = button.context
   private val overlay by overlayHolder
   private val camera by cameraHolder
@@ -62,7 +63,7 @@ internal class HoldToRecord(
   fun switchMode() {
     if (canRecord() && !active) {
       video = !video
-      onMode()
+      onMode?.invoke()
       notify(if (video) { R.string.video_hold } else { R.string.voice_hold })
     }
   }
@@ -165,7 +166,7 @@ internal class HoldToRecord(
       gesture.down(0f, 0f, 1f, 1f)
     }
     gesture.hold()
-    onStart()
+    onStart?.invoke()
     lateinit var recorder: RecordingSession
     recorder = RecordingSession(context, video, {
       if (capture === recorder) {
@@ -185,7 +186,7 @@ internal class HoldToRecord(
     } else {
       overlay.begin(video)
       button.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-      onMode()
+      onMode?.invoke()
     }
     operation = scope.launch {
       try {
@@ -208,7 +209,7 @@ internal class HoldToRecord(
             }
           }
           if (locked) {
-            onClock(elapsed)
+            onClock?.invoke(elapsed)
           } else {
             overlay.amplitude(recorder.level())
           }
@@ -229,7 +230,7 @@ internal class HoldToRecord(
   private fun lock() {
     overlay.reset()
     button.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-    onMode()
+    onMode?.invoke()
   }
 
   private fun releasePointer() {
@@ -253,7 +254,7 @@ internal class HoldToRecord(
     finishing = true
     operation?.cancel()
     overlay.reset()
-    onMode()
+    onMode?.invoke()
     operation = scope.launch {
       try {
         val data = recorder.finish()
@@ -272,7 +273,7 @@ internal class HoldToRecord(
         presenter.prepareAttachment(sendWhenReady = send) {
           if (recorder.video) { ChatAttachment.video(data) } else { ChatAttachment.audio(data) }
         }
-        onMode()
+        onMode?.invoke()
       } catch (x: Throwable) {
         if (isActive && capture === recorder) {
           error()
@@ -309,7 +310,7 @@ internal class HoldToRecord(
     } else if (overlayHolder.isInitialized()) {
       overlay.reset()
     }
-    onMode()
+    onMode?.invoke()
   }
 
   fun close() {

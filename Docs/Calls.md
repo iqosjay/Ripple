@@ -3,9 +3,32 @@
 ## 试用
 
 1. 用两个不同的正式账号登录，两人互为已接受的联系人。一个账号可以同时在三端登录，同账号的另一台设备不能充当通话对方。机器人及群聊不提供通话入口。
-2. 优先使用可互通的局域网。跨网前须先确认中继的公网验证通过。Android 保持应用前台，Windows 打开桌面程序。Windows CLI 只处理聊天，不订阅来电。
+2. Android 保持应用前台，Windows 打开桌面程序。可以在同一局域网或手机蜂窝网络与电脑宽带之间测试。跨网接通可能使用直连，强制中继的复验方法见下文。Windows CLI 只处理聊天，不订阅来电。
 3. 在 Android 好友聊天顶栏点电话图标，选择语音或视频。桌面好友聊天顶栏可直接选择语音或视频。允许麦克风，视频还需摄像头。Android 17 起请允许本地网络访问，拒绝后只能走可达的中继。桌面摄像头不可用时仍可接收画面并进行语音通话。桌面通话窗口由系统 WebView2 Runtime 承载。
 4. 可静音、挂断。Android 可切换扬声器及前后摄像头，Windows 可开关视频。Android 退到后台会结束通话，旋转屏幕保留会话。尚未接入系统电话框架、后台来电推送或通话记录。
+
+### Android 来电操作
+
+语音和视频来电都从左侧拒绝或右侧接听按钮开始，向上拖动 56 dp，触感提示后松手确认。松手前可以拉回。轻点、距离不足、横向滑出、第二根手指加入或窗口失焦都会取消。辅助功能和键盘可直接激活按钮。通话中的静音、切换扬声器和挂断仍为单击操作。
+
+[来电提醒](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/call/IncomingCallAlert.kt) 由控制器持有，使用系统默认铃声和来电用途的振动，遵从 Android 的音量和打扰策略。后台准备铃声，旋转时保留同一份提醒。接听时先停止提醒再请求权限。拒绝、对方取消、超时、掉线和离开前台统一清理。头像涟漪和两个上滑提示共用窗口内的动画时钟，关闭系统动画时保留静态指引。
+
+### 在手机上复现来电
+
+[独立测试工程](../Client_Android/tools/incoming_call/) 直接编译正式来电源码。自己的测试入口向控制器送入模拟事件，不连接服务器，不读正式账号，不采集声音或画面。只在测试 APK 中使用反射，正式包没有模拟来电入口。测试会按手机当前策略短暂响铃和振动。
+
+在 `Client_Android` 下运行，连接多台设备时给每条 adb 命令加 `-s <设备序列号>`。如未将 platform-tools 加入 PATH，可用本机 Android SDK 下的 adb.exe 完整路径。
+
+```powershell
+.\gradlew.bat -p tools/incoming_call assembleDebug
+adb install -r -t tools/incoming_call/build/outputs/apk/debug/RippleAlertCheck-debug.apk
+adb shell am instrument -w com.roy.android.ripple.alertcheck/.RingCheck
+adb shell am instrument -w -e preview video com.roy.android.ripple.alertcheck/.RingCheck
+adb uninstall com.roy.android.ripple.alertcheck
+```
+
+- 第一次运行自动检查重复事件、重建宿主、拒绝、远端取消和接听请求权限前停止提醒，成功输出 `OK`。预览命令中的 `video` 可改成 `voice`，最长等候 30 秒，可在屏幕上实际拖动。预览结束仅表示流程结束。
+- 断点调试可在 `-w` 后加 `-e debug true`，在 Android Studio 的 Run → Attach debugger to Android process 选择 `com.roy.android.ripple.alertcheck`。从 `RingTest.Session.incoming` 进入 `CallController.receive`，再看 `IncomingCallAlert` 和 `CallWindow`。修改源码后重新打包、安装。详细命令见 [Android 测试指南](https://developer.android.com/studio/test/command-line)。
 
 ## 连接和隐私
 
@@ -33,11 +56,13 @@
 
 ## 实现和复验
 
+- Android Release 首次接通会加载 WebRTC 的原生库。其 `JNI_OnLoad` 按名称调用 `org.jni_zero.JniZero.init()`，该类在 `org.webrtc` 包之外。[R8 规则](../Client_Android/app/proguard-rules.pro) 只额外保留这个入口，[发布检查](../Client_Android/tools/check_release.py) 对最终 DEX 中的类名、方法名、静态标志和返回类型做检查。升级 WebRTC 时需对混淆后的包做冷启动接听验证。
+
 - [Android](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/call/)使用 [WebRTC Android 预编译包](https://github.com/webrtc-sdk/android)，自研 JNI 仍然仅有 `libripple.so`。第三方 WebRTC 及 CameraX 的库由其依赖提供。
 - [Windows](../Client_Windows/src/calls_media.rs)在独立 STA 线程中运行 WebView2。`https://call.ripple.invalid/session` 仅是内存文档的安全来源标识，由应用拦截并从 EXE 提供内容。没有本地 HTTP 服务器或外部网页。脚本只交换受限的媒体事件，不接触账号或凭据。主界面继续使用 Win32、Direct2D 和原生输入框。
 - 两端共用 [音频电平计算](../Client_Core/src/audio.rs)，使用 [FFmpeg libavutil](../Client_Core/third_party/ffmpeg/README.md) 的浮点点积计算本地 PCM 的均方根电平。音视频编解码、回声消除和媒体链路由 WebRTC 负责。不保存录音。
 - 服务端及共享核心测试以 `cargo test -p ripple-server -p ripple-client-core` 执行。编译本地测试服务后，`py -3 -B tools/check_calls.py --mysql-bin <MySQL的bin目录>` 用临时库、临时证书和离线邮件桩验证两端呼叫及本人备注隔离。
-- `cargo test -p ripple-desktop --bin RippleDesktop media_loopback -- --ignored` 使用虚拟采集源，在实际 WebView2 内对两端接收的音频字节及视频解码帧逐一确认。Android 使用 [隔离验证工具](../Client_Android/tools/webrtc_loopback/) 与合成视频。两套媒体测试和服务端信令测试分开运行，仍需复核真机与电脑互拨、扬声器、相机切换及网络切换。
+- `cargo test -p ripple-desktop --bin RippleDesktop media_loopback -- --ignored` 使用虚拟采集源，在实际 WebView2 内对两端接收的音频字节及视频解码帧逐一确认。Android 使用 [隔离验证工具](../Client_Android/tools/webrtc_loopback/) 与合成视频。两套媒体测试和服务端信令测试分开运行。用户已在同一局域网实测跨端语音和视频，也确认手机蜂窝网通话成功。扬声器、相机切换和通话中途切网仍待专项复测。
 
-- `media_loopback` 默认验证直连语音、不可达中继下的直连和视频。临时设置 `RIPPLE_TEST_TURN_URL`、`RIPPLE_TEST_TURN_USERNAME`、`RIPPLE_TEST_TURN_CREDENTIAL` 后会强制仅用中继，并检查双方确实生成中继候选和解码媒体。仅使用短期测试凭据，勿将凭据写入日志或仓库。
+- `media_loopback` 默认验证直连语音、不可达中继下的直连和视频。临时设置 `RIPPLE_TEST_TURN_URL`、`RIPPLE_TEST_TURN_USERNAME`、`RIPPLE_TEST_TURN_CREDENTIAL` 后会强制仅用中继，并检查双方确实生成中继候选和解码媒体。默认连续执行语音和视频。要隔离复验，可将 `RIPPLE_TEST_TURN_MEDIA` 设为 `voice` 或 `video`，每次调用使用新凭据。仅使用短期测试凭据，勿将凭据写入日志或仓库。
 - Android 在 `Client_Android` 下执行 `gradlew.bat -p tools/webrtc_loopback assembleVoice`，在隔离的 x86_64 模拟器上安装测试 APK 并授权麦克风和本地网络。连接虚拟 Wi-Fi 后运行 `adb shell am instrument -w -r com.roy.android.ripple.webrtctest/.VoiceLoopback`。该测试复用实际通话引擎，检查主叫与被叫发送音频及重复静音后的恢复。

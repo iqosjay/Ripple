@@ -25,8 +25,9 @@ import com.roy.android.ripple.modules.theme.rippleButton
 import com.roy.android.ripple.modules.theme.themeHost
 import com.roy.android.ripple.utils.dpi
 
-internal class LoginActivity(override val presenter: LoginPresenter, private val requestDebug: () -> Unit) :
+internal class LoginActivity(override val presenter: LoginPresenter) :
   BaseActivity<LoginPresenter>(), LoginPresenter.View {
+  var onRequestDebug: (() -> Unit)? = null
   override val route = RippleRoutes.LOGIN
   override val titleRes = R.string.login_title
 
@@ -130,7 +131,7 @@ internal class LoginActivity(override val presenter: LoginPresenter, private val
     }
     row(progress, 8)
     row(form.status, 8)
-    version = DebugVersion(context, requestDebug)
+    version = DebugVersion(context) { onRequestDebug?.invoke() }
     content.let {
       it.addView(Space(context), LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
       it.addView(version.label, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {

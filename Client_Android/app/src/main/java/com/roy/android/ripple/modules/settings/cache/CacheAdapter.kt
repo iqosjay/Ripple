@@ -33,10 +33,9 @@ internal val CacheKind.label: Int
     CacheKind.MESSAGES -> R.string.cache_messages
   }
 
-internal class CacheAdapter(
-  private val list: RecyclerView,
-  private val toggle: (CacheKind) -> Unit
-) : BaseListAdapter<CacheAdapter.Item, RecyclerView.ViewHolder>({ it }) {
+internal class CacheAdapter(private val list: RecyclerView) : BaseListAdapter<CacheAdapter.Item, RecyclerView.ViewHolder>({ it }) {
+  var onToggle: ((CacheKind) -> Unit)? = null
+
   internal data class Item(val kind: CacheKind? = null, val note: Boolean = false)
   private class Heading(view: View, val total: TextView, val memory: TextView, val bar: CacheBar) : RecyclerView.ViewHolder(view) {
     var displayedTotal = -1L
@@ -62,7 +61,7 @@ internal class CacheAdapter(
   private var ready = false
   private var scale = 0L
   private val animator = ValueAnimator.ofFloat(0f, 1f).apply {
-    this.duration = 280L
+    this.duration = 560L
     this.interpolator = FastOutSlowInInterpolator()
     this.addUpdateListener {
       val fraction = it.animatedFraction.toDouble()
@@ -185,7 +184,8 @@ internal class CacheAdapter(
         this.setColor(this@CacheAdapter.colors.getValue(kind))
       }
       (row.getChildAt(1) as TextView).setText(kind.label)
-      row.setOnClickListener { toggle(kind) }
+      row.setOnClickListener { onToggle?.invoke(kind) }
+      row.isClickable = null != onToggle
     }
     render(holder, item)
   }

@@ -31,8 +31,11 @@ internal class EmojiPanel(context: Context, attrs: AttributeSet?, style: Int, re
   )
   private val starts = names.indices.map { category -> groups.indexOfFirst { it.category == category } }
   private val gridLayout = GridLayoutManager(context, 8)
-  private val sections = EmojiAdapter(::jump, categories = names)
-  private val alternatives = EmojiAdapter(::choose)
+  private val sections = EmojiAdapter(grid = false).apply {
+    this.categories = names
+    this.onChoose = ::jump
+  }
+  private val alternatives = EmojiAdapter(grid = false).apply { this.onChoose = ::choose }
   private val categories = strip(sections)
   private val variants = strip(alternatives).apply {
     this.isVisible = false
@@ -42,7 +45,11 @@ internal class EmojiPanel(context: Context, attrs: AttributeSet?, style: Int, re
   private val grid = RecyclerListView(context).apply {
     this.layoutManager = gridLayout
     this.itemAnimator = null
-    this.adapter = EmojiAdapter(::choose, ::expand).also { it.submitList(groups) }
+    this.adapter = EmojiAdapter(grid = true).apply {
+      this.onChoose = ::choose
+      this.onVariants = ::expand
+      this.submitList(groups)
+    }
     this.addOnScrollListener(object : RecyclerView.OnScrollListener() {
       override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
         if (RecyclerView.SCROLL_STATE_IDLE != newState) {
