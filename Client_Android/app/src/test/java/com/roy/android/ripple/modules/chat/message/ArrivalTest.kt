@@ -42,6 +42,44 @@ class ArrivalTest {
   }
 
   @Test
+  fun lateReceiptAndTemporaryLossOfTheTailKeepTheBottomUntilDrag() {
+    val send = SendFollow()
+    val item = Outbox().add(2, 1, "test")
+    val pending = listOf(row(4), item.row)
+    val acknowledged = listOf(row(4), row(5, 1, item.operation))
+    val delivered = listOf(row(3), row(4), row(5, 1, item.operation))
+    send.submit(emptyList(), pending)
+    send.laidOut(pending, false)
+    send.submit(pending, acknowledged)
+    assertEquals(true, send.locateMissing())
+    assertEquals(false, send.locateMissing())
+    assertEquals(true, send.active)
+    send.laidOut(acknowledged, false)
+    assertEquals(false, send.active)
+    assertEquals(true, send.pinned)
+    send.submit(acknowledged, delivered)
+    assertEquals(true, send.locateMissing())
+    send.laidOut(delivered, false)
+    assertEquals(true, send.pinned)
+    send.cancel()
+    send.submit(delivered, delivered + row(6))
+    assertEquals(false, send.pinned)
+    assertEquals(false, send.locateMissing())
+  }
+
+  @Test
+  fun clearingHistoryOrFailingASendReleasesTheEnd() {
+    val send = SendFollow()
+    val pending = listOf(Outbox().add(2, 1, "test").row)
+    send.submit(emptyList(), pending)
+    send.laidOut(pending, true)
+    assertEquals(false, send.pinned)
+    send.submit(emptyList(), pending)
+    send.submit(pending, emptyList())
+    assertEquals(false, send.pinned)
+  }
+
+  @Test
   fun dragOrFailureStopsFollowingAnUnconfirmedMessage() {
     val send = SendFollow()
     val pending = Outbox().add(2, 1, "test")

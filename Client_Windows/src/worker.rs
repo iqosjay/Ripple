@@ -27,6 +27,7 @@ pub const DATA: u32 = WM_APP + 4;
 type Rpc<T = ()> = Result<T, Status>;
 pub struct Bridge {
     tx: Sender<UserAction>,
+    pub notify: Notifier,
     pub events: Receiver<Event>,
     wake: Arc<Mutex<Option<Signal>>>,
     worker: Option<std::thread::JoinHandle<()>>,
@@ -34,9 +35,11 @@ pub struct Bridge {
 impl Bridge {
     #[cfg(test)]
     pub fn detached() -> Self {
+        let (events, rx) = channel();
         Self {
             tx: channel().0,
-            events: channel().1,
+            notify: Notifier { hwnd: 0, events },
+            events: rx,
             wake: Default::default(),
             worker: None,
         }
@@ -47,8 +50,9 @@ impl Bridge {
         let (events, rx) = channel();
         let wake = Arc::new(Mutex::new(None));
         let signal = wake.clone();
+        let output = Notifier { hwnd, events };
+        let notify = output.clone();
         let worker = std::thread::spawn(move || {
-            let notify = Notifier { hwnd, events };
             let Ok(db) = Storage::open() else {
                 notify.send(Event::Failure(
                     "无法打开本机受保护的存储。请检查 Windows 用户权限。",
@@ -71,6 +75,8 @@ impl Bridge {
                 avatars: HashMap::new(),
                 jobs: VecDeque::new(),
                 room_jobs: VecDeque::new(),
+                thumbnail: None,
+                originals: media::Originals::default(),
                 drafts: DraftSchedule::default(),
                 synced: Instant::now(),
                 groups_refreshed: Instant::now(),
@@ -86,6 +92,7 @@ impl Bridge {
         });
         Self {
             tx,
+            notify: output,
             events: rx,
             wake,
             worker: Some(worker),
@@ -115,13 +122,14 @@ impl Drop for Bridge {
     }
 }
 
-struct Notifier {
+#[derive(Clone)]
+pub struct Notifier {
     hwnd: isize,
     events: Sender<Event>,
 }
 impl Notifier {
-    fn send(&self, e: Event) {
-        if self.events.send(e).is_ok() {
+    pub fn send(&self, e: Event) {
+        if self.events.send(e).is_ok() && self.hwnd != 0 {
             unsafe {
                 PostMessageW(self.hwnd as _, DATA, 0, 0);
             }
@@ -149,6 +157,13 @@ impl DraftSchedule {
     }
 }
 
+struct ThumbnailJob {
+    token: usize,
+    key: pb::MessageKey,
+    file: pb::FileInfo,
+    transfer: ripple_client_core::Download,
+}
+
 struct Worker {
     db: Storage,
     notify: Notifier,
@@ -158,6 +173,8 @@ struct Worker {
     avatars: HashMap<Room, Vec<u8>>,
     jobs: VecDeque<(Room, pb::FileInfo)>,
     room_jobs: VecDeque<(Room, bool)>,
+    thumbnail: Option<ThumbnailJob>,
+    originals: media::Originals,
     drafts: DraftSchedule,
     synced: Instant,
     groups_refreshed: Instant,
@@ -215,6 +232,8 @@ impl Worker {
         self.notify.send(Event::Home(Box::new(self.home.clone())))
     }
     fn clear(&mut self) {
+        self.thumbnail = None;
+        self.originals = Default::default();
         if self.db.sign_out().is_err() {
             self.notify.send(Event::Failure("无法清除本机登录凭据。"));
             return;
@@ -286,6 +305,42 @@ impl Worker {
                     self.preview(*id, media::preview_draft(item));
                     continue;
                 }
+                Some(Thumbnail(id, room, key, file)) => {
+                    self.thumbnail = None;
+                    if client.is_some() && *room == self.room && self.db.id.uid > 0 {
+                        if let Some(bytes) = self.originals.get(*key, file) {
+                            self.notify
+                                .send(media::thumbnail(*id, bytes, &file.mime_type));
+                            continue;
+                        }
+                        if let Ok(transfer) = ripple_client_core::Download::new(
+                            Source::Message(*key),
+                            &file.file_id,
+                            &file.sha256,
+                            file.size_bytes as usize,
+                        ) {
+                            self.thumbnail = Some(ThumbnailJob {
+                                token: *id,
+                                key: *key,
+                                file: file.clone(),
+                                transfer,
+                            });
+                            continue;
+                        }
+                    }
+                    self.notify.send(Event::Thumbnail(*id, None));
+                    continue;
+                }
+                Some(CancelThumbnail) => {
+                    self.thumbnail = None;
+                    continue;
+                }
+                Some(RetainMedia(room, ids)) => {
+                    if *room == self.room {
+                        self.originals.retain(ids);
+                    }
+                    continue;
+                }
                 Some(Settings(s)) => {
                     if self.db.put("settings", s).is_err() {
                         self.notify.send(Event::Info("设置未保存。"))
@@ -293,6 +348,8 @@ impl Worker {
                     continue;
                 }
                 Some(Purge) => {
+                    self.thumbnail = None;
+                    self.originals = Default::default();
                     media::purge_previews();
                     if self.db.purge().is_ok() {
                         self.publish();
@@ -322,6 +379,8 @@ impl Worker {
                     continue;
                 }
                 Some(Open(r)) => {
+                    self.thumbnail = None;
+                    self.originals = Default::default();
                     self.room = *r;
                     if *r == 0 {
                         continue;
@@ -346,6 +405,10 @@ impl Worker {
                 }
                 _ => {}
             }
+            let preview = match &request {
+                Some(Download(_, _, None, id)) => Some(*id),
+                _ => None,
+            };
             let sending = match &request {
                 Some(Send(item)) => Some(item.op.clone()),
                 _ => None,
@@ -378,6 +441,9 @@ impl Worker {
                     delay = 1;
                 }
                 Err(e) => {
+                    if let Some(id) = preview {
+                        self.notify.send(Event::PreviewFailed(id));
+                    }
                     if let Some(op) = sending {
                         self.notify.send(Event::Sent(op, false))
                     }
@@ -392,6 +458,7 @@ impl Worker {
                         || self.db.id.uid == 0
                     {
                         self.calls.disconnect(&self.notify);
+                        self.thumbnail = None;
                         client = None;
                         retry = Instant::now() + Duration::from_secs(delay);
                         delay = (delay * 2).min(30);
@@ -410,7 +477,7 @@ impl Worker {
     fn preview(&self, id: usize, result: Option<media::Preview>) {
         self.notify.send(match result {
             Some(data) => Event::Preview(id, data),
-            None => Event::Info("无法预览该附件，请检查文件是否完整或格式是否受支持。"),
+            None => Event::PreviewFailed(id),
         });
     }
     fn load_profile(&mut self, c: &mut Client) -> Rpc {
@@ -423,6 +490,24 @@ impl Worker {
             .filter(|p| p.user_id == self.db.id.uid);
         if self.home.me.is_none() {
             return Err(Status::Protocol);
+        }
+        Ok(())
+    }
+    fn advance_thumbnail(&mut self, c: &mut Client) -> Rpc {
+        let Some(mut job) = self.thumbnail.take() else {
+            return Ok(());
+        };
+        match job.transfer.advance(c) {
+            Ok(None) => self.thumbnail = Some(job),
+            Ok(Some(data)) => {
+                let bytes = self.originals.insert(job.key, job.file.clone(), data);
+                self.notify
+                    .send(media::thumbnail(job.token, bytes, &job.file.mime_type));
+            }
+            Err(e) => {
+                self.notify.send(Event::Thumbnail(job.token, None));
+                return Err(e);
+            }
         }
         Ok(())
     }
@@ -472,6 +557,18 @@ impl Worker {
             }
         } else if let Some((r, file)) = self.jobs.pop_front() {
             self.avatar(c, r, file)?;
+        } else if self.thumbnail.is_some() {
+            // Yield after each chunk to service chat, calls and due drafts on the same RPC stream.
+            if let Err(
+                e @ (Status::Io
+                | Status::Tls
+                | Status::Timeout
+                | Status::Rejected
+                | Status::Protocol),
+            ) = self.advance_thumbnail(c)
+            {
+                return Err(e);
+            }
         } else {
             let wait = due.map_or(4000, |(_, delay)| delay.as_millis().clamp(1, 4000) as i32);
             c.await_updates(0, wait)?;
@@ -910,12 +1007,25 @@ impl Worker {
                 )?;
             }
             Download(key, file, save, id) => {
-                let data = c.download(
-                    Source::Message(key),
-                    &file.file_id,
-                    &file.sha256,
-                    file.size_bytes as usize,
-                )?;
+                // Promote a visible transfer when the user opens it before the poster is ready.
+                while self
+                    .thumbnail
+                    .as_ref()
+                    .is_some_and(|job| job.key == key && job.file == file)
+                {
+                    self.advance_thumbnail(c)?;
+                }
+                let data = if let Some(bytes) = self.originals.get(key, &file) {
+                    bytes
+                } else {
+                    let bytes = c.download(
+                        Source::Message(key),
+                        &file.file_id,
+                        &file.sha256,
+                        file.size_bytes as usize,
+                    )?;
+                    self.originals.insert(key, file.clone(), bytes)
+                };
                 if let Some(path) = save {
                     media::save(&data, &file.mime_type, &path)?;
                     self.notify.send(Event::Info("附件已保存。"))
@@ -969,6 +1079,10 @@ mod tests {
         });
         let bridge = Bridge {
             tx,
+            notify: Notifier {
+                hwnd: 0,
+                events: channel().0,
+            },
             events: channel().1,
             wake: Default::default(),
             worker: Some(worker),

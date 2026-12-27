@@ -1,14 +1,16 @@
 //! Send only files explicitly selected by the operator. Do not publish a local path.
 use std::{
+    collections::{HashSet, VecDeque},
     fs::File,
     io::{Cursor, Read},
     path::Path,
+    sync::Arc,
 };
 
 use crate::model::{Attachment, Photo};
 use image::{codecs::jpeg::JpegEncoder, imageops::FilterType, DynamicImage, ImageReader, Limits};
 use lofty::{file::AudioFile, probe::Probe};
-use ripple_client_core::{Client, Status};
+use ripple_client_core::{pb, Client, Status};
 const MAX: u64 = 16 * 1024 * 1024;
 type Prepared = Result<Upload, &'static str>;
 
@@ -230,13 +232,78 @@ pub fn save(bytes: &[u8], mime: &str, path: &Path) -> Result<(), Status> {
     file.write_all(bytes).map_err(|_| Status::Unavailable)
 }
 pub struct Clip {
-    pub bytes: Vec<u8>,
+    pub bytes: Arc<Vec<u8>>,
     pub mime: &'static str,
 }
 
 pub enum Preview {
     Image(Photo),
     Play(Clip),
+}
+
+pub const THUMB_EDGE: u32 = 448;
+
+struct Original {
+    key: pb::MessageKey,
+    file: pb::FileInfo,
+    bytes: Arc<Vec<u8>>,
+}
+
+// Encoded bytes stay in the current room only. Playback shares them with the poster decoder.
+#[derive(Default)]
+pub struct Originals(VecDeque<Original>);
+
+impl Originals {
+    pub fn get(&mut self, key: pb::MessageKey, file: &pb::FileInfo) -> Option<Arc<Vec<u8>>> {
+        let index = self
+            .0
+            .iter()
+            .position(|item| item.key == key && item.file == *file)?;
+        let item = self.0.remove(index)?;
+        let bytes = item.bytes.clone();
+        self.0.push_back(item);
+        Some(bytes)
+    }
+
+    pub fn insert(
+        &mut self,
+        key: pb::MessageKey,
+        file: pb::FileInfo,
+        data: Vec<u8>,
+    ) -> Arc<Vec<u8>> {
+        let bytes = Arc::new(data);
+        self.0.retain(|item| item.key != key || item.file != file);
+        let mut size = self.0.iter().map(|item| item.bytes.len()).sum::<usize>() + bytes.len();
+        while self.0.len() >= 24 || size > MAX as usize {
+            let Some(old) = self.0.pop_front() else {
+                return bytes;
+            };
+            size -= old.bytes.len();
+        }
+        self.0.push_back(Original {
+            key,
+            file,
+            bytes: bytes.clone(),
+        });
+        bytes
+    }
+
+    pub fn retain(&mut self, ids: &HashSet<i64>) {
+        self.0.retain(|item| ids.contains(&item.key.message_id));
+    }
+}
+
+pub fn thumbnail(id: usize, data: Arc<Vec<u8>>, mime: &str) -> crate::model::Event {
+    use crate::model::Event;
+    if mime.starts_with("image/") {
+        return Event::Thumbnail(id, pixels(&data, THUMB_EDGE, false));
+    }
+    if mime == "video/mp4" {
+        if let Some(Preview::Play(clip)) = preview(data, mime) {
+            return Event::Poster(id, clip);
+        }
+    }
+    Event::Thumbnail(id, None)
 }
 
 // Select a decoder by the actual container. Android recorders can tag AAC in M4A as raw AAC.
@@ -269,7 +336,8 @@ fn playback_type(mime: &str, data: &[u8]) -> Option<&'static str> {
     })
 }
 
-pub fn preview(data: Vec<u8>, mime: &str) -> Option<Preview> {
+pub fn preview(data: impl Into<Arc<Vec<u8>>>, mime: &str) -> Option<Preview> {
+    let data = data.into();
     if data.is_empty() || data.len() > MAX as usize {
         return None;
     }
@@ -310,6 +378,49 @@ pub fn purge_previews() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn preview_cache_matches_the_entire_message_and_descriptor() {
+        let mut cache = Originals::default();
+        let key = pb::MessageKey {
+            conversation_id: 41,
+            message_id: 7,
+        };
+        let file = pb::FileInfo {
+            mime_type: "video/mp4".into(),
+            ..Default::default()
+        };
+        let bytes = cache.insert(key, file.clone(), b"0000ftypisom".to_vec());
+        assert!(Arc::ptr_eq(&bytes, &cache.get(key, &file).unwrap()));
+        assert!(cache
+            .get(
+                pb::MessageKey {
+                    conversation_id: 42,
+                    ..key
+                },
+                &file
+            )
+            .is_none());
+        let mut other = file.clone();
+        other.sha256 = vec![1; 32];
+        assert!(cache.get(key, &other).is_none());
+        let crate::model::Event::Poster(12, clip) = thumbnail(12, bytes.clone(), &file.mime_type)
+        else {
+            panic!()
+        };
+        assert!(Arc::ptr_eq(&bytes, &clip.bytes));
+        cache.retain(&HashSet::new());
+        assert!(cache.get(key, &file).is_none());
+        for message_id in 0..30 {
+            cache.insert(
+                pb::MessageKey { message_id, ..key },
+                file.clone(),
+                vec![1; 1024],
+            );
+        }
+        assert_eq!(cache.0.len(), 24);
+        cache.insert(key, file, vec![0; MAX as usize]);
+        assert_eq!(cache.0.len(), 1);
+    }
     #[test]
     fn preview_rejects_arbitrary_content() {
         assert!(extension("application/x-msdownload").is_none());
@@ -352,6 +463,10 @@ mod tests {
                 .unwrap();
             let bytes = image.into_inner();
             assert!(matches_type(extension(mime).unwrap(), &bytes));
+            assert!(matches!(
+                thumbnail(9, Arc::new(bytes.clone()), mime),
+                crate::model::Event::Thumbnail(9, Some(_))
+            ));
             let Some(Preview::Image(photo)) = preview(bytes, mime) else {
                 panic!()
             };

@@ -123,8 +123,13 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: usize, l: isize) -> isize {
                 )
             });
         }
-        WM_LBUTTONUP | WM_CAPTURECHANGED => {
-            if handle(|a| std::mem::take(&mut a.resizing)) == Some(true) {
+        WM_LBUTTONUP | WM_CAPTURECHANGED | WM_CANCELMODE => {
+            if handle(|a| {
+                let drag = a.end_seek((msg == WM_LBUTTONUP).then_some(l as i16 as f32 / a.scale));
+                std::mem::take(&mut a.resizing) || drag
+            }) == Some(true)
+                && msg != WM_CAPTURECHANGED
+            {
                 ReleaseCapture();
             }
         }

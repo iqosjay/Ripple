@@ -7,6 +7,7 @@ import androidx.recyclerview.widget.RecyclerView
 internal class ChatItemAnimator : DefaultItemAnimator() {
   private var first = Int.MAX_VALUE
   private var distance = 0
+  private var jumping = false
 
   init {
     supportsChangeAnimations = false
@@ -22,10 +23,25 @@ internal class ChatItemAnimator : DefaultItemAnimator() {
     }
   }
 
+  // A jump from history has no continuous on-screen path for the previously visible holders.
+  fun jumpToEnd(list: RecyclerView) {
+    endAnimations()
+    jumping = true
+    list.doOnPreDraw { jumping = false }
+  }
+
+  override fun animateMove(holder: RecyclerView.ViewHolder, fromX: Int, fromY: Int, toX: Int, toY: Int): Boolean {
+    if (jumping) {
+      dispatchMoveFinished(holder)
+      return false
+    }
+    return super.animateMove(holder, fromX, fromY, toX, toY)
+  }
+
   override fun animateAdd(holder: RecyclerView.ViewHolder): Boolean {
     val view = holder.itemView
     val list = view.parent as? RecyclerView
-    if (null == list || holder.bindingAdapterPosition < first) {
+    if (jumping || null == list || holder.bindingAdapterPosition < first) {
       // Opening a conversation, restoring a bookmark and paging must never replay history.
       dispatchAddFinished(holder)
       return false

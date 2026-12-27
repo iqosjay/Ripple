@@ -1,179 +1,166 @@
 package com.roy.android.ripple.modules.main
 
-import android.animation.PropertyValuesHolder
 import android.animation.ValueAnimator
-import android.content.res.ColorStateList
-import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.RippleDrawable
+import android.graphics.Rect
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.animation.LinearInterpolator
 import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.TextView
+import android.widget.ScrollView
 import androidx.core.animation.doOnEnd
+import androidx.core.graphics.drawable.toDrawable
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
-import androidx.interpolator.view.animation.FastOutSlowInInterpolator
+import androidx.core.view.updatePadding
 import androidx.recyclerview.widget.RecyclerView
-import com.google.android.material.floatingactionbutton.FloatingActionButton
 import com.roy.android.ripple.R
 import com.roy.android.ripple.modules.theme.palette
-import com.roy.android.ripple.utils.dpf
 import com.roy.android.ripple.utils.dpi
-import kotlin.math.abs
-
-// Adapted from iqosjay/Reader (0bd63052), modules/main/FloatingMenu.kt.
-
+import kotlin.math.roundToInt
 
 internal class FloatingMenu(
-  root: FrameLayout,
+  private val stage: FrameLayout,
+  private val body: FrameLayout,
   private val list: RecyclerView,
   private val changed: () -> Unit,
   contact: () -> Unit,
   group: () -> Unit,
   scan: () -> Unit
 ) {
-  private val context = root.context
-  private val colors = context.palette()
-  private val scrim = View(context).apply {
-    this.setBackgroundColor(0x99000000.toInt())
+  private val context = body.context
+  private val scrim = context.palette().surface.toDrawable()
+  private val layer = FrameLayout(context).apply {
+    this.clipToPadding = false
     this.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     this.setOnClickListener { collapse() }
+    this.isClickable = false
+    this.isFocusable = false
   }
-  private val actions = LinearLayout(context).apply {
-    this.orientation = LinearLayout.VERTICAL
-    this.gravity = Gravity.BOTTOM or Gravity.END
-    // The travel path under the FAB must stay inside this container during hardware clipping.
-    this.setPaddingRelative(0, 0, 0, 78.dpi)
-    this.clipChildren = false
-    this.clipToPadding = false
-    this.addView(button(R.drawable.ic_qr_scan, R.string.qr_scan, scan), 88.dpi, WRAP_CONTENT)
-    this.addView(button(R.drawable.ic_contacts, R.string.chat_contacts, contact), 88.dpi, WRAP_CONTENT)
-    this.addView(button(R.drawable.ic_group_people, R.string.menu_group_chat, group), 88.dpi, WRAP_CONTENT)
+  private val controls = FloatingMenuButtons(context) { toggle(!expanded) }
+  private val scanner = controls.action(R.drawable.ic_qr_scan, R.string.qr_scan) { choose(scan) }
+  private val contacts = controls.action(R.drawable.ic_contacts, R.string.chat_contacts) { choose(contact) }
+  private val groups = controls.action(R.drawable.ic_group_people, R.string.menu_group_chat) { choose(group) }
+  private val actions = ScrollView(context).apply {
+    this.isVerticalScrollBarEnabled = false
+    this.overScrollMode = View.OVER_SCROLL_NEVER
+    this.isFocusable = false
+    this.addView(LinearLayout(context).apply {
+      this.orientation = LinearLayout.VERTICAL
+      this.gravity = Gravity.END
+      this.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+      this.setOnClickListener { collapse() }
+      this.isFocusable = false
+      this.addView(scanner, WRAP_CONTENT, WRAP_CONTENT)
+      for (action in listOf(contacts, groups)) {
+        this.addView(action, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { this.topMargin = 4.dpi })
+      }
+    }, WRAP_CONTENT, WRAP_CONTENT)
   }
-  private val fab = FloatingActionButton(context).apply {
-    this.customSize = 56.dpi
-    this.backgroundTintList = ColorStateList.valueOf(colors.primaryContainer)
-    this.imageTintList = ColorStateList.valueOf(colors.onPrimaryContainer)
-    this.setImageResource(R.drawable.ic_theme_add)
-    this.setOnClickListener { toggle(!expanded) }
-  }
-  private var motion: ValueAnimator? = null
-  private var fraction = 0f
-  var expanded = false
-    private set
+
+  private var animator: ValueAnimator? = null
+  private var pose = FloatingMenuMotion()
+  private var expanded = false
+  val showing get() = layer.parent === stage
 
   init {
-    root.run {
-      addView(scrim, MATCH_PARENT, MATCH_PARENT)
-      addView(actions, MATCH_PARENT, MATCH_PARENT)
-      addView(fab, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply {
-        this.marginEnd = 16.dpi
-        this.bottomMargin = 16.dpi
+    val edge = Gravity.BOTTOM or Gravity.END
+    val size = 56.dpi
+    val margin = 16.dpi
+    list.updatePadding(bottom = size + 2 * margin)
+    layer.run {
+      addView(actions, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, edge).apply {
+        this.marginEnd = margin
+        this.marginStart = margin
+        this.topMargin = 8.dpi
+        this.bottomMargin = size + margin + 8.dpi
+      })
+      addView(controls.main, FrameLayout.LayoutParams(size, size, edge).apply {
+        this.marginEnd = margin
+        this.bottomMargin = margin
       })
     }
-    root.addOnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
-      val horizontal = 344.dpi > bottom - top && 288.dpi <= right - left
-      val direction = if (horizontal) { LinearLayout.HORIZONTAL } else { LinearLayout.VERTICAL }
-      if (actions.orientation != direction) {
-        actions.orientation = direction
+    body.addView(layer, MATCH_PARENT, MATCH_PARENT)
+    body.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+      if (showing) {
+        anchor()
       }
     }
-    actions.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-      if (expanded) {
-        position(fraction, actions.getChildAt(0).scaleX)
-      }
-    }
+    controls.main.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> render(pose) }
     reset()
   }
 
-  private fun button(icon: Int, label: Int, execute: () -> Unit) = LinearLayout(context).apply {
-    this.orientation = LinearLayout.VERTICAL
-    this.gravity = Gravity.CENTER
-    this.setPadding(0, 6.dpi, 0, 6.dpi)
-    this.isFocusable = true
-    this.contentDescription = context.getString(label)
-    this.setOnClickListener {
-      if (expanded) {
-        reset()
-        execute()
-      }
+  // Lift the live controls above the shared app bar. On tablets their anchor is still the list pane.
+  private fun anchor() {
+    val bounds = Rect()
+    body.getDrawingRect(bounds)
+    stage.offsetDescendantRectToMyCoords(body, bounds)
+    val bars = WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+    val top = ViewCompat.getRootWindowInsets(stage)?.getInsets(bars)?.top ?: bounds.top
+    layer.setPadding(bounds.left, top, stage.width - bounds.right, stage.height - bounds.bottom)
+  }
+
+  private fun choose(action: () -> Unit) {
+    if (expanded) {
+      reset()
+      action()
     }
-    val image = ImageView(context).apply {
-      this.isDuplicateParentStateEnabled = true
-      this.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-      this.scaleType = ImageView.ScaleType.CENTER
-      this.setImageResource(icon)
-      this.setColorFilter(colors.onSecondaryContainer)
-      val disc = GradientDrawable().apply {
-        this.cornerRadius = 12.dpf
-        this.setColor(this@FloatingMenu.colors.secondaryContainer)
-      }
-      this.background = RippleDrawable(ColorStateList.valueOf(0x44FFFFFF), disc, null)
-    }
-    val caption = TextView(context).apply {
-      this.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-      this.gravity = Gravity.CENTER
-      this.includeFontPadding = false
-      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_LabelMedium)
-      this.setTextColor(Color.WHITE)
-      this.setText(label)
-    }
-    this.addView(image, 48.dpi, 48.dpi)
-    this.addView(caption, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { this.topMargin = 4.dpi })
   }
 
   fun setAvailable(available: Boolean) {
-    if (!available && (expanded || null != motion)) {
+    if (!available && showing) {
       reset()
     }
-    fab.isVisible = available
+    layer.isVisible = available
   }
 
   fun collapse(): Boolean {
-    if (!expanded) {
+    if (!showing) {
       return false
     }
-    toggle(false)
+    if (expanded) {
+      toggle(false)
+    }
     return true
   }
 
   private fun toggle(open: Boolean) {
-    cancelMotion()
-    list.stopScroll()
+    stopMotion()
     expanded = open
-    changed()
-    fab.contentDescription = context.getString(if (open) { R.string.menu_close } else { R.string.chat_new })
-    scrim.isVisible = true
-    val scale = actions.getChildAt(0).scaleX
-    position(fraction, scale)
-    actions.isVisible = true
+    if (!showing) {
+      list.stopScroll()
+      anchor()
+      body.removeView(layer)
+      layer.run {
+        background = scrim
+        isClickable = true
+      }
+      stage.addView(layer, MATCH_PARENT, MATCH_PARENT)
+      changed()
+      if (!layer.isInTouchMode) {
+        controls.main.requestFocus()
+      }
+    }
+    controls.main.contentDescription = context.getString(if (open) { R.string.menu_close } else { R.string.chat_new })
+    actions.visibility = View.VISIBLE
     actions.importantForAccessibility = if (open) {
       View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
     } else {
       View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
     }
-    list.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-    val target = if (open) { 1f } else { 0f }
-    val sizes = if (open) {
-      PropertyValuesHolder.ofFloat("scale", scale, 1.2f, 1f)
-    } else {
-      PropertyValuesHolder.ofFloat("scale", scale, 0f)
-    }
-    val animator = ValueAnimator.ofPropertyValuesHolder(PropertyValuesHolder.ofFloat("progress", fraction, target), sizes)
-    motion = animator
-    animator.run {
-      duration = (240 * abs(target - fraction)).toLong()
-      interpolator = FastOutSlowInInterpolator()
-      addUpdateListener {
-        position(it.getAnimatedValue("progress") as Float, it.getAnimatedValue("scale") as Float)
-      }
+    val start = pose
+    val motion = ValueAnimator.ofFloat(0f, 1f)
+    animator = motion
+    motion.run {
+      duration = FloatingMenuMotion.duration(open)
+      interpolator = LinearInterpolator()
+      addUpdateListener { render(start.towards(open, it.animatedFraction)) }
       doOnEnd {
-        if (motion === animator) {
-          motion = null
+        if (animator === motion) {
+          animator = null
           if (!open) {
             reset()
           }
@@ -183,42 +170,40 @@ internal class FloatingMenu(
     }
   }
 
-  private fun position(progress: Float, scale: Float) {
-    fraction = progress
-    fab.rotation = 135f * progress
-    scrim.alpha = progress
-    val centerX = fab.left + fab.width / 2f - actions.left
-    val centerY = fab.top + fab.height / 2f - actions.top
-    val horizontal = LinearLayout.HORIZONTAL == actions.orientation
-    for (index in 0 until actions.childCount) {
-      actions.getChildAt(index).let {
-        val offset = centerX - it.left - it.width / 2f
-        it.translationX = if (horizontal) { offset * (1f - progress) } else { offset }
-        it.translationY = (centerY - it.top - it.height / 2f) * (1f - progress)
-        it.scaleX = scale
-        it.scaleY = scale
-        it.alpha = progress
-      }
-    }
+  private fun render(frame: FloatingMenuMotion) {
+    pose = frame
+    scrim.alpha = (242 * frame.scrim).roundToInt()
+    controls.morph(frame.button)
+    controls.reveal(scanner, frame.scan)
+    controls.reveal(contacts, frame.contacts)
+    controls.reveal(groups, frame.group)
   }
 
-  private fun cancelMotion() {
-    val previous = motion
-    motion = null
+  private fun stopMotion() {
+    val previous = animator
+    animator = null
     previous?.cancel()
   }
 
   fun reset() {
-    cancelMotion()
-    val notify = expanded
+    stopMotion()
     expanded = false
-    position(0f, 0f)
-    fab.contentDescription = context.getString(R.string.chat_new)
+    render(FloatingMenuMotion())
+    controls.main.contentDescription = context.getString(R.string.chat_new)
     actions.visibility = View.INVISIBLE
-    scrim.isVisible = false
-    list.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
-    if (notify) {
+    actions.scrollTo(0, 0)
+    if (showing) {
+      stage.removeView(layer)
+      layer.run {
+        background = null
+        isClickable = false
+        setPadding(0, 0, 0, 0)
+      }
+      body.addView(layer, MATCH_PARENT, MATCH_PARENT)
       changed()
+      if (!layer.isInTouchMode) {
+        controls.main.requestFocus()
+      }
     }
   }
 }

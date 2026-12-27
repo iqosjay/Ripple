@@ -291,38 +291,116 @@ impl Client {
         digest: &[u8],
         size: usize,
     ) -> Result<Vec<u8>> {
+        let mut transfer = Download::new(source, file_id, digest, size)?;
+        loop {
+            if let Some(data) = transfer.advance(self)? {
+                return Ok(data);
+            }
+        }
+    }
+}
+
+/// A background transfer can yield to user actions between verified RPC chunks.
+pub struct Download {
+    source: Source,
+    file_id: Vec<u8>,
+    digest: [u8; 32],
+    size: usize,
+    data: Vec<u8>,
+}
+
+impl Download {
+    pub fn new(source: Source, file_id: &[u8], digest: &[u8], size: usize) -> Result<Self> {
         ensure(
             valid_uuid(file_id)
-                && digest.len() == 32
                 && (1..=LIMIT).contains(&size)
                 && match source {
                     Source::UserId(id) | Source::GroupId(id) => id > 0 && size <= AVATAR,
                     Source::Message(k) => k.message_id > 0 && k.conversation_id > 0,
                 },
         )?;
-        let mut data = Vec::with_capacity(size);
-        while data.len() < size {
-            self.active()?;
-            let count = CHUNK.min(size - data.len());
-            let Output::DownloadChunk(v) =
-                self.call(Input::DownloadChunk(pb::DownloadChunkRequest {
-                    source: Some(source),
-                    file_id: file_id.to_vec(),
-                    offset: data.len() as u64,
-                    length: count as u32,
-                }))?
-            else {
-                return Err(Status::Protocol);
-            };
-            check(
-                v.offset == data.len() as u64
-                    && v.data.len() == count
-                    && v.eof == (data.len() + count == size),
-            )?;
-            data.extend(v.data);
+        Ok(Self {
+            source,
+            file_id: file_id.to_vec(),
+            digest: digest.try_into().map_err(|_| Status::Invalid)?,
+            size,
+            data: Vec::with_capacity(size),
+        })
+    }
+
+    pub fn advance(&mut self, client: &mut Client) -> Result<Option<Vec<u8>>> {
+        client.active()?;
+        ensure(self.data.len() < self.size)?;
+        let count = CHUNK.min(self.size - self.data.len());
+        let Output::DownloadChunk(v) =
+            client.call(Input::DownloadChunk(pb::DownloadChunkRequest {
+                source: Some(self.source),
+                file_id: self.file_id.clone(),
+                offset: self.data.len() as u64,
+                length: count as u32,
+            }))?
+        else {
+            return Err(Status::Protocol);
+        };
+        client.active()?;
+        self.accept(v, count)
+    }
+
+    fn accept(&mut self, v: pb::DownloadChunkResponse, count: usize) -> Result<Option<Vec<u8>>> {
+        check(
+            v.offset == self.data.len() as u64
+                && v.data.len() == count
+                && v.eof == (self.data.len() + count == self.size),
+        )?;
+        self.data.extend(v.data);
+        if !v.eof {
+            return Ok(None);
         }
-        self.active()?;
-        check(Sha256::digest(&data)[..] == *digest)?;
-        Ok(data)
+        check(Sha256::digest(&self.data)[..] == self.digest)?;
+        self.size = 0;
+        Ok(Some(std::mem::take(&mut self.data)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn background_download_only_publishes_verified_complete_bytes() {
+        let sample = vec![17; CHUNK + 3];
+        let create = || {
+            Download::new(
+                Source::UserId(8),
+                &operation(),
+                &Sha256::digest(&sample),
+                sample.len(),
+            )
+            .unwrap()
+        };
+        let chunk = || pb::DownloadChunkResponse {
+            offset: 0,
+            data: sample[..CHUNK].to_vec(),
+            eof: false,
+        };
+        let mut transfer = create();
+        assert_eq!(transfer.accept(chunk(), CHUNK), Ok(None));
+        assert!(transfer.accept(chunk(), CHUNK).is_err());
+        let mut last = pb::DownloadChunkResponse {
+            offset: CHUNK as u64,
+            data: sample[CHUNK..].to_vec(),
+            eof: true,
+        };
+        assert_eq!(
+            transfer.accept(last.clone(), 3).unwrap().as_ref(),
+            Some(&sample)
+        );
+        let mut transfer = create();
+        let mut early = chunk();
+        early.eof = true;
+        assert!(transfer.accept(early, CHUNK).is_err());
+        assert_eq!(transfer.accept(chunk(), CHUNK), Ok(None));
+        last.data[1] ^= 1;
+        assert!(transfer.accept(last, 3).is_err());
     }
 }

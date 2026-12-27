@@ -10,6 +10,7 @@ mod auth;
 mod calls;
 mod chat;
 mod media;
+pub use media::Download;
 mod transport;
 mod validation;
 use transport::Link;

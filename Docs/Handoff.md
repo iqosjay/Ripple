@@ -1,13 +1,23 @@
 # 涟音 Ripple · 开发交接
 
-## 2026-12-27 · 通话修复、Windows 内置媒体与 Android 滚动
+## 2026-12-27 · Android 发送定位、首页菜单与 Windows 消息气泡
+
+- **手机**　14:02 已在 PJX110 保留数据覆盖安装 [Android Release](../Builds/Android/Ripple.apk)。手机、构建目录与发布包的 SHA-256 一致，首次安装时间未变。
+- **Android**　[首页](Android.md#首页与功能入口) 收起时只保留 56 dp 按钮和 24 dp 加号。展开时从近到远依次出现群聊、联系人、扫一扫，保留遮罩、反向中断和键盘焦点限制。
+- **发送定位**　新录屏约 5 秒和 8 秒处，输入法保持展开，新消息显示后列表回到历史。调整 [ChatActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/ChatActivity.kt) 和 [SendFollow](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/message/ChatMessage.kt)，确认后继续保持底部，末行暂时未挂载时允许一次重新定位。从历史发送时跳过跨屏移动，文本确认复用原控件。用户拖动时立即解除跟随。旧版模拟器结果不能覆盖本次真机现象。
+- **Android 验证**　157 项单测通过，含 [6 项入场与定位测试](../Client_Android/app/src/test/java/com/roy/android/ripple/modules/chat/message/ArrivalTest.kt) 和 [5 项菜单测试](../Client_Android/app/src/test/java/com/roy/android/ripple/modules/main/FloatingMenuMotionTest.kt)。四架构 Release 的 SHA-256 前缀为 `0228bed26149`，已通过 Release 必要 Lint、16 KiB 对齐、66 个 JNI 接口、5 个构造函数和 9 个回调检查。
+- **Windows**　[桌面版](../Client_Windows/README.md) 语音在气泡内暂停、继续、拖动和复位，图片及 MP4 显示缩略图。前台可见附件按 64 KiB 逐块让出 RPC 通道。当前会话保留最多 24 张缩略图和 16 MiB 原始媒体，切换会话释放。未改协议。旧进程仍在运行，Cargo 最后一步无法覆盖已占用的入口文件。[桌面便携包](../Builds/Windows/RippleDesktop.zip) 使用同次链接完成的 `target/release/deps/RippleDesktop.exe`，已核对 x64、哈希、说明和许可。
+- **桌面验证**　共享核心与桌面 45 个默认测试实例通过，另跑隐藏播放器验证 AAC、Opus、H.264 取帧和播放控制。Clippy 无警告。浅色 100% 和深色 150% 离屏渲染检查了气泡位置、缩略图像素和进度条命中。尚未在实际会话中联调，也未验证扬声器。
+- **下一步**　用户反馈滑至底部后退出重进会丢失位置。参考 Telegram Android 的位置保存与恢复机制单独修复，连同输入法展开时连续发送的场景复验。桌面版待真实消息验证。
+
+## 同日 · 通话修复、Windows 内置媒体与 Android 滚动
 
 - **通话**　已复现 Android WebRTC 150.7871.10 在已启用的音轨上调用 `setEnabled(true)` 返回 false，旧代码在交换 SDP 前就中止。现按目标状态设置并验证，补齐 Android 17 本地网络授权。API 37 模拟器生产媒体引擎主叫和被叫均通过，重复静音及恢复后对端继续收到音频包。Windows 可丢弃失效的单个候选，缺摄像头时保留语音和接收视频。手机与电脑真实互拨仍需复测。
 - **中继**　[服务器已部署](Deployment.md)，双方接听后各自获得 2 小时临时凭据。受控测试隧道中 Windows 双端强制 TURN 的音频和视频通过。**公网直连 3478 仍超时**。腾讯云控制台尚未核实，需检查 [UDP 和 TCP 3478、UDP 49160–49200](Calls.md#部署-turn) 并在蜂窝网与 Wi-Fi 间复验。
 - **Windows**　[桌面便携包](../Builds/Windows/RippleDesktop.zip) 在程序内显示图片、播放音频和视频。隐藏窗口验证 AAC、Opus、H.264、暂停、拖动和变速。播放使用 WebView2，仅从内存接收媒体，不调用默认播放器。未验证实体扬声器。
 - **Android**　顶栏和状态栏由公共容器统一投影，固定 3 dp。发送后按同一消息的本地和确认标识跟随到末尾，用户拖动即解除。API 37 模拟器用实际输入框及模拟回执复现旧版跳动，新版在私聊开关输入法、群聊打开输入法、不同阅读位置、即时和延迟确认共 18 种场景均停到末尾。Android 和 Windows 语音只显示时长秒数。
 - **验证**　Android 150 项测试通过，Lint 0 错误、48 警告。四架构 [Release](../Builds/Android/Ripple.apk) 通过 66 个 JNI 接口、5 个构造函数、9 个回调和 16 KiB 对齐检查。Rust 工作区 108 项通过、8 个按需用例，fmt、Clippy 通过。另跑 JNI 桥接、隔离 MySQL 与 TLS 通话流程、WebView2 播放和中继测试。更新了 APK、Windows 桌面包及 [Windows 服务端](../Builds/Windows/ripple-server.exe)。
-- **下一步**　手机仍为上一版，先覆盖安装本轮 APK。Windows 重新打开最新桌面包。两台设备用互为好友的不同账号在同一局域网分别主叫和接听，再做跨网测试。
+- **下一步**　Windows 重新打开最新桌面包。两台设备用互为好友的不同账号在同一局域网分别主叫和接听，再做跨网测试。
 
 ## 同日 · Android 真机更新
 

@@ -298,6 +298,14 @@ internal class ChatMessageAdapter(
       holder.row = row
       return
     }
+    // The server replaces a local ID. Recreating selectable text here can move focus during an IME layout.
+    val old = holder.row
+    if (null != old && 0L > old.id && 0L < row.id && old.rowKey == row.rowKey &&
+      !row.isImage && !row.isVideo && !row.isAudio && old.text == row.text && holder.message.isTextSelectable) {
+      holder.row = row
+      holder.bubble.isLongClickable = null == groupId
+      return
+    }
     if (null != holder.row) {
       clear(holder)
     }

@@ -134,7 +134,7 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 录音和圆形视频共用自定义 [RecordModeDrawable](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/recording/RecordModeDrawable.kt)。内置图标为 24 dp，按钮保留 48 dp 触控区域，按下显示无边框波纹。
 
 - 私聊点击回形针直接调用系统图片选择器，不申请相册读取权限。系统选择器打开期间保留发起选图的聊天页引用，返回时核对登录状态与当前聊天页，取消时不更改草稿。图片按最长边不超过 2048 像素采样，校正 EXIF 方向，去除原始元数据并编码为 JPEG。透明背景铺白色，动态图仅保留静态画面。预览后点发送，保留原有文字草稿。输入栏的图片点击区域为 48 dp，居中的缩略图为 36 dp，四周留 6 dp 空隙。输入栏和缩略图圆角均为 12 dp。图片不重复显示文字标签。点缩略图可进入全屏预览。
-- 发送时 [ChatActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/ChatActivity.kt) 按消息发送标识追踪待发和确认项，从浏览历史切回末尾时暂缓记录旧阅读位置。快速回执合并列表差异、替换历史窗口或输入区改变高度时，按布局后的实际底边修正偏移。用户拖动、离开或发送失败会结束跟随。
+- 发送时 [ChatActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/ChatActivity.kt) 按客户端消息标识跟踪待发项。确认后同一文本沿用原控件，继续保持列表底部，避免迟到回执或历史刷新把旧位置写进阅读记录。绘制前按实际末行底边纠偏，末行还未挂载时只拦截一帧用于重新定位。从历史位置发送时跳过跨屏移动，已在底部时保留新消息入场。拖动、滚轮、加载更早消息、退出或发送失败会结束跟随。
 - 输入为空时轻点右侧按钮切换语音和视频，按住开始录制。语音需要麦克风权限，视频还需要相机权限。首次授权后要重新按住。录制不足半秒会丢弃。在线时松手即发送，离线时保留待确认的附件。
 - [录制手势](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/recording/HoldToRecord.kt) 支持左滑取消、上滑锁定。锁定后松手继续录制，可直接发送、取消或点停止后预览。返回、窗口失焦或离开页面均取消正在进行的录制。计时从录制就绪开始。
 - 列表里的语音气泡使用上下 2 dp 内边距和 48 dp 触控区，仅展示向上取整的录音时长秒数，不显示文件大小。[语音图标](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/media/VoicePlaybackDrawable.kt) 在播放和停止之间以 180° 旋转同步变形。播放时将波形原位换成可拖动的进度条，显示已播放秒数。两者共用 48 dp 触控区，时间标签尺寸固定，避免输入法打开时播放引起列表跳动和顶栏阴影变化。按住暂停并预览时间，松开后从目标位置继续播放。播完、停止、切换消息、失去音频焦点或列表项被回收时收起进度条。录音草稿继续使用输入区原来的预览控件。
@@ -204,7 +204,9 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 ### 首页与功能入口
 
-主页右下角的 [FloatingMenu](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/FloatingMenu.kt) 采用 56 dp 的 Material 3 主色容器悬浮按钮，保留 Reader 的展开方式。点击加号旋转 135 度，遮罩上展开「扫一扫」「联系人」「群聊」三项。动作容器覆盖整个列表，底部预留主按钮及间距。可用高度不足 344 dp 且宽度至少 288 dp 时，三项横向排列。子按钮沿主按钮中心展开，放大到 1.2 倍后回到原尺寸，收起时直接缩至加号下方，反向操作从当前尺寸和位置继续。点遮罩、按返回键收起，搜索时隐藏。
+首页 [FloatingMenu](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/FloatingMenu.kt) 参考 Google Drive 录屏。收起时会话列表末端只显示一个 56 dp 的主按钮，内部加号为 24 dp。展开时表面色遮罩覆盖全窗，按钮由圆角矩形过渡为主色圆形，加号旋转 45 度变成关闭图标。自下而上依次展开「群聊」「联系人」「扫一扫」，图标和文字在胶囊内保持原尺寸，沿末端向内揭露，边缘轻微回弹。
+
+[菜单动效](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/FloatingMenuMotion.kt) 共用一个动画时钟，展开 300 ms，收起 240 ms。点关闭键、点遮罩或按返回键可收起，连点从当前帧反向。菜单显示期间阻止触摸穿透与侧滑打开抽屉，并将键盘及无障碍焦点限制在菜单内。搜索、多选和归档页隐藏整组按钮。宽屏时按钮仍与会话列表对齐，菜单项可在有限高度内滚动。
 
 「联系人」沿用主界面右侧搜索按钮和展开动画。输入对方的公开用户 ID 后，按键盘搜索或回车收起键盘并查询。输入过程中不联网查询。已发送的申请显示等待状态，收到的申请可从侧栏「陌生人」处理，尚未添加的用户右侧显示圆形添加按钮。邮箱服务已接入 [FindUser](../Protocol/ripple/v1/user.proto)。
 
@@ -232,7 +234,7 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 下列为完整产品的交互目标。入群审批和群已读回执仍待实现。
 
-- **主界面**　`DialogListActivity` 仅显示会话列表。点击右上角搜索图标，沿用 Reader 搜索框的揭露动画并允许输入。加号按 Reader 的 `FloatingMenu` 展开「扫一扫」「联系人」「群聊」。扫码页参照 [MFA 扫描器](https://github.com/iqosjay/MFA/tree/8e48c547196de81aa92f824a37d73eab41006615/app/src/main/java/com/roy/android/mfa/scanner)，用 CameraX 和 ZXing 识别个人码和群码，沿用涟音的虚拟页面和 Kotlin 布局。
+- **主界面**　`DialogListActivity` 仅显示会话列表。点击右上角搜索图标，沿用 Reader 搜索框的揭露动画并允许输入。加号展开「扫一扫」「联系人」和「群聊」。扫码页参照 [MFA 扫描器](https://github.com/iqosjay/MFA/tree/8e48c547196de81aa92f824a37d73eab41006615/app/src/main/java/com/roy/android/mfa/scanner)，用 CameraX 和 ZXing 识别个人码和群码，沿用涟音的虚拟页面和 Kotlin 布局。
 - **侧栏与主题**　全高模态侧栏顶部资料区最小高度 176 dp，显示头像、昵称和 ID，右上角提供日夜切换。底部分组列出应用主题、联系人、系统设置、关于、开源许可。日夜切换与主题设置共用同一揭露效果。关于页面中 [开发者邮箱](mailto:iqosjay@gmail.com) 和 [项目地址](https://github.com/iqosjay/Ripple) 均显示完整地址，点击分别打开邮件应用和浏览器。
 - **会话**　通过好友申请后才能私聊或发起一对一音视频通话。`ChatActivity` 的聊天交互参考 Telegram。支持文本、Unicode 表情、图片、语音、文件、系统事件、通话记录和 @ 提及。Android 文本选择位置按 UTF-16 计，发送和显示提及时分别转换为协议的 UTF-8 字节范围和界面的 UTF-16 范围。
 - **群聊**　支持直接加入或申请加入、同意或拒绝申请、退出及解散。仅展示本人在群期间的消息，重新加入不补齐离群期间的消息。个人静音不改变未读数。群聊中只有消息作者能查看该条消息的已读人数和名单。

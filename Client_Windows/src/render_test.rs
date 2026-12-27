@@ -188,6 +188,110 @@ fn render(mut app: App, id: &str, scale: f32, expected: Action) {
     }
 }
 #[test]
+fn inline_media_keeps_layout_and_hit_testing_stable() {
+    use pb::message_body::Content;
+    for (dark, width, scale) in [(false, 1140., 1.), (true, 420., 1.5)] {
+        let mut app = scene(dark);
+        with_messages(&mut app);
+        app.w = width;
+        app.h = 864.;
+        app.history.truncate(3);
+        let file = |mime: &str| pb::FileInfo {
+            mime_type: mime.into(),
+            ..Default::default()
+        };
+        app.history[0].body.as_mut().unwrap().content = Some(Content::Image(pb::ImageContent {
+            width: 240,
+            height: 140,
+            image: Some(file("image/jpeg")),
+            thumbnail: None,
+        }));
+        app.history[1].body.as_mut().unwrap().content = Some(Content::File(file("video/mp4")));
+        app.history[2].body.as_mut().unwrap().content = Some(Content::Audio(pb::AudioContent {
+            file: Some(file("audio/mp4")),
+            duration_ms: 5900,
+        }));
+        let render = |app: &mut App| {
+            app.hits.clear();
+            render_offscreen(
+                (app.w * scale) as u32,
+                (app.h * scale) as u32,
+                scale * 96.,
+                app.p.bg,
+                |c| {
+                    app.bubbles.restore(c);
+                    app.paint(c);
+                },
+            )
+            .unwrap()
+        };
+        let rows = |app: &App| {
+            app.hits
+                .iter()
+                .filter_map(|(rect, a)| matches!(a, Action::Message(_)).then_some(*rect))
+                .collect::<Vec<_>>()
+        };
+        let placeholder = render(&mut app);
+        let bounds = rows(&app);
+        assert_eq!(bounds.len(), 3);
+        for (token, id) in [(1, 11), (2, 10)] {
+            app.thumbnails(&[11, 10]);
+            assert!(app.bubbles.pending(token));
+            app.bubbles.finish(token + 1, None, None);
+            assert!(app.bubbles.pending(token));
+            let edge = if id == 11 { 140 } else { 240 };
+            let pixels = [40, 120, 230, 255].repeat(edge * 140);
+            app.bubbles.finish(
+                token,
+                Some(Photo {
+                    width: edge as u32,
+                    height: 140,
+                    pixels,
+                }),
+                None,
+            );
+        }
+        app.message(12, false);
+        assert!(app.player.is_none() && app.bubbles.voice.is_some());
+        app.playback(Playback::Position {
+            fraction: 0.35,
+            paused: false,
+        });
+        let ready = render(&mut app);
+        if std::env::var_os("RIPPLE_RENDER_QA").is_some() {
+            let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.local/qa");
+            std::fs::create_dir_all(&out).unwrap();
+            ready
+                .save(out.join(format!("desktop-inline-{dark}.png")))
+                .unwrap();
+        }
+        assert!(bounds == rows(&app));
+        for r in &bounds[1..] {
+            let (x, y) = (((r.0 + 25.) * scale) as u32, ((r.1 + 25.) * scale) as u32);
+            assert_ne!(placeholder.get_pixel(x, y), ready.get_pixel(x, y));
+            assert_eq!(ready.get_pixel(x, y).0, [230, 120, 40, 255]);
+        }
+        let track = app
+            .hits
+            .iter()
+            .find(|(_, a)| *a == Action::Seek(12))
+            .unwrap()
+            .0;
+        assert!(app.hit(track.0 + 1., track.1 + 1.) == Some(Action::Seek(12)));
+        app.begin_seek(12, track.0);
+        assert!(app.drag_voice(track.0 + track.2 * 1.5, WM_MOUSEMOVE));
+        assert!(app.end_seek(None));
+        app.begin_seek(12, track.0);
+        assert!(app.end_seek(Some(track.0 + track.2 * 0.73)));
+        app.playback(Playback::Ended);
+        render(&mut app);
+        assert!(app.bubbles.voice.is_none() && app.player.is_none());
+        assert!(app.hit(track.0 + 1., track.1 + 1.) == Some(Action::Message(12)));
+        assert!(bounds == rows(&app));
+    }
+}
+
+#[test]
 fn login_and_conversations() {
     render(scene(false), "login", 1., Action::Login);
     let mut register = scene(true);

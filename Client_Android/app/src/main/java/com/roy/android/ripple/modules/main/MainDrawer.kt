@@ -6,6 +6,7 @@ import android.graphics.Outline
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -113,6 +114,8 @@ internal class MainDrawer(
   }
 
   private val transition = DrawerProfileTransition(root, panel, menu)
+  private val normalFocus = root.descendantFocusability
+  private val normalAccessibility = root.importantForAccessibility
 
   init {
     // DrawerLayout restores its own locks across recreation. The active activity decides access.
@@ -144,6 +147,17 @@ internal class MainDrawer(
 
   fun updateRequests(count: Int) {
     (menu.adapter as? MainDrawerAdapter)?.updateRequests(count)
+  }
+
+  // The drawer also owns the shared toolbar and both panes. Keep Tab and TalkBack inside the menu.
+  fun coveredByMenu(covered: Boolean) {
+    root.run {
+      descendantFocusability = if (covered) { ViewGroup.FOCUS_BLOCK_DESCENDANTS } else { normalFocus }
+      importantForAccessibility = if (covered) { View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS } else { normalAccessibility }
+      if (covered && hasFocus()) {
+        clearFocus()
+      }
+    }
   }
 
   fun updateProfile(profile: UserProfile?) {

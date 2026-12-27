@@ -4,7 +4,9 @@ import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewTreeObserver
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.FrameLayout
@@ -99,6 +101,7 @@ internal class ChatActivity(
   private var awaitingLayout = false
   private var jump = false
   private val sending = SendFollow()
+  private val keepEnd = ViewTreeObserver.OnPreDrawListener { alignSentMessage() }
   private var scrollGeneration = 0L
   private val newer get() = if (null != groupId) { presenter.groups.threads[groupId]?.newer ?: false } else { presenter.direct.newer }
 
@@ -188,6 +191,7 @@ internal class ChatActivity(
           this.setText(R.string.group_earlier)
           this.setTextColor(context.palette().actionText)
           this.setOnClickListener {
+            cancelFollow()
             if (null != groupId) {
               presenter.groups.earlier(groupId)
             } else {
@@ -271,6 +275,12 @@ internal class ChatActivity(
       this.itemAnimator = animator
       this.clipToPadding = false
       this.setPadding(0, 8.dpi, 0, 8.dpi)
+      this.setOnGenericMotionListener { _, event ->
+        if (MotionEvent.ACTION_SCROLL == event.actionMasked && sending.pinned) {
+          cancelFollow()
+        }
+        false
+      }
       this.addOnScrollListener(object : RecyclerView.OnScrollListener() {
         override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
           latest.isVisible = newer || recyclerView.canScrollVertically(1)
@@ -284,7 +294,7 @@ internal class ChatActivity(
         }
 
         override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
-          if (RecyclerView.SCROLL_STATE_DRAGGING == newState) {
+          if (RecyclerView.SCROLL_STATE_DRAGGING == newState || (sending.pinned && RecyclerView.SCROLL_STATE_SETTLING == newState)) {
             cancelFollow()
           }
           if (RecyclerView.SCROLL_STATE_IDLE == newState) {
@@ -329,8 +339,40 @@ internal class ChatActivity(
     jump = false
   }
 
+  // A history refresh, an IME resize and a receipt can all lay out different frames after the same send.
+  private fun alignSentMessage(): Boolean {
+    if (!sending.pinned || !started || previewing || displayed.isEmpty() || list.hasPendingAdapterUpdates() ||
+      messages.currentList.lastOrNull() !== displayed.last() || list.height <= list.paddingTop + list.paddingBottom) {
+      return true
+    }
+    if (!alignTail(messages.itemCount - 1)) {
+      // Do not draw an old viewport between the diff and its corrective layout. Never stall the host.
+      if (!sending.locateMissing()) {
+        return true
+      }
+      animator.jumpToEnd(list)
+      list.scrollToPosition(messages.itemCount - 1)
+      return false
+    }
+    sending.laidOut(displayed, sending.active && presenter.outbox.canRetry(key, displayed.last()))
+    return true
+  }
+
+  private fun alignTail(position: Int): Boolean {
+    val layout = list.layoutManager as LinearLayoutManager
+    val tail = layout.findViewByPosition(position) ?: return false
+    if (position != list.getChildAdapterPosition(tail)) {
+      return false
+    }
+    val remaining = layout.getDecoratedBottom(tail) + list.paddingBottom - list.height
+    if (0 < remaining) {
+      list.scrollBy(0, remaining)
+    }
+    return true
+  }
+
   private fun remember() {
-    if (!started || null != restore || sending.active || jump || awaitingLayout || !presenter.signedIn || 0 == list.childCount || displayed.isEmpty()) {
+    if (!started || null != restore || sending.pinned || jump || awaitingLayout || !presenter.signedIn || 0 == list.childCount || displayed.isEmpty()) {
       return
     }
     val layout = list.layoutManager as LinearLayoutManager
@@ -370,6 +412,7 @@ internal class ChatActivity(
 
   override fun onStart() {
     started = true
+    list.viewTreeObserver.addOnPreDrawListener(keepEnd)
     composer.start()
     presenter.groups.select(groupId ?: 0, restore?.message ?: 0L)
     presenter.selectDirect(friendId ?: 0)
@@ -385,6 +428,7 @@ internal class ChatActivity(
 
   override fun onStop() {
     remember()
+    list.viewTreeObserver.removeOnPreDrawListener(keepEnd)
     cancelFollow()
     started = false
     pendingHistory = null
@@ -539,7 +583,7 @@ internal class ChatActivity(
         return@show
       }
       val saved = restore
-      if (null == saved && !sending.active && !follow && (!jump || newer)) {
+      if (null == saved && !sending.pinned && !follow && (!jump || newer)) {
         return@show
       }
       awaitingLayout = true
@@ -547,10 +591,14 @@ internal class ChatActivity(
       if (null != saved) {
         layout.scrollToPositionWithOffset(saved.resolve(rows.map { it.id }), saved.offset)
       } else {
-        if (null != arrival && !jump && !previewing && atBottom) {
+        if (sending.pinned && !atBottom) {
+          animator.jumpToEnd(list)
+        } else if (null != arrival && !jump && !previewing && atBottom) {
           animator.arriving(list, arrival)
         }
-        list.scrollToPosition(rows.lastIndex)
+        if (!sending.pinned || !atBottom || null != arrival || null == layout.findViewByPosition(rows.lastIndex)) {
+          list.scrollToPosition(rows.lastIndex)
+        }
       }
       list.doOnPreDraw {
         if (generation != scrollGeneration || !started) {
@@ -560,15 +608,9 @@ internal class ChatActivity(
         if (rows !== displayed) {
           return@doOnPreDraw
         }
-        if (null == saved) {
+        if (null == saved && !sending.pinned) {
           // A resized composer or a changed time footer can leave the last row partly visible.
-          layout.findViewByPosition(rows.lastIndex)?.let { tail ->
-            val remaining = layout.getDecoratedBottom(tail) + list.paddingBottom - list.height
-            if (0 < remaining) {
-              list.scrollBy(0, remaining)
-            }
-          }
-          sending.laidOut(rows, presenter.outbox.canRetry(key, rows.last()))
+          alignTail(rows.lastIndex)
         }
         restore = null
         jump = false

@@ -44,6 +44,7 @@ import com.roy.android.ripple.widgets.RecyclerListView
 
 internal class DialogListActivity(
   override val presenter: ChatPresenter,
+  private val menuHost: FrameLayout,
   private val openDrawer: () -> Unit,
   private val menuChanged: () -> Unit,
   private val choose: (MediaChoice) -> Unit,
@@ -56,7 +57,7 @@ internal class DialogListActivity(
   override val titleRes = if (archived) { R.string.dialogs_archived } else { R.string.app_brand }
 
   private val chatViews = ChatViewCache()
-  private lateinit var menu: FloatingMenu
+  private var menu: FloatingMenu? = null
   private var entering = 0
   private lateinit var list: RecyclerListView
   private var pendingPosition: Parcelable? = null
@@ -85,7 +86,7 @@ internal class DialogListActivity(
     if (!started) {
       gestures.reset()
       chatViews.stop()
-      menu.reset()
+      menu?.reset()
     }
     presenter.observeList(this, started)
   }
@@ -105,17 +106,17 @@ internal class DialogListActivity(
     }
   }
 
-  val menuExpanded get() = menu.expanded
-  fun collapseMenu() = menu.collapse()
+  val menuExpanded get() = menu?.showing ?: false
+  fun collapseMenu() = menu?.collapse() ?: false
 
   fun searchChanged() {
-    menu.setAvailable(allowsDrawer && !actionbar.searchOpen)
+    menu?.setAvailable(allowsDrawer && !actionbar.searchOpen)
   }
 
   fun archivePage() = if (archived) {
     null
   } else {
-    DialogListActivity(presenter, openDrawer, menuChanged, choose, updateProfile, updateRequests, archived = true)
+    DialogListActivity(presenter, menuHost, openDrawer, menuChanged, choose, updateProfile, updateRequests, archived = true)
   }
 
   private fun revealArchive(visible: Boolean) {
@@ -313,7 +314,7 @@ internal class DialogListActivity(
         bar.navigation(MenuDrawable.Icon.BACK, context.getString(R.string.back)) { finish() }
       } else {
         bar.navigation(MenuDrawable.Icon.MENU, context.getString(R.string.bar_open_drawer)) {
-          menu.reset()
+          menu?.reset()
           openDrawer()
         }
       }
@@ -334,7 +335,7 @@ internal class DialogListActivity(
     list = RecyclerListView(context).apply {
       this.isEmptyViewEnabled = false
       this.clipToPadding = false
-      this.setPadding(0, 0, 0, 88.dpi)
+      this.setPadding(0, 0, 0, 16.dpi)
       this.layoutManager = LinearLayoutManager(context)
       this.addItemDecoration(DialogListAdapter.Divider(colors))
       this.adapter = dialogs
@@ -343,9 +344,11 @@ internal class DialogListActivity(
     val body = FrameLayout(context).apply {
       this.addView(list, MATCH_PARENT, MATCH_PARENT)
     }
-    gestures = DialogGestures(body, list, archived, { started && selected.isEmpty() && !menu.expanded && !actionbar.searchOpen },
+    gestures = DialogGestures(body, list, archived, { started && selected.isEmpty() && !menuExpanded && !actionbar.searchOpen },
       { dialogs.currentList.getOrNull(it) }, { row -> move(listOf(row.key)) }, ::revealArchive)
-    menu = FloatingMenu(body, list, menuChanged, { openContacts() }, ::startGroup) { presentActivity(scanner()) }
+    if (!archived) {
+      menu = FloatingMenu(menuHost, body, list, menuChanged, { openContacts() }, ::startGroup) { presentActivity(scanner()) }
+    }
     body.setBackgroundColor(colors.surface)
     return body
   }
@@ -364,7 +367,7 @@ internal class DialogListActivity(
     gestures.reset()
     chatViews.stop()
     entering = 0
-    menu.reset()
+    menu?.reset()
     presenter.detach(this)
   }
 

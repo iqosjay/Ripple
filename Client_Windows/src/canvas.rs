@@ -127,12 +127,23 @@ fn color(n: u32) -> D2D1_COLOR_F {
 pub fn bgr(n: Color) -> u32 {
     (n & 0xff) << 16 | (n & 0xff00) | n >> 16
 }
+#[derive(PartialEq, Eq, Hash, Clone, Copy)]
+pub enum ImageKey {
+    Profile(i32),
+    Thumbnail(i64),
+}
+impl From<i32> for ImageKey {
+    fn from(value: i32) -> Self {
+        Self::Profile(value)
+    }
+}
 pub struct Canvas {
     rt: ID2D1RenderTarget,
     brush: ID2D1SolidColorBrush,
     dw: IDWriteFactory,
     fonts: RefCell<HashMap<(u32, u8), IDWriteTextFormat>>,
-    bitmaps: RefCell<HashMap<i32, ID2D1Bitmap>>,
+    bitmaps: RefCell<HashMap<ImageKey, ID2D1Bitmap>>,
+    thumbs: RefCell<HashMap<i64, ID2D1BitmapBrush>>,
 }
 pub const BRAND: i32 = i32::MIN;
 pub const PREVIEW: i32 = i32::MIN + 1;
@@ -165,6 +176,7 @@ impl Canvas {
                 dw,
                 fonts: Default::default(),
                 bitmaps: Default::default(),
+                thumbs: Default::default(),
             };
             c.upload(
                 BRAND,
@@ -343,7 +355,7 @@ impl Canvas {
     pub fn body(&self, r: Rect, s: &str, size: u32, c: Color) {
         self.draw(r, s, size, c, 8)
     }
-    pub fn upload(&self, id: i32, p: &Photo) {
+    pub fn upload(&self, id: impl Into<ImageKey>, p: &Photo) {
         let desc = D2D1_BITMAP_PROPERTIES {
             pixelFormat: D2D1_PIXEL_FORMAT {
                 format: DXGI_FORMAT_B8G8R8A8_UNORM,
@@ -369,14 +381,57 @@ impl Canvas {
                 &desc,
             )
         } {
+            let id = id.into();
+            if let ImageKey::Thumbnail(key) = id {
+                if let Ok(brush) = unsafe { self.rt.CreateBitmapBrush(&bitmap, None, None) } {
+                    self.thumbs.borrow_mut().insert(key, brush);
+                }
+            }
             self.bitmaps.borrow_mut().insert(id, bitmap);
         }
     }
-    pub fn release(&self, id: i32) {
+    pub fn release(&self, id: impl Into<ImageKey>) {
+        let id = id.into();
         self.bitmaps.borrow_mut().remove(&id);
+        if let ImageKey::Thumbnail(key) = id {
+            self.thumbs.borrow_mut().remove(&key);
+        }
     }
-    pub fn image(&self, id: i32, r: Rect) -> bool {
-        if let Some(bitmap) = self.bitmaps.borrow().get(&id) {
+    pub fn thumbnail(&self, id: i64, r: Rect) -> bool {
+        let key = ImageKey::Thumbnail(id);
+        let bitmaps = self.bitmaps.borrow();
+        let Some(bitmap) = bitmaps.get(&key) else {
+            return false;
+        };
+        let size = unsafe { bitmap.GetSize() };
+        let scale = (r.2 / size.width).min(r.3 / size.height);
+        let (w, h) = (scale * size.width, scale * size.height);
+        let bounds = Rect(r.0 + (r.2 - w) * 0.5, r.1 + (r.3 - h) * 0.5, w, h);
+        let thumbs = self.thumbs.borrow();
+        let Some(brush) = thumbs.get(&id) else {
+            return self.image(key, bounds);
+        };
+        unsafe {
+            brush.SetTransform(&windows_numerics::Matrix3x2 {
+                M11: scale,
+                M22: scale,
+                M31: bounds.0,
+                M32: bounds.1,
+                ..Default::default()
+            });
+            self.rt.FillRoundedRectangle(
+                &D2D1_ROUNDED_RECT {
+                    rect: bounds.raw(),
+                    radiusX: 9.,
+                    radiusY: 9.,
+                },
+                brush,
+            );
+        }
+        true
+    }
+    pub fn image(&self, id: impl Into<ImageKey>, r: Rect) -> bool {
+        if let Some(bitmap) = self.bitmaps.borrow().get(&id.into()) {
             unsafe {
                 self.rt.DrawBitmap(
                     bitmap,

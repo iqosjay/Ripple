@@ -300,6 +300,9 @@ pub enum UserAction {
     Read(Room, Vec<i64>),
     Send(SendItem),
     Download(pb::MessageKey, pb::FileInfo, Option<PathBuf>, usize),
+    Thumbnail(usize, Room, pb::MessageKey, pb::FileInfo),
+    CancelThumbnail,
+    RetainMedia(Room, std::collections::HashSet<i64>),
     PreviewDraft(Attachment, usize),
     Patch(Room, i32, bool, i64),
     Draft(Room, String),
@@ -315,6 +318,11 @@ pub struct Photo {
     pub height: u32,
     pub pixels: Vec<u8>,
 }
+pub enum Playback {
+    Position { fraction: f32, paused: bool },
+    Ended,
+    Failed,
+}
 pub enum Event {
     Call(Option<CallInfo>),
     RemarkSaved(Room, String),
@@ -329,6 +337,11 @@ pub enum Event {
     Members(Room, Vec<pb::GroupMember>),
     Avatar(i32, Vec<u8>, Photo),
     Preview(usize, crate::media::Preview),
+    PreviewFailed(usize),
+    Thumbnail(usize, Option<Photo>),
+    Poster(usize, crate::media::Clip),
+    Voice(usize, Playback),
+    DecoderFailed(usize),
     Notice(Room, String, String),
     Sent(Vec<u8>, bool),
     Info(&'static str),

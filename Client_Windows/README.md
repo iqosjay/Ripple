@@ -24,7 +24,7 @@ cargo clippy -p ripple-desktop --all-targets --no-deps -- -D warnings
 - 右键会话或点击聊天右上角的更多按钮，可查看资料、置顶、免打扰、归档或移除。移除仅隐藏本人的列表项并清除草稿。清空双方记录会删除双方在确认边界之前的私聊内容，需要单独确认。
 - 在聊天中按 Enter 发送，Shift + Enter 换行。Ctrl + F 聚焦搜索，Ctrl + N 添加联系人，Ctrl + O 选择附件。Esc 返回。可拖动列表右侧边界调整宽度。窄窗口改为单栏。
 - 私聊可粘贴剪贴板位图、拖放单个媒体文件或使用附件按钮。支持 JPEG、PNG、WebP、BMP、MP3、M4A、WAV、OGG、Opus、FLAC 和 MP4，原文件上限 16 MiB。发送图片会重新编码为 JPEG。点击气泡或输入框上方的待发送附件直接在涟音中预览。语音消息只标注时长秒数。右键已收发的附件可另存到新文件。
-- 图片由 Direct2D 在聊天窗口显示，点击或按 Esc 关闭。音视频由涟音内置播放器打开，使用独立的 WebView2 窗口和本机支持的解码器。支持暂停、拖动进度、调整倍速和音量、静音及重播。方向键可快进或后退 5 秒，Esc 关闭。切换会话、收到来电、注销或关闭主窗口会停止播放。
+- 语音直接在气泡内播放。再次点击播放键暂停或继续，点击或拖动进度条可跳转，播放结束恢复时长。图片和视频在消息里显示缩略图，点击图片放大，点击或按 Esc 退出大图。点击视频或预览待发送的音视频会打开涟音内置播放器，支持拖动、变速、调音、静音及重播。切换会话、来电、注销或关闭窗口会停止播放。
 - 右键消息可复制，私聊支持为自己删除和撤回自己发出的内容。已读只报告前台窗口中可见的消息。群聊使用服务端已有的开放群和文字消息能力，群主可以解散群，成员可以退群。
 - 左下角头像进入个人资料，可更新昵称及头像。头像会居中裁成正方形。齿轮打开设置。默认跟随系统明暗，通知隐藏消息内容。默认关窗保留托盘，通过右键托盘图标退出。
 
@@ -33,6 +33,7 @@ cargo clippy -p ripple-desktop --all-targets --no-deps -- -D warnings
 - `%LOCALAPPDATA%/Ripple/Desktop` 保存桌面端 SQLite 数据，与 CLI 隔离。数据库按服务器地址和 CA 区分。Windows DPAPI 保护本地密钥。会话、设置、最近历史页、联系人、头像和文字草稿分别使用 AES-256-GCM 加密，记录键作为附加认证数据。密码不会写入数据库。
 - 文字草稿经后台线程写入本地，停止输入约 1.1 秒后同步。网络中断保留会话和待同步的文字草稿。收到明确的鉴权拒绝后先使用刷新令牌，刷新也被明确拒绝时才回到登录页。
 - 播放器只加载内置文档。应用在内存中识别音视频格式，通过 WebView2 只读共享缓冲区交付媒体，禁止打开外部页面和申请设备权限。预览不写出附件文件。旧版 `Preview` 中的应用临时文件仍会在启动、退出、注销和清理缓存时清除。
+- 前台聊天列表只为可见媒体排队，一次下载一个附件，每次处理 64 KiB 后优先处理用户操作。图片优先取协议缩略图，否则取原图缩放。视频没有独立封面，需要先下载并校验 MP4，再静音取帧。点击尚在下载的附件会复用已有进度。当前会话最多保留 24 张长边不超过 448 像素的缩略图，原始媒体另设 16 MiB 总量限制。切换会话、清理缓存或退出登录时释放。
 - 调试版支持同时设置 `RIPPLE_TEST_PORT`、`RIPPLE_TEST_CA` 和 `RIPPLE_TEST_HOME`。端口只连接本机回环地址，后两项分别指向测试服务器证书和独立测试目录。请使用专用测试账号与临时目录。
 - `window.rs` 负责窗口消息和 DPI，`native.rs` 负责输入、文件、剪贴板及托盘，`canvas.rs` 和 `view.rs` 负责绘制，`app.rs` 处理交互与呈现状态，`worker.rs` 独占网络及本地数据，`storage.rs` 和 `media.rs` 分别处理受保护存储及媒体。
 
@@ -42,7 +43,7 @@ cargo clippy -p ripple-desktop --all-targets --no-deps -- -D warnings
 
 ```powershell
 $env:RIPPLE_RENDER_QA = "1"
-cargo test -p ripple-desktop --bin RippleDesktop login_and_conversations
+cargo test -p ripple-desktop --bin RippleDesktop app::render_test
 Remove-Item Env:RIPPLE_RENDER_QA
 ```
 
@@ -50,7 +51,7 @@ Remove-Item Env:RIPPLE_RENDER_QA
 
 ## 播放器回归测试
 
-预装 WebView2 Runtime 且 PATH 中有支持 AAC、Opus 和 H.264 编码的 ffmpeg 时，运行 `cargo test -p ripple-desktop --bin RippleDesktop embedded_playback -- --ignored --nocapture`。测试以 FFmpeg 合成静音和纯色视频，在独立的隐藏窗口验证播放、暂停、定位、静音、变速、恢复与结束，随后删除测试目录。正常使用桌面端无需安装 ffmpeg。
+预装 WebView2 Runtime 且 PATH 中有支持 AAC、Opus 和 H.264 编码的 ffmpeg 时，运行 `cargo test -p ripple-desktop --bin RippleDesktop embedded_playback -- --ignored --nocapture`。测试以 FFmpeg 合成静音和纯色视频，在隐藏窗口验证播放、暂停、定位、静音、变速、恢复与结束。随后在同一隐藏解码器连续处理两种音频和一段视频，核对窗口可见性、播放进度与封面像素，最后删除测试目录。正常使用桌面端无需安装 ffmpeg。
 
 ## 当前边界
 

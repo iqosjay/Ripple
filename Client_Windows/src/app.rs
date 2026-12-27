@@ -13,8 +13,11 @@ use windows_sys::Win32::{
     UI::{Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*},
 };
 use zeroize::Zeroizing;
+#[path = "bubble.rs"]
+mod bubble;
 #[path = "view.rs"]
 mod view;
+use bubble::Bubbles;
 
 #[derive(PartialEq, Eq, Clone, Copy)]
 enum Tab {
@@ -50,6 +53,7 @@ enum Action {
     Older,
     New,
     Message(i64),
+    Seek(i64),
     Dial(Room, bool),
     Answer([u8; 16]),
     HangUp([u8; 16]),
@@ -136,6 +140,7 @@ pub struct App {
     preview: Option<(i32, f32)>,
     preview_id: usize,
     player: Option<crate::player::Player>,
+    bubbles: Bubbles,
     emoji: bool,
     avatars: HashMap<Room, (Vec<u8>, Photo)>,
     large: Option<Photo>,
@@ -198,6 +203,7 @@ impl App {
             preview: None,
             preview_id: 0,
             player: None,
+            bubbles: Bubbles::default(),
             emoji: false,
             avatars: HashMap::new(),
             large: None,
@@ -254,6 +260,7 @@ impl App {
                 if let Some(photo) = &self.large {
                     c.upload(PREVIEW, photo)
                 }
+                self.bubbles.restore(&c);
                 c
             }
         };
@@ -268,6 +275,7 @@ impl App {
         }
     }
     fn stop_player(&mut self) {
+        self.stop_voice();
         // Ignore a slow download if the user has since left or selected another clip.
         self.preview_id = self.preview_id.wrapping_add(1);
         self.player = None;
@@ -280,6 +288,7 @@ impl App {
     }
     pub fn close(&mut self, force: bool) {
         self.stop_player();
+        self.reset_bubbles();
         if !force && self.tray_ok && !self.settings.close_exits {
             unsafe {
                 ShowWindow(self.hwnd, SW_HIDE);
@@ -363,6 +372,7 @@ impl App {
         let was_ringing = self.ringing().is_some();
         if call.is_some() {
             self.stop_player();
+            self.cancel_thumbnail();
         }
         self.call = call;
         self.hits.clear();
@@ -430,6 +440,7 @@ impl App {
                 }
                 Event::Login => {
                     self.stop_player();
+                    self.reset_bubbles();
                     self.call = None;
                     self.focus_before_ring = None;
                     self.home = Default::default();
@@ -466,6 +477,9 @@ impl App {
                     // A read report queued while offline may not have reached the server.
                     if value && !self.online {
                         self.reading.clear();
+                        self.bubbles.retry_failed();
+                    } else if !value {
+                        self.cancel_thumbnail();
                     }
                     self.online = value;
                 }
@@ -536,6 +550,7 @@ impl App {
                     });
                     self.cursor = cursor;
                     self.history = rows;
+                    self.prune_bubbles();
                 }
                 Event::Members(r, items) if r == self.room => self.members = items,
                 Event::Avatar(id, version, photo) => {
@@ -546,7 +561,10 @@ impl App {
                 }
                 Event::Preview(id, media::Preview::Play(clip)) if self.preview_id == id => {
                     if self.call.is_some() {
+                        self.stop_player();
                         self.notice("请在通话结束后播放音视频。");
+                    } else if self.bubbles.voice.is_some() {
+                        self.load_inline(id, clip);
                     } else {
                         match crate::player::Player::open(clip, self.hwnd, id) {
                             Ok(handle) => self.player = Some(handle),
@@ -554,6 +572,14 @@ impl App {
                         }
                     }
                 }
+                Event::PreviewFailed(id) if self.preview_id == id => {
+                    self.stop_player();
+                    self.notice("无法预览此附件，请检查连接或文件格式。");
+                }
+                Event::Voice(id, status) if self.preview_id == id => self.playback(status),
+                Event::Poster(id, clip) if self.bubbles.pending(id) => self.load_inline(id, clip),
+                Event::Thumbnail(id, photo) => self.bubbles.finish(id, photo, self.canvas.as_ref()),
+                Event::DecoderFailed(generation) => self.decoder_failed(generation),
                 Event::Preview(id, media::Preview::Image(photo)) if self.preview_id == id => {
                     self.preview = Some((PREVIEW, photo.width as f32 / photo.height as f32));
                     if let Some(c) = self.canvas.as_ref() {
@@ -618,6 +644,7 @@ impl App {
     }
     fn open(&mut self, r: Room) {
         self.stop_player();
+        self.reset_bubbles();
         self.capture();
         if self.room != 0 {
             self.positions.insert(self.room, self.offset);
@@ -655,6 +682,7 @@ impl App {
     }
     fn panel(&mut self, pane: Pane) {
         self.stop_player();
+        self.cancel_thumbnail();
         self.capture();
         self.pane = pane;
         self.emoji = false;
@@ -916,7 +944,14 @@ impl App {
                     }
                     Some(path)
                 } else {
+                    let voice = file.mime_type.starts_with("audio/");
+                    if voice && self.toggle_voice(id) {
+                        return;
+                    }
                     self.stop_player();
+                    if voice {
+                        self.bubbles.voice = Some(bubble::Voice::new(id));
+                    }
                     None
                 };
                 self.bridge
@@ -1034,7 +1069,7 @@ impl App {
             }
             Older => {}
             Latest => self.offset = 0.,
-            Message(id) => self.message(id, false),
+            Message(id) | Seek(id) => self.message(id, false),
             More => self.more(r),
             Pin => self.manage(r, 2),
             Mute => self.manage(r, 3),
@@ -1141,6 +1176,8 @@ impl App {
                     self.hwnd,
                     "清除本机缓存的聊天记录和媒体？草稿、登录状态与云端记录会保留。",
                 ) {
+                    self.stop_player();
+                    self.reset_bubbles();
                     self.bridge.send(UserAction::Purge)
                 }
             }
@@ -1252,6 +1289,9 @@ impl App {
             .map(|(_, a)| *a)
     }
     pub fn point(&mut self, x: f32, y: f32, msg: u32) {
+        if self.drag_voice(x, msg) {
+            return;
+        }
         if self.resizing {
             if msg == WM_MOUSEMOVE {
                 self.column = (x - 68.).clamp(260., 430.);
@@ -1288,20 +1328,24 @@ impl App {
         }
         if let Some(a) = hit {
             if msg == WM_LBUTTONDOWN {
-                self.action(a)
+                if let Action::Seek(id) = a {
+                    self.begin_seek(id, x)
+                } else {
+                    self.action(a)
+                }
             } else if msg == WM_RBUTTONUP {
                 match a {
                     Action::Open(r) if self.home.contact(r).is_none_or(|x| x.state == 2) => {
                         self.more(r)
                     }
-                    Action::Message(id) => self.message(id, true),
+                    Action::Message(id) | Action::Seek(id) => self.message(id, true),
                     _ => {}
                 }
             }
         }
     }
     pub fn wheel(&mut self, x: f32, delta: f32) {
-        if self.preview.is_some() || self.ringing().is_some() {
+        if self.preview.is_some() || self.ringing().is_some() || self.bubbles.dragging() {
             return;
         }
         if self.w >= 780. && x < self.split() || self.room == 0 && self.pane == Pane::None {

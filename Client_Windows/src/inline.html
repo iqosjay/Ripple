@@ -1,0 +1,133 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src blob:; script-src 'unsafe-inline'">
+<script>
+"use strict";
+const host = window.chrome.webview;
+const report = (...values) => host.postMessage(JSON.stringify(values));
+let voice, poster;
+
+function dispose(item) {
+  if (!item) return;
+  clearInterval(item.tick);
+  clearTimeout(item.timeout);
+  item.media.onplaying = item.media.onpause = item.media.onseeked = null;
+  item.media.onended = item.media.onerror = item.media.ontimeupdate = null;
+  item.media.onloadedmetadata = item.media.onloadeddata = null;
+  item.media.pause();
+  item.media.removeAttribute("src");
+  item.media.load();
+  URL.revokeObjectURL(item.url);
+}
+
+function play(item) {
+  dispose(voice);
+  voice = item;
+  const {media, id} = item;
+  function finish(status) {
+    if (voice !== item) return;
+    voice = null;
+    dispose(item);
+    report(status, id);
+  }
+  let lastTime = -1;
+  function position(force = false) {
+    if (voice !== item || media.ended || !Number.isFinite(media.duration) || !media.duration) return;
+    if (!force && Math.abs(media.currentTime - lastTime) < 0.08) return;
+    lastTime = media.currentTime;
+    report("position", id, media.currentTime / media.duration, media.paused);
+  }
+  item.start = () => media.play().catch(error => {
+    if (error.name !== "AbortError") finish("failed");
+  });
+  item.timeout = setTimeout(() => finish("failed"), 12000);
+  media.onplaying = () => {
+    clearTimeout(item.timeout);
+    clearInterval(item.tick);
+    item.tick = setInterval(position, 100);
+    position(true);
+  };
+  media.onpause = () => { clearInterval(item.tick); position(true); };
+  media.onseeked = () => position(true);
+  media.ontimeupdate = () => position();
+  media.onended = () => finish("ended");
+  media.onerror = () => finish("failed");
+  media.src = item.url;
+  item.start();
+}
+
+function frame(item, edge) {
+  dispose(poster);
+  poster = item;
+  const {media, id} = item;
+  function finish(jpeg) {
+    if (poster !== item) return;
+    poster = null;
+    dispose(item);
+    report("poster", id, jpeg);
+  }
+  function capture() {
+    if (poster !== item || media.seeking || media.readyState < 2) return;
+    try {
+      const canvas = document.createElement("canvas");
+      const scale = Math.min(1, edge / Math.max(media.videoWidth, media.videoHeight));
+      canvas.width = Math.max(1, Math.round(media.videoWidth * scale));
+      canvas.height = Math.max(1, Math.round(media.videoHeight * scale));
+      canvas.getContext("2d").drawImage(media, 0, 0, canvas.width, canvas.height);
+      finish(canvas.toDataURL("image/jpeg", 0.86).split(",")[1]);
+    } catch { finish(null); }
+  }
+  media.muted = true;
+  media.preload = "auto";
+  media.onloadedmetadata = () => {
+    if (Number.isFinite(media.duration) && media.duration > 0.1) {
+      media.currentTime = Math.min(0.35, media.duration / 3);
+    }
+  };
+  media.onloadeddata = media.onseeked = capture;
+  media.onerror = () => finish(null);
+  item.timeout = setTimeout(() => finish(null), 10000);
+  media.src = item.url;
+}
+
+host.addEventListener("sharedbufferreceived", event => {
+  const {id, mime, edge} = event.additionalData;
+  const buffer = event.getBuffer();
+  const video = mime === "video/mp4";
+  try {
+    const url = URL.createObjectURL(new Blob([buffer], {type: mime}));
+    const item = {id, url, media: document.createElement(video ? "video" : "audio")};
+    if (video) frame(item, edge);
+    else play(item);
+  } catch {
+    report(video ? "poster" : "failed", id, null);
+  } finally {
+    host.releaseBuffer(buffer);
+  }
+});
+
+host.addEventListener("message", event => {
+  const [command, id, fraction] = event.data;
+  if (command === "cancel" && poster?.id === id) {
+    dispose(poster);
+    poster = null;
+  }
+  if (voice?.id !== id) return;
+  const {media} = voice;
+  if (command === "stop") {
+    dispose(voice);
+    voice = null;
+  } else if (command === "toggle") {
+    if (media.paused) voice.start();
+    else media.pause();
+  } else if (command === "seek" && Number.isFinite(media.duration)) {
+    media.currentTime = media.duration * fraction;
+    if (fraction >= 1 && media.paused) {
+      dispose(voice);
+      voice = null;
+      report("ended", id);
+    }
+  }
+});
+host.postMessage("ready");
+</script>

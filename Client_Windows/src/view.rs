@@ -596,6 +596,7 @@ impl App {
         let active = self.active() && !self.emoji;
         let max = ((w - 100.) * 0.81).max(90.);
         let mut visible = Vec::new();
+        let mut thumbnails = Vec::new();
         for (i, item) in self
             .pending
             .iter()
@@ -629,16 +630,12 @@ impl App {
         for m in self.history.iter().rev() {
             let id = message_id(m);
             let mine = m.sender_id == self.home.uid();
-            let file = file_of(m);
-            let text = bubble_label(m);
-            let (tw, th) = c.measure(&text, 15, max);
-            let icon = if file.is_some() { 30. } else { 0. };
-            let bw = tw + 28. + icon;
+            let (content, bw, bh) = bubble::ContentView::measure(m, c, max);
             let author = if r < 0 && !mine { 24. } else { 0. };
-            y -= th + 50.;
+            y -= bh + 31.;
             let left = if mine { x + w - bw - 26. } else { x + 68. };
-            let bubble = Rect(left, y, bw, th + 19.);
-            if y < bottom && y + th + 44. >= top {
+            let bubble = Rect(left, y, bw, bh);
+            if y < bottom && y + bh + 25. >= top {
                 if !mine {
                     self.avatar(c, m.sender_id, Rect(x + 20., y, 35., 35.));
                     if author > 0. {
@@ -654,24 +651,7 @@ impl App {
                 }
                 c.fill(bubble.shift(0., 1.), 13., p.shadow);
                 c.fill(bubble, 13., if mine { p.mine } else { p.pane });
-                if let Some(f) = file {
-                    c.icon(
-                        Rect(left + 7., y, 34., th + 19.),
-                        if f.mime_type.starts_with("image/") {
-                            "\u{E91B}"
-                        } else {
-                            "\u{E768}"
-                        },
-                        19,
-                        p.accent,
-                    )
-                }
-                c.body(
-                    Rect(left + 14. + icon, y + 9., tw + 1., th + 1.),
-                    &text,
-                    15,
-                    p.text,
-                );
+                let track = content.paint(c, p, &self.bubbles, id, bubble);
                 let status = if mine && r > 0 {
                     match &m.author_summary {
                         Some(s) if s.read > 0 => "  ·  已读",
@@ -683,9 +663,9 @@ impl App {
                 };
                 let label = format!("{}{status}", stamp(m.created_at));
                 let meta = if mine {
-                    Rect(x + w - 160., y + th + 22., 134., 21.)
+                    Rect(x + w - 160., y + bh + 3., 134., 21.)
                 } else {
-                    Rect(left, y + th + 22., 80., 21.)
+                    Rect(left, y + bh + 3., 80., 21.)
                 };
                 if mine {
                     c.right(meta, &label, 11, p.sub)
@@ -699,6 +679,17 @@ impl App {
                     ((y + bubble.3).min(bottom) - y.max(top)).max(0.),
                 );
                 visible.push((clipped, Message(id)));
+                if let Some(mut track) = track {
+                    let end = (track.1 + track.3).min(bottom);
+                    track.1 = track.1.max(top);
+                    track.3 = end - track.1;
+                    if track.3 > 0. {
+                        visible.push((track, Seek(id)));
+                    }
+                }
+                if clipped.3 > 0. && matches!(content, bubble::ContentView::Picture(_)) {
+                    thumbnails.push(id);
+                }
                 if active
                     && !mine
                     && clipped.3 >= bubble.3.min(24.)
@@ -713,6 +704,9 @@ impl App {
             y -= author;
         }
         self.hits.extend(visible);
+        if active && self.preview.is_none() {
+            self.thumbnails(&thumbnails);
+        }
         if !read.is_empty() {
             self.bridge.send(UserAction::Read(r, read))
         }

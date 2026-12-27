@@ -483,7 +483,9 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
   private fun updateDrawer(forward: Boolean = false): Boolean {
     val current = activityLayout.currentActivity
     val page = currentList()
-    val enabled = null != page && page.allowsDrawer && !page.actionbar.searchOpen && !page.menuExpanded
+    val modal = page?.menuExpanded ?: false
+    drawer.coveredByMenu(modal)
+    val enabled = null != page && page.allowsDrawer && !page.actionbar.searchOpen && !modal
     val account = if (chat.signedIn) { chat.userId } else { 0 }
     val target = if (forward && current is ProfileActivity && 2 == activityLayout.routes.size) {
       current.actionbar.profileAvatar
@@ -521,7 +523,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
 
   private fun bindActivities(routes: List<String>) {
     val root = if (chat.signedIn) {
-      DialogListActivity(chat, drawer::toggle, { updateDrawer() }, ::chooseMedia, drawer::updateProfile, drawer::updateRequests)
+      DialogListActivity(chat, stage, drawer::toggle, { updateDrawer() }, ::chooseMedia, drawer::updateProfile, drawer::updateRequests)
     } else {
       LoginActivity(chat.auth, ::requestDebug)
     }
