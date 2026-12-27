@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <string name="group_copied">그룹 ID를 복사했습니다</string>
-  <string name="group_copy_id">그룹 ID %1$s · 자유 참여 · 눌러서 복사</string>
+  <string name="group_copy_id">%1$s · 자유 참여 · 눌러서 복사</string>
   <string name="menu_add_contact">연락처 추가</string>
   <string name="menu_group_chat">그룹 채팅</string>
   <string name="menu_close">메뉴 닫기</string>
@@ -24,9 +24,7 @@
   <string name="group_earlier">이전 메시지 불러오기</string>
   <string name="group_sender_stamp">%1$s · %2$s</string>
   <string name="group_details">그룹 정보</string>
-  <string name="group_id">그룹 ID %1$s</string>
-  <string name="group_policy_open">그룹 ID %1$s · 누구나 가입 가능</string>
-  <string name="group_policy_approval">그룹 ID %1$s · 가입 승인 필요</string>
+  <string name="group_policy_approval">%1$s · 가입 승인 필요</string>
   <string name="group_mute">알림 끄기</string>
   <string name="group_mute_hint">내 알림만 꺼집니다. 읽지 않은 메시지 수는 계속 표시됩니다.</string>
   <string name="group_muted">알림 꺼짐</string>
@@ -38,7 +36,7 @@
   <string name="group_self">%1$s · 나</string>
   <string name="group_requests">가입 요청 (%1$d)</string>
   <string name="group_review">가입 요청 검토</string>
-  <string name="group_review_confirm">%1$s 님(ID %2$s)의 그룹 가입을 승인할까요?</string>
+  <string name="group_review_confirm">%1$s 님(%2$s)의 그룹 가입을 승인할까요?</string>
   <string name="group_accept">승인</string>
   <string name="group_decline">거절</string>
   <string name="group_leave">그룹 나가기</string>

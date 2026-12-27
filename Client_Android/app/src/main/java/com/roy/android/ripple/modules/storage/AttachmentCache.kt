@@ -24,7 +24,7 @@ internal class AttachmentCache(
     }
   }
 
-  private fun valid(peer: Int, message: ChatMessage) = 0 < peer && 0L < message.id &&
+  private fun valid(peer: Int, message: ChatMessage) = 0 != peer && 0L < message.id &&
     message.sizeBytes in 1L..RippleClient.MAX_MEDIA_BYTES.toLong() && message.idFile.isNotEmpty() && 32 == message.sha256.size
 
   private fun codec(message: ChatMessage) = if (message.isAudio) { audioCipher } else { cipher }
@@ -89,7 +89,8 @@ internal class AttachmentCache(
   fun retain(snapshot: HomeSnapshot) {
     val friends = snapshot.contacts.filterNot { it.pending }.mapTo(mutableSetOf()) { it.id }
     for (id in db.query("SELECT DISTINCT peer FROM attachments") { it.getInt64(0).toInt() }) {
-      if (id !in friends || id !in snapshot.dialogs) {
+      val allowed = if (0 > id) { -id in snapshot.groups } else { id in friends && id in snapshot.dialogs }
+      if (!allowed) {
         db.execute("DELETE FROM attachments WHERE peer=?", id.toLong())
       }
     }

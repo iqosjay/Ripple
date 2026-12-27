@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import com.roy.android.ripple.modules.auth.LoginMemory
 import com.roy.android.ripple.modules.connection.Endpoint
 import java.security.KeyStore
 import javax.crypto.KeyGenerator
@@ -18,6 +19,7 @@ internal class SessionVault(context: Context) {
   }
 
   private val preferences = context.getSharedPreferences(KEY, Context.MODE_PRIVATE)
+  val login = LoginMemory(context, ::key)
 
   // The account marker alone can select the first screen but cannot unlock history.
   val account: Int get() = preferences.getInt(ACCOUNT, 0).takeIf { 10000 <= it } ?: 0

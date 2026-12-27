@@ -73,6 +73,7 @@ message DownloadChunkRequest {
   uint64 offset = 2;
   uint32 length = 3;
   oneof source {
+    // Group downloads require current membership and visibility at the original message ID.
     MessageKey message = 4;
     int32 user_id = 5;
     int32 group_id = 6;

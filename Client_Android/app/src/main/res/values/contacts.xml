@@ -8,7 +8,7 @@
   <string name="contact_failed">Unable to update this request. Check your contacts.</string>
   <string name="contact_incoming">Contact request · Tap to review</string>
   <string name="contact_waiting">Awaiting approval</string>
-  <string name="contact_review">Add %1$s (ID %2$s) to your contacts?</string>
+  <string name="contact_review">Add %1$s (%2$s) to your contacts?</string>
   <string name="contact_search_title">Find a contact</string>
   <string name="contact_searching">Searching…</string>
   <string name="contact_add_person">Add %1$s to contacts</string>

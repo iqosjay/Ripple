@@ -1,9 +1,9 @@
 <resources>
   <string name="bar_open_drawer">メニューを開く</string>
-  <string name="bar_search">チャットを検索</string>
-  <string name="bar_search_hint">名前または ID</string>
+  <string name="bar_search">@string/contact_search_title</string>
+  <string name="bar_search_hint">メッセージを検索</string>
   <string name="bar_search_clear">検索をクリア</string>
   <string name="bar_search_close">検索を閉じる</string>
-  <string name="bar_search_empty">該当するチャットはありません</string>
+  <string name="bar_search_empty">一致するメッセージはありません</string>
   <string name="bar_close_drawer">ナビゲーションを閉じる</string>
 </resources>

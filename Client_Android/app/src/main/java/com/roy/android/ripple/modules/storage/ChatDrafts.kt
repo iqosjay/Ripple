@@ -107,7 +107,7 @@ internal class ChatDrafts(private val directory: (() -> File)? = null, private v
   }
 
   fun attach(room: Int, mime: String, bytes: ByteArray) {
-    require(0 < room)
+    require(0 != room)
     edits[room] = Any()
     types[room] = mime
     val queue = media

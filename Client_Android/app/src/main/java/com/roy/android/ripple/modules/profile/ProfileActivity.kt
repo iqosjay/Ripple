@@ -88,7 +88,6 @@ internal class ProfileActivity(
   private lateinit var status: TextView
   private lateinit var camera: FrameLayout
   private lateinit var nicknameButton: MaterialButton
-  private lateinit var photoButton: MaterialButton
   private var sendButton: MaterialButton? = null
   private lateinit var removeButton: MaterialButton
 
@@ -223,17 +222,7 @@ internal class ProfileActivity(
     val identifier = TextView(context).apply {
       this.setTextColor(colors.text)
       this.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyLarge)
-      this.text = idText
-    }
-    val label = TextView(context).apply {
-      this.setTextColor(colors.muted)
-      this.setText(R.string.profile_id)
-      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
-    }
-    val identity = LinearLayout(context).apply {
-      this.orientation = LinearLayout.VERTICAL
-      this.addView(label, MATCH_PARENT, WRAP_CONTENT)
-      this.addView(identifier, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { this.topMargin = 5.dpi })
+      this.text = context.getString(R.string.public_id, idText)
     }
     val copy = ImageView(context).apply {
       this.setImageResource(R.drawable.ic_profile_copy)
@@ -242,7 +231,7 @@ internal class ProfileActivity(
     val row = LinearLayout(context).apply {
       this.gravity = Gravity.CENTER_VERTICAL
       this.setPaddingRelative(16.dpi, 16.dpi, 16.dpi, 16.dpi)
-      this.addView(identity, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+      this.addView(identifier, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
       this.addView(copy, 24.dpi, 24.dpi)
       this.isFocusable = true
       this.contentDescription = context.getString(R.string.profile_copy_id) + " " + idText
@@ -278,12 +267,10 @@ internal class ProfileActivity(
       if (editable) {
         this.addView(divider(), MATCH_PARENT, 1)
         nicknameButton = button(R.string.profile_edit_name, R.drawable.ic_profile_edit) { edit { editNickname() } }
-        photoButton = button(R.string.profile_change_photo, R.drawable.ic_profile_camera, ::choosePhoto)
         removeButton = button(R.string.profile_remove_photo, R.drawable.ic_profile_remove) { edit { removeAvatar() } }
         this.addView(nicknameButton, MATCH_PARENT, WRAP_CONTENT)
         bioButton = button(R.string.profile_edit_bio, R.drawable.ic_profile_edit) { edit { editBio() } }
         this.addView(bioButton, MATCH_PARENT, WRAP_CONTENT)
-        this.addView(photoButton, MATCH_PARENT, WRAP_CONTENT)
         this.addView(removeButton, MATCH_PARENT, WRAP_CONTENT)
       }
       if (!self && 1 < presenter.userId) {
@@ -336,7 +323,7 @@ internal class ProfileActivity(
   }
 
   private fun choosePhoto() {
-    if (started && editable && photoButton.isEnabled) {
+    if (started && editable && camera.isEnabled) {
       (context.themeHost() as ProfilePicker).chooseAvatar()
     }
   }
@@ -376,7 +363,7 @@ internal class ProfileActivity(
     editing?.cancel()
     editing = null
     // ActivityLayout removes the outgoing view before the bar receives the pop event.
-    if (fromChat) {
+    if (ProfileOrigin.DRAWER != origin) {
       actionbar.profileAvatar?.captureReturn()
     }
   }
@@ -440,7 +427,6 @@ internal class ProfileActivity(
     camera.alpha = if (enabled) { 1f } else { .45f }
     nicknameButton.isEnabled = enabled
     bioButton.isEnabled = enabled
-    photoButton.isEnabled = enabled
     removeButton.let {
       it.isEnabled = enabled
       it.isVisible = user?.data?.hasAvatar() ?: false

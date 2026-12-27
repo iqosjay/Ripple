@@ -13,6 +13,7 @@ import com.roy.android.ripple.modules.connection.newOperationId
 import com.roy.android.ripple.modules.media.ChatAttachment
 import com.roy.android.ripple.modules.storage.ChatDrafts
 import com.roy.android.ripple.modules.storage.HomeSnapshot
+import com.roy.android.ripple.modules.storage.LocalWindow
 
 internal class DirectCall(
   val method: Int,
@@ -105,6 +106,15 @@ internal class DirectSync(
     stale = 0 < peer
     if (stale) {
       wake()
+    }
+  }
+
+  fun showCached(peer: Int, page: LocalWindow) {
+    // A live reply, even an empty one, always wins a race with disk.
+    if (peer == active && messages.isEmpty() && 0L > revision && 0 == status) {
+      messages = page.rows
+      newer = page.newer
+      changed()
     }
   }
 

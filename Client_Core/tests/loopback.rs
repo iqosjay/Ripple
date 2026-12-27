@@ -171,12 +171,43 @@ fn independent_sessions() {
             0,
         )
         .unwrap();
-    for method in [
-        Method::ListGroups,
-        Method::ListMembers,
-        Method::GetGroup,
-        Method::GetHistory,
-    ] {
+    // Exercise both sides of the signed room key across two independent platform sessions.
+    let photo = operation();
+    for _ in 0..2 {
+        desktop
+            .send_media(-gid, &photo, &data, "image/jpeg", 1, 1, 0)
+            .unwrap();
+    }
+    let Out::GetHistory(history) = android
+        .group(Method::GetHistory as i32, gid, &[], "", &[], "", &[], 0, 0)
+        .unwrap()
+    else {
+        panic!()
+    };
+    let mut matches = history
+        .messages
+        .into_iter()
+        .filter(|message| message.client_message_id == photo);
+    let message = matches.next().unwrap();
+    assert!(matches.next().is_none());
+    let key = message.key.unwrap();
+    assert_eq!(key.conversation_id, i64::from(gid));
+    let Some(pb::message_body::Content::Image(image)) = message.body.unwrap().content else {
+        panic!("group history must include the media descriptor")
+    };
+    let file = image.image.unwrap();
+    assert_eq!(
+        android
+            .download(
+                pb::download_chunk_request::Source::Message(key),
+                &file.file_id,
+                &file.sha256,
+                data.len()
+            )
+            .unwrap(),
+        data
+    );
+    for method in [Method::ListGroups, Method::ListMembers, Method::GetGroup] {
         android
             .group(method as i32, gid, &[], "", &[], "", &[], 0, 0)
             .unwrap();

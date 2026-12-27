@@ -8,7 +8,7 @@ Ripple 使用 [Telegram for Android 的固定版本](https://github.com/Telegram
 
 - [表情面板](../Client_Windows/src/emoji/picker.rs) 支持分区跳转、滚轮和翻页。右键或点小圆点可选变体，回退先收起变体。
 - [DirectWrite](../Client_Windows/src/emoji/inline.rs) 给每段匹配的 UTF-16 文本创建独立内联对象，测量和绘制共用尺寸。相邻的重复表情也各占一格。图片按需解码，CPU 和绘图目标分别最多缓存 384 项。
-- [原生输入框](../Client_Windows/src/emoji/editor.rs) 在 RichEdit 排版完成后按字符位置绘制，保持文字、选区和撤销栈。消息、草稿与剪贴板沿用 Unicode，协议与 CLI 保持原样。
+- [原生输入框](../Client_Windows/src/emoji/editor.rs) 让 RichEdit 保留纯文本、输入法、选区与撤销栈。绘制时先将原生文本和选区输出到内存位图，再按 UTF-16 字符位置绘制匹配的表情图片，一次提交到窗口。未匹配的组合保留系统字形。消息、草稿与剪贴板沿用 Unicode，协议与 CLI 保持原样。
 - 分发 Windows 版本时使用 `tools/rust_notices.py --windows` 生成第三方声明，包含同一套表情的 NOTICE 和 LICENSE。
 
 ## Android 使用范围

@@ -22,6 +22,8 @@ class ContactRemarkTest {
     assertEquals("Dana", other.nickname)
     assertTrue(own.matchesContact("coa"))
     assertTrue(own.matchesContact("DANA"))
+    assertTrue(own.matchesContact("@10012"))
+    assertEquals("address@example.test", "address@example.test".idQuery())
     assertTrue(own.matchesContact("10012"))
     assertFalse(other.matchesContact("Coach"))
   }

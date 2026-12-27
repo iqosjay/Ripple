@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <string name="cache_title">キャッシュ管理</string>
-  <string name="cache_summary">メディアや会話の概要の容量を確認して削除</string>
+  <string name="cache_summary">キャッシュしたメッセージとメディアの確認と削除</string>
   <string name="cache_storage">端末のキャッシュ</string>
   <string name="cache_audio">ボイスメッセージ</string>
   <string name="cache_image">画像とプロフィール写真</string>
   <string name="cache_video">動画</string>
   <string name="cache_file">ファイル</string>
-  <string name="cache_messages">テキストと会話の概要</string>
+  <string name="cache_messages">メッセージとチャットの概要</string>
   <string name="cache_memory">一時プレビューのメモリ使用量 · %1$s</string>
-  <string name="cache_note">バーは端末のストレージ使用量を示します。プレビューのメモリは別に集計します。テキストには各会話の最新メッセージと一覧の情報のみが含まれます。</string>
+  <string name="cache_note">バーは端末のストレージ使用量を示します。メッセージには保存済みのチャット履歴と一覧の情報が含まれます。プレビューのメモリは別に集計します。</string>
   <string name="cache_measuring">集計中…</string>
   <string name="cache_clear">選択したキャッシュを削除</string>
   <string name="cache_confirm">選択したキャッシュを削除しますか？</string>

@@ -19,14 +19,19 @@ internal class ProfileTransition private constructor(
     fun create(bar: Actionbar, previous: ActionbarState, next: ActionbarState, forward: Boolean, origin: AvatarView.Origin?): ProfileTransition? {
       val source = if (forward) { previous } else { next }
       val profile = (if (forward) { next } else { previous }).profileAvatar ?: return null
-      if (profile.id != (origin?.id ?: source.avatar?.id)) {
+      if (!forward && null == profile.returning) {
         return null
       }
-      // Only a private chat keeps its matching avatar in the bar for the return trip.
-      if (!forward && (null == source.privateChatBody || null == profile.returning)) {
+      // Reject a missing row before ActivityLayout decides whether to animate the ordinary pop.
+      val row = when {
+        forward                         -> origin
+        null != source.privateChatBody  -> null
+        else                            -> source.findReturnAvatar?.invoke(profile.id)?.origin(profile.id) ?: return null
+      }
+      if (profile.id != (row?.id ?: source.avatar?.id)) {
         return null
       }
-      return ProfileTransition(bar, source, origin, profile, forward)
+      return ProfileTransition(bar, source, row, profile, forward)
     }
   }
 
@@ -41,26 +46,40 @@ internal class ProfileTransition private constructor(
   private var ready = false
 
   fun prepare() {
-    origin?.let { bar.avatar.bind(it.id, it.nickname, it.photo) }
+    if (null != origin) {
+      val content = if (forward) { origin } else { profile.returning ?: origin }
+      bar.avatar.bind(content.id, content.nickname, content.photo)
+    }
     bar.avatar.isInvisible = false
     layout = bar.doOnPreDraw {
       layout = null
-      val bounds = if (forward) { profile.bounds() } else { profile.returning }
+      val bounds = if (forward) { profile.bounds() } else { profile.returning?.bounds }
       val avatar = bar.avatar
       if (null == bounds || 0 >= avatar.width) {
         finish()
         return@doOnPreDraw
       }
+      // Resolve again after layout. A diff may have moved or recycled the original holder.
+      val row = if (!forward && null != origin) { source.findReturnAvatar?.invoke(profile.id) } else { null }
+      val start = if (forward) { origin } else { row?.origin(profile.id) }
+      if (null != origin && null == start) {
+        finish()
+        return@doOnPreDraw
+      }
+      destination = if (forward) { profile.image } else { row }
       if (forward) {
-        destination = profile.image
         destination?.isInvisible = true
+        profile.entered = true
         profile.camera?.isInvisible = true
+      } else {
+        // A rapid repeat tap still needs the row's geometry before the host finishes this return.
+        destination?.alpha = 0f
       }
       val location = IntArray(2)
       avatar.getLocationInWindow(location)
       val centerX = location[0] + avatar.width / 2f
       val centerY = location[1] + avatar.height / 2f
-      origin?.bounds?.let {
+      start?.bounds?.let {
         startX = it.centerX() - centerX
         startY = it.centerY() - centerY
         startScale = it.width() / avatar.width
@@ -98,18 +117,19 @@ internal class ProfileTransition private constructor(
     layout = null
     if (forward) {
       destination?.isInvisible = false
-      destination = null
       profile.revealCamera(ready)
     } else {
+      destination?.alpha = 1f
       source.privateChatBody?.alpha = 1f
     }
+    destination = null
     ready = false
     bar.avatar.let {
       it.translationX = 0f
       it.translationY = 0f
       it.scaleX = 1f
       it.scaleY = 1f
-      it.isInvisible = forward
+      it.isInvisible = forward || null != origin
     }
   }
 }

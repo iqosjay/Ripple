@@ -12,6 +12,7 @@ import android.text.Spanned
 import android.text.TextUtils
 import android.text.format.DateFormat
 import android.text.format.DateUtils
+import android.text.style.ForegroundColorSpan
 import android.text.style.ReplacementSpan
 import android.util.TypedValue
 import android.view.Gravity
@@ -57,14 +58,15 @@ internal data class DialogSummary(
   val pinned: Boolean = false,
   val muted: Boolean = false,
   val selected: Boolean = false,
-  val opened: Boolean = false
+  val opened: Boolean = false,
+  val query: String? = null
 ) {
   // A group and a user may have the same public number.
   val key get() = if (null == groupName) { peerId } else { -peerId }
 }
 
 internal class DialogListAdapter(private val contacts: Boolean) :
-  BaseListAdapter<DialogSummary, DialogListAdapter.Holder>({ it.key }) {
+  BaseListAdapter<DialogSummary, DialogListAdapter.Holder>({ if (null == it.query) { it.key } else { it.key to it.last?.id } }) {
   var onPreviewProfile: ((RippleClient.Profile) -> Unit)? = null
   var onAddContact: ((Int) -> Unit)? = null
     set(value) {
@@ -265,7 +267,7 @@ internal class DialogListAdapter(private val contacts: Boolean) :
   override fun onBindViewHolder(holder: Holder, position: Int) {
     val row = getItem(position)
     val context = holder.itemView.context
-    holder.itemView.isLongClickable = null != onSelect && 0 != row.key
+    holder.itemView.isLongClickable = null != onSelect && 0 != row.key && null == row.query
     holder.itemView.isClickable = null != onOpen
     val peer = row.groupName ?: row.contact?.nickname ?: row.profile?.name ?: context.getString(R.string.profile_name_unavailable)
     row.contact?.profile?.let { onPreviewProfile?.invoke(it) }
@@ -319,13 +321,28 @@ internal class DialogListAdapter(private val contacts: Boolean) :
         it.contentDescription = context.resources.getQuantityString(R.plurals.chat_unread, row.unread, row.unread)
       }
       summary.let {
+        val query = row.query
+        if (null != query && null != last) {
+          it.setTextColor(colors.muted)
+          val position = last.text.indexOf(query, ignoreCase = true).coerceAtLeast(0)
+          var start = (position - 12).coerceAtLeast(0)
+          if (0 < start && last.text[start].isLowSurrogate()) {
+            --start
+          }
+          val prefix = if (0 < start) { context.getString(R.string.search_ellipsis) } else { "" }
+          val preview = SpannableString(prefix + last.text.substring(start).replace('\n', ' '))
+          val offset = prefix.length + position - start
+          preview.setSpan(ForegroundColorSpan(colors.primary), offset, offset + query.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+          EmojiText.show(it, preview)
+          return@let
+        }
         val contact = row.contact
         val draft = 0 != row.key && !contacts && !(contact?.pending ?: false) && row.draft.isNotBlank()
         it.setTextColor(if (draft) { colors.actionText } else { colors.muted })
         val photo = if (draft) {
           row.photoDraft
         } else {
-          !contacts && null == row.groupName && null != last && (last.isImage || "\uD83D\uDDBC\uFE0F" == last.text)
+          !contacts && null != last && (last.isImage || "\uD83D\uDDBC\uFE0F" == last.text)
         }
         val token = if (photo) { context.getString(R.string.chat_draft_photo) } else { null }
         val text = when {
@@ -333,7 +350,7 @@ internal class DialogListAdapter(private val contacts: Boolean) :
           null != contact && contact.pending    -> context.getString(if (contact.incoming) { R.string.contact_incoming } else { R.string.contact_waiting })
           contacts                              -> (contact?.profile ?: row.profile?.data)?.bio.orEmpty().ifBlank { context.getString(R.string.profile_bio_empty) }
           draft                                 -> context.getString(R.string.chat_draft, row.draft)
-          null != row.groupName && null == last -> context.getString(R.string.group_id, row.peerId.toString())
+          null != row.groupName && null == last -> context.getString(R.string.public_id, row.peerId.toString())
           null == last                          -> context.getString(R.string.chat_no_messages)
           row.userId == last.sender             -> context.getString(R.string.chat_outgoing, token ?: last.summary(context))
           else                                  -> token ?: last.summary(context)

@@ -2,6 +2,7 @@
 <resources>
   <string name="login_title">ログイン</string>
   <string name="login_intro">メールアドレスとパスワードでログインしてください。</string>
+  <string name="login_remember_password">パスワードを保存</string>
   <string name="login_password">パスワード</string>
   <string name="login_credentials">メールアドレスまたはパスワードが正しくありません。</string>
   <string name="register_title">アカウントを作成</string>

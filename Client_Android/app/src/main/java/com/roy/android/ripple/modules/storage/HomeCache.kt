@@ -10,9 +10,10 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
+import java.nio.ByteBuffer
 import java.security.MessageDigest
 
-// Cache display data only. History windows, pending commands and sync cursors must come from a live session.
+// Keep home previews lightweight. Full records and receipt state live in the message cache.
 internal class HomeSnapshot(
   val self: RippleClient.Profile?,
   val contacts: List<ContactReply.Contact>,
@@ -112,35 +113,43 @@ internal class HomeSnapshot(
       require(0 < id)
       return RippleClient.Profile(id, readUTF().toByteArray(), readLong(), binary(), binary(), readInt(), readUTF().toByteArray())
     }
+  }
+}
 
-    private fun DataOutputStream.message(value: ChatMessage?) {
-      writeBoolean(null != value)
-      if (null != value) {
-        writeLong(value.id)
-        writeLong(value.time)
-        writeInt(value.sender)
-        writeUTF(value.text)
-        writeUTF(value.mimeType)
-        writeInt(value.width)
-        writeInt(value.height)
-        writeLong(value.durationMs)
-        writeLong(value.sizeBytes)
-        binary(value.idFile)
-        binary(value.sha256)
-        writeBoolean(value.isRead)
-      }
-    }
-
-    private fun DataInputStream.message(): ChatMessage? {
-      if (!readBoolean()) {
-        return null
-      }
-      return ChatMessage(
-        readLong(), readLong(), readInt(), readUTF().toByteArray(), readUTF().toByteArray(), readInt(), readInt(),
-        readLong(), readLong(), binary(), binary(), readBoolean()
-      )
+internal fun DataOutputStream.message(value: ChatMessage?, complete: Boolean = false) {
+  writeBoolean(null != value)
+  if (null != value) {
+    writeLong(value.id)
+    writeLong(value.time)
+    writeInt(value.sender)
+    writeUTF(value.text)
+    writeUTF(value.mimeType)
+    writeInt(value.width)
+    writeInt(value.height)
+    writeLong(value.durationMs)
+    writeLong(value.sizeBytes)
+    binary(value.idFile)
+    binary(value.sha256)
+    writeBoolean(value.isRead)
+    if (complete) {
+      writeBoolean(value.delivered)
+      val id = value.clientId
+      binary(if (null == id) { byteArrayOf() } else {
+        ByteBuffer.allocate(16).putLong(id.mostSignificantBits).putLong(id.leastSignificantBits).array()
+      })
     }
   }
+}
+
+internal fun DataInputStream.message(complete: Boolean = false): ChatMessage? {
+  if (!readBoolean()) {
+    return null
+  }
+  return ChatMessage(
+    readLong(), readLong(), readInt(), readUTF().toByteArray(), readUTF().toByteArray(), readInt(), readInt(),
+    readLong(), readLong(), binary(), binary(), readBoolean(),
+    complete && readBoolean(), if (complete) { binary().takeIf { it.isNotEmpty() } } else { null }
+  )
 }
 
 private fun DataOutputStream.binary(value: ByteArray) {

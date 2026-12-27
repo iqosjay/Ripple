@@ -53,6 +53,7 @@ internal class ChatActivity(
   private val target: ChatTarget
 ) : BaseActivity<ChatPresenter>(), ChatPresenter.View {
   var preloadedViews: ChatViewCache? = null
+  var startAt: Long? = null
   override val route = target.route
   override val titleRes = R.string.chat_dialogs
 
@@ -404,10 +405,10 @@ internal class ChatActivity(
   override fun onStart() {
     started = true
     submittedWithNewer = null
-    viewport.open(presenter.history[key])
+    viewport.open(startAt?.let { ReadingPosition(it, 8.dpi) } ?: presenter.history[key])
     composer.start()
-    presenter.groups.select(groupId ?: 0, viewport.restoring?.message ?: 0L)
-    presenter.selectDirect(friendId ?: 0)
+    presenter.selectRoom(key, viewport.restoring?.message ?: 0L, null != startAt)
+    startAt = null
     if (null != friendId && null == presenter.profile(friendId)) {
       presenter.refreshProfile(friendId)
     }
@@ -497,9 +498,9 @@ internal class ChatActivity(
         }
       }
       val status = when {
-        !state.online  -> state.status
-        null == thread -> R.string.group_no_access
-        else           -> groups.status(groupId)
+        !state.online || 0 != state.status -> state.status
+        null == thread                     -> R.string.group_no_access
+        else                               -> groups.status(groupId)
       }
       earlier?.let {
         it.isVisible = thread?.earlier?.isNotEmpty() ?: false
@@ -507,12 +508,14 @@ internal class ChatActivity(
       }
       val group = ChatState(
         state.userId, messages = presenter.outbox.rows(-groupId, thread?.messages.orEmpty()), online = state.online && null != thread,
-        sending = groups.sending(groupId), status = status
+        sending = state.sending || groups.sending(groupId), status = status,
+        preparing = state.preparing, attachment = state.attachment
       )
       notice.render(group)
       messages.members(thread?.members.orEmpty())
       composer.render(group)
-      if (!groups.loading(groupId) || (null == viewport.restoring && !newer)) {
+      val anchor = viewport.restoring?.message
+      if (!groups.loading(groupId) || (null == anchor && !newer) || (null != anchor && null != group.messages.message(anchor))) {
         showMessages(group)
       }
       return

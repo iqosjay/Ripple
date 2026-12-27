@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <string name="cache_title">缓存管理</string>
-  <string name="cache_summary">查看和清理媒体、会话摘要占用的空间</string>
+  <string name="cache_summary">查看和清理本机的聊天记录与媒体缓存</string>
   <string name="cache_storage">本地缓存</string>
   <string name="cache_audio">语音消息</string>
   <string name="cache_image">图片与头像</string>
   <string name="cache_video">视频</string>
   <string name="cache_file">文件</string>
-  <string name="cache_messages">文本与会话摘要</string>
+  <string name="cache_messages">消息与会话摘要</string>
   <string name="cache_memory">临时预览占用内存 · %1$s</string>
-  <string name="cache_note">汇总条显示本地存储占用，临时预览的内存另计。文本与会话摘要仅包括各会话的最近一条消息及列表资料。</string>
+  <string name="cache_note">汇总条显示本机存储占用。消息与会话摘要包括已缓存的聊天记录和会话列表资料。临时预览的内存另计。</string>
   <string name="cache_measuring">正在统计…</string>
   <string name="cache_clear">清除所选缓存</string>
   <string name="cache_confirm">清除所选缓存？</string>

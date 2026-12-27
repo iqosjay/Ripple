@@ -5,6 +5,8 @@ import com.roy.android.ripple.core.DirectReply
 import com.roy.android.ripple.core.RippleClient
 import com.roy.android.ripple.core.sqlite.SQLiteDatabase
 import com.roy.android.ripple.modules.chat.DirectSync
+import com.roy.android.ripple.modules.chat.HistoryPage
+import com.roy.android.ripple.modules.chat.HistoryRefresh
 import com.roy.android.ripple.modules.chat.message.ChatMessage
 import com.roy.android.ripple.modules.connection.fixtureEndpoint
 import com.roy.android.ripple.modules.group.GroupThread
@@ -65,6 +67,95 @@ class ChatHistoryTest {
   @After
   fun close() {
     history.release(false).get()
+  }
+
+  private fun text(id: Long, body: String = "Needle-测试-$id") = ChatMessage(
+    id, 1700000000000L + id, 10011, body.toByteArray(), null, 0, 0, 0L, 0L, null, null, false, true, ByteArray(16) { id.toByte() }
+  )
+
+  @Test
+  fun searchIsScopedToVisibleTextAndWindowsPreserveReceiptsAfterRestart() = runBlocking {
+    val versions = HistoryVersion(102, 100)
+    val rows = (1L..100L).map { text(it) }
+    assertTrue(history.storePage(10011, rows, 1L..Long.MAX_VALUE, versions, history.clearGeneration))
+    history.saveVisible(-10011, listOf(text(9, "Group NEEDLE"), audio(10, jpeg)))
+    restart()
+    assertEquals(versions, history.versions()?.get(10011))
+    val allowed = mapOf(10011 to 96L, -10011 to 0L)
+    assertEquals(listOf(100L, 99L, 98L, 97L, 9L), history.search("needle", allowed, 8).map { it.row.id })
+    assertEquals(listOf(100L, 99L), history.search("测试", allowed, 2).map { it.row.id })
+    assertEquals(-10011, history.search("group", allowed, 1).single().room)
+    assertEquals(64, history.window(10011, 0)?.rows?.size)
+    val window = checkNotNull(history.window(10011, 40))
+    assertTrue(window.newer)
+    assertTrue(window.rows[31].sameContent(rows[39]))
+    assertNull(history.window(-10011, 40))
+    assertFalse(File(directory.root, "positions.sqlite").readBytes().decodeToString().contains("Needle"))
+    history.removeAttachment(10011, 9)
+    assertNull(history.window(10011, 9))
+    assertEquals(9L, history.window(-10011, 9)?.rows?.first()?.id)
+    history.clearThrough(10011, 99)
+    assertEquals(100L, history.window(10011, 0)?.rows?.single()?.id)
+    restart(10012)
+    assertNull(history.window(10011, 0))
+    assertTrue(history.search("Needle", allowed, 8).isEmpty())
+    history.release(true).get()
+    restart()
+    assertNull(history.window(-10011, 0))
+    assertTrue(history.versions().orEmpty().isEmpty())
+  }
+
+  @Test
+  fun interruptedRefreshRetriesMissingPagesAndClearingDoesNotRefillInFlight() = runBlocking {
+    val snapshot = sample()
+    val refresh = HistoryRefresh(history)
+    refresh.open()
+    refresh.schedule(snapshot)
+    val head = HistoryPage(RippleClient.OK, listOf(text(8), text(9)), byteArrayOf(4))
+    val tail = HistoryPage(RippleClient.OK, listOf(text(2), text(6)), byteArrayOf())
+    val seen = mutableListOf<Int>()
+    refresh.next { room, _ ->
+      seen.add(room)
+      head
+    }
+    assertTrue(history.versions().orEmpty().isEmpty())
+    restart()
+    refresh.open()
+    refresh.schedule(snapshot)
+    while (refresh.hasWork && 6 > seen.size) {
+      refresh.next { room, cursor ->
+        seen.add(room)
+        if (cursor.isEmpty()) { head } else { tail }
+      }
+    }
+    assertEquals(5, seen.size)
+    assertEquals(2, history.versions()?.size)
+    assertEquals(listOf(2L, 6L, 8L, 9L), history.window(-10011, 0)?.rows?.map { it.id })
+    refresh.open()
+    refresh.schedule(snapshot)
+    assertFalse(refresh.hasWork)
+    val oldGeneration = history.clearGeneration
+    history.clearCache(setOf(CacheKind.MESSAGES))
+    assertFalse(history.storePage(10011, head.rows, 8L..9L, null, oldGeneration))
+    assertNull(history.window(10011, 0))
+    assertEquals(0L, history.storedBytes(CacheKind.MESSAGES))
+  }
+
+  @Test
+  fun groupMediaDraftAndAttachmentSurviveRestartButNotLeaving() = runBlocking {
+    val drafts = history.drafts
+    drafts.open(10010, fixtureEndpoint()) { key }
+    drafts.attach(-10011, "audio/mp4", jpeg)
+    val clip = audio(8, jpeg)
+    history.saveAttachment(-10011, clip, jpeg)
+    history.saveHome(sample())
+    restart()
+    drafts.open(10010, fixtureEndpoint()) { key }
+    assertArrayEquals(jpeg, drafts.data(-10011))
+    assertArrayEquals(jpeg, history.attachment(-10011, clip))
+    assertNull(history.attachment(10011, clip))
+    history.saveHome(HomeSnapshot(null, emptyList(), emptyMap(), emptyMap()))
+    assertNull(history.attachment(-10011, clip))
   }
 
   @Test

@@ -36,6 +36,8 @@ pub const SECOND: usize = 6;
 const N: usize = 7;
 const EM_SETBKGNDCOLOR: u32 = WM_USER + 67;
 const EM_SETCHARFORMAT: u32 = WM_USER + 68;
+const EM_SETTEXTMODE: u32 = WM_USER + 89;
+const TM_PLAINTEXT: usize = 1;
 const EM_SETEVENTMASK: u32 = WM_USER + 69;
 #[repr(C)]
 #[derive(Default)]
@@ -406,6 +408,10 @@ impl Inputs {
                     0,
                 );
                 if i == CHAT {
+                    // Pasting rich content must keep the same Unicode-only draft as typing.
+                    if SendMessageW(*control, EM_SETTEXTMODE, TM_PLAINTEXT, 0) != 0 {
+                        return None;
+                    }
                     SendMessageW(*control, EM_SETEVENTMASK, 0, 1);
                     if !editor::attach(*control) {
                         return None;

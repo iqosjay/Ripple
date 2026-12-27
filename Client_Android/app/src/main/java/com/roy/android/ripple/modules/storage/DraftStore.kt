@@ -116,7 +116,7 @@ internal class DraftStore private constructor(
   }
 
   fun media(room: Int, mime: String?, data: ByteArray?) {
-    require(0 < room && (null == mime) == (null == data))
+    require(0 != room && (null == mime) == (null == data))
     require(null == data || data.size in 1..RippleClient.MAX_MEDIA_BYTES)
     db.transaction {
       write(room, MIME, mime?.toByteArray())

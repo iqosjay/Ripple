@@ -116,7 +116,7 @@ internal class MainDrawerAdapter(
       this.setTextColor(ink)
     }
     val accountLabel = TextView(context).apply {
-      this.text = context.getString(R.string.drawer_user_id, account.toString())
+      this.text = context.getString(R.string.public_id, account.toString())
       this.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
       this.setTextColor(ink)
     }

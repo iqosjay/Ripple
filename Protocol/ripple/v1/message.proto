@@ -82,7 +82,7 @@ message SendMessageResponse {
 message GetHistoryRequest {
   int64 conversation_id = 1;
   SnapshotPage pagination = 2;
-  // Email private chats return text previews unless the client can process attachments.
+  // Private and group histories return text previews unless the reader requests attachment metadata.
   bool include_media = 3;
   // Mutually exclusive with the older-page cursor. An anchor need not still be visible.
   oneof seek {

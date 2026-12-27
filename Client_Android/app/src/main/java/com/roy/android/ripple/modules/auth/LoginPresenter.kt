@@ -11,7 +11,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
-internal class LoginPresenter(private val currentEndpoint: () -> Endpoint?, private val session: Session) {
+internal class LoginPresenter(private val currentEndpoint: () -> Endpoint?, private val session: Session, private val memory: LoginMemory? = null) {
   interface View {
     fun render(state: LoginState)
   }
@@ -91,7 +91,32 @@ internal class LoginPresenter(private val currentEndpoint: () -> Endpoint?, priv
     authenticate(null)
   }
 
-  fun signIn(password: CharSequence) {
+  fun forgetPassword() {
+    memory?.forgetPassword()
+  }
+
+  suspend fun prefill(accept: (LoginPrefill) -> Boolean) {
+    val before = state
+    val endpoint = currentEndpoint() ?: return
+    if (before.busy || session.signedIn || null == memory) {
+      return
+    }
+    var saved: LoginPrefill? = null
+    try {
+      withContext(Dispatchers.IO) { saved = memory.read(endpoint) }
+      val value = saved ?: return
+      if (state !== before || (before.email.isNotEmpty() && before.address != value.address)) {
+        return
+      }
+      if (accept(value)) {
+        updateLogin(before.copy(email = value.address))
+      }
+    } finally {
+      saved?.clear()
+    }
+  }
+
+  fun signIn(password: CharSequence, remember: Boolean = false) {
     if (session.signedIn || state.busy) {
       return
     }
@@ -101,7 +126,7 @@ internal class LoginPresenter(private val currentEndpoint: () -> Endpoint?, priv
     if (!validPassword(password)) {
       return updateLogin(state.copy(status = R.string.register_rules))
     }
-    authenticate(null, CharArray(password.length) { password[it] })
+    authenticate(null, CharArray(password.length) { password[it] }, remember)
   }
 
   fun register(code: String, password: CharSequence, confirmation: CharSequence) {
@@ -143,7 +168,7 @@ internal class LoginPresenter(private val currentEndpoint: () -> Endpoint?, priv
     return EmailOperation().run({ connect(endpoint) }) { requestCode(attempt.address, it) }
   }
 
-  private fun authenticate(code: String?, password: CharArray? = null) {
+  private fun authenticate(code: String?, password: CharArray? = null, remember: Boolean = false) {
     if (session.signedIn || state.busy) {
       password?.fill('\u0000')
       return
@@ -182,6 +207,9 @@ internal class LoginPresenter(private val currentEndpoint: () -> Endpoint?, priv
           handoff.set(attempt, checkNotNull(password))
           updateLogin(attempt.copy(pending = null, resendAtMs = 0L, status = R.string.registration_done))
         } else {
+          withContext(Dispatchers.IO) {
+            memory?.save(endpoint, link.userId, attempt.address, password?.takeIf { remember })
+          }
           session.onSignedIn(link, endpoint)
         }
       } catch (x: Throwable) {

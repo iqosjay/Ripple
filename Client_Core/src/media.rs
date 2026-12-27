@@ -160,7 +160,7 @@ impl Client {
         height: i32,
         duration_ms: i64,
     ) -> Result<()> {
-        let id = conversation(self.id, peer);
+        let id = room_conversation(self.id, peer);
         let name = file_name(mime).ok_or(Status::Invalid)?;
         ensure(
             id > 0

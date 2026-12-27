@@ -2,6 +2,7 @@
 <resources>
   <string name="login_title">登入</string>
   <string name="login_intro">使用電子郵件和密碼登入。</string>
+  <string name="login_remember_password">記住密碼</string>
   <string name="login_password">密碼</string>
   <string name="login_credentials">電子郵件或密碼錯誤。</string>
   <string name="register_title">註冊帳號</string>

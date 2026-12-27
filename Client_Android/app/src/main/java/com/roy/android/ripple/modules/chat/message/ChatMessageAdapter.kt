@@ -391,7 +391,7 @@ internal class ChatMessageAdapter(
       holder.photo.bindPreview(row)
       return
     }
-    if (row.isAudio && null == groupId && row.sizeBytes in 1L..2L * 1024 * 1024) {
+    if (row.isAudio && row.sizeBytes in 1L..2L * 1024 * 1024) {
       holder.loading = scope.launch {
         // Ignore rows that only cross the screen during a fling.
         delay(220L)
@@ -427,7 +427,12 @@ internal class ChatMessageAdapter(
         null
       }
       if (active && holder.row?.id == row.id && null != submitted.message(row.id)) {
-        holder.photo.setImageBitmap(bitmap)
+        // setImageBitmap(null) may keep an empty BitmapDrawable, masking a retry on reconnect.
+        if (null == bitmap) {
+          holder.photo.setImageDrawable(null)
+        } else {
+          holder.photo.setImageBitmap(bitmap)
+        }
         holder.message.let {
           it.isVisible = null == bitmap || row.isVideo
           if (null == bitmap) {

@@ -1,6 +1,6 @@
 # 涟音 Android 客户端
 
-最低支持 Android 7.0（API 24）。`app` 提供标准 Material Design 3 界面，`lib_ktv` 管理虚拟页面，`lib_common` 提供通用列表，`lib_core` 通过 Java 与 JNI 接入 [Rust 共享通信核心](../Client_Core/) 和本机 SQLite。正式邮箱账号支持私聊、群文字消息、资料编辑及会话恢复。
+最低支持 Android 7.0（API 24）。`app` 提供标准 Material Design 3 界面，`lib_ktv` 管理虚拟页面，`lib_common` 提供通用列表，`lib_core` 通过 Java 与 JNI 接入 [Rust 共享通信核心](../Client_Core/) 和本机 SQLite。正式邮箱账号支持私聊、群聊、媒体消息、资料编辑及会话恢复。
 
 ## Release 构建和签名
 
@@ -109,10 +109,12 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 点击侧栏头像查看和编辑本人资料，点击私聊顶部栏头像查看对方资料。两处都把用户 ID 传给 [ProfileActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/profile/ProfileActivity.kt)。页面沿用 VirtualActivity 栈和全局 Actionbar，重建时从 `profile/<用户 ID>` 恢复。
 
 - 侧栏头像进入本人资料使用共享元素动画。移动时隐藏相机按钮，等侧栏完全收起、真实头像恢复后，再以 36 dp 图标中心为轴从 0 缩放到 1，时长 160 ms。按钮仍有 48 dp 点击区域。返回时普通渐隐并水平滑出，侧栏保持关闭。会话列表进入聊天双向均使用普通转场。
-- 在本人或他人资料页点头像可放大。共用 [ChatMediaPreview](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/media/ChatMediaPreview.kt)，从圆形头像展开到完整图片。双指缩放（1–4 倍），拖动查看，单击图片、顶部返回箭头或系统返回键收起。缩略图先参与过渡，按用户和头像文件标识异步读取本机加密原图。头像变更或离开资料页会关闭预览。Ripple Bot 放大应用图标，只有姓名首字的占位图不响应。右下角相机独立更换头像。
+- 在本人或他人资料页点头像可放大。共用 [ChatMediaPreview](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/media/ChatMediaPreview.kt)，从圆形头像展开到完整图片。双指缩放（1–4 倍），拖动查看，单击图片、顶部返回箭头或系统返回键收起。缩略图先参与过渡，按用户和头像文件标识异步读取本机加密原图。头像变更或离开资料页会关闭预览。Ripple Bot 放大应用图标，只有姓名首字的占位图不响应。右下角相机是更换头像的唯一入口。公开用户编号显示为 `@数字`，复制、查找和二维码仍使用原始编号。
 - 验收时分别使用照片和默认头像，观察移动途中有无相机图标提前出现。头像移动中、按钮放大中分别快速返回再进入，确认按钮不会消失或停在半大状态。查看对方资料时不显示相机按钮。
 - 从私聊进入时，[ProfileTransition](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/ProfileTransition.kt) 以用户 ID 匹配聊天顶部栏和资料页的头像，保留 280 毫秒双向共享元素动画，昵称留在各自界面。资料头像已滚出视口时跳过共享动画。
-- 群聊顶栏到群详情、群成员和联系人（含搜索结果）到个人资料共用 280 毫秒头像转场，返回沿用 220 毫秒普通转场。群使用负 ID，用户使用正 ID，确保同号不会串图。列表在离开前记录头像内容和窗口坐标，不保留源 View。群头部在首次布局后再查找，未匹配头像时不隐藏目标。查看自己的资料时，相机在头像到位后再缩放出现。
+- 从群成员、联系人及查找结果的头像进入个人资料时，成功完成共享转场的页面才尝试原路返回。返回按用户 ID 在当前可见列表重新定位，绘制前再次检查，避免复用到其他成员。用户退群、群解散、头像移出可见区域或入口已消失时用 220 毫秒普通返回。群聊顶栏到群详情保留共享进入。侧栏是上述规则的例外。
+- [AvatarView.origin](../Client_Android/app/src/main/java/com/roy/android/ripple/widgets/AvatarView.kt) 按实际挂载、显示状态、用户标识和完整可见范围采样。RecyclerView 复用同尺寸列表项时，子头像已经完整显示，`isLaidOut` 仍可能为假。联系人刷新时复用原行，返回期间只把目标头像设为透明，让快速重入仍能取到起点。
+- 回归时用同一页依次点击第三行、第三行、第一行、第二行，每次返回后再点击。检查头像是否从对应位置移动和缩放，返回动画中立即再点一次同一行。长列表另测滚动复用后进入，隐藏目标和群成员消失时应使用普通返回。
 
 - 本人资料页可复制用户 ID。登录后可修改昵称、编辑公开个签、更换或移除头像。个签留空可清除，最多 140 个 Unicode 码点。联系人列表副标题和查找结果展示个签，待处理申请优先显示处理状态。简体中文的空个签显示「这家伙很懒，什么东西都没有留下~」。占位文案只在显示时读取本地化资源，不写进编辑框、加密快照或服务器。昵称去除首尾空白后为 1–32 个 Unicode 码点，拒绝控制字符和双向文本控制符。查看他人资料时没有编辑入口。
 - 更换头像可使用相机拍照或从相册选图。相机通过仅限头像缓存目录的 FileProvider 写入临时文件。读取上限为 16 MiB，选图后进入独立的 [AvatarCropActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/profile/AvatarCropActivity.kt)。校正 EXIF 方向，支持拖动、双指缩放、重置和圆形预览。保存时从原始图片选区生成 512 × 512 的 JPEG，移除原始元数据，最大 1 MiB。本人头像在裁剪页提交，收到服务端确认后返回，资料页及侧栏复用同步后的头像。群创建时裁剪结果仅回填表单。移除头像需要再次确认。
@@ -120,7 +122,7 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 ## 会话资料入口
 
-聊天页点击顶部栏头像进入详情。私聊按对方 ID 打开 ProfileActivity。群聊通过 [ChatTarget.Group](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/ChatTarget.kt) 传递群 ID、名称及当前账号的 [GroupRepository](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/group/GroupRepository.kt)，打开 [GroupDetailActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/group/GroupDetailActivity.kt)。[GroupSync](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/group/GroupSync.kt) 按登录账号管理群与群内草稿。点击群头像查看群介绍、群号和成员，成员可设置个人免打扰或退出，群主可解散群，退出和解散需弹窗确认。首版仅支持自由加入。群消息复用多行输入、表情和文本选择，隐藏附件、录制、回执与删除入口。点「加载更早的消息」按 40 条向前读取。详见[群聊](Groups.md)。
+聊天页点击顶部栏头像进入详情。私聊按对方 ID 打开 ProfileActivity。群聊通过 [ChatTarget.Group](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/ChatTarget.kt) 传递群 ID、名称及当前账号的 [GroupRepository](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/group/GroupRepository.kt)，打开 [GroupDetailActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/group/GroupDetailActivity.kt)。[GroupSync](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/group/GroupSync.kt) 按登录账号管理群与群内草稿。点击群头像查看群介绍、群号和成员，成员可设置个人免打扰或退出，群主可解散群，退出和解散需弹窗确认。首版仅支持自由加入。成员列表使用自适应列数的 `GridLayoutManager`，头像下方优先显示本人备注，否则显示昵称，群主使用 MD3 `primary` 和加粗文字。群消息复用私聊的输入栏、表情、选图、录制、播放与失败重试，保留群聊自己的权限和历史分页。群聊暂不显示回执与单条删除。详见[群聊](Groups.md)。
 
 ## 聊天输入与附件
 
@@ -134,7 +136,7 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 录音和圆形视频共用自定义 [RecordModeDrawable](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/recording/RecordModeDrawable.kt)。内置图标为 24 dp，按钮保留 48 dp 触控区域，按下显示无边框波纹。
 
-- 私聊点击回形针直接调用系统图片选择器，不申请相册读取权限。系统选择器打开期间保留发起选图的聊天页引用，返回时核对登录状态与当前聊天页，取消时不更改草稿。图片按最长边不超过 2048 像素采样，校正 EXIF 方向，去除原始元数据并编码为 JPEG。透明背景铺白色，动态图仅保留静态画面。预览后点发送，保留原有文字草稿。输入栏的图片点击区域为 48 dp，居中的缩略图为 36 dp，四周留 6 dp 空隙。输入栏和缩略图圆角均为 12 dp。图片不重复显示文字标签。点缩略图可进入全屏预览。
+- 私聊和群聊点击回形针直接调用系统图片选择器，不申请相册读取权限。系统选择器打开期间保留发起选图的聊天页引用，返回时核对登录状态与当前聊天页，取消时不更改草稿。图片按最长边不超过 2048 像素采样，校正 EXIF 方向，去除原始元数据并编码为 JPEG。透明背景铺白色，动态图仅保留静态画面。预览后点发送，保留原有文字草稿。输入栏的图片点击区域为 48 dp，居中的缩略图为 36 dp，四周留 6 dp 空隙。输入栏和缩略图圆角均为 12 dp。图片不重复显示文字标签。点缩略图可进入全屏预览。
 - 发送时 [ChatActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/ChatActivity.kt) 按客户端消息标识跟踪待发项。确认后同一文本沿用原控件，继续保持列表底部，避免迟到回执或历史刷新把旧位置写进阅读记录。[ChatViewport](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/message/ChatViewport.kt) 在列表差异应用后提供目标行及其偏移，布局时直接定位。从历史位置发送时跳过跨屏移动，已在底部时保留新消息入场。拖动、滚轮、加载更早消息、退出或发送失败会结束跟随。
 - 输入为空时轻点右侧按钮切换语音和视频，按住开始录制。语音需要麦克风权限，视频还需要相机权限。首次授权后要重新按住。录制不足半秒会丢弃。在线时松手即发送，离线时保留待确认的附件。
 - [录制手势](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/recording/HoldToRecord.kt) 支持左滑取消、上滑锁定。锁定后松手继续录制，可直接发送、取消或点停止后预览。返回、窗口失焦或离开页面均取消正在进行的录制。计时从录制就绪开始。
@@ -143,11 +145,11 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 - 点按图片或圆形视频时，[ChatMediaPreview](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/media/ChatMediaPreview.kt) 从气泡内的缩略图或视频封面展开，过渡时长 280 毫秒。大图按比例完整显示，支持双指放大至 4 倍及拖动。视频封面在首帧开始渲染时让位给圆形播放器。语音点按播放或停止。
 - 点按预览或返回时按消息 ID 重新查找气泡，目标仍可见时收回原处。消息被删除、页面退出或目标已离屏时直接清理预览。预览期间暂停可见已读判定和新消息自动跟随，列表项解绑会取消缩略图加载。
 
-[ChatPresenter](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/ChatPresenter.kt) 在同一条已鉴权的 TLS 连接上串行处理收发、回执、删除、资料和下载。历史只存附件引用。列表可见时下载图片和视频并提取缩略图，私聊语音在可见区域停留 220 ms 后允许低优先级预取，预取上限 2 MiB。点播时先读本地，未命中可复用当前下载。发送和交互请求优先于尚未发起的预取。同一 RPC 连接上已经开始的传输不会被强行中断。当前待发队列、已读上报、删除和资料编辑请求只保存在内存中，进程被终止时未完成的操作可能丢失。已获得服务器确认的内容可由重新同步恢复。上传和下载见 [原生传输](../Client_Android/lib_core/README.md) 和 [服务端说明](../Server/README.md)。
+[ChatPresenter](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/ChatPresenter.kt) 在同一条已鉴权的 TLS 连接上串行处理收发、回执、删除、资料和下载。历史只存附件引用。列表可见时下载图片和视频并提取缩略图，语音在可见区域停留 220 ms 后允许低优先级预取，预取上限 2 MiB。点播时先读本地，未命中可复用当前下载。发送和交互请求优先于尚未发起的预取。同一 RPC 连接上已经开始的传输不会被强行中断。当前待发队列、已读上报、删除和资料编辑请求只保存在内存中，进程被终止时未完成的操作可能丢失。已获得服务器确认的内容可由重新同步恢复。上传和下载见 [原生传输](../Client_Android/lib_core/README.md) 和 [服务端说明](../Server/README.md)。
 
 ### 草稿与待发消息
 
-[ChatDrafts](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/storage/ChatDrafts.kt) 按私聊正 ID、群聊负 ID 区分会话。私聊保存文字、Unicode 表情和一份准备完成的图片、语音或视频，群聊保存文字和表情。输入栏返回、切换会话、清除缓存均保留草稿。点 × 只移除附件，清空文字只移除文字。正在录制的内容仍按录制手势的取消规则处理。选图在后台完成处理时，结果只写回原会话。
+[ChatDrafts](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/storage/ChatDrafts.kt) 按私聊正 ID、群聊负 ID 区分会话。两类会话均保存文字、Unicode 表情和一份准备完成的图片、语音或视频。仅文字跨设备同步。输入栏返回、切换会话、清除缓存均保留草稿。点 × 只移除附件，清空文字只移除文字。正在录制的内容仍按录制手势的取消规则处理。选图在后台完成处理时，结果只写回原会话。
 
 [DraftStore](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/storage/DraftStore.kt) 使用应用私有的 `drafts.sqlite`，由客户端 SQLite 封装串行读写。Android Keystore 保护独立草稿密钥，数据通过 AES-GCM 绑定账号、服务器、CA、设备、会话和字段。登出后清理内存索引，同一设备重新登录原账号可重新打开该账号的密文。文字在停输约 1.1 秒、离开聊天、发送或清空时按账号同步，未发送附件留在本机。草稿不纳入缓存清理和附件容量淘汰。见[同步时机与冲突处理](Dialogs.md#文字草稿的保存时机)。首页仅加载文字与附件类型并以强调色显示。私聊图片摘要和图片草稿使用 Material 相册图标，列表不下载原图。服务端当前用画框表情表示图片摘要，同一表情单独作为整条私聊文本发送时，首页也可能将其显示为图片图标，聊天正文不变。
 
@@ -169,7 +171,9 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 登录与注册的邮箱、密码和确认密码使用 [LoginField](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/auth/LoginField.kt) 的 Material 3 描边输入框。表单错误显示在对应字段下方，描边标红并聚焦。密码长度按 Unicode 码点计数。更正后移除错误，保留密码可见性开关。验证码错误由六格描边和下方文字共同提示。
 
-注册使用 [LoginCodeInput](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/auth/LoginCodeInput.kt)。六格按可用宽度居中，预留焦点描边。输入或粘贴到六位时收起键盘，提交仍由用户确认。旋转时，宿主保留原登录请求和倒计时，另用 [LoginDraft](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/auth/LoginDraft.kt) 暂存密码、确认密码和已输入的数字。仅恢复到同一服务、账号和表单，验证码还要求同一次验证。恢复或丢弃后擦除临时字符数组。密码与验证码不进入 Bundle、路由或磁盘，进程被回收后需重填。
+注册使用 [LoginCodeInput](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/auth/LoginCodeInput.kt)。六格按可用宽度居中，预留焦点描边。输入或粘贴到六位时收起键盘，提交仍由用户确认。旋转时，宿主保留原登录请求和倒计时，另用 [LoginDraft](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/auth/LoginDraft.kt) 暂存密码、确认密码和已输入的数字。仅恢复到同一服务、账号和表单，验证码还要求同一次验证。恢复或丢弃后擦除临时字符数组。注册密码与验证码不进入 Bundle、路由或磁盘，进程被回收后需重填。
+
+登录成功后，[LoginMemory](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/auth/LoginMemory.kt) 保存最近一次成功登录的邮箱。只有勾选「记住密码」时才保存密码。取消勾选即清除已保存密码，邮箱被修改时清空自动填入的密码。邮箱和密码分别经 Android Keystore 密钥与 AES-GCM 加密，绑定账号、设备及服务端点，密码额外绑定邮箱。登录预填独立于静默恢复和草稿，退出后仍按选择回填。
 
 已登录用户再次启动时，根据本机账号标记，直接显示 `DialogListActivity`。不等待网络确认，不先闪现登录页。后台按 [账号协议](../Protocol/ripple/v1/auth.proto) 恢复会话。
 
@@ -214,7 +218,7 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 「联系人」沿用主界面右侧搜索按钮和展开动画。输入对方的公开用户 ID 或完整邮箱地址后，按键盘搜索或回车收起键盘并查询。输入过程中不联网查询。已发送的申请显示等待状态，收到的申请可从侧栏「陌生人」处理，尚未添加的用户右侧显示圆形添加按钮。邮箱服务已接入 [FindUser](../Protocol/ripple/v1/user.proto)。
 
-「扫一扫」进入 [ScanActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/scan/ScanActivity.kt)，仅请求相机权限。取景区沿用 MFA 的遮罩、四角、渐变扫描线、提示和手电筒，顶栏可从相册选图识别。CameraX 将亮度帧交给本机 ZXing Core，退出时释放本页绑定。侧栏头像 → 本人资料 → 我的二维码，或群聊头像 → 群资料 → 右上角二维码，均打开 [QRCodeActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/scan/QRCodeActivity.kt)。个人码打开用户查询，点添加图标才会发送申请。群码预填群号，点加入才会提交，已有成员直接打开群聊。
+「扫一扫」进入 [ScanActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/scan/ScanActivity.kt)，仅请求相机权限。取景区沿用 MFA 的遮罩、四角、渐变扫描线、提示和手电筒，顶栏可从相册选图识别。[TorchDrawable](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/scan/TorchDrawable.kt) 随 CameraX 上报的实际开关状态移动开关、渐亮灯头并展开光束，全程 220 毫秒，快速切换从当前进度反向。CameraX 将亮度帧交给本机 ZXing Core，退出时释放本页绑定。侧栏头像 → 本人资料 → 我的二维码，或群聊头像 → 群资料 → 右上角二维码，均打开 [QRCodeActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/scan/QRCodeActivity.kt)。个人码打开用户查询，点添加图标才会发送申请。群码预填群号，点加入才会提交，已有成员直接打开群聊。
 
 [RippleCode](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/scan/RippleCode.kt) 接受 `ripple://v1/<服务标识>/<user 或 group>/<正整数 ID>` 和 `ripple://v1/<服务标识>/email/<编码后的邮箱>`。邮箱使用小写、UTF-8 表单百分号编码，解码后重新编码必须完全一致。服务标识取当前生效的 `IP:端口` 的 SHA-256 前 10 字节，按小写十六进制编码。用不同地址访问同一服务也会被区分。个人码参照 MFA，以白色为底，调整主题主色明度以确保对比度至少为 7:1。个人码每次打开默认显示 ID，登录邮箱只从本次鉴权读取，不进入资料和持久路由。仅主动切换到邮箱码后才包含邮箱地址，界面提示扫码者可读。所有码都不含会话凭证或密钥。二维码不授予权限，不触发外部链接，用户查询和入群仍由服务器校验。底部「保存到相册」将二维码等倍放大，保留白色静区并关闭滤波，以 PNG 写入 `Pictures/Ripple`。Android 10 及以上通过 MediaStore 待发布记录写入，失败时清除残留。Android 7–9 仅在保存时申请写入权限。
 
@@ -238,7 +242,7 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 下列为完整产品的交互目标。入群审批和群已读回执仍待实现。
 
-- **主界面**　`DialogListActivity` 仅显示会话列表。点击右上角搜索图标，沿用 Reader 搜索框的揭露动画并允许输入。加号展开「扫一扫」「联系人」和「群聊」。扫码页参照 [MFA 扫描器](https://github.com/iqosjay/MFA/tree/8e48c547196de81aa92f824a37d73eab41006615/app/src/main/java/com/roy/android/mfa/scanner)，用 CameraX 和 ZXing 识别个人码和群码，沿用涟音的虚拟页面和 Kotlin 布局。
+- **主界面**　`DialogListActivity` 仅显示会话列表。点击右上角搜索图标，沿用 Reader 搜索框的揭露动画，按聊天正文检索并跳至消息。加号展开「扫一扫」「联系人」和「群聊」。扫码页参照 [MFA 扫描器](https://github.com/iqosjay/MFA/tree/8e48c547196de81aa92f824a37d73eab41006615/app/src/main/java/com/roy/android/mfa/scanner)，用 CameraX 和 ZXing 识别个人码和群码，沿用涟音的虚拟页面和 Kotlin 布局。
 - **侧栏与主题**　全高模态侧栏顶部资料区最小高度 176 dp，显示头像、昵称和 ID，右上角提供日夜切换。底部分组列出应用主题、联系人、系统设置、关于、开源许可。日夜切换与主题设置共用同一揭露效果。关于页面中 [开发者邮箱](mailto:iqosjay@gmail.com) 和 [项目地址](https://github.com/iqosjay/Ripple) 均显示完整地址，点击分别打开邮件应用和浏览器。
 - **会话**　通过好友申请后才能私聊或发起一对一音视频通话。`ChatActivity` 的聊天交互参考 Telegram。支持文本、Unicode 表情、图片、语音、文件、系统事件、通话记录和 @ 提及。Android 文本选择位置按 UTF-16 计，发送和显示提及时分别转换为协议的 UTF-8 字节范围和界面的 UTF-16 范围。
 - **群聊**　支持直接加入或申请加入、同意或拒绝申请、退出及解散。仅展示本人在群期间的消息，重新加入不补齐离群期间的消息。个人静音不改变未读数。群聊中只有消息作者能查看该条消息的已读人数和名单。
@@ -253,7 +257,7 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 - **跟随最新消息**　[ChatHistory](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/storage/ChatHistory.kt) 没有位置记录时，[ChatActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/ChatActivity.kt) 在列表提交时请求 `scrollToPositionWithOffset(0, 0)`。滚动停稳或离开时，仅当位置 0 的实际底边已对齐列表内底边，且服务端没有后续消息时，才清除书签。末条部分可见时仍保存其偏移。点击回到底部时先清除旧位置，再处理滚动和请求。取消了逐帧检查与绘制前补滚。
 - **翻看历史**　用户主动滚动会取消跟随。列表稳定后和离开时，将靠近输入栏的可见消息 ID 与距列表底边的偏移（列表高度减下内边距再减消息行底边）加密写入应用私有 SQLite。重进时键盘默认收起，按消息 ID 恢复相对输入栏的偏移。键盘重新展开后，相同消息与输入栏之间的距离保持不变。消息已删除时找后一条，末尾的本地待发送行不参与查找。阅读位置与已读回执独立，按账号和私聊、群聊分别保存，退出账号时清理。
-- **分页**　私聊只复用少量内存窗口。打开最新页时，若缓存还有后续分页，或首页最新消息 ID 已超过缓存末行，则直接请求最新页。拉取更早的消息时若会话版本已更新，继续刷新当前阅读区间，避免把新消息误标为已同步。返回底部后丢弃仍有后续页的迟到历史响应并重新请求最新页。群聊重进时若缓存只有旧页，补取最新页。已有翻页请求时，显式回到最新消息的请求只排队一次。
+- **分页**　私聊和群聊先加载本地窗口，再与服务端的授权历史对齐。打开最新页时，若缓存还有后续分页，或首页最新消息 ID 已超过缓存末行，则直接请求最新页。拉取更早的消息时若会话版本已更新，继续刷新当前阅读区间，避免把新消息误标为已同步。返回底部后丢弃仍有后续页的迟到历史响应并重新请求最新页。群聊重进时若缓存只有旧页，补取最新页。已有翻页请求时，显式回到最新消息的请求只排队一次。
 
 旧版的顶部偏移与底部偏移含义不同。新书签使用独立的 `positions.bottom.v2` 加密用途，升级后旧阅读位置不再生效。消息、草稿、附件和登录凭据沿用原有存储。
 
@@ -261,15 +265,21 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 真机回归还要覆盖末条只露出一部分、加载竖图及图片横跨上下边缘的场景。聊天在临时测量时的上限可能大于实际可视高度。PJX110 上观察到临时高度 2376 px、实际列表高度 1836 px，重排把原本正确的锚点推移 540 px。图片加载和重试提示现在使用图片内部的占位区域，缩略图到达前后不增加行高。比较键盘开关两种状态时，应以输入栏上沿对齐重叠区域，避免将键盘本身造成的高度差计为偏移。
 
+### 消息缓存与搜索
+
+- [MessageStore](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/storage/MessageStore.kt) 与首页和阅读位置共用私有 SQLite。每条消息按会话和服务端消息号定位，正文、附件描述、回执和客户端 UUID 放在加密行内。首次显示读取最新 64 条或指定消息前后的窗口，网络请求独立进行。读取缓存不新增已读回执。
+- [HistoryRefresh](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/HistoryRefresh.kt) 在登录或静默恢复后核对各会话的修订号和末条消息。复用前台已取得的最新页，用同一连接在空闲时轮流向前翻页，优先处理用户操作。每页在事务中按授权结果替换覆盖区间并清理失效附件。完成后才写入版本。退出登录或确认鉴权失效时清除此库，草稿另存。
+- 首页搜索聊天正文，范围包含可见的归档会话，并排除已隐藏的消息。[HistorySearch](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/HistorySearch.kt) 等输入暂停 160 毫秒后查询，每批按时间逆序解密 64 行，不分大小写匹配，每次展示 60 个结果。点击摘要直达原消息。首次同步未完和离线时只能检索本机已缓存的记录，不建立明文全文索引。
+
 ### 首页与附件缓存
 
 [首页快照](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/storage/HomeCache.kt) 与阅读位置共用私有 SQLite 文件和数据库线程。读取会话凭据后优先恢复本人资料、正式联系人、私聊和群聊摘要、未读数与头像。本人头像和最近 16 条会话的头像优先解码，其他图片在需要时按头像标识读取。头像以独立加密行保存，标识变化或移除后淘汰旧图。首页等首轮列表同步完成后才判断是否展示空数据提示。缓存不赋予群聊权限，也不推进同步游标。完整历史仍由服务端提供。
 
-[附件缓存](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/storage/AttachmentCache.kt) 以私聊对象和消息 ID 定位，先核对当前会话和消息，再校验文件标识、长度和 SHA-256。密文总量默认最多 32 MiB，按最近使用顺序淘汰。主动删除成功时移除对应附件和缩略图，刷新时清理已不在列表中的私聊。缓存使用独立的 AES-GCM 用途标识，与账号、设备和服务器端点绑定。缓存损坏按未命中处理，退出登录或确定鉴权失效后随阅读位置一起清理。
+[附件缓存](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/storage/AttachmentCache.kt) 以会话键（私聊正数，群聊负数）和消息 ID 定位，先核对当前会话和消息，再校验文件标识、长度和 SHA-256。密文总量默认最多 32 MiB，按最近使用顺序淘汰。主动删除成功时移除对应附件和缩略图，刷新时清理已失效的私聊和群聊缓存。缓存使用独立的 AES-GCM 用途标识，与账号、设备和服务器端点绑定。缓存损坏按未命中处理，退出登录或确定鉴权失效后随阅读位置一起清理。
 
 ### 缓存管理
 
-登录后进入「设置 → 缓存管理」。[CacheActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/settings/cache/CacheActivity.kt) 在转场完成后逐项统计语音、图片和头像、视频、文件、消息摘要。汇总、分类数字、内存和分段条共用 [CacheAdapter](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/settings/cache/CacheAdapter.kt) 的 560 ms 动画。新结果从当前显示值继续，不推迟统计。磁盘数字按 SQLite 加密字段的实际长度统计，未计数据库页与索引开销。解码预览的内存另列，文本项只统计已缓存的首页快照。可勾选类别并二次确认清理，取消时不删数据。登录凭据、草稿、阅读位置和服务端记录均保留。
+登录后进入「设置 → 缓存管理」。[CacheActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/settings/cache/CacheActivity.kt) 在转场完成后逐项统计语音、图片和头像、视频、文件、消息与会话摘要。汇总、分类数字、内存和分段条共用 [CacheAdapter](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/settings/cache/CacheAdapter.kt) 的 560 ms 动画。新结果从当前显示值继续，不推迟统计。磁盘数字按 SQLite 加密字段的实际长度统计，未计数据库页与索引开销。解码预览的内存另列，消息项统计首页快照与消息表的密文长度。可勾选类别并二次确认清理，取消时不删数据。登录凭据、草稿、阅读位置和服务端记录均保留。
 
 ## 消息与本地数据
 
@@ -292,6 +302,13 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 本地使用 SQLite 官方源码，沿用 Reader 的 [Java 数据库接口](https://github.com/iqosjay/Reader/tree/0bd63052d9a71c695546ddfce57eac286648c827/lib_common/src/main/java/com/roy/android/reader/common/sqlite)，由 [Rust JNI](../Client_Android/lib_core/rust/src/jni_sqlite.rs) 调用 SQLite C 接口。连接和语句仅由所属数据库线程操作。适配包名时同步更新 JNI 导出符号与异常类路径。敏感内容用 AES-GCM 加密后再绑定 BLOB，读取时校验并解密。这只保护已加密的字段。不得保留明文备份或把消息原文写入搜索索引、日志和未加密缓存。
 
 ## MD3 与 Rust 的验证范围
+
+### 2026-12-27 · 消息历史与媒体
+
+- Release 覆盖安装于 PJX110，原首次安装时间保留。20:48:51 安装的 SHA-256 为 `06b91fb4e70b370f71c14f3793194fe5f4a19e505d381a2101c8ac2c9133c200`，与本地构建一致。宿主启动成功。181 项单测、四种 ABI、Java/Rust 67 项导出、R8 回调、WebRTC 入口、16 KiB 对齐及宿主 JVM 回调检查通过。
+- 联系人页实测复用后的头像可见范围为 144 × 144 像素，但 `isLaidOut` 已被清除。修复前按第 3、3、1、2 行顺序打开，只有第一次使用共享转场。修复后在同一页按第 3、3、1、2、1、1 行顺序打开和返回。逐帧记录显示，六次进入均从对应行移至资料头像，六次返回均落在对应行。第二行返回途中点同一行也能重新进入。实机列表只有三行，未覆盖长列表手动滚动。
+- 手机独立测试包仅连接一次性账号和隔离数据库。75 条私聊分两页进入 SQLite，切断该包的服务连接并重启后，首页可同时命中群聊及较早的私聊消息，打开时可定位。验证登录记忆开关、退出清理历史并保留草稿、断线恢复后重试下载视频、群成员网格、联系人和群成员头像双向转场、侧栏普通返回，以及资料打开期间解散群后返回及缓存清理。
+- 群语音和视频使用合成的静音文件和测试画面，从恢复的草稿经界面发送并在另一账号核对。没有使用真实账号发送、录音或拍摄。扫码灯的硬件开关和单独一位成员退群仍需另测。验证包、临时服务、端口映射和样本已清理。设备上的一次 `screenrecord` 调用未输出文件，最后检查仍有休眠进程，系统拒绝终止，未见活动录屏显示或媒体投影。
 
 2026-12-26 改为 Rust 直接导出 JNI 后，四架构 Release 从 36.00 MiB 降至 19.59 MiB，arm64-v8a 的 `libripple.so` 从 8.09 MiB 降至 3.51 MiB。每个 ABI 的自研库只有 `libripple.so`，依赖自带的 CameraX 库单独保留。131 项 Android 测试通过，Lint 0 错误、48 警告。检查了 58 个 JNI 接口、DEX 和 16 KiB 对齐，并在 API 37 的 16 KiB x86_64 模拟器验证安装和冷启动。此结果对应加入实时通话依赖前的版本。
 

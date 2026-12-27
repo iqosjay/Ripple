@@ -1,6 +1,8 @@
 package com.roy.android.ripple.modules.chat
 
 import com.roy.android.ripple.R
+import com.roy.android.ripple.core.DirectReply
+import com.roy.android.ripple.core.GroupReply
 import com.roy.android.ripple.core.RippleClient
 import com.roy.android.ripple.core.SessionController
 import com.roy.android.ripple.core.sqlite.SQLiteException
@@ -89,7 +91,7 @@ internal class ChatPresenter(
     }
   }
   private var switchRoot: (() -> Unit)? = null
-  val auth = LoginPresenter(servers::endpoint, this)
+  val auth = LoginPresenter(servers::endpoint, this, vault.login)
   private var state = ChatState(vault.account)
   private var client = RippleClient()
   private var controller = SessionController(
@@ -220,26 +222,57 @@ internal class ChatPresenter(
     vault.save(id, envelope)
   }
 
-  fun selectDirect(peer: Int) {
-    if (peer == direct.peer) {
+  private var room = 0
+  private var localRead: Job? = null
+  private var refreshHistory = HistoryRefresh(history)
+
+  private fun accessible(key: Int) = if (0 < key) {
+    null != contacts.friend(key)
+  } else {
+    0 > key && -key in groups.threads
+  }
+
+  private fun busy(key: Int) = if (0 < key) { direct.sending } else { groups.sending(-key) }
+
+  fun selectRoom(key: Int, anchor: Long = 0L, jump: Boolean = false) {
+    if (jump && room == key) {
+      direct.select(0)
+      room = 0
+    }
+    groups.select((-key).coerceAtLeast(0), anchor)
+    direct.select(key.coerceAtLeast(0), anchor)
+    if (room == key) {
       return
     }
+    localRead?.cancel()
     clearDownloads()
-    direct.select(peer, history[peer]?.message ?: 0L)
+    room = key
+    if (0 != key && accessible(key)) {
+      localRead = scope.launch {
+        val page = history.window(key, anchor) ?: return@launch
+        if (key == room && accessible(key)) {
+          if (0 < key) {
+            direct.showCached(key, page)
+          } else {
+            groups.showCached(-key, anchor, page)
+          }
+        }
+      }
+    }
     validation = 0
-    state = state.copy(preparing = peer in preparations, attachment = null, status = if (state.online) { 0 } else { state.status })
-    restoreAttachment(peer)
+    state = state.copy(preparing = key in preparations, attachment = null, status = if (state.online) { 0 } else { state.status })
+    restoreAttachment(key)
   }
 
   private fun restoreAttachment(peer: Int) {
-    if (0 < peer && null == state.attachment && peer !in preparations && null != history.drafts.mime(peer)) {
+    if (0 != peer && null == state.attachment && peer !in preparations && null != history.drafts.mime(peer)) {
       prepare(peer, restoring = true) { history.drafts.attachment(peer) }
     }
   }
 
   fun prepareAttachment(sendWhenReady: Boolean = false, load: () -> ChatAttachment) {
-    val peer = direct.peer
-    if (!signedIn || null != pending || state.preparing || direct.sending || null == contacts.friend(peer)) {
+    val peer = room
+    if (!signedIn || null != pending || state.preparing || busy(peer) || !accessible(peer)) {
       return
     }
     prepare(peer, sendWhenReady = sendWhenReady) { withContext(Dispatchers.IO) { load() } }
@@ -266,7 +299,7 @@ internal class ChatPresenter(
       if (!restoring && null != attachment) {
         history.drafts.attach(peer, attachment.mimeType, attachment.data)
       }
-      if (peer != direct.peer) {
+      if (peer != room) {
         // An inactive conversation may gain its first draft while the home list is already visible.
         if (!restoring) {
           renderViews(state)
@@ -286,7 +319,7 @@ internal class ChatPresenter(
 
   fun clearAttachment() {
     if (null == pending) {
-      val peer = direct.peer
+      val peer = room
       preparations.remove(peer)?.cancel()
       history.drafts.removeAttachment(peer)
       validation = 0
@@ -295,24 +328,24 @@ internal class ChatPresenter(
   }
 
   internal fun available(peer: Int, message: ChatMessage): Boolean {
-    if (!signedIn || peer != direct.peer || (0 < peer && null == contacts.friend(peer))) {
+    if (!signedIn || peer != room || !accessible(peer)) {
       return false
     }
-    val rows = if (0 == peer) { state.messages } else { direct.messages }
+    val rows = if (0 > peer) { groups.threads[-peer]?.messages.orEmpty() } else { direct.messages }
     return message.sameAttachment(rows.message(message.id))
   }
 
   // A tap can promote an existing prefetch. Recycling one holder never cancels a second consumer.
   suspend fun download(message: ChatMessage, prefetch: Boolean = false): ByteArray? {
     val session = direct
-    val peer = session.peer
-    if (0L > message.id && signedIn && null != contacts.friend(peer)) {
+    val peer = room
+    if (0L > message.id && signedIn && accessible(peer)) {
       return outbox.find(peer, message)?.media?.data
     }
     if (!available(peer, message)) {
       return null
     }
-    if (0 < peer) {
+    if (0 != peer) {
       val local = history.attachment(peer, message)
       if (session !== direct || !available(peer, message)) {
         return null
@@ -346,8 +379,8 @@ internal class ChatPresenter(
       return
     }
     val media = state.attachment
-    val peer = direct.peer
-    if (null == media || null == contacts.friend(peer) || direct.sending) {
+    val peer = room
+    if (null == media || !accessible(peer) || busy(peer)) {
       return
     }
     validation = 0
@@ -362,15 +395,15 @@ internal class ChatPresenter(
       retry()
       return
     }
-    if (0 > room) {
-      groups.send(-room, row)
-      return
-    }
-    if (direct.peer != room || direct.sending || null == contacts.friend(room)) {
+    if (this.room != room || busy(room) || !accessible(room)) {
       return
     }
     if (null == outbox.find(room, row)?.media) {
-      direct.send(room, userId, row)
+      if (0 > room) {
+        groups.send(-room, row)
+      } else {
+        direct.send(room, userId, row)
+      }
     } else if (null == state.attachment && !state.preparing) {
       pending = outbox.retry(room, row) ?: return
       publish(state.copy(sending = true, status = 0))
@@ -432,6 +465,7 @@ internal class ChatPresenter(
       }
       val snapshot = HomeSnapshot(self, contacts.contacts, direct.dialogs, groups.threads)
       savedHome = snapshot
+      refreshHistory.schedule(snapshot)
       history.saveHome(snapshot)
       if (!state.homeReady) {
         publish(state.copy(homeReady = true))
@@ -445,8 +479,9 @@ internal class ChatPresenter(
     val credentials = withContext(Dispatchers.IO) { vault.load(id, endpoint) }
     credentials.upgrade?.let { vault.save(id, it) }
     history.open(id, endpoint, credentials.historyKey)
+    refreshHistory.open()
     history.drafts.open(id, endpoint, vault::draftWrappingKey)
-    restoreAttachment(direct.peer)
+    restoreAttachment(room)
     renderViews(state)
     if (!state.homeReady) {
       restoreHome(id)
@@ -526,6 +561,8 @@ internal class ChatPresenter(
       outbox.complete(message, result)
       if (RippleClient.OK == result && message.room == direct.peer) {
         direct.latest()
+      } else if (RippleClient.OK == result && 0 > message.room) {
+        groups.moreRecent(-message.room, true)
       }
       validation = 0
       publish(state.copy(sending = false, status = 0))
@@ -546,12 +583,13 @@ internal class ChatPresenter(
         return status
       }
       val wanted = downloads.remove(request)
-      if (wanted && null != data && 0 < request.peer && available(request.peer, request.message)) {
+      if (wanted && null != data && 0 != request.peer && available(request.peer, request.message)) {
         history.saveAttachment(request.peer, request.message, data)
       }
       request.result.complete(data)
     }
-    val poll = catchUp || null != message || null != request || groupWork || calls.hasWork
+    val background = !calls.active && refreshHistory.hasWork
+    val poll = catchUp || null != message || null != request || groupWork || calls.hasWork || background
     val timeout = groups.timeoutMs
     val result = withContext(Dispatchers.IO) {
       if (poll) {
@@ -573,9 +611,15 @@ internal class ChatPresenter(
       if (RippleClient.OK != resultDialogs) {
         return resultDialogs
       }
-      val groupChanged = link.takeGroupChange() || updating
+      val groupChanged = link.takeGroupChange() || updating || (null != message && 0 > message.room)
       val groupResult = groups.synchronize(state.userId, catchUp || groupChanged) { call ->
-        withContext(Dispatchers.IO) { link.group(call.method, call.id, call.operation, call.text, call.cursor, call.description, call.avatar, call.around, call.after) }
+        val reply = withContext(Dispatchers.IO) {
+          link.group(call.method, call.id, call.operation, call.text, call.cursor, call.description, call.avatar, call.around, call.after)
+        }
+        if (GroupReply.HISTORY == call.method) {
+          refreshHistory.received(-call.id, call.cursor.isEmpty() && 0L == call.around && 0L == call.after, HistoryPage(reply.status, reply.messages, reply.cursor))
+        }
+        reply
       }
       if (RippleClient.OK != groupResult) {
         return groupResult
@@ -585,13 +629,17 @@ internal class ChatPresenter(
         return status
       }
       if (contacts.loaded && groups.loaded) {
-        history.retain { if (0 < it) { null != contacts.friend(it) } else { -it in groups.threads } }
-        cache.retain { peer, _ -> null != contacts.friend(peer) }
+        history.retain(::accessible)
+        cache.retain { peer, _ -> accessible(peer) }
       }
       val synced = direct.synchronize(refresh || null != message) { call ->
-        withContext(Dispatchers.IO) {
+        val reply = withContext(Dispatchers.IO) {
           link.direct(call.method, call.peer, call.operation, call.text, call.cursor, call.ids, call.everyone, call.around, call.after)
         }
+        if (DirectReply.HISTORY == call.method) {
+          refreshHistory.received(call.peer, call.cursor.isEmpty() && 0L == call.around && 0L == call.after, HistoryPage(reply.status, reply.messages, reply.cursor))
+        }
+        reply
       }
       if (RippleClient.OK != synced) {
         return synced
@@ -605,7 +653,20 @@ internal class ChatPresenter(
       if (profile(state.userId)?.data !== previous) {
         saveHome()
       }
-      return if (RippleClient.OK == saved) { calls.exchange(link) } else { saved }
+      if (RippleClient.OK != saved) {
+        return saved
+      }
+      val statusCalls = calls.exchange(link)
+      if (RippleClient.OK != statusCalls || calls.active || calls.hasWork || null != pending || direct.hasWork || groups.hasWork ||
+        downloads.any { !it.prefetch } || !refreshHistory.hasWork) {
+        return statusCalls
+      }
+      val version = history.messageVersion
+      val statusPage = refreshHistory.exchange(link)
+      if (version != history.messageVersion) {
+        renderViews(state)
+      }
+      return statusPage
     }
     return result
   }
@@ -754,6 +815,10 @@ internal class ChatPresenter(
     preparations.clear()
     clearDownloads()
     savedHome = null
+    localRead?.cancel()
+    localRead = null
+    refreshHistory = HistoryRefresh(history)
+    room = 0
     groups.close()
     groups = GroupSync(::retry, history = history, outbox = outbox) { renderViews(state) }
     contacts = newContacts()

@@ -8,7 +8,7 @@
   <string name="contact_failed">未能更新申請，請檢查聯絡人清單。</string>
   <string name="contact_incoming">收到聯絡人申請 · 點選處理</string>
   <string name="contact_waiting">等待對方同意</string>
-  <string name="contact_review">要將 %1$s（ID %2$s）加入聯絡人嗎？</string>
+  <string name="contact_review">要將 %1$s（%2$s）加入聯絡人嗎？</string>
   <string name="contact_search_title">尋找聯絡人</string>
   <string name="contact_searching">正在尋找…</string>
   <string name="contact_add_person">新增 %1$s 為聯絡人</string>

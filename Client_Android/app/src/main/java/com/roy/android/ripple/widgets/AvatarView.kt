@@ -3,6 +3,7 @@ package com.roy.android.ripple.widgets
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
@@ -27,7 +28,13 @@ internal class AvatarView(context: Context, attrs: AttributeSet?, style: Int) : 
 
   // The host hides the source page synchronously. Do not retain a recyclable row during navigation.
   fun origin(id: Int): Origin? {
-    if (!isShown || !isLaidOut || 0 >= width || 0 >= height || transitionName != "avatar_$id") {
+    // RecyclerView can reattach a measured row without laying out its children again.
+    // The layout flag then stays false even though the avatar has valid window bounds.
+    if (!isAttachedToWindow || !isShown || 0 >= width || 0 >= height || transitionName != "avatar_$id") {
+      return null
+    }
+    val visible = Rect()
+    if (!getLocalVisibleRect(visible) || !visible.contains(0, 0, width, height)) {
       return null
     }
     val location = IntArray(2)

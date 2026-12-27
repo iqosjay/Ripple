@@ -1,6 +1,7 @@
 package com.roy.android.ripple.modules.group
 
 import android.graphics.Bitmap
+import android.graphics.Typeface
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -25,28 +26,28 @@ import com.roy.android.ripple.widgets.AvatarView
 internal class GroupDetailAdapter :
   BaseListAdapter<GroupRow, GroupDetailAdapter.Holder>({ it.key }) {
   private enum class Kind {
-    HEADER, STATUS, MUTE, SECTION, PERSON, EXIT
+    HEADER, STATUS, MUTE, SECTION, MEMBER, APPLICANT, EXIT
   }
 
   var onSelect: ((GroupRow) -> Unit)? = null
-  var photo: ((Int) -> Bitmap?)? = null
 
   class Holder(
     val root: LinearLayout,
     val title: TextView,
-    val subtitle: TextView,
+    val subtitle: TextView?,
     val avatar: AvatarView?,
     val toggle: MaterialSwitch?,
     val description: TextView?
   ) : RecyclerView.ViewHolder(root)
 
   override fun getItemViewType(position: Int) = when (getItem(position)) {
-    is GroupRow.Header                        -> Kind.HEADER.ordinal
-    is GroupRow.Status                        -> Kind.STATUS.ordinal
-    is GroupRow.Mute                          -> Kind.MUTE.ordinal
-    is GroupRow.Section                       -> Kind.SECTION.ordinal
-    is GroupRow.Member, is GroupRow.Applicant -> Kind.PERSON.ordinal
-    is GroupRow.Exit                          -> Kind.EXIT.ordinal
+    is GroupRow.Header    -> Kind.HEADER.ordinal
+    is GroupRow.Status    -> Kind.STATUS.ordinal
+    is GroupRow.Mute      -> Kind.MUTE.ordinal
+    is GroupRow.Section   -> Kind.SECTION.ordinal
+    is GroupRow.Member    -> Kind.MEMBER.ordinal
+    is GroupRow.Applicant -> Kind.APPLICANT.ordinal
+    is GroupRow.Exit      -> Kind.EXIT.ordinal
   }
 
   override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
@@ -54,18 +55,23 @@ internal class GroupDetailAdapter :
     val context = parent.context
     val colors = context.palette()
     val header = Kind.HEADER == kind
+    val member = Kind.MEMBER == kind
     val title = TextView(context).apply {
       this.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleMedium)
       this.setTextColor(colors.text)
       this.maxLines = 2
       this.ellipsize = TextUtils.TruncateAt.END
     }
-    val subtitle = TextView(context).apply {
-      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
-      this.setTextColor(colors.muted)
-      this.setPadding(0, 4.dpi, 0, 0)
+    val subtitle = if (member) {
+      null
+    } else {
+      TextView(context).apply {
+        this.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
+        this.setTextColor(colors.muted)
+        this.setPadding(0, 4.dpi, 0, 0)
+      }
     }
-    val avatar = if (header || Kind.PERSON == kind) { AvatarView(context) } else { null }
+    val avatar = if (header || member || Kind.APPLICANT == kind) { AvatarView(context) } else { null }
     val description = if (header) {
       TextView(context).apply {
         this.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyLarge)
@@ -85,12 +91,16 @@ internal class GroupDetailAdapter :
     } else {
       null
     }
-    val text = LinearLayout(context).apply {
-      this.orientation = LinearLayout.VERTICAL
-      this.addView(title, MATCH_PARENT, WRAP_CONTENT)
-      this.addView(subtitle, MATCH_PARENT, WRAP_CONTENT)
-      if (!header && null != avatar) {
-        this.setPaddingRelative(16.dpi, 0, 0, 0)
+    val text = if (member) {
+      null
+    } else {
+      LinearLayout(context).apply {
+        this.orientation = LinearLayout.VERTICAL
+        this.addView(title, MATCH_PARENT, WRAP_CONTENT)
+        this.addView(subtitle, MATCH_PARENT, WRAP_CONTENT)
+        if (!header && null != avatar) {
+          this.setPaddingRelative(16.dpi, 0, 0, 0)
+        }
       }
     }
     val root = LinearLayout(context).apply {
@@ -103,7 +113,19 @@ internal class GroupDetailAdapter :
       if (context.theme.resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)) {
         this.foreground = AppCompatResources.getDrawable(context, ripple.resourceId)
       }
-      if (header) {
+      if (member) {
+        this.orientation = LinearLayout.VERTICAL
+        this.gravity = Gravity.CENTER_HORIZONTAL
+        this.setPadding(4.dpi, 12.dpi, 4.dpi, 8.dpi)
+        this.addView(avatar, 48.dpi, 48.dpi)
+        title.let {
+          it.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_LabelLarge)
+          it.maxLines = 1
+          it.gravity = Gravity.CENTER
+          it.setPadding(0, 8.dpi, 0, 0)
+        }
+        this.addView(title, MATCH_PARENT, WRAP_CONTENT)
+      } else if (header) {
         this.orientation = LinearLayout.VERTICAL
         this.gravity = Gravity.CENTER_HORIZONTAL
         this.setPadding(16.dpi, 24.dpi, 16.dpi, 20.dpi)
@@ -124,7 +146,7 @@ internal class GroupDetailAdapter :
           it.gravity = Gravity.CENTER
           it.setPadding(0, 12.dpi, 0, 0)
         }
-        subtitle.gravity = Gravity.CENTER
+        subtitle?.gravity = Gravity.CENTER
       }
       Kind.SECTION -> {
         title.let {
@@ -155,22 +177,22 @@ internal class GroupDetailAdapter :
             it.isVisible = row.description.isNotBlank()
             EmojiText.show(it, row.description)
           }
-          val id = row.groupId.toString()
-          subtitle.text = when (row.policy) {
+          val id = context.getString(R.string.public_id, row.groupId.toString())
+          subtitle?.text = when (row.policy) {
             GroupJoinPolicy.OPEN     -> context.getString(R.string.group_copy_id, id)
             GroupJoinPolicy.APPROVAL -> context.getString(R.string.group_policy_approval, id)
-            GroupJoinPolicy.UNKNOWN  -> context.getString(R.string.group_id, id)
+            GroupJoinPolicy.UNKNOWN  -> id
           }
           GroupJoinPolicy.OPEN == row.policy
         }
         is GroupRow.Status    -> {
           title.setText(row.message)
-          subtitle.text = if (row.retry) { context.getString(R.string.group_retry) } else { null }
+          subtitle?.text = if (row.retry) { context.getString(R.string.group_retry) } else { null }
           row.retry
         }
         is GroupRow.Mute      -> {
           title.setText(R.string.group_mute)
-          subtitle.setText(R.string.group_mute_hint)
+          subtitle?.setText(R.string.group_mute_hint)
           toggle?.let {
             it.isChecked = row.muted
             it.isEnabled = !row.busy
@@ -185,21 +207,26 @@ internal class GroupDetailAdapter :
         }
         is GroupRow.Applicant -> {
           person(row.request.userId, row.request.nickname)
-          subtitle.setText(R.string.group_review)
+          subtitle?.setText(R.string.group_review)
           !row.busy
         }
         is GroupRow.Member    -> {
-          person(row.person.userId, row.person.nickname)
+          person(row.person.userId, row.displayName, row.photo)
+          val owner = GroupRole.OWNER == row.person.role
+          val colors = context.palette()
+          title.setTextColor(if (owner) { colors.primary } else { colors.text })
+          title.setTypeface(title.typeface, if (owner) { Typeface.BOLD } else { Typeface.NORMAL })
           val role = when (row.person.role) {
             GroupRole.OWNER   -> R.string.group_owner
             GroupRole.MEMBER  -> R.string.group_member
             GroupRole.UNKNOWN -> R.string.group_member_unknown
           }
-          subtitle.text = if (row.self) {
+          val description = if (row.self) {
             context.getString(R.string.group_self, context.getString(role))
           } else {
             context.getString(role)
           }
+          ViewCompat.setStateDescription(root, description)
           true
         }
         is GroupRow.Exit      -> {
@@ -207,7 +234,7 @@ internal class GroupDetailAdapter :
           !row.busy
         }
       }
-      subtitle.isVisible = !subtitle.text.isNullOrEmpty()
+      subtitle?.let { it.isVisible = !it.text.isNullOrEmpty() }
       root.let {
         val clickable = available && null != onSelect
         it.setOnClickListener(if (clickable) { View.OnClickListener { onSelect?.invoke(row) } } else { null })
@@ -217,9 +244,9 @@ internal class GroupDetailAdapter :
     }
   }
 
-  private fun Holder.person(userId: Int, nickname: String) {
+  private fun Holder.person(userId: Int, nickname: String, photo: Bitmap? = null) {
     val name = nickname.takeIf { it.isNotBlank() }
-    avatar?.bind(userId, name, photo?.invoke(userId))
-    EmojiText.show(title, name ?: userId.toString())
+    avatar?.bind(userId, name, photo)
+    EmojiText.show(title, name ?: title.context.getString(R.string.public_id, userId.toString()))
   }
 }

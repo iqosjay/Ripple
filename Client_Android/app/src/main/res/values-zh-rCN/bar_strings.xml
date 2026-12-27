@@ -1,9 +1,9 @@
 <resources>
   <string name="bar_open_drawer">打开侧栏</string>
-  <string name="bar_search">搜索会话</string>
-  <string name="bar_search_hint">昵称或 ID</string>
+  <string name="bar_search">@string/contact_search_title</string>
+  <string name="bar_search_hint">搜索聊天记录</string>
   <string name="bar_search_clear">清空搜索内容</string>
   <string name="bar_search_close">关闭搜索</string>
-  <string name="bar_search_empty">没有匹配的会话</string>
+  <string name="bar_search_empty">没有匹配的消息</string>
   <string name="bar_close_drawer">关闭侧栏</string>
 </resources>

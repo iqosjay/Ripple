@@ -45,12 +45,29 @@ fn operation(request: &Request) -> Option<&[u8]> {
 }
 
 impl Groups {
+    pub(super) fn file_message(&self, uid: i32, key: pb::MessageKey) -> Result<pb::ChatMessage> {
+        let id = group_id(key.conversation_id)?;
+        self.transaction(false, |store| {
+            check(store, id, uid, false)?;
+            if key.message_id <= 0 {
+                return Err(ErrorCode::PermissionDenied);
+            }
+            // Reuse history's membership intervals, including gaps after leaving and rejoining.
+            store
+                .history(id, uid, key.message_id - 1, true, 1)?
+                .into_iter()
+                .find(|message| message.key == Some(key))
+                .ok_or(ErrorCode::PermissionDenied)
+        })
+    }
+
     pub(super) fn request(
         &self,
         user: &pb::User,
         request: Request,
         events: &ChangeEvents,
         watch: &mut Option<ChangeWatch>,
+        files: Option<&super::file_service::FileService>,
     ) -> Result<Response> {
         let uid = user.user_id;
         if let Request::ListGroups(input) = &request {
@@ -59,6 +76,20 @@ impl Groups {
                 *watch = None;
             } else if watch.is_none() {
                 *watch = Some(events.subscribe(uid));
+            }
+        }
+        // Resolve file ownership outside the group transaction to avoid a nested pool checkout.
+        if let Request::SendMessage(input) = &request {
+            use pb::message_body::Content;
+            match input.body.as_ref().and_then(|body| body.content.as_ref()) {
+                Some(Content::Text(t))
+                    if message_text::valid(&t.text, MAX_TEXT_BYTES) && t.mentions.is_empty() => {}
+                Some(content @ (Content::Audio(_) | Content::File(_) | Content::Image(_))) => {
+                    files
+                        .ok_or(ErrorCode::UnsupportedMethod)?
+                        .validate_media(uid, content)?;
+                }
+                _ => return Err(ErrorCode::InvalidArgument),
             }
         }
         let mut recipients = Vec::new();
@@ -236,14 +267,6 @@ fn write(store: &mut Store<'_>, user: &pb::User, request: Request) -> Result<Res
         }
         Request::SendMessage(input) => {
             let id = group_id(input.conversation_id)?;
-            let Some(pb::message_body::Content::Text(text)) =
-                input.body.as_ref().and_then(|b| b.content.as_ref())
-            else {
-                return Err(ErrorCode::InvalidArgument);
-            };
-            if !message_text::valid(&text.text, MAX_TEXT_BYTES) || !text.mentions.is_empty() {
-                return Err(ErrorCode::InvalidArgument);
-            }
             let mut room = check(store, id, uid, true)?;
             room.last = room.last.checked_add(1).ok_or(ErrorCode::Unavailable)?;
             let key = Some(pb::MessageKey {
@@ -417,12 +440,18 @@ fn read(store: &mut Store<'_>, uid: i32, request: Request) -> Result<Response> {
             let id = group_id(input.conversation_id)?;
             check(store, id, uid, false)?;
             let (limit, before) = bounds(live(input.pagination)?, uid, id, 64, i64::MAX)?;
-            let (messages, has_more, has_newer) = crate::repository::history::window(
+            let (mut messages, has_more, has_newer) = crate::repository::history::window(
                 input.seek,
                 (before != i64::MAX).then_some(before),
                 limit,
                 |pos, newer, n| store.history(id, uid, pos, newer, n),
             )?;
+            if !input.include_media {
+                for message in &mut messages {
+                    let body = message.body.take().ok_or(ErrorCode::Internal)?;
+                    message.body = Some(crate::repository::history::display(body, false)?);
+                }
+            }
             let next_cursor = if has_more {
                 cursor(
                     uid,

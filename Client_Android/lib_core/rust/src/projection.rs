@@ -322,23 +322,13 @@ pub fn group(env: &mut JNIEnv, output: &JObject, reply: Payload) -> Result<()> {
         }
         Payload::GetHistory(page) => {
             for row in &page.messages {
-                env.with_local_frame(6, |env| -> Result<()> {
-                    let Content::Text(text) = body(row)? else {
-                        return Err(Status::Protocol.into());
-                    };
-                    let text = env.byte_array_from_slice(text.text.as_bytes())?;
-                    let operation = env.byte_array_from_slice(&row.client_message_id)?;
+                env.with_local_frame(12, |env| -> Result<()> {
+                    let item = message(env, row)?;
                     env.call_method(
                         output,
                         "addMessage",
-                        "(JJI[B[B)V",
-                        &[
-                            Long(message_id(row)?),
-                            Long(row.created_at),
-                            Int(row.sender_id),
-                            Object(&text),
-                            Object(&operation),
-                        ],
+                        "(Lcom/roy/android/ripple/core/RippleClient$Message;)V",
+                        &[Object(&item)],
                     )?;
                     Ok(())
                 })?;

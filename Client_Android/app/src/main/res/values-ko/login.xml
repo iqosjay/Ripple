@@ -2,6 +2,7 @@
 <resources>
   <string name="login_title">로그인</string>
   <string name="login_intro">이메일과 비밀번호로 로그인하세요.</string>
+  <string name="login_remember_password">비밀번호 저장</string>
   <string name="login_password">비밀번호</string>
   <string name="login_credentials">이메일 또는 비밀번호가 올바르지 않습니다.</string>
   <string name="register_title">회원가입</string>

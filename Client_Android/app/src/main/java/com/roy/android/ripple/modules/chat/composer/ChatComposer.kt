@@ -113,12 +113,12 @@ internal class ChatComposer(
     this.background = null
     this.foreground = ripple
     this.setOnClickListener {
-      if (null != groupId) {
-        presenter.groups.send(groupId)
-      } else if (record.locked) {
+      if (record.locked) {
         record.finish(true)
       } else if (canRecord()) {
         record.switchMode()
+      } else if (null != groupId && null == state.attachment) {
+        presenter.groups.send(groupId)
       } else if (null != friendId && null == state.attachment) {
         presenter.direct.send(friendId, presenter.userId)
       } else {
@@ -250,7 +250,7 @@ internal class ChatComposer(
     }
   }
 
-  private fun canRecord() = null == groupId && draft.isBlank() && !state.preparing && !state.sending && null == state.attachment
+  private fun canRecord() = draft.isBlank() && !state.preparing && !state.sending && null == state.attachment
 
   private fun togglePanel() {
     if (0 == keyboard.space.height) {
@@ -306,7 +306,7 @@ internal class ChatComposer(
     emoji.isVisible = composing
     input.isVisible = composing
     attach.let {
-      it.isVisible = composing && null == groupId
+      it.isVisible = composing
       it.isEnabled = !state.sending
     }
     review.isVisible = record.locked && !record.finishing
@@ -374,9 +374,7 @@ internal class ChatComposer(
       }
       true
     }
-    if (null == groupId) {
-      record.bind()
-    }
+    record.bind()
     updateMode()
   }
 

@@ -58,6 +58,15 @@ pub fn conversation(viewer: i32, peer: i32) -> i64 {
     (i64::from(viewer.max(peer)) << 32) | i64::from(viewer.min(peer))
 }
 
+/// Positive keys identify private peers. A negative key names a group in the local UI.
+pub fn room_conversation(viewer: i32, room: i32) -> i64 {
+    if viewer > 0 && room < 0 {
+        room.checked_neg().map(i64::from).unwrap_or_default()
+    } else {
+        conversation(viewer, room)
+    }
+}
+
 pub struct Client {
     link: Link,
     runtime: Runtime,
@@ -234,6 +243,11 @@ mod tests {
         assert_eq!(conversation(10000, 1), (10000i64 << 32) + 1);
         assert_eq!(conversation(1, 10000), conversation(10000, 1));
         assert_eq!(conversation(10000, 10000), 0);
+        assert_eq!(room_conversation(10000, 42), conversation(10000, 42));
+        assert_eq!(room_conversation(10000, -42), 42);
+        assert_eq!(room_conversation(10000, i32::MIN), 0);
+        assert_eq!(room_conversation(10000, 0), 0);
+        assert_eq!(room_conversation(0, -42), 0);
         assert!(valid_uuid(&operation()));
         assert!(!valid_uuid(&[0; 16]));
         assert!(valid_email("a+mobile@example.test"));

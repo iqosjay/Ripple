@@ -531,6 +531,23 @@ impl EmailClient {
                         &self.service.inbox_events,
                     );
                 }
+                if let Request::DownloadChunk(input) = &other {
+                    if let Some(pb::download_chunk_request::Source::Message(key)) = input.source {
+                        if (1..=i64::from(i32::MAX)).contains(&key.conversation_id) {
+                            let message = self.service.groups.file_message(uid, key)?;
+                            return self
+                                .service
+                                .files
+                                .as_ref()
+                                .ok_or(ErrorCode::UnsupportedMethod)?
+                                .download_message(
+                                    input.clone(),
+                                    message.sender_id,
+                                    message.body.as_ref().ok_or(ErrorCode::Internal)?,
+                                );
+                        }
+                    }
+                }
                 if super::direct_service::handles(&other) {
                     return super::direct_service::request(
                         &self.service.store.pool,
@@ -548,6 +565,7 @@ impl EmailClient {
                         other,
                         &self.service.group_events,
                         &mut self.group_watch,
+                        self.service.files.as_ref(),
                     );
                 }
                 match other {

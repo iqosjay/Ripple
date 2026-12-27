@@ -12,6 +12,7 @@ import android.widget.Space
 import android.widget.TextView
 import androidx.core.view.isVisible
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.checkbox.MaterialCheckBox
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.roy.android.ripple.R
 import com.roy.android.ripple.RippleRoutes
@@ -24,6 +25,10 @@ import com.roy.android.ripple.modules.theme.palette
 import com.roy.android.ripple.modules.theme.rippleButton
 import com.roy.android.ripple.modules.theme.themeHost
 import com.roy.android.ripple.utils.dpi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 internal class LoginActivity(override val presenter: LoginPresenter) :
   BaseActivity<LoginPresenter>(), LoginPresenter.View {
@@ -36,6 +41,9 @@ internal class LoginActivity(override val presenter: LoginPresenter) :
 
   private lateinit var intro: TextView
   private val password get() = form.password
+  private val scope = MainScope()
+  private var restore: Job? = null
+  private lateinit var remember: MaterialCheckBox
   private lateinit var register: MaterialButton
   private lateinit var server: TextView
   private lateinit var version: DebugVersion
@@ -102,6 +110,18 @@ internal class LoginActivity(override val presenter: LoginPresenter) :
       }
     }
     row(password.layout, 12)
+    remember = MaterialCheckBox(context).apply {
+      this.setText(R.string.login_remember_password)
+      this.minHeight = 48.dpi
+      this.isSaveEnabled = false
+      this.setOnCheckedChangeListener { _, checked ->
+        if (!checked) {
+          presenter.forgetPassword()
+        }
+      }
+    }
+    row(remember, 4)
+    form.onAddressEdited = { remember.isChecked = false }
 
     server = TextView(context).apply {
       this.gravity = Gravity.CENTER
@@ -113,7 +133,7 @@ internal class LoginActivity(override val presenter: LoginPresenter) :
       this.minHeight = 56.dpi
       this.isAllCaps = false
       this.setOnClickListener {
-        presenter.signIn(password.input.text ?: "")
+        presenter.signIn(password.input.text ?: "", remember.isChecked)
       }
     }
     row(submit, 20)
@@ -147,9 +167,25 @@ internal class LoginActivity(override val presenter: LoginPresenter) :
 
   override fun onStart() {
     presenter.attach(this)
-    presenter.resumeSignIn()?.let { value ->
+    val registered = presenter.resumeSignIn()
+    if (null == registered) {
+      val previous = remember.isChecked
+      restore = scope.launch {
+        presenter.prefill { saved ->
+          if (!password.input.text.isNullOrEmpty() || previous != remember.isChecked) {
+            false
+          } else {
+            remember.isChecked = null != saved.password
+            saved.password?.let { password.input.text?.append(java.nio.CharBuffer.wrap(it)) }
+            true
+          }
+        }
+      }
+    } else {
+      val value = registered
       // TextView.setText(char[]) can retain its buffer. Copy into the editable before wiping it.
-      password.input.setText(value.concatToString())
+      remember.isChecked = false
+      password.input.text?.replace(0, password.input.length(), java.nio.CharBuffer.wrap(value))
       value.fill('\u0000')
       form.status.let {
         it.setTextColor(context.palette().muted)
@@ -160,6 +196,7 @@ internal class LoginActivity(override val presenter: LoginPresenter) :
   }
 
   override fun onStop() {
+    restore?.cancel()
     if (!context.themeHost().isChangingConfigurations) {
       form.clear()
     }
@@ -168,6 +205,7 @@ internal class LoginActivity(override val presenter: LoginPresenter) :
   }
 
   override fun onDestroy() {
+    scope.cancel()
     form.clear()
   }
 
@@ -175,6 +213,7 @@ internal class LoginActivity(override val presenter: LoginPresenter) :
     heading.setText(R.string.app_brand)
     intro.setText(R.string.login_intro)
     register.isEnabled = !state.busy
+    remember.isEnabled = !state.busy
     actionbar.actionEnabled = !state.busy
     version.label.isEnabled = !state.busy
     server.isVisible = HostedServer.EMAIL_ADDRESS != state.server

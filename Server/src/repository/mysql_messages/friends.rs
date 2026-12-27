@@ -73,24 +73,8 @@ fn page(viewer: i32, chat: i64, pos: Option<i64>) -> pb::PageInfo {
 
 // Preview-only clients receive a stable representation without a file handle.
 fn display_body(bytes: &[u8], include_media: bool) -> Result<pb::MessageBody> {
-    use pb::message_body::Content;
     let body = pb::MessageBody::decode(bytes).map_err(|_| ErrorCode::Internal)?;
-    if include_media {
-        return Ok(body);
-    }
-    let preview = match body.content.as_ref() {
-        Some(Content::Text(_)) => return Ok(body),
-        Some(Content::Image(_)) => "🖼️",
-        Some(Content::Audio(_)) => "🎧",
-        Some(Content::File(_)) => "🎬",
-        _ => return Err(ErrorCode::Internal),
-    };
-    Ok(pb::MessageBody {
-        content: Some(Content::Text(pb::TextContent {
-            text: preview.to_owned(),
-            mentions: vec![],
-        })),
-    })
+    crate::repository::history::display(body, include_media)
 }
 
 impl MysqlMessages {

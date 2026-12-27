@@ -39,7 +39,7 @@ fn history(id: i64, private: bool, cursor: &[u8], around: i64, after: i64) -> Re
     Ok(Input::GetHistory(pb::GetHistoryRequest {
         conversation_id: id,
         pagination: page(if private { 64 } else { 40 }, cursor),
-        include_media: private,
+        include_media: true,
         seek,
     }))
 }
@@ -184,11 +184,7 @@ impl Client {
                 && draft.is_none_or(|v| v.len() <= 16384),
         )?;
         let flag = |bit| (mask & bit != 0).then_some(flags & bit != 0);
-        let id = if room > 0 {
-            conversation(self.id, room)
-        } else {
-            -i64::from(room)
-        };
+        let id = room_conversation(self.id, room);
         ensure(room != i32::MIN && (room == 0 || id > 0))?;
         let patch = (room != 0).then(|| pb::DialogPatch {
             conversation_id: id,

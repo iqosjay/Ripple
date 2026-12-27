@@ -1,5 +1,6 @@
 package com.roy.android.ripple.modules.group
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -20,6 +21,22 @@ class GroupDetailsTest {
     pending = listOf(request)
   )
   private val accept = GroupAction.DecideJoin(request.applicationId, true)
+
+  @Test
+  fun sharedReturnUsesTheCurrentMemberIdentityAndPrefersRemarks() {
+    val first = GroupRow.Member(owner.copy(nickname = "Owner"), true)
+    val next = GroupRow.Member(member.copy(nickname = "Member"), false, "Friend")
+    val rows = listOf(GroupRow.Status(0), first, next)
+    assertEquals("Owner", first.displayName)
+    assertEquals("Friend", next.displayName)
+    assertEquals("Member", next.copy(remark = " ").displayName)
+    assertEquals(2, rows.memberIndex(member.userId))
+    assertEquals(1, rows.drop(1).memberIndex(member.userId))
+    assertEquals(-1, rows.dropLast(1).memberIndex(member.userId))
+    assertEquals(1, memberColumns(70, 80))
+    assertEquals(4, memberColumns(360, 80))
+    assertEquals(8, memberColumns(1440, 80))
+  }
 
   @Test
   fun memberMayLeaveAndMuteButCannotManageGroup() {

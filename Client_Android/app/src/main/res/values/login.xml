@@ -2,6 +2,7 @@
 <resources>
   <string name="login_title">Sign in</string>
   <string name="login_intro">Sign in with your email and password.</string>
+  <string name="login_remember_password">Remember password</string>
   <string name="login_password">Password</string>
   <string name="login_credentials">Incorrect email or password.</string>
   <string name="register_title">Create account</string>

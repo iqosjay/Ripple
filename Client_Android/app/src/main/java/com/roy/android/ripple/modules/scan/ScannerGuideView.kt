@@ -45,6 +45,7 @@ internal class ScannerGuideView(
     this.setTextColor(Color.WHITE)
     this.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
   }
+  private val torch = TorchDrawable()
   val light = AppCompatImageButton(context).apply {
     val attrs = context.obtainStyledAttributes(intArrayOf(android.R.attr.selectableItemBackgroundBorderless))
     try {
@@ -52,8 +53,7 @@ internal class ScannerGuideView(
     } finally {
       attrs.recycle()
     }
-    this.setImageResource(R.drawable.ic_scanner_torch)
-    this.setColorFilter(Color.WHITE)
+    this.setImageDrawable(torch)
     this.scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
     this.setPadding(0, 0, 0, 0)
     this.isVisible = false
@@ -225,7 +225,13 @@ internal class ScannerGuideView(
     }
   }
 
+  fun showTorch(on: Boolean) {
+    light.isSelected = on
+    torch.show(on, light.isShown && animationsEnabled())
+  }
+
   override fun onDetachedFromWindow() {
+    torch.jumpToCurrentState()
     visibleToUser = false
     animator.cancel()
     super.onDetachedFromWindow()

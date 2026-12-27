@@ -570,9 +570,7 @@ impl App {
         c.fill(composer, 14., p.line);
         c.fill(composer.inset(1.), 13., p.pane);
         self.tool(c, Rect(x + 27., foot + 5., 36., 36.), "\u{E76E}", Emoji);
-        if r > 0 {
-            self.tool(c, Rect(x + 68., foot + 5., 36., 36.), "\u{E723}", Attach)
-        }
+        self.tool(c, Rect(x + 68., foot + 5., 36., 36.), "\u{E723}", Attach);
         c.text(
             Rect(x + w - 208., foot + 10., 186., 24.),
             "Enter 发送    Shift + Enter 换行",

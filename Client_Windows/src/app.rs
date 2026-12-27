@@ -809,7 +809,7 @@ impl App {
             && self.home.contact(self.room).is_none_or(|c| c.state != 1)
     }
     pub fn attach(&mut self, item: Attachment) {
-        if self.writable() && self.room > 0 {
+        if self.writable() {
             self.stop_player();
             self.media.insert(self.room, item);
             self.input.focus(CHAT);

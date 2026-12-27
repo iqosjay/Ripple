@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <string name="group_copied">已复制群号</string>
-  <string name="group_copy_id">群号 %1$s · 自由加入 · 点击复制</string>
+  <string name="group_copy_id">%1$s · 自由加入 · 点击复制</string>
   <string name="menu_add_contact">添加联系人</string>
   <string name="menu_group_chat">群聊</string>
   <string name="menu_close">收起菜单</string>
@@ -24,9 +24,7 @@
   <string name="group_earlier">加载更早的消息</string>
   <string name="group_sender_stamp">%1$s · %2$s</string>
   <string name="group_details">群聊详情</string>
-  <string name="group_id">群 ID %1$s</string>
-  <string name="group_policy_open">群 ID %1$s · 自由加入</string>
-  <string name="group_policy_approval">群 ID %1$s · 需审核加入</string>
+  <string name="group_policy_approval">%1$s · 需审核加入</string>
   <string name="group_mute">消息免打扰</string>
   <string name="group_mute_hint">仅关闭你的通知，仍会统计未读消息。</string>
   <string name="group_muted">已静音</string>
@@ -38,7 +36,7 @@
   <string name="group_self">%1$s · 我</string>
   <string name="group_requests">入群申请（%1$d）</string>
   <string name="group_review">审核入群申请</string>
-  <string name="group_review_confirm">允许 %1$s（ID %2$s）加入群聊吗？</string>
+  <string name="group_review_confirm">允许 %1$s（%2$s）加入群聊吗？</string>
   <string name="group_accept">同意</string>
   <string name="group_decline">拒绝</string>
   <string name="group_leave">退出群聊</string>

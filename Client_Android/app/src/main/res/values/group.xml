@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <string name="group_copied">Group ID copied</string>
-  <string name="group_copy_id">Group ID %1$s · Open group · Tap to copy</string>
+  <string name="group_copy_id">%1$s · Open group · Tap to copy</string>
   <string name="menu_add_contact">Add contact</string>
   <string name="menu_group_chat">Group chat</string>
   <string name="menu_close">Close menu</string>
@@ -25,9 +25,7 @@
   <string name="group_earlier">Load earlier messages</string>
   <string name="group_sender_stamp">%1$s · %2$s</string>
   <string name="group_details">Group details</string>
-  <string name="group_id">Group ID %1$s</string>
-  <string name="group_policy_open">Group ID %1$s · Anyone can join</string>
-  <string name="group_policy_approval">Group ID %1$s · Approval required</string>
+  <string name="group_policy_approval">%1$s · Approval required</string>
   <string name="group_mute">Mute notifications</string>
   <string name="group_mute_hint">Only your notifications change. Unread messages still count.</string>
   <string name="group_muted">Muted</string>
@@ -39,7 +37,7 @@
   <string name="group_self">%1$s · You</string>
   <string name="group_requests">Join requests (%1$d)</string>
   <string name="group_review">Review join request</string>
-  <string name="group_review_confirm">Allow %1$s (ID %2$s) to join this group?</string>
+  <string name="group_review_confirm">Allow %1$s (%2$s) to join this group?</string>
   <string name="group_accept">Approve</string>
   <string name="group_decline">Decline</string>
   <string name="group_leave">Leave group</string>

@@ -5,7 +5,6 @@
   <style name="DrawerDialog" parent="ThemeOverlay.Material3.MaterialAlertDialog" />
   <string name="drawer_email" translatable="false">iqosjay@gmail.com</string>
   <string name="drawer_repository_url" translatable="false">https://github.com/iqosjay/Ripple</string>
-  <string name="drawer_user_id">ID %1$s</string>
   <string name="drawer_theme">Appearance</string>
   <string name="drawer_theme_day">Light</string>
   <string name="drawer_theme_night">Dark</string>

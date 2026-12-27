@@ -1,5 +1,22 @@
 # 正式服务部署记录
 
+## 2026-12-27 · Roy 空间下载更新
+
+- 20:54:39 将 `/var/www/roy-space/current` 原子切换到 `releases/1798376069712674300`，保留上一版 `releases/1798367901925736000` 供回退。仅替换[下载区](https://www.stupidxp.icu/ripple/#downloads)的三个文件，保留原有链接和 Nginx 配置。回退步骤见[网站说明](Website.md)。
+- 经公网 HTTPS 回读十个静态文件和三个完整下载文件，与本地逐一核对一致。`/ripple` 跳转后和 `/salary/` 均返回 200。APK 与 PJX110 上 20:48:51 覆盖安装的四架构 Release 一致。
+
+| 发布物 | SHA-256 |
+| --- | --- |
+| `Ripple.apk` | `06b91fb4e70b370f71c14f3793194fe5f4a19e505d381a2101c8ac2c9133c200` |
+| `RippleDesktop.zip` | `da91f0b062b08041fc244c663d5163a3dd338a6100853187065afb311f7a6c45` |
+| `ripple-email.exe` | `d30c6190eb4296f0c6b2161dd1aa41d4161bc358e3227ec5b8ba75dbe81ab406` |
+
+## 2026-12-27 · 群聊媒体
+
+- 20:27:05 切换 `ripple-email.service`，已核对运行程序 SHA-256 为 `69a82ef3c8bf594f5697a5504058775111c3091647025443f3ebd90b38d04607`。旧程序的校验副本在 `/var/backups/ripple/before-group-media-20261227-202638/ripple-server`。未修改库表、账号、文件或邮件配置，保留原手动启动方式。
+- Linux 目标实跑服务端 29 项、协议 8 项、分帧 7 项。切换前通过回环端口预检，切换后 Android、CLI、Windows 桌面分别经公网 7444 通过 TLS 1.3、Hello、Ping 和 11 个未鉴权请求拒绝检查。7443 无监听，TURN 保持运行。临时服务已停，上传暂存已移除。
+- 媒体发送、下载和成员变动验证使用隔离库，未向正式账号发消息。当时仅更新 RPC 服务，下载包在 20:54 另行更新。
+
 ## 2026-12-27 · Roy 空间与涟音官网
 
 - 18:38:24 原子切换 `/var/www/roy-space/current` 到 `releases/1798367901925736000`，保留旧版 `releases/1793946141867767714` 和原有站点链接。未改 Nginx 配置。发布和回退见[网站说明](Website.md)。

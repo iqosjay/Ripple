@@ -21,6 +21,7 @@ import com.roy.android.ripple.modules.media.ChatAttachment
 import com.roy.android.ripple.modules.storage.ChatDrafts
 import com.roy.android.ripple.modules.storage.ChatHistory
 import com.roy.android.ripple.modules.storage.HomeSnapshot
+import com.roy.android.ripple.modules.storage.LocalWindow
 import java.nio.ByteBuffer
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
@@ -158,6 +159,15 @@ internal class GroupSync(
     }
   }
 
+  fun showCached(id: Int, anchor: Long, page: LocalWindow) {
+    val room = threads[id] ?: return
+    val waiting = 0L < anchor && pending.any { it.id == id && it.around == anchor }
+    if (active == id && (waiting || (0L == room.revision && room.messages.isEmpty()))) {
+      threads = threads + (id to room.copy(messages = page.rows, earlier = byteArrayOf(), newer = page.newer))
+      changed()
+    }
+  }
+
   fun sending(id: Int) = pending.any { it.id == id && GroupReply.SEND == it.method }
   fun loading(id: Int) = pending.any { it.id == id && GroupReply.HISTORY == it.method }
   fun status(id: Int) = errors[id] ?: 0
@@ -250,7 +260,9 @@ internal class GroupSync(
       errors.remove(id)
     }
     for (room in next.values) {
-      outbox.reconcile(-room.id, room.messages)
+      outbox.reconcile(-room.id, room.messages) { message, media ->
+        history?.saveAttachment(-room.id, message, media.data)
+      }
     }
     threads = next
     val details = snapshots.value.toMutableMap()

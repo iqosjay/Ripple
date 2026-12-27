@@ -31,7 +31,7 @@ GROUP_CALLBACKS = {
     "addGroup": "(II[BJ[B[B[B)V",
     "addMember": "(I[B)V",
     "settings": "(Z[I)V",
-    "addMessage": "(JJI[B[B)V",
+    "addMessage": "(Lcom/roy/android/ripple/core/RippleClient$Message;)V",
     "next": "([BZ)V",
 }
 CONSTRUCTORS = {

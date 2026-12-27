@@ -8,7 +8,8 @@ import androidx.interpolator.view.animation.LinearOutSlowInInterpolator
 
 internal class ProfileAvatar(val id: Int, private val root: View, val camera: View? = null, private val resolve: () -> AvatarView?) {
   val image get() = resolve()?.takeIf { it.transitionName == "avatar_$id" }
-  var returning: RectF? = null
+  var entered = false
+  var returning: AvatarView.Origin? = null
     private set
 
   fun bounds(): RectF? {
@@ -26,7 +27,7 @@ internal class ProfileAvatar(val id: Int, private val root: View, val camera: Vi
   }
 
   fun captureReturn() {
-    returning = if (image?.isShown ?: false) { bounds() } else { null }
+    returning = if (entered) { image?.origin(id) } else { null }
   }
 
   fun revealCamera(arrived: Boolean) {

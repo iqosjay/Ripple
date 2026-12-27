@@ -30,7 +30,7 @@ fn message(m: &pb::ChatMessage, viewer: i32, id: i64, private: bool) -> bool {
     match body {
         Content::Text(t)
             if ripple_wire::message_text::valid(&t.text, 4096) && t.mentions.is_empty() => {}
-        other if private && crate::media::valid_content(other) => {}
+        other if crate::media::valid_content(other) => {}
         _ => return false,
     }
     if !private {

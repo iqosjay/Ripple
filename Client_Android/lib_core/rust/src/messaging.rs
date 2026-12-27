@@ -5,9 +5,8 @@ use jni::{
     JNIEnv,
 };
 use ripple_client_core::{
-    conversation,
     pb::{download_chunk_request::Source, MessageKey},
-    Status,
+    room_conversation, Status,
 };
 
 const MEDIA_LIMIT: i32 = 16 * 1024 * 1024;
@@ -222,7 +221,7 @@ pub extern "system" fn ripple_download(
         let source = match (user_id, message_id) {
             (1.., 0) if size <= 1024 * 1024 => Source::UserId(user_id),
             (0, 1..) if size <= MEDIA_LIMIT => {
-                let conversation_id = conversation(s.client.user_id(), peer);
+                let conversation_id = room_conversation(s.client.user_id(), peer);
                 if conversation_id <= 0 {
                     return Err(Status::Invalid.into());
                 }

@@ -3,6 +3,29 @@ use ripple_wire::pb::{get_history_request::Seek, ErrorCode};
 
 type Result<T> = std::result::Result<T, ErrorCode>;
 
+pub(crate) fn display(
+    body: ripple_wire::pb::MessageBody,
+    include_media: bool,
+) -> Result<ripple_wire::pb::MessageBody> {
+    use ripple_wire::pb::{self, message_body::Content};
+    if include_media {
+        return Ok(body);
+    }
+    let preview = match body.content.as_ref() {
+        Some(Content::Text(_)) => return Ok(body),
+        Some(Content::Image(_)) => "🖼️",
+        Some(Content::Audio(_)) => "🎧",
+        Some(Content::File(_)) => "🎬",
+        _ => return Err(ErrorCode::Internal),
+    };
+    Ok(pb::MessageBody {
+        content: Some(Content::Text(pb::TextContent {
+            text: preview.to_owned(),
+            mentions: vec![],
+        })),
+    })
+}
+
 pub(crate) fn window<T>(
     seek: Option<Seek>,
     before: Option<i64>,

@@ -9,6 +9,8 @@ import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.recyclerview.widget.DefaultItemAnimator
 import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.google.android.material.checkbox.MaterialCheckBox
 import com.roy.android.ripple.R
 import com.roy.android.ripple.RippleRoutes
@@ -24,7 +26,6 @@ import com.roy.android.ripple.modules.chat.ChatViewCache
 import com.roy.android.ripple.modules.chat.connecting
 import com.roy.android.ripple.modules.chat.friendChat
 import com.roy.android.ripple.modules.contacts.ContactsActivity
-import com.roy.android.ripple.modules.contacts.matchesContact
 import com.roy.android.ripple.modules.debug.DebugActivity
 import com.roy.android.ripple.modules.group.GroupCreateActivity
 import com.roy.android.ripple.modules.group.GroupThread
@@ -75,6 +76,8 @@ internal class DialogListActivity(
   private var showArchive = false
   private var started = false
   private var activeRoom = 0
+  private lateinit var searchProgress: LinearProgressIndicator
+  private val search = HistorySearch(presenter.history) { latest?.let(::filter) }
 
   fun accompany(room: Int) {
     if (room == activeRoom) {
@@ -83,6 +86,7 @@ internal class DialogListActivity(
     activeRoom = room
     started = 0 != room
     if (!started) {
+      search.stop()
       gestures.reset()
       chatViews.stop()
       menu?.reset()
@@ -97,6 +101,21 @@ internal class DialogListActivity(
   }
 
   private fun openDialog(row: DialogSummary) {
+    if (null != row.query) {
+      val hit = row.last ?: return
+      if (row.query != actionbar.searchText.trim() || !settings[row.key].visible(hit.id)) {
+        return
+      }
+      val target = if (null == row.groupName) {
+        presenter.friendChat(row.peerId)
+      } else {
+        presenter.groups.threads[row.peerId]?.let { ChatTarget.Group(it.id, it.name, presenter.groups) }
+      }
+      if (null != target) {
+        showChat(target, hit.id)
+      }
+      return
+    }
     if (0 != activeRoom && row.key == activeRoom && selected.isEmpty()) {
       return
     }
@@ -287,10 +306,15 @@ internal class DialogListActivity(
     }
   }
 
-  fun openChat(target: ChatTarget) {
+  fun openChat(target: ChatTarget) = showChat(target, null)
+
+  private fun showChat(target: ChatTarget, message: Long?) {
     if (presenter.signedIn) {
       presenter.selectedGroup = target as? ChatTarget.Group
-      presentActivity(ChatActivity(presenter, target).apply { this.preloadedViews = chatViews })
+      presentActivity(ChatActivity(presenter, target).apply {
+        this.preloadedViews = chatViews
+        this.startAt = message
+      })
     }
   }
 
@@ -338,7 +362,7 @@ internal class DialogListActivity(
       bar.searchBackDescription = context.getString(R.string.back)
       bar.enableSearch(
         R.id.bar_action,
-        context.getString(R.string.bar_search),
+        context.getString(R.string.bar_search_hint),
         context.getString(R.string.bar_search_hint),
         context.getString(R.string.bar_search_clear),
         context.getString(R.string.bar_search_close)
@@ -356,10 +380,23 @@ internal class DialogListActivity(
       this.layoutManager = LinearLayoutManager(context)
       this.addItemDecoration(DialogListAdapter.Divider(colors))
       this.adapter = dialogs
+      this.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+        override fun onScrolled(view: RecyclerView, dx: Int, dy: Int) {
+          val last = (view.layoutManager as LinearLayoutManager).findLastVisibleItemPosition()
+          if (0 < dy && last >= dialogs.itemCount - 8) {
+            search.loadMore()
+          }
+        }
+      })
       this.itemAnimator = DefaultItemAnimator().apply { this.supportsChangeAnimations = false }
+    }
+    searchProgress = LinearProgressIndicator(context).apply {
+      this.isIndeterminate = true
+      this.visibility = View.GONE
     }
     val body = FrameLayout(context).apply {
       this.addView(list, MATCH_PARENT, MATCH_PARENT)
+      this.addView(searchProgress, MATCH_PARENT, WRAP_CONTENT)
     }
     gestures = DialogGestures(body, list, archived, { started && selected.isEmpty() && !menuExpanded && !actionbar.searchOpen },
       { dialogs.currentList.getOrNull(it) }).apply {
@@ -385,13 +422,13 @@ internal class DialogListActivity(
     accompany(0)
     started = true
     presenter.selectedGroup = null
-    presenter.selectDirect(0)
-    presenter.groups.select(0)
+    presenter.selectRoom(0)
     presenter.attach(this)
   }
 
   override fun onStop() {
     started = false
+    search.stop()
     gestures.reset()
     chatViews.stop()
     entering = 0
@@ -402,6 +439,7 @@ internal class DialogListActivity(
   override fun onDestroy() {
     accompany(0)
     chatViews.stop()
+    search.close()
     list.adapter = null
   }
 
@@ -446,7 +484,7 @@ internal class DialogListActivity(
     val query = actionbar.searchText.trim()
     val items = mutableListOf<DialogSummary>()
     for (friend in presenter.contacts.contacts) {
-      if (friend.pending || !friend.matchesContact(query)) {
+      if (friend.pending) {
         continue
       }
       val dialog = presenter.direct.dialogs[friend.id]
@@ -459,9 +497,8 @@ internal class DialogListActivity(
       }
     }
     for (group in presenter.groups.threads.values) {
-      if (group.name.contains(query, ignoreCase = true) || group.id.toString().contains(query)) {
-        items.add(DialogSummary(state.userId, group.id, group.recent ?: group.messages.lastOrNull(), draftPreview(-group.id), 0, null, group.name, groupPhoto = group.photo))
-      }
+      items.add(DialogSummary(state.userId, group.id, group.recent ?: group.messages.lastOrNull(), draftPreview(-group.id), 0, null, group.name,
+        groupPhoto = group.photo, photoDraft = "image/jpeg" == presenter.history.drafts.mime(-group.id)))
     }
     val visible = items.mapNotNull { row ->
       val policy = settings[row.key]
@@ -477,7 +514,14 @@ internal class DialogListActivity(
     }.sortedWith(compareByDescending<DialogSummary> { it.pinned }.thenByDescending { it.last?.time ?: 0L })
     items.clear()
     val folder = visible.filter { settings[it.key].archived }
-    if (archived) {
+    if (query.isNotEmpty() && started) {
+      val byRoom = (if (archived) { folder } else { visible }).associateBy { it.key }
+      search.update(query, byRoom.keys.associateWith { settings[it].hiddenThrough })
+      for (hit in search.results) {
+        val row = byRoom[hit.room] ?: continue
+        items.add(row.copy(last = hit.row, query = query, draft = "", unread = 0, pinned = false, muted = false, photoDraft = false))
+      }
+    } else if (archived) {
       items.addAll(folder)
     } else {
       if (folder.isEmpty() && query.isEmpty()) {
@@ -491,7 +535,11 @@ internal class DialogListActivity(
       }
       items.addAll(visible.filter { query.isNotBlank() || !settings[it.key].archived })
     }
-    gestures.canReveal = !archived && !showArchive && folder.isNotEmpty()
+    if (query.isEmpty()) {
+      search.stop()
+    }
+    searchProgress.visibility = if (search.loading) { View.VISIBLE } else { View.GONE }
+    gestures.canReveal = query.isEmpty() && !archived && !showArchive && folder.isNotEmpty()
     if (selected.retainAll(items.mapTo(hashSetOf()) { it.key })) {
       updateSelection()
       return
@@ -503,7 +551,7 @@ internal class DialogListActivity(
       } else {
         state.homeReady && !state.connecting
       }
-      it.isEmptyViewEnabled = ready && items.isEmpty()
+      it.isEmptyViewEnabled = ready && !search.loading && items.isEmpty()
       it.emptyState = if (archived && query.isBlank()) {
         RecyclerListView.EmptyState(
           R.drawable.ic_dialog_archive, context.getText(R.string.dialogs_no_archived), context.getText(R.string.dialogs_archive_hint)

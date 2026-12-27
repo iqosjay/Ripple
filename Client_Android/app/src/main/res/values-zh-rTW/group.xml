@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <string name="group_copied">已複製群組編號</string>
-  <string name="group_copy_id">群組編號 %1$s · 自由加入 · 點選複製</string>
+  <string name="group_copy_id">%1$s · 自由加入 · 點選複製</string>
   <string name="menu_add_contact">新增聯絡人</string>
   <string name="menu_group_chat">群組聊天</string>
   <string name="menu_close">收起選單</string>
@@ -24,9 +24,7 @@
   <string name="group_earlier">載入較早的訊息</string>
   <string name="group_sender_stamp">%1$s · %2$s</string>
   <string name="group_details">群組詳情</string>
-  <string name="group_id">群組 ID %1$s</string>
-  <string name="group_policy_open">群組 ID %1$s · 自由加入</string>
-  <string name="group_policy_approval">群組 ID %1$s · 加入需審核</string>
+  <string name="group_policy_approval">%1$s · 加入需審核</string>
   <string name="group_mute">訊息靜音</string>
   <string name="group_mute_hint">只關閉你的通知，仍會計算未讀訊息。</string>
   <string name="group_muted">已靜音</string>
@@ -38,7 +36,7 @@
   <string name="group_self">%1$s · 我</string>
   <string name="group_requests">加入申請（%1$d）</string>
   <string name="group_review">審核加入申請</string>
-  <string name="group_review_confirm">允許 %1$s（ID %2$s）加入群組嗎？</string>
+  <string name="group_review_confirm">允許 %1$s（%2$s）加入群組嗎？</string>
   <string name="group_accept">同意</string>
   <string name="group_decline">拒絕</string>
   <string name="group_leave">退出群組</string>

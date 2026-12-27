@@ -8,6 +8,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.SimpleItemAnimator
 import com.roy.android.ripple.R
 import com.roy.android.ripple.RippleRoutes
 import com.roy.android.ripple.base.BaseActivity
@@ -90,6 +91,8 @@ internal class ContactsActivity(
     }
     list = RecyclerListView(context).apply {
       this.layoutManager = LinearLayoutManager(context)
+      // Keep the same avatar as the return target while refreshed profiles rebind.
+      (this.itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
       this.addItemDecoration(DialogListAdapter.Divider(colors))
       this.adapter = contacts
     }
@@ -102,7 +105,7 @@ internal class ContactsActivity(
   }
 
   private fun search(value: String) {
-    query = value.trim()
+    query = value.trim().idQuery()
     val id = query.toIntOrNull()
     val email = query.lowercase()
     submitted = when {
@@ -148,7 +151,7 @@ internal class ContactsActivity(
     val result = CompletableDeferred<Int>()
     val dialog = rippleDialog(context)
       .setTitle(R.string.menu_add_contact)
-      .setMessage(context.getString(R.string.contact_review, person.nickname, person.id.toString()))
+      .setMessage(context.getString(R.string.contact_review, person.nickname, context.getString(R.string.public_id, person.id.toString())))
       .setPositiveButton(R.string.group_accept) { _, button -> result.complete(button) }
       .setNeutralButton(R.string.group_decline) { _, button -> result.complete(button) }
       .setNegativeButton(android.R.string.cancel, null)
@@ -223,7 +226,7 @@ internal class ContactsActivity(
     }
     val match = rows.firstOrNull { it.peerId == target }
     val profile = sync.found
-    contacts.submitList(when {
+    val visible = when {
       !filtering                                   -> rows.filter { (it.contact?.pending ?: false) == strangers }
       null == key                                  -> rows.filter { row -> row.contact?.let { !it.pending && it.matchesContact(query) } ?: false }
       target == presenter.userId                   -> emptyList()
@@ -232,6 +235,11 @@ internal class ContactsActivity(
         DialogSummary(state.userId, profile.data.id, null, "", 0, profile, canAdd = online && !sync.busy)
       )
       else                                         -> emptyList()
-    })
+    }
+    actionbar.findReturnAvatar = { id ->
+      val position = visible.indexOfFirst { it.peerId == id }
+      if (0 > position) { null } else { (list.findViewHolderForAdapterPosition(position) as? DialogListAdapter.Holder)?.avatar }
+    }
+    contacts.submitList(visible)
   }
 }

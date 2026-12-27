@@ -64,7 +64,7 @@ internal class QRCodeActivity(override val presenter: RippleCode, private val ad
       this.gravity = Gravity.CENTER
       this.setPadding(24.dpi, 24.dpi, 24.dpi, 24.dpi)
     }
-    val id = context.getString(if (personal) { R.string.drawer_user_id } else { R.string.group_id }, presenter.id.toString())
+    val id = context.getString(R.string.public_id, presenter.id.toString())
     val image = ImageView(context).apply {
       this.scaleType = ImageView.ScaleType.FIT_CENTER
       this.contentDescription = context.getString(titleRes)

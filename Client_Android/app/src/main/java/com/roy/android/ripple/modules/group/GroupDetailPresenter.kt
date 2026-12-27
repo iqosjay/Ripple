@@ -3,6 +3,7 @@ package com.roy.android.ripple.modules.group
 import android.graphics.Bitmap
 import com.roy.android.ripple.R
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
@@ -27,9 +28,15 @@ internal sealed class GroupRow(val key: String) {
   data class Mute(val muted: Boolean, val busy: Boolean) : GroupRow("mute")
   data class Section(val title: Int, val count: Int) : GroupRow("section/$title")
   data class Applicant(val request: GroupJoinRequest, val busy: Boolean) : GroupRow("request/${request.applicationId}")
-  data class Member(val person: GroupMember, val self: Boolean) : GroupRow("member/${person.userId}")
+  data class Member(val person: GroupMember, val self: Boolean, val remark: String? = null, val photo: Bitmap? = null) : GroupRow("member/${person.userId}") {
+    val displayName get() = remark?.takeIf { it.isNotBlank() } ?: person.nickname
+  }
   data class Exit(val owner: Boolean, val busy: Boolean) : GroupRow("exit")
 }
+
+internal fun memberColumns(width: Int, cell: Int) = (width / cell.coerceAtLeast(1)).coerceIn(1, 8)
+
+internal fun List<GroupRow>.memberIndex(userId: Int) = indexOfFirst { it is GroupRow.Member && it.person.userId == userId }
 
 internal class GroupDetailPresenter(
   val groupId: Int,
@@ -83,8 +90,9 @@ internal class GroupDetailPresenter(
       status(view, R.string.group_unavailable)
       return
     }
-    status(view, R.string.group_loading)
-    observation = active.launch {
+    // StateFlow can supply the current roster before the host resolves a shared return.
+    var received = false
+    observation = active.launch(start = CoroutineStart.UNDISPATCHED) {
       flow<GroupDetails> {
         emitAll(source.observe(groupId))
       }.onEmpty {
@@ -94,6 +102,7 @@ internal class GroupDetailPresenter(
         status(view, R.string.group_load_failed, retry = true)
       }.collect { details ->
         currentCoroutineContext().ensureActive()
+        received = true
         when {
           groupId != details.groupId  -> status(view, R.string.group_load_failed, retry = true)
           details.dissolved           -> status(view, R.string.group_dissolved)
@@ -104,6 +113,9 @@ internal class GroupDetailPresenter(
           }
         }
       }
+    }
+    if (!received && (observation?.isActive ?: false)) {
+      status(view, R.string.group_loading)
     }
   }
 

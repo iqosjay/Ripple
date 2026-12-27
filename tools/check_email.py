@@ -50,6 +50,39 @@ def register(client, listener):
     return reply.session.account.profile.user_id, email.encode(), password
 
 
+def group_media(first, second, room, voice, movie, error):
+    audio = first.upload("audio.wav", "audio/wav", voice)
+    video = first.upload("round.mp4", "video/mp4", movie)
+    bodies = [{"audio": {"file": audio, "duration_ms": 2300}}, {"file": video}]
+    for body in bodies:
+        request = dict(conversation_id=room, client_message_id=uuid.uuid4().bytes, body=body)
+        sent = first.call("send_message", **request)
+        assert sent == first.call("send_message", **request)
+        expect_error(second, "send_message", error.ERROR_CODE_PERMISSION_DENIED, **request)
+    rows = second.call("get_history", conversation_id=room, include_media=True).messages
+    assert len(rows) == 3 and rows[1].body.audio.file == audio and rows[2].body.file == video
+    assert all(row.body.HasField("text") for row in second.call("get_history", conversation_id=room).messages)
+    for row, file, data in zip(rows[1:], [audio, video], [voice, movie]):
+        received = bytearray()
+        while len(received) < len(data):
+            chunk = second.call("download_chunk", file_id=file.file_id, message=row.key, offset=len(received), length=32768)
+            assert chunk.data
+            received.extend(chunk.data)
+        assert received == data
+    expect_error(second, "download_chunk", error.ERROR_CODE_PERMISSION_DENIED,
+                 file_id=audio.file_id, message=rows[2].key, length=1024)
+    second.call("leave_group", group_id=room, operation_id=uuid.uuid4().bytes)
+    expect_error(second, "download_chunk", error.ERROR_CODE_NOT_MEMBER,
+                 file_id=audio.file_id, message=rows[1].key, length=1024)
+    first.call("send_message", conversation_id=room, client_message_id=uuid.uuid4().bytes, body=bodies[0])
+    hidden = first.call("get_history", conversation_id=room, include_media=True).messages[-1]
+    second.call("join_group", group_id=room, operation_id=uuid.uuid4().bytes)
+    expect_error(second, "download_chunk", error.ERROR_CODE_PERMISSION_DENIED,
+                 file_id=audio.file_id, message=hidden.key, length=1024)
+    assert second.call("download_chunk", file_id=audio.file_id, message=rows[1].key, length=1024).data == voice[:1024]
+    print("Group audio, video, retry, ownership, membership intervals and chunk authorization passed.")
+
+
 def social(first, second, listener, binaries, folder, port, tls, connect):
     from ripple.v1 import error_pb2 as error
 
@@ -243,6 +276,7 @@ def social(first, second, listener, binaries, folder, port, tls, connect):
     message, = second.call("get_history", conversation_id=room.group_id).messages
     assert message.sender_id == owner and message.body.text.text == "test"
     print("Offline email registration, contact approval, group notification and message history passed.")
+    group_media(first, second, room.group_id, audio.read_bytes(), movie.read_bytes(), error)
     first.call("list_contacts")
     second.call("list_groups")
     bot_id = (owner << 32) | 1

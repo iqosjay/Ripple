@@ -6,14 +6,18 @@ import android.os.Build
 import android.view.View
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
-import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.SimpleItemAnimator
 import com.roy.android.ripple.R
 import com.roy.android.ripple.RippleRoutes
 import com.roy.android.ripple.base.BaseActivity
+import com.roy.android.ripple.core.ContactReply
 import com.roy.android.ripple.modules.chat.ChatPresenter
+import com.roy.android.ripple.modules.chat.ChatState
 import com.roy.android.ripple.modules.chat.ChatTarget
 import com.roy.android.ripple.modules.profile.ProfileActivity
 import com.roy.android.ripple.modules.profile.ProfileOrigin
+import com.roy.android.ripple.modules.profile.UserProfile
 import com.roy.android.ripple.modules.scan.QRCodeActivity
 import com.roy.android.ripple.modules.scan.RippleCode
 import com.roy.android.ripple.modules.theme.palette
@@ -23,18 +27,18 @@ import com.roy.android.ripple.utils.dpi
 import com.roy.android.ripple.widgets.ProfileAvatar
 import com.roy.android.ripple.widgets.RecyclerListView
 import kotlinx.coroutines.CompletableDeferred
+import kotlin.math.roundToInt
 
 internal class GroupDetailActivity(
   group: ChatTarget.Group,
   private val chat: ChatPresenter
-) : BaseActivity<GroupDetailPresenter>(), GroupDetailPresenter.View {
+) : BaseActivity<GroupDetailPresenter>(), GroupDetailPresenter.View, ChatPresenter.View {
   var onExit: ((Int) -> Unit)? = null
   override val route = RippleRoutes.groupDetails(group.id)
   override val presenter = GroupDetailPresenter(group.id, group.name, group.repository)
   override val titleRes = R.string.group_details
 
   private val rows = GroupDetailAdapter().apply {
-    this.photo = { id -> chat.profile(id)?.photo }
     this.onSelect = { row ->
       if (row is GroupRow.Header) {
         copyGroupId()
@@ -44,6 +48,9 @@ internal class GroupDetailActivity(
     }
   }
   private lateinit var list: RecyclerListView
+  private var content = emptyList<GroupRow>()
+  private var contacts = emptyList<ContactReply.Contact>()
+  private var profiles = emptyMap<Int, UserProfile>()
   private var dialog: AlertDialog? = null
 
   fun qrCode() = QRCodeActivity(RippleCode(RippleCode.Kind.GROUP, presenter.groupId), chat.activeAddress())
@@ -56,8 +63,20 @@ internal class GroupDetailActivity(
   }
 
   override fun createBody(): View {
+    val metrics = context.resources.displayMetrics
+    val cell = maxOf(80.dpi, (64.dpi * context.resources.configuration.fontScale).roundToInt())
+    val grid = GridLayoutManager(context, memberColumns(metrics.widthPixels, cell))
+    grid.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
+      override fun getSpanSize(position: Int) = if (rows.currentList.getOrNull(position) is GroupRow.Member) { 1 } else { grid.spanCount }
+    }
     list = RecyclerListView(context).apply {
-      this.layoutManager = LinearLayoutManager(context)
+      this.layoutManager = grid
+      (this.itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
+      this.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
+        if (right - left != oldRight - oldLeft) {
+          grid.spanCount = memberColumns(right - left, cell)
+        }
+      }
       this.adapter = rows
       this.clipToPadding = false
       this.setPadding(0, 0, 0, 16.dpi)
@@ -69,11 +88,16 @@ internal class GroupDetailActivity(
   }
 
   override fun onStart() {
+    chat.attach(this)
     presenter.start(this)
   }
 
   override fun onStop() {
     presenter.stop()
+    chat.detach(this)
+    content = emptyList()
+    contacts = emptyList()
+    profiles = emptyMap()
     dialog?.dismiss()
     dialog = null
   }
@@ -83,7 +107,35 @@ internal class GroupDetailActivity(
   }
 
   override fun render(rows: List<GroupRow>) {
-    this.rows.submitList(rows)
+    content = rows
+    actionbar.findReturnAvatar = { id ->
+      val index = rows.memberIndex(id)
+      if (0 > index) { null } else { holder(index)?.avatar }
+    }
+    showMembers()
+  }
+
+  override fun render(state: ChatState) {
+    if (contacts !== chat.contacts.contacts || profiles !== state.profiles.entries) {
+      contacts = chat.contacts.contacts
+      profiles = state.profiles.entries
+      if (content.isNotEmpty()) {
+        showMembers()
+      }
+    }
+  }
+
+  private fun showMembers() {
+    // Project private remarks locally. The repository still validates the original public member.
+    val remarks = contacts.filter { !it.pending && it.remark.isNotBlank() }.associate { it.id to it.remark }
+    rows.submitList(content.map { row ->
+      if (row is GroupRow.Member) {
+        val id = row.person.userId
+        row.copy(remark = remarks[id], photo = profiles[id]?.photo)
+      } else {
+        row
+      }
+    })
   }
 
   private fun copyGroupId() {
@@ -98,7 +150,7 @@ internal class GroupDetailActivity(
 
   override fun profile(userId: Int) {
     val profile = ProfileActivity(userId, chat, ProfileOrigin.GROUP)
-    val index = rows.currentList.indexOfFirst { it is GroupRow.Member && it.person.userId == userId }
+    val index = rows.currentList.memberIndex(userId)
     if (0 <= index) {
       profile.actionbar.avatarOrigin = holder(index)?.avatar?.origin(userId)
     }
@@ -125,10 +177,11 @@ internal class GroupDetailActivity(
   }
 
   override suspend fun review(request: GroupJoinRequest): Int {
-    val name = request.nickname.ifBlank { request.userId.toString() }
+    val id = context.getString(R.string.public_id, request.userId.toString())
+    val name = request.nickname.ifBlank { context.getString(R.string.profile_name_unavailable) }
     return rippleDialog(context)
       .setTitle(R.string.group_review)
-      .setMessage(context.getString(R.string.group_review_confirm, name, request.userId.toString()))
+      .setMessage(context.getString(R.string.group_review_confirm, name, id))
       .await(R.string.group_accept, R.string.group_decline)
   }
 

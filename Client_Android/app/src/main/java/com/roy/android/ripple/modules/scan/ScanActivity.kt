@@ -154,7 +154,7 @@ internal class ScanActivity(override val presenter: ChatPresenter) : BaseActivit
     val on = TorchState.ON == info?.torchState?.value
     guide.light.let {
       it.isVisible = null != info
-      it.isSelected = on
+      guide.showTorch(on)
       it.isEnabled = !switching && CameraState.Type.OPEN == info?.cameraState?.value?.type
       it.contentDescription = context.getString(if (on) { R.string.qr_torch_off } else { R.string.qr_torch_on })
     }

@@ -25,6 +25,7 @@ internal class LoginForm(private val context: Context, private val presenter: Lo
   private val errorColor = MaterialColors.getColor(email.layout, androidx.appcompat.R.attr.colorError)
   val codeError = message()
   val status = message()
+  var onAddressEdited: (() -> Unit)? = null
   private var binding = false
   private var displayed = 0
 
@@ -36,6 +37,7 @@ internal class LoginForm(private val context: Context, private val presenter: Lo
       if (!binding) {
         if (!registering) {
           bind { password.input.text?.clear() }
+          onAddressEdited?.invoke()
         }
         presenter.editEmail(it.toString())
       }

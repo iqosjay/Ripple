@@ -138,6 +138,21 @@ impl FileService {
         }
         // Authorize each chunk from that exact message, never from the uploaded file ID alone.
         let (state, body) = messages.get(viewer, key.message_id)?;
+        // Echoes reference the human participant's own upload. Keep all message and purpose checks.
+        let owner = if state.author == super::bot::ID && chat.members.contains(&super::bot::ID) {
+            viewer
+        } else {
+            state.author
+        };
+        self.download_message(input, owner, &body)
+    }
+
+    pub(super) fn download_message(
+        &self,
+        input: pb::DownloadChunkRequest,
+        owner: i32,
+        body: &pb::MessageBody,
+    ) -> Result<Response, ErrorCode> {
         let matches_file = |file: &pb::FileInfo| file.file_id == input.file_id;
         let referenced = match body.content.as_ref() {
             Some(Content::Image(image)) => {
@@ -154,12 +169,6 @@ impl FileService {
         if !referenced {
             return Err(ErrorCode::PermissionDenied);
         }
-        // Echoes reference the human participant's own upload. Keep all message and purpose checks.
-        let owner = if state.author == super::bot::ID && chat.members.contains(&super::bot::ID) {
-            viewer
-        } else {
-            state.author
-        };
         self.read_chunk(input, owner, pb::FilePurpose::Chat)
             .map(Response::DownloadChunk)
     }

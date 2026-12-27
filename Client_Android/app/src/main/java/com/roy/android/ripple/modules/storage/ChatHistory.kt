@@ -11,6 +11,8 @@ import java.util.concurrent.Executors
 import javax.crypto.SecretKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 internal data class ReadingPosition(val message: Long, val bottomOffset: Int) {
@@ -29,7 +31,7 @@ internal data class ReadingPosition(val message: Long, val bottomOffset: Int) {
 internal class ChatHistory(private val directory: () -> File) {
   private companion object {
     val executor = Executors.newSingleThreadExecutor { task ->
-      Thread(task, "Ripple positions").apply { this.isDaemon = true }
+      Thread(task, "Ripple history").apply { this.isDaemon = true }
     }
     val worker = executor.asCoroutineDispatcher()
   }
@@ -39,6 +41,11 @@ internal class ChatHistory(private val directory: () -> File) {
   private var cipher: StorageCipher? = null
   private var home: HomeCache? = null
   private var attachments: AttachmentCache? = null
+  private var messages: MessageStore? = null
+  @Volatile var messageVersion = 0L
+    private set
+  @Volatile var clearGeneration = 0L
+    private set
   private val positions = mutableMapOf<Int, ReadingPosition>()
   private var epoch = 0L
 
@@ -52,6 +59,7 @@ internal class ChatHistory(private val directory: () -> File) {
       database?.close()
       home = null
       attachments = null
+      messages = null
       // A top-relative bookmark cannot describe the bottom edge of a variable-height row.
       val codec = StorageCipher(key, "positions.bottom.v2", account, endpoint)
       cipher = codec
@@ -64,6 +72,11 @@ internal class ChatHistory(private val directory: () -> File) {
           db, StorageCipher(key, "attachments.v1", account, endpoint),
           audioCipher = StorageCipher(key, "voices.v1", account, endpoint)
         )
+      } catch (x: Throwable) {
+        null
+      }
+      messages = try {
+        MessageStore(db, StorageCipher(key, "messages.v1", account, endpoint))
       } catch (x: Throwable) {
         null
       }
@@ -93,6 +106,44 @@ internal class ChatHistory(private val directory: () -> File) {
     }
   }
 
+  private suspend fun <T> cached(fallback: T, read: suspend (MessageStore) -> T): T = withContext(worker) {
+    val store = messages ?: return@withContext fallback
+    try {
+      val result = read(store)
+      if (store === messages) { result } else { fallback }
+    } catch (x: Throwable) {
+      currentCoroutineContext().ensureActive()
+      fallback
+    }
+  }
+
+  suspend fun window(room: Int, anchor: Long): LocalWindow? = cached(null) { it.window(room, anchor) }
+
+  suspend fun search(query: String, allowed: Map<Int, Long>, limit: Int) = cached(emptyList<HistoryHit>()) {
+    it.search(query, allowed, limit)
+  }
+
+  suspend fun versions(): Map<Int, HistoryVersion>? = cached(null) { it.versions() }
+
+  suspend fun storePage(room: Int, rows: List<ChatMessage>, range: LongRange, version: HistoryVersion?, generation: Long) = cached(false) {
+    if (generation != clearGeneration) {
+      return@cached false
+    }
+    it.save(room, rows, range, version)
+    ++messageVersion
+    true
+  }
+
+  fun saveVisible(room: Int, rows: List<ChatMessage>) {
+    if (rows.isNotEmpty()) {
+      val page = rows.toList()
+      executor.submit {
+        messages?.save(room, page)
+        ++messageVersion
+      }
+    }
+  }
+
   suspend fun readHome(): HomeSnapshot? = withContext(worker) {
     try {
       home?.load()
@@ -105,6 +156,7 @@ internal class ChatHistory(private val directory: () -> File) {
     executor.submit {
       home?.save(snapshot)
       attachments?.retain(snapshot)
+      messages?.retain(snapshot.dialogs.keys + snapshot.groups.keys.map { -it })
     }
   }
 
@@ -122,6 +174,8 @@ internal class ChatHistory(private val directory: () -> File) {
 
   fun removeAttachment(peer: Int, message: Long) {
     executor.submit {
+      messages?.remove(peer, message)
+      ++messageVersion
       attachments?.remove(peer, message)
       home?.forgetLast(peer, message)
     }
@@ -129,6 +183,8 @@ internal class ChatHistory(private val directory: () -> File) {
 
   fun clearThrough(peer: Int, through: Long) {
     executor.submit {
+      messages?.remove(peer, through, through = true)
+      ++messageVersion
       attachments?.clearThrough(peer, through)
       home?.forgetLast(peer, through, through = true)
     }
@@ -138,7 +194,7 @@ internal class ChatHistory(private val directory: () -> File) {
     val db = checkNotNull(database)
     fun sum(sql: String) = db.query(sql) { it.getInt64(0) }.single()
     if (CacheKind.MESSAGES == kind) {
-      return@withContext sum("SELECT COALESCE(SUM(length(sealed)),0) FROM home WHERE item=0")
+      return@withContext sum("SELECT COALESCE(SUM(length(sealed)),0) FROM home WHERE item=0") + (messages?.bytes() ?: 0L)
     }
     val media = db.query("SELECT COALESCE(SUM(length(sealed)),0) FROM attachments WHERE kind=?", arrayOf(kind.code)) {
       it.getInt64(0)
@@ -160,6 +216,7 @@ internal class ChatHistory(private val directory: () -> File) {
       for (kind in kinds) {
         if (CacheKind.MESSAGES == kind) {
           db.execute("DELETE FROM home WHERE item=0")
+          messages?.clear()
         } else {
           db.execute("DELETE FROM attachments WHERE kind=?", kind.code)
         }
@@ -167,6 +224,10 @@ internal class ChatHistory(private val directory: () -> File) {
           db.execute("DELETE FROM home WHERE item<>0")
         }
       }
+    }
+    if (CacheKind.MESSAGES in kinds) {
+      ++clearGeneration
+      ++messageVersion
     }
     home?.cleared(kinds)
     // A failed compaction cannot undo a committed clear. SQLite can reuse those pages.
@@ -227,6 +288,7 @@ internal class ChatHistory(private val directory: () -> File) {
 
   fun release(erase: Boolean): java.util.concurrent.Future<*> {
     ++epoch
+    ++clearGeneration
     positions.clear()
     drafts.release()
     return executor.submit {
@@ -235,6 +297,7 @@ internal class ChatHistory(private val directory: () -> File) {
       cipher = null
       home = null
       attachments = null
+      messages = null
       if (erase) {
         for (suffix in listOf("", "-journal", "-shm", "-wal")) {
           File(file.path + suffix).delete()

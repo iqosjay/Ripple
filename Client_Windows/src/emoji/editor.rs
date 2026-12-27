@@ -109,26 +109,85 @@ unsafe extern "system" fn procedure(
             }
         }
         WM_PAINT | WM_PRINTCLIENT => {
-            let result = DefSubclassProc(h, msg, w, l);
             let spans = emoji::spans(&content(h));
             if !spans.is_empty() {
-                let dc = if w == 0 { GetDC(h) } else { w as HDC };
-                if !dc.is_null() {
-                    let hidden = w == 0 && HideCaret(h) != 0;
-                    decorate(h, dc, &spans);
-                    if hidden {
-                        ShowCaret(h);
+                if msg == WM_PRINTCLIENT || w != 0 {
+                    if w != 0 {
+                        render(h, w as HDC, &spans);
+                        return 0;
                     }
-                    if w == 0 {
-                        ReleaseDC(h, dc);
-                    }
+                } else if paint(h, &spans) {
+                    return 0;
                 }
             }
+        }
+        WM_SETFOCUS
+        | WM_KILLFOCUS
+        | WM_VSCROLL
+        | WM_MOUSEWHEEL
+        | EM_SETSEL
+        | WM_LBUTTONUP
+        | WM_KEYDOWN
+        | WM_IME_ENDCOMPOSITION => {
+            let result = DefSubclassProc(h, msg, w, l);
+            // RichEdit can update the selection or scroll its own pixels without EN_CHANGE.
+            invalidate(h);
+            return result;
+        }
+        WM_MOUSEMOVE if w & 1 != 0 => {
+            let result = DefSubclassProc(h, msg, w, l);
+            invalidate(h);
             return result;
         }
         _ => {}
     }
     DefSubclassProc(h, msg, w, l)
+}
+
+// Let RichEdit lay out the original text once. No native emoji pixels reach the window
+// between a text repaint and the image pass, even during a partial invalidation.
+unsafe fn render(h: HWND, dc: HDC, spans: &[Span]) {
+    let saved = SaveDC(dc);
+    let mut bounds = RECT::default();
+    GetClientRect(h, &mut bounds);
+    SetDCBrushColor(dc, COLORS.get().1);
+    FillRect(dc, &bounds, GetStockObject(DC_BRUSH));
+    DefSubclassProc(h, WM_PRINTCLIENT, dc as usize, PRF_CLIENT as isize);
+    if saved != 0 {
+        RestoreDC(dc, saved);
+    }
+    decorate(h, dc, spans);
+}
+
+unsafe fn paint(h: HWND, spans: &[Span]) -> bool {
+    let mut bounds = RECT::default();
+    GetClientRect(h, &mut bounds);
+    if bounds.right <= 0 || bounds.bottom <= 0 {
+        return false;
+    }
+    let dc = CreateCompatibleDC(ptr::null_mut());
+    if dc.is_null() {
+        return false;
+    }
+    let screen = GetDC(h);
+    let bitmap = CreateCompatibleBitmap(screen, bounds.right, bounds.bottom);
+    ReleaseDC(h, screen);
+    if bitmap.is_null() {
+        DeleteDC(dc);
+        return false;
+    }
+    let old = SelectObject(dc, bitmap);
+    let mut ps = PAINTSTRUCT::default();
+    let output = BeginPaint(h, &mut ps);
+    if !output.is_null() {
+        render(h, dc, spans);
+        BitBlt(output, 0, 0, bounds.right, bounds.bottom, dc, 0, 0, SRCCOPY);
+    }
+    EndPaint(h, &ps);
+    SelectObject(dc, old);
+    DeleteObject(bitmap);
+    DeleteDC(dc);
+    true
 }
 
 unsafe fn point(h: HWND, at: u32) -> POINT {
@@ -160,6 +219,7 @@ unsafe fn decorate(h: HWND, dc: HDC, spans: &[Span]) {
     SetStretchBltMode(dc, HALFTONE);
     SetBrushOrgEx(dc, 0, 0, ptr::null_mut());
     let mut data = Vec::new();
+    let mut previous = None;
     for span in spans {
         let a = point(h, span.start);
         if a.y >= rect.bottom || a.y + height <= 0 {
@@ -204,14 +264,19 @@ unsafe fn decorate(h: HWND, dc: HDC, spans: &[Span]) {
             ..Default::default()
         };
         // Composite the premultiplied image on the native selection or editor color before scaling.
-        data.clear();
-        let color = bgr(bg).to_le_bytes();
-        for pixel in image.pixels.chunks_exact(4) {
-            let left = 255 - pixel[3] as u16;
-            for n in 0..3 {
-                data.push(pixel[n].saturating_add(((color[n] as u16 * left + 127) / 255) as u8));
+        if previous != Some((span.id, bg)) {
+            previous = Some((span.id, bg));
+            data.clear();
+            let color = bgr(bg).to_le_bytes();
+            for pixel in image.pixels.chunks_exact(4) {
+                let left = 255 - pixel[3] as u16;
+                for n in 0..3 {
+                    data.push(
+                        pixel[n].saturating_add(((color[n] as u16 * left + 127) / 255) as u8),
+                    );
+                }
+                data.push(255);
             }
-            data.push(255);
         }
         StretchDIBits(
             dc,
@@ -252,7 +317,7 @@ fn native_chat_preserves_unicode_and_paints_android_images() {
         assert!(!parent.is_null());
         let mut input = Inputs::create(parent).unwrap();
         let h = input.hwnd[CHAT];
-        for scale in [1., 1.5] {
+        for scale in [1., 1.25, 1.5] {
             input.configure(scale, Palette::from_dark(scale > 1.));
             input.show(CHAT, Rect(0., 0., 320., 96.));
             input.apply(scale);
@@ -297,6 +362,23 @@ fn native_chat_preserves_unicode_and_paints_android_images() {
             SendMessageW(h, EM_SETSEL, 4, 4);
             SendMessageW(h, WM_KEYDOWN, VK_DELETE as usize, 0);
             assert_eq!(input.text(CHAT), "A\n你好🇨🇳");
+            input.set(CHAT, "😀😀😀\n👩🏽‍💻🇨🇳");
+            let value = content(h);
+            assert_eq!(emoji::spans(&value).len(), 5);
+            // Choose a boundary inside the ZWJ sequence, after its first surrogate pair.
+            SendMessageW(h, EM_SETSEL, 9, 9);
+            assert_eq!(whole(&emoji::spans(&value), (9, 9)), (14, 14));
+            // Some Windows versions snap EM_SETSEL to the cluster start before we read it.
+            let caret = selection(h).0;
+            input.insert("🙂");
+            let expected = if caret == 7 {
+                "😀😀😀\n🙂👩🏽‍💻🇨🇳"
+            } else {
+                "😀😀😀\n👩🏽‍💻🙂🇨🇳"
+            };
+            assert_eq!(input.text(CHAT), expected);
+            SendMessageW(h, WM_UNDO, 0, 0);
+            assert_eq!(content(h), value);
         }
         DestroyWindow(parent);
     }
