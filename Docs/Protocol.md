@@ -2,6 +2,12 @@
 
 唯一字段定义位于 [Protocol/ripple/v1](../Protocol/ripple/v1/)。导入根为 `Protocol/`，包为 `ripple.v1`。无 gRPC 依赖。Android、Windows 桌面、Windows CLI 和服务端共用 Rust 协议定义和编解码器。
 
+## 公开资料与查找
+
+[User](../Protocol/ripple/v1/user.proto) 的 `bio = 6` 是公开单行个签，最多 140 个 Unicode 码点，拒绝控制字符、行分隔符和双向文字控制符。服务端去掉首尾空白后保存，空字符串表示未设置。`UpdateProfileRequest.bio = 4` 有独立存在性，省略保留原值，传空串清除。个签与昵称、头像共用记录版本和操作 ID。读者可以是未加好友的已登录用户。
+
+`FindUserRequest.query` 二选一，`user_id = 1` 或 `email = 2`。邮箱复用登录时的规范化与精确索引，结果只包含公开 User。查询不自动建立关系，后续申请仍传用户 ID。详见[查询限制与隐私](Email.md#按用户-id-或邮箱查找与申请)。
+
 ## 数据帧
 
 TCP 建立后先做 TLS 1.3 握手。TLS 解密后的流按下列格式连续解析，一条 TLS 记录可以包含多个帧，也可以只含半帧。

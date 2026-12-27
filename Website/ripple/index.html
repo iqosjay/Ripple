@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f8f7ff">
+  <meta name="description" content="涟音 Ripple 是一款开源即时通信应用。用 Android、Windows 桌面端或命令行聊天，跨设备接着写草稿，和朋友语音、视频通话。支持自建服务。">
+  <title>涟音 Ripple · 每句话，都有回响</title>
+  <link rel="canonical" href="https://www.stupidxp.icu/ripple/">
+  <link rel="icon" type="image/svg+xml" href="./ripple.svg">
+  <link rel="stylesheet" href="./ripple.css">
+</head>
+<body id="top">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4q0 2 2 2h12q2 0 2-2v-4"/></symbol>
+      <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M6 18 18 6M6 6h12v12"/></symbol>
+      <symbol id="i-left" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></symbol>
+      <symbol id="i-github" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 .8a11.5 11.5 0 0 0-3.64 22.4c.58.11.79-.25.79-.55v-2.16c-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.18 1.77 1.18 1.03 1.76 2.7 1.25 3.35.96.1-.74.4-1.25.73-1.54-2.56-.29-5.25-1.28-5.25-5.69 0-1.25.45-2.28 1.18-3.08-.12-.3-.51-1.46.12-3.04 0 0 .97-.31 3.16 1.18a11.1 11.1 0 0 1 5.76 0c2.2-1.49 3.16-1.18 3.16-1.18.64 1.58.24 2.74.12 3.04.74.8 1.18 1.83 1.18 3.08 0 4.42-2.7 5.4-5.26 5.68.42.36.78 1.06.78 2.14v3.17c0 .3.21.67.8.55A11.5 11.5 0 0 0 12 .8Z"/></symbol>
+      <symbol id="i-phone" viewBox="0 0 24 24"><path d="m4 3 4-.5 2.3 5.4-2.6 2.3a15 15 0 0 0 6.1 6.1l2.4-2.6 5.3 2.4-.5 4C20.6 23.8 10.8 20.2 6 14 2.3 9.4 1 3.4 4 3Z"/></symbol>
+      <symbol id="i-video" viewBox="0 0 24 24"><rect x="2" y="5" width="14" height="14" rx="4"/><path d="m16 10 6-4v12l-6-4"/></symbol>
+      <symbol id="i-smile" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 14q4 6 8 0M9 9h.2m5.6 0h.2"/></symbol>
+      <symbol id="i-clip" viewBox="0 0 24 24"><path d="M17 8 8 17a2 2 0 0 1-3-3L16 3a4 4 0 1 1 6 6L10 21A6 6 0 0 1 2 12l9-9"/></symbol>
+      <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v4"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="m1 12 5 5L17 6m-7 9 2 2L23 6"/></symbol>
+      <symbol id="i-msg" viewBox="0 0 24 24"><path d="M3 20v-8a9 9 0 1 1 5 8Z"/><path d="M8 11v2m4-5v8m4-6v4"/></symbol>
+      <symbol id="i-devices" viewBox="0 0 24 24"><rect x="14" y="8" width="8" height="14" rx="2"/><path d="M10 16H4q-2 0-2-2V5q0-2 2-2h13q2 0 2 2M6 20h4m8-1h.01"/></symbol>
+      <symbol id="i-android" viewBox="0 0 24 24"><path d="m6 7-2-3m14 3 2-3"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M.5 18a11.5 11.5 0 0 1 23 0zM7 12a1.1 1.1 0 1 0 0 2.2A1.1 1.1 0 1 0 7 12zm10 0a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 1 0 0-2.2Z"/></symbol>
+      <symbol id="i-windows" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M2 2h9.2v9.2H2zm10.8 0H22v9.2h-9.2zM2 12.8h9.2V22H2zm10.8 0H22V22h-9.2z"/></symbol>
+      <symbol id="i-cli" viewBox="0 0 24 24"><rect x="1.5" y="3" width="21" height="18" rx="3"/><path d="m6 8 4 4-4 4m7 0h5"/></symbol>
+    </defs>
+  </svg>
+  <a class="skip" href="#main">跳到主要内容</a>
+  <main>
+  <div class="intro">
+    <header class="wrap header">
+      <a class="brand" href="#top"><img src="./ripple.svg" width="40" height="40" alt="">涟音<span>Ripple</span></a>
+      <nav aria-label="主导航"><a href="#features">功能</a><a href="#downloads">下载</a><a href="#source">开源</a></nav>
+      <a class="space" href="/">Roy 空间 <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+    </header>
+    <div class="hero wrap" id="main">
+      <div class="copy">
+        <p class="eyebrow"><span></span>开源即时通信应用</p>
+        <h1>每句话，<br><em>都有回响<span>。</span></em></h1>
+        <p class="lead">涟音把手机和电脑上的对话连在一起。<br>路上没写完的那句话，坐到电脑前接着写。</p>
+        <div class="buttons">
+          <a class="button primary" href="#downloads"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg> 下载涟音</a>
+          <a class="button secondary" href="https://github.com/iqosjay/Ripple"><svg class="icon" aria-hidden="true"><use href="#i-github"/></svg> 查看源码</a>
+        </div>
+        <p class="platforms"><svg class="icon" aria-hidden="true"><use href="#i-android"/></svg> Android <i></i> <svg class="icon" aria-hidden="true"><use href="#i-windows"/></svg> Windows <i></i> <svg class="icon" aria-hidden="true"><use href="#i-cli"/></svg> CLI</p>
+      </div>
+      <div class="stage" role="img" aria-label="聊天示意图。朋友分享湖边落日，收到文字和语音回复。">
+        <div class="art" aria-hidden="true">
+          <div class="orbits"><b></b><b></b><b></b><b></b><b></b></div>
+          <svg class="star one" viewBox="0 0 50 50"><path d="M25 0Q27 23 50 25Q27 27 25 50Q23 27 0 25Q23 23 25 0"/></svg>
+          <svg class="star two" viewBox="0 0 50 50"><path d="M25 0Q27 23 50 25Q27 27 25 50Q23 27 0 25Q23 23 25 0"/></svg>
+          <div class="device">
+            <div class="screen">
+              <div class="system">18:26 <i></i><svg width="55" height="14" viewBox="0 0 55 14" fill="currentColor"><path d="M0 12 11 1v11zm14-8q7-6 16 0l-8 9zM35 2h16v10H35zM52 5h2v4h-2z"/></svg></div>
+              <div class="toolbar"><svg class="icon" aria-hidden="true"><use href="#i-left"/></svg><div class="avatar"></div><strong>小满</strong><svg class="icon" aria-hidden="true"><use href="#i-phone"/></svg><svg class="icon" aria-hidden="true"><use href="#i-video"/></svg></div>
+              <div class="thread">
+                <small>今天 18:23</small>
+                <span class="bubble">猜猜我在哪儿？</span>
+                <img class="photo" alt="" src="./evening.svg" width="218" height="132">
+                <small>18:24</small>
+                <span class="bubble sent">是上次骑车去的湖边！</span>
+                <span class="bubble sent">终于赶上日落了 🌅</span>
+                <small class="read">18:25 <svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></small>
+                <span class="bubble voice">明天一起去？</span>
+              </div>
+              <div class="composer"><div><svg class="icon" aria-hidden="true"><use href="#i-smile"/></svg><span>输入消息</span><svg class="icon" aria-hidden="true"><use href="#i-clip"/></svg></div><i><svg class="icon" aria-hidden="true"><use href="#i-mic"/></svg></i></div>
+              <div class="handle"></div>
+            </div>
+          </div>
+          <div class="voice-card">
+            <svg class="play" width="38" height="38" viewBox="0 0 40 40"><circle fill="#fff" cx="20" cy="20" r="20"/><path fill="#5330d6" d="M16 12q-1 0-1 2v12q0 2 2 2l11-7q1-1 0-2z"/></svg>
+            <div class="wave"><i style="height:9px"></i><i style="height:15px"></i><i style="height:8px"></i><i style="height:22px"></i><i style="height:34px"></i><i style="height:18px"></i><i style="height:11px"></i><i style="height:23px"></i><i style="height:14px"></i><i style="height:30px"></i><i style="height:39px"></i><i style="height:24px"></i><i style="height:14px"></i><i style="height:22px"></i><i style="height:9px"></i><i style="height:18px"></i><i style="height:31px"></i><i style="height:20px"></i><i style="height:12px"></i><i style="height:23px"></i><i style="height:14px"></i><i style="height:9px"></i></div>
+            <b>6″</b>
+          </div>
+          <div class="heart"><svg viewBox="0 0 48 48"><path d="M24 42C21 39 4 28 4 16 4 5 18 2 24 13 31 2 44 5 44 16 44 27 29 39 24 42Z"/></svg></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <section class="features wrap" id="features" aria-label="功能亮点">
+    <article><svg class="icon" aria-hidden="true"><use href="#i-msg"/></svg><h2>两个人聊，一群人聊</h2><p>用 ID、邮箱或扫码找到朋友。发张照片，留段语音，或拉个群约好下次见面。</p></article>
+    <article><svg class="icon" aria-hidden="true"><use href="#i-devices"/></svg><h2>换台设备，接着聊</h2><p>手机、电脑和命令行可以同时在线。文字草稿和聊天记录跟着账号走。</p></article>
+    <article><svg class="icon" aria-hidden="true"><use href="#i-video"/></svg><h2>听到声音，见到彼此</h2><p>在 Android 和 Windows 桌面端发起一对一语音或视频通话。打字说不清，就当面聊。</p></article>
+  </section>
+  <section class="downloads" id="downloads" aria-labelledby="download-title">
+    <div class="wrap">
+      <div class="deck"><div><p class="overline">DOWNLOAD</p><h2 id="download-title">下载涟音</h2></div><p>用邮箱验证码注册，之后用密码登录。</p></div>
+      <div class="cards">
+        <article>
+          <svg class="icon" aria-hidden="true"><use href="#i-android"/></svg>
+          <h3>Android</h3>
+          <p class="version">Android 7.0 及以上</p>
+          <p>一个安装包支持 ARM 和 x86 的 32 位、64 位设备。</p>
+          <a class="button primary" href="./downloads/Ripple.apk" download aria-label="下载 APK，适用于 Android 7.0 及以上"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg> 下载 APK</a>
+        </article>
+        <article>
+          <svg class="icon" aria-hidden="true"><use href="#i-windows"/></svg>
+          <h3>Windows</h3>
+          <p class="version">桌面版 · x64</p>
+          <p>解压后运行 RippleDesktop.exe，支持托盘和桌面通知。</p>
+          <a class="button primary" href="./downloads/RippleDesktop.zip" download aria-label="下载 Windows 桌面版 · x64"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg> 下载 ZIP</a>
+        </article>
+        <article>
+          <svg class="icon" aria-hidden="true"><use href="#i-cli"/></svg>
+          <h3>Windows CLI</h3>
+          <p class="version">命令行版 · x64</p>
+          <p>直接运行，按 F1 查看快捷键。推荐使用 Windows Terminal。</p>
+          <a class="button primary" href="./downloads/ripple-email.exe" download aria-label="下载 Windows CLI 命令行版 · x64"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg> 下载 EXE</a>
+        </article>
+      </div>
+      <ul class="coming" aria-label="其他平台">
+        <li>iOS <span>开发中...</span></li>
+        <li>macOS <span>开发中...</span></li>
+        <li>Linux <span>开发中...</span></li>
+        <li>Web <span>开发中...</span></li>
+      </ul>
+    </div>
+  </section>
+  <section id="source" class="source wrap" aria-labelledby="source-title">
+    <div><p class="overline">OPEN SOURCE</p><h2 id="source-title">把涟音搭在自己的服务器上</h2>
+      <p>客户端、Rust 服务端和通信协议都已开源，采用 GPL-3.0 许可证。<br>你可以阅读源码、提交问题，也可以自己部署一套服务。</p>
+      <div class="buttons">
+        <a class="button primary" href="https://github.com/iqosjay/Ripple"><svg class="icon" aria-hidden="true"><use href="#i-github"/></svg> GitHub 仓库</a>
+        <a class="button secondary" href="https://github.com/iqosjay/Ripple/blob/dev/Docs/Connection.md">部署说明 <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+      </div>
+    </div>
+    <figure><img src="./mobile.svg" width="132" height="132" alt="涟音下载页二维码"><figcaption>手机扫码下载</figcaption></figure>
+  </section>
+  </main>
+  <footer class="wrap"><a href="/">© 2026 Roy 空间</a><a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">蜀ICP备2026064831号-2</a><a href="#top">回到顶部 ↑</a></footer>
+</body>
+</html>

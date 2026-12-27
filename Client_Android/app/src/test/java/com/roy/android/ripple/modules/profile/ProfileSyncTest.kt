@@ -7,6 +7,16 @@ import org.junit.Test
 
 class ProfileSyncTest {
   @Test
+  fun bioIsOptionalAndCountsUnicodeScalars() {
+    assertTrue(ProfileSync().save(null, null, ""))
+    assertTrue(ProfileSync().save(null, null, "🌊".repeat(140)))
+    assertFalse(ProfileSync().save(null, null, "🌊".repeat(141)))
+    for (bad in listOf("a\nb", "a\u202Eb", "\uD800")) {
+      assertFalse(validBio(bad))
+    }
+  }
+
+  @Test
   fun nicknameLimitCountsUnicodeScalars() {
     assertTrue(validNickname("名字 🐾"))
     assertTrue(validNickname("🐾".repeat(32)))

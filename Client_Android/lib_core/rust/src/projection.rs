@@ -14,13 +14,14 @@ use ripple_client_core::{
 
 pub fn profile<'local>(env: &mut JNIEnv<'local>, user: &pb::User) -> Result<JObject<'local>> {
     let nickname = env.byte_array_from_slice(user.nickname.as_bytes())?;
+    let bio = env.byte_array_from_slice(user.bio.as_bytes())?;
     let id = env.byte_array_from_slice(&user.avatar_file_id)?;
     let size = user.avatar.as_ref().map_or(0, |f| f.size_bytes);
     let digest =
         env.byte_array_from_slice(user.avatar.as_ref().map_or(&[], |f| f.sha256.as_slice()))?;
     Ok(env.new_object(
         "com/roy/android/ripple/core/RippleClient$Profile",
-        "(I[BJ[B[BI)V",
+        "(I[BJ[B[BI[B)V",
         &[
             Int(user.user_id),
             Object(&nickname),
@@ -28,6 +29,7 @@ pub fn profile<'local>(env: &mut JNIEnv<'local>, user: &pb::User) -> Result<JObj
             Object(&id),
             Object(&digest),
             Int(i32::try_from(size).map_err(|_| Status::Protocol)?),
+            Object(&bio),
         ],
     )?)
 }

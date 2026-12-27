@@ -18,7 +18,7 @@ internal class ContactSync(
 ) {
   private class Command(val method: Int, val id: Long, val accept: Boolean = false, val key: ByteArray = newOperationId())
 
-  private class Lookup(val id: Int)
+  private class Lookup(val value: String)
   private class Remark(val id: Int, val text: String)
 
   private var remark: Remark? = null
@@ -74,8 +74,8 @@ internal class ContactSync(
   val busy get() = null != command || null != remark || refreshing || searching
   val message get() = if (listUnavailable && 0 == status) { R.string.contact_unavailable } else { status }
 
-  fun search(id: Int) {
-    lookup = if (0 < id) { Lookup(id) } else { null }
+  fun search(value: String? = null) {
+    lookup = value?.let(::Lookup)
     found = null
     status = 0
     if (searching) {
@@ -176,7 +176,7 @@ internal class ContactSync(
     val query = lookup
     if (visible && null != query) {
       val (code, profile) = withContext(Dispatchers.IO) {
-        val result = link.findUser(query.id)
+        val result = link.findUser(query.value)
         result to if (RippleClient.OK == result) { link.profile } else { null }
       }
       when (code) {

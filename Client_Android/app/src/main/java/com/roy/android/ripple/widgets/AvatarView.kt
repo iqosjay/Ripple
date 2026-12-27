@@ -3,6 +3,7 @@ package com.roy.android.ripple.widgets
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
+import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.util.AttributeSet
@@ -19,6 +20,23 @@ internal class AvatarView(context: Context, attrs: AttributeSet?, style: Int) : 
   constructor(context: Context, attrs: AttributeSet?) : this(context, attrs, 0)
   constructor(context: Context) : this(context, null)
 
+  internal data class Origin(val id: Int, val nickname: String?, val photo: Bitmap?, val bounds: RectF)
+
+  private var boundName: String? = null
+  private var boundPhoto: Bitmap? = null
+
+  // The host hides the source page synchronously. Do not retain a recyclable row during navigation.
+  fun origin(id: Int): Origin? {
+    if (!isShown || !isLaidOut || 0 >= width || 0 >= height || transitionName != "avatar_$id") {
+      return null
+    }
+    val location = IntArray(2)
+    getLocationInWindow(location)
+    val x = location[0].toFloat()
+    val y = location[1].toFloat()
+    return Origin(id, boundName, boundPhoto, RectF(x, y, x + width, y + height))
+  }
+
   init {
     importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     gravity = Gravity.CENTER
@@ -27,6 +45,8 @@ internal class AvatarView(context: Context, attrs: AttributeSet?, style: Int) : 
   }
 
   fun bind(id: Int, nickname: String?, photo: Bitmap? = null, openProfile: (() -> Unit)? = null) {
+    boundName = nickname
+    boundPhoto = photo
     val colors = context.palette()
     val primary = 0 == id.mod(2)
     val fill = if (primary) { colors.primaryContainer } else { colors.secondaryContainer }

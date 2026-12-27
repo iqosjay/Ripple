@@ -502,6 +502,18 @@ impl App {
                     {
                         self.input.set(FIRST, new.remark(self.room));
                     }
+                    if self.pane == Pane::Profile {
+                        if let (Some(old), Some(fresh)) = (&self.home.me, &new.me) {
+                            for (field, before, after) in [
+                                (FIRST, &old.nickname, &fresh.nickname),
+                                (SECOND, &old.bio, &fresh.bio),
+                            ] {
+                                if before != after && self.input.text(field) == *before {
+                                    self.input.set(field, after);
+                                }
+                            }
+                        }
+                    }
                     self.home = *new;
                     self.loading = false;
                     if first {
@@ -528,7 +540,11 @@ impl App {
                         current == Some(version)
                     });
                 }
-                Event::Found(u) => self.found = Some(u),
+                Event::Found(query, user) => {
+                    if self.pane == Pane::Add && self.input.text(FIRST).trim() == query {
+                        self.found = Some(user);
+                    }
+                }
                 Event::Open(r) => self.open(r),
                 Event::History(r, page, earlier) if r == self.room => {
                     let mut rows = page.messages;
@@ -629,6 +645,9 @@ impl App {
         if id == SEARCH {
             self.scroll = 0.
         }
+        if id == FIRST && self.pane == Pane::Add {
+            self.found = None;
+        }
         invalidate(self.hwnd)
     }
     fn capture(&mut self) {
@@ -702,13 +721,16 @@ impl App {
             Pane::Profile => {
                 self.input.set(FIRST, &self.home.name(self.home.uid()));
                 self.input.cue(FIRST, "昵称");
+                self.input
+                    .set(SECOND, self.home.me.as_ref().map_or("", |u| u.bio.as_str()));
+                self.input.cue(SECOND, "所有人可见，留空即可清除");
                 self.input.focus(FIRST)
             }
             Pane::Add | Pane::Join => {
                 self.input.cue(
                     FIRST,
                     if pane == Pane::Add {
-                        "用户 ID"
+                        "用户 ID 或完整邮箱地址"
                     } else {
                         "群 ID"
                     },
@@ -1104,7 +1126,16 @@ impl App {
                     }
                 }
             }
-            Find | Join => {
+            Find => {
+                self.found = None;
+                let query = self.input.text(FIRST).trim().to_owned();
+                if ripple_client_core::lookup(&query).is_some() {
+                    self.bridge.send(UserAction::Find(query));
+                } else {
+                    self.notice("请输入用户 ID 或完整邮箱地址。");
+                }
+            }
+            Join => {
                 let Ok(id) = self.input.text(FIRST).trim().parse::<i32>() else {
                     self.notice("请输入数字 ID。");
                     return;
@@ -1113,11 +1144,7 @@ impl App {
                     self.notice("ID 必须大于零。");
                     return;
                 }
-                self.bridge.send(if a == Find {
-                    UserAction::Find(id)
-                } else {
-                    UserAction::Join(id)
-                })
+                self.bridge.send(UserAction::Join(id))
             }
             Request => {
                 if let Some(u) = &self.found {
@@ -1152,7 +1179,11 @@ impl App {
             }
             Photo => {
                 if let Some(path) = file_dialog(self.hwnd, true, None) {
-                    self.bridge.send(UserAction::Profile(None, Some(path)))
+                    self.bridge.send(UserAction::Profile {
+                        nickname: None,
+                        photo: Some(path),
+                        bio: None,
+                    })
                 }
             }
             SaveRemark => {
@@ -1168,10 +1199,22 @@ impl App {
                     self.bridge.send(UserAction::Remark(r, trimmed.to_owned()));
                 }
             }
-            Nickname => self.bridge.send(UserAction::Profile(
-                Some(self.input.text(FIRST).trim().to_owned()),
-                None,
-            )),
+            Nickname => {
+                let Some(current) = &self.home.me else { return };
+                let name = self.input.text(FIRST).trim().to_owned();
+                let bio = self.input.text(SECOND).trim().to_owned();
+                if name.is_empty() || name.chars().count() > 32 {
+                    self.notice("昵称需要 1 到 32 个字符。");
+                } else if !ripple_client_core::valid_bio(&bio) {
+                    self.notice("个签最多 140 个字符，不能包含换行或控制字符。");
+                } else if name != current.nickname || bio != current.bio {
+                    self.bridge.send(UserAction::Profile {
+                        nickname: (name != current.nickname).then_some(name),
+                        bio: (bio != current.bio).then_some(bio),
+                        photo: None,
+                    });
+                }
+            }
             Theme | Silent | Previews | Tray => {
                 match a {
                     Theme => {

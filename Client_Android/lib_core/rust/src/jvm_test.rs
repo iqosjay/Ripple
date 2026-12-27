@@ -141,6 +141,7 @@ fn fixtures(env: &mut JNIEnv, test: &JObject) -> Result<()> {
     let user = pb::User {
         user_id: 37,
         nickname: text.into(),
+        bio: "个签 🌊".into(),
         revision: 17,
         avatar_file_id: vec![3; 16],
         avatar: Some(file("image/jpeg")),

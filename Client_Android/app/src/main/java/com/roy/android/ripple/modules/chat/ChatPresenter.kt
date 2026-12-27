@@ -124,6 +124,8 @@ internal class ChatPresenter(
   override val signedIn get() = SessionController.DIALOGS == controller.currentScreen()
   val userId get() = state.userId
   fun activeAddress() = servers.endpoint()?.let { "${it.ip}:${it.port}" }
+  val accountEmail get() = profiles.accountEmail
+
   fun profile(id: Int) = state.profiles.entries[id]
 
   fun previewProfile(profile: RippleClient.Profile) {
@@ -139,8 +141,8 @@ internal class ChatPresenter(
     }
   }
 
-  fun updateProfile(id: Int, nickname: String? = null, avatar: ByteArray? = null): Boolean {
-    if (!signedIn || userId != id || !state.online || !(state.profiles.available ?: false) || !profiles.save(nickname, avatar)) {
+  fun updateProfile(id: Int, nickname: String? = null, avatar: ByteArray? = null, bio: String? = null): Boolean {
+    if (!signedIn || userId != id || !state.online || !(state.profiles.available ?: false) || !profiles.save(nickname, avatar, bio)) {
       return false
     }
     publish(state.copy(profiles = profiles.state))

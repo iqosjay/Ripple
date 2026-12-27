@@ -37,7 +37,7 @@ GROUP_CALLBACKS = {
 CONSTRUCTORS = {
     "RippleClient$CallIce": "([Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
     "RippleClient$CallEvent": "([BIIIJI[B[BI)V",
-    "RippleClient$Profile": "(I[BJ[B[BI)V",
+    "RippleClient$Profile": "(I[BJ[B[BI[B)V",
     "RippleClient$Message": "(JJI[B[BIIJJ[B[BZZ[B)V",
     "sqlite/SQLiteException": "(I)V",
 }

@@ -54,6 +54,7 @@ def social(first, second, listener, binaries, folder, port, tls, connect):
     from ripple.v1 import error_pb2 as error
 
     expect_error(first, "find_user", error.ERROR_CODE_UNAUTHENTICATED, user_id=10001)
+    expect_error(first, "find_user", error.ERROR_CODE_UNAUTHENTICATED, email="unknown@example.test")
     left, right = register(first, listener), register(second, listener)
     owner, member = left[0], right[0]
     # Exercise the first nickname edit without an avatar or account-table UPDATE privileges.
@@ -64,6 +65,23 @@ def social(first, second, listener, binaries, folder, port, tls, connect):
     assert first.call("get_profile").account.profile == edited
     assert second.call("find_user", user_id=owner).user == edited
     print("Nickname-only first edit, retry, readback and public lookup passed.")
+    assert not edited.bio
+    expect_error(second, "find_user", error.ERROR_CODE_INVALID_ARGUMENT)
+    expect_error(second, "find_user", error.ERROR_CODE_INVALID_ARGUMENT, email="incomplete@")
+    expect_error(second, "find_user", error.ERROR_CODE_NOT_FOUND, email="absent@example.test")
+    for invalid in ["🌊" * 141, "line\nbreak", "direction\u202e"]:
+        expect_error(first, "update_profile", error.ERROR_CODE_INVALID_ARGUMENT, operation_id=uuid.uuid4().bytes, bio=invalid)
+    update = dict(operation_id=uuid.uuid4().bytes, bio="🌊" * 140)
+    public = first.call("update_profile", **update).profile
+    assert public.bio == update["bio"] and public.nickname == edited.nickname
+    assert first.call("update_profile", **update).profile == public
+    expect_error(first, "update_profile", error.ERROR_CODE_IDEMPOTENCY_MISMATCH, **dict(update, bio=""))
+    assert second.call("find_user", email=f" {left[1].decode().upper()} ").user == public
+    assert second.call("find_user", user_id=owner).user == public
+    assert left[1] not in public.SerializeToString()
+    assert first.call("update_profile", operation_id=uuid.uuid4().bytes, nickname=edited.nickname).profile.bio == public.bio
+    assert first.call("update_profile", operation_id=uuid.uuid4().bytes, bio="").profile.bio == ""
+    print("Non-contact bio, email lookup, omission, clearing and public data isolation passed.")
     # The avatar is public to authenticated viewers only while it is the current profile photo.
     jpeg = single_pixel_jpeg()
     uploaded = second.upload("avatar.jpg", "image/jpeg", jpeg, "FILE_PURPOSE_USER_AVATAR")
@@ -111,7 +129,7 @@ def social(first, second, listener, binaries, folder, port, tls, connect):
     message = dict(conversation_id=direct, client_message_id=uuid.uuid4().bytes, body={"text": {"text": "fixture\n🌊"}})
     expect_error(first, "send_message", error.ERROR_CODE_PERMISSION_DENIED, **message)
     second.call("list_contacts", watch_changes=True)
-    cli(left, f"/add {member}\n/accept {member}", b"[Outgoing]", login=True)
+    cli(left, f"/find {right[1].decode()}\n/add {right[1].decode()}\n/accept {member}", f"#{member}".encode(), b"[Outgoing]", login=True)
     assert second.read_packet().event.HasField("inbox_changed")
     expect_error(first, "send_message", error.ERROR_CODE_PERMISSION_DENIED, **message)
     expect_error(second, "get_history", error.ERROR_CODE_PERMISSION_DENIED, conversation_id=direct)
@@ -128,6 +146,11 @@ def social(first, second, listener, binaries, folder, port, tls, connect):
     accepted, = human_contacts(first)
     assert accepted.state == 2 and accepted.peer.user_id == member
     assert accepted.peer == found
+    cli(left, "/bio Hello Ripple", b"Hello Ripple")
+    assert human_contacts(second)[0].peer.bio == "Hello Ripple"
+    cli(right, "/contacts", b"Hello Ripple")
+    cli(left, "/clear-bio")
+    assert not human_contacts(second)[0].peer.bio
     before, = human_contacts(second)
     first.call("set_contact_remark", peer_id=member, remark="  Private 🌊  ")
     changed, = human_contacts(first)
@@ -200,10 +223,13 @@ def social(first, second, listener, binaries, folder, port, tls, connect):
         expect_error(second, "download_chunk", error.ERROR_CODE_NOT_FOUND,
                      file_id=item.file_id, message=m.key, length=1024)
     print("Email photo, multi-chunk audio, MP4, download integrity, ownership and recall passed.")
-    # Three valid-format searches above, including one miss, used the same per-viewer bucket.
-    for _ in range(27):
+    # Three ID lookups and two CLI email lookups have charged the same viewer, including one miss.
+    for _ in range(25):
         assert first.call("find_user", user_id=member).user == found
     expect_error(first, "find_user", error.ERROR_CODE_RATE_LIMITED, user_id=member)
+    expect_error(first, "find_user", error.ERROR_CODE_RATE_LIMITED, email=right[1].decode())
+    first.call("get_profile")
+    human_contacts(first)
     assert second.call("find_user", user_id=owner).user.user_id == owner
     print("Public user lookup, two Windows sessions, outgoing guard, decline, reverse request and acceptance passed.")
     room = first.call("create_group", name="Email test", join_policy="JOIN_POLICY_OPEN", operation_id=uuid.uuid4().bytes,
@@ -290,6 +316,7 @@ def social(first, second, listener, binaries, folder, port, tls, connect):
         another_device.access = auth.session.access_token
         assert list(another_device.call("sync_dialogs").dialogs) == [dismissed, group]
     print("Bot text and photo echo, CLI, retries, second-device drafts, isolation, archive and group mute passed.")
+    print("ID and email lookups share one viewer quota, including misses.")
 
 
 def run(folder, binaries, url, listener, replacement, social_only=False, suite=None):

@@ -10,6 +10,7 @@ pub use envelope::request_method;
 mod envelope;
 mod frame;
 pub mod message_text;
+pub mod profile;
 pub mod tls;
 
 pub use codec::MAX_FRAME_BYTES;

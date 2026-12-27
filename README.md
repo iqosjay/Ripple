@@ -2,6 +2,8 @@
 
 涟音是一款支持自建服务的即时通信应用。Android、Windows 桌面端和 Windows 命令行客户端使用同一个 Rust 服务端，支持好友申请、私聊、逐条已读和群文字消息。客户端通过 TLS 保护的 TCP 连接发送 Protobuf RPC。
 
+[涟音官网与下载](https://www.stupidxp.icu/ripple) · [Roy 空间](https://www.stupidxp.icu/)
+
 ## 开始使用
 
 | 平台 | 安装与启动 |
@@ -19,7 +21,7 @@
 
 **只有一个账号也能试聊。** 在联系人中打开 **Ripple Bot**，发一条文字或图片，它会原样回复。机器人常驻联系人，不能移除或拉黑。当前使用[回声实现](Server/src/service/bot.rs)，没有接入外部 AI。
 
-使用两个账号联调时，按用户 ID 申请好友，对方通过后打开私聊。停留在会话列表观察未读数，进入聊天核对逐条已读。手机可选图、录制语音或圆形视频，电脑可用 Ctrl+O 选附件、F6 预览。
+使用两个账号联调时，用用户 ID 或完整邮箱查找对方，再申请好友，对方通过后打开私聊。停留在会话列表观察未读数，进入聊天核对逐条已读。手机可选图、录制语音或圆形视频，电脑可用 Ctrl+O 选附件、F6 预览。
 
 ## Android 常用操作
 
@@ -27,10 +29,11 @@
 - **查看归档**　左滑会话即可归档。归档入口默认隐藏，在首页顶部下拉至提示变色后松手，再点「已归档的会话」。在归档页左滑可移回首页。
 - **好友通话**　Android 前台与 Windows 桌面支持[一对一语音和视频](Docs/Calls.md)。优先直连，支持自建 STUN/TURN。使用中继前请先验证云端监听和中继端口公网可达。
 - **桌面媒体**　点击图片、语音或视频直接在涟音内查看或播放，支持在发送前预览。语音气泡只标注时长秒数。
+- **公开个签**　在本人资料编辑，最多 140 个字符，留空清除。所有登录用户都能查看。联系人列表第二行显示个签。
 - **联系人备注**　Android 好友资料页和 Windows 桌面聊天详情可修改备注，其他人看不到。清空会恢复昵称。
 - **继续写草稿**　输入暂停后，私聊或群聊的文字草稿同步到本人账号。可在 Android、Windows 桌面和 CLI 继续编辑。未发送的图片、语音和视频仅保存在本机。
 - **查看和更换头像**　点侧栏头像打开本人资料，或点私聊顶栏头像打开对方资料。点资料页头像看大图，双指缩放，拖动查看。点本人头像旁的相机可拍照或从相册选图，裁剪预览后再保存。
-- **分享二维码**　在本人资料或群资料中打开二维码，点底部「保存到相册」，图片会写入 `Pictures/Ripple`。
+- **分享二维码**　个人码默认使用 ID，手动切换到邮箱码后扫码者可以看到邮箱。打开个人码或群码，点底部「保存到相册」，图片会写入 `Pictures/Ripple`。
 
 ### 删除会话前
 
@@ -61,6 +64,7 @@ powershell.exe -NoProfile -File .\Client_Android\tools\restore_native_deps.ps1
 | [Client_CLI](Client_CLI/) | Rust 命令行客户端，提供 `probe` 连接检查、`login` 邮箱账号和 `ripple-email` 独立分发入口 |
 | [Client_Windows](Client_Windows/) | 原生 Rust 桌面端，Win32、Direct2D、DirectWrite 和系统输入框 |
 | [Builds](Builds/) | Git LFS 托管的四架构 Android Release APK 和 Windows 版桌面、CLI 和服务端程序 |
+| [Website](Website/) | Roy 空间、涟音官网及[下载发布说明](Docs/Website.md) |
 | [Docs](Docs/) | 交接、设计、验收和已确认的产品决策 |
 
 [设计与验收](Docs/Design.md) · [架构](Docs/Architecture.md) · [通信协议](Docs/Protocol.md) · [消息语义](Docs/Message.md) · [同步](Docs/Synchronization.md) · [安全](Docs/Security.md) · [数据库](Docs/Database.md) · [Android](Docs/Android.md)

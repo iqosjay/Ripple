@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <string name="contact_id_hint">상대방의 사용자 ID 입력</string>
+  <string name="contact_id_hint">상대방의 사용자 ID 또는 전체 이메일 주소를 입력하세요.</string>
   <string name="contact_sent">요청을 보냈습니다. 응답을 기다리고 있습니다.</string>
-  <string name="contact_not_found">사용자를 찾을 수 없습니다. ID를 확인하세요.</string>
+  <string name="contact_not_found">사용자를 찾을 수 없습니다. ID 또는 이메일 주소를 확인하세요.</string>
   <string name="contact_unavailable">연락처를 새로 고칠 수 없습니다. 나중에 다시 시도하세요.</string>
   <string name="contact_unsupported">이 서버는 아직 연락처 요청을 지원하지 않습니다.</string>
   <string name="contact_failed">요청을 업데이트할 수 없습니다. 연락처를 확인하세요.</string>
@@ -38,11 +38,17 @@
   <string name="contact_requests_empty">대기 중인 요청 없음</string>
   <string name="contact_badge">새 친구 요청 %1$d개</string>
   <string name="private_failed">대화를 업데이트하지 못했습니다. 다시 시도하세요.</string>
-  <string name="contact_search_name">닉네임, 별명 또는 ID</string>
-  <string name="contact_search_hint">닉네임이나 별명으로 친구를 검색할 수 있습니다. 새 친구를 찾으려면 ID를 입력한 후 검색을 누르세요.</string>
+  <string name="contact_search_name">닉네임, 별명, ID 또는 이메일</string>
+  <string name="contact_search_hint">닉네임이나 별명으로 친구를 검색하세요. 새 친구를 찾으려면 ID 또는 전체 이메일 주소를 입력하고 검색을 누르세요.</string>
   <string name="contact_remark">별명 설정</string>
   <string name="contact_original_name">닉네임 · %1$s</string>
   <string name="contact_remark_hint">별명은 나에게만 표시됩니다. 비워 두면 상대방의 닉네임이 표시됩니다.</string>
   <string name="contact_remark_invalid">제어 문자와 텍스트 방향 변경 문자 없이 32자 이내로 입력하세요.</string>
   <string name="contact_remark_failed">별명을 저장하지 못했습니다. 다시 시도하세요.</string>
+  <string name="contact_self">내 계정입니다.</string>
+  <string name="qr_use_id">ID QR 코드로 전환</string>
+  <string name="qr_use_email">이메일 QR 코드로 전환</string>
+  <string name="qr_email_active">이메일 QR 코드</string>
+  <string name="qr_email_privacy">이메일 QR 코드를 스캔하면 내 이메일 주소가 보입니다. ID 코드에는 이메일이 포함되지 않습니다.</string>
+  <string name="qr_email_offline">서버에 연결한 후 다시 시도하세요.</string>
 </resources>

@@ -78,7 +78,7 @@ internal class DialogListAdapter(private val contacts: Boolean) :
       field = value
       refreshActions(old, value)
     }
-  var onOpen: ((DialogSummary) -> Unit)? = null
+  var onOpen: ((DialogSummary, AvatarView) -> Unit)? = null
     set(value) {
       val old = field
       field = value
@@ -256,7 +256,7 @@ internal class DialogListAdapter(private val contacts: Boolean) :
     add?.setOnClickListener {
       currentList.getOrNull(holder.bindingAdapterPosition)?.takeIf { it.canAdd }?.let { onAddContact?.invoke(it.peerId) }
     }
-    root.setOnClickListener { currentList.getOrNull(holder.bindingAdapterPosition)?.let { onOpen?.invoke(it) } }
+    root.setOnClickListener { currentList.getOrNull(holder.bindingAdapterPosition)?.let { onOpen?.invoke(it, holder.avatar) } }
     return holder
   }
 
@@ -331,7 +331,7 @@ internal class DialogListAdapter(private val contacts: Boolean) :
         val text = when {
           0 == row.key                          -> row.draft
           null != contact && contact.pending    -> context.getString(if (contact.incoming) { R.string.contact_incoming } else { R.string.contact_waiting })
-          contacts                              -> context.getString(R.string.drawer_user_id, row.peerId.toString())
+          contacts                              -> (contact?.profile ?: row.profile?.data)?.bio.orEmpty().ifBlank { context.getString(R.string.profile_bio_empty) }
           draft                                 -> context.getString(R.string.chat_draft, row.draft)
           null != row.groupName && null == last -> context.getString(R.string.group_id, row.peerId.toString())
           null == last                          -> context.getString(R.string.chat_no_messages)

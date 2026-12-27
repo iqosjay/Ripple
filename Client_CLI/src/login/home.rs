@@ -8,10 +8,13 @@ pub(super) enum Tab {
     Me,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Action {
     Show(Tab),
     Add(i32),
+    Find(String),
+    AddEmail(String),
+    Bio(String),
     Decide {
         peer: i32,
         application: i64,
@@ -32,6 +35,7 @@ pub(super) enum Relation {
 pub(super) struct Contact {
     pub id: i32,
     pub nickname: String,
+    pub bio: String,
     pub relation: Relation,
     application: i64,
 }
@@ -55,12 +59,14 @@ impl Contact {
         if (other < 10_000 && (other != 1 || relation != Relation::Friend))
             || other == uid
             || other != user.user_id
+            || !ripple_wire::profile::valid_bio(&user.bio)
             || c.application_id <= 0
         {
             return Err(unexpected());
         }
         Ok(Self {
             id: other,
+            bio: user.bio,
             nickname: if relation == Relation::Friend && other != 1 && !c.remark.trim().is_empty() {
                 clean(&c.remark)
             } else {
@@ -84,12 +90,21 @@ pub(super) struct Home {
     pub uid: i32,
     pub name: String,
     pub email: String,
+    pub bio: String,
     pub contacts: Vec<Contact>,
     pub groups: Vec<pb::Group>,
     pub notice: String,
     pub direct: direct::Thread,
     pub drafts: drafts::Drafts,
     pub unread: std::collections::HashMap<i32, u64>,
+}
+
+pub(super) fn display_bio(bio: &str) -> &str {
+    if bio.is_empty() {
+        "这家伙很懒，什么东西都没有留下~"
+    } else {
+        bio
+    }
 }
 
 pub(super) fn user_id(value: &str) -> Option<i32> {
@@ -118,6 +133,7 @@ impl Home {
             uid,
             name: String::new(),
             email: String::new(),
+            bio: String::new(),
             contacts: vec![],
             groups: vec![],
             notice: String::new(),
@@ -156,7 +172,9 @@ impl Home {
                 if account_id(&account)? != self.uid {
                     return Err(unexpected());
                 }
-                self.name = clean(&account.profile.ok_or_else(unexpected)?.nickname);
+                let profile = account.profile.ok_or_else(unexpected)?;
+                self.name = clean(&profile.nickname);
+                self.bio = clean(&profile.bio);
                 self.email = clean(&account.email);
             }
             Response::ListGroups(reply) if tab == Tab::Groups => {
@@ -197,7 +215,62 @@ impl Home {
         if matches!(action, Action::Quit | Action::Logout) {
             self.flush_drafts(client, vault).await?;
         }
+        let action = match action {
+            Action::Bio(bio) => {
+                let payload = Request::UpdateProfile(pb::UpdateProfileRequest {
+                    operation_id: operation(),
+                    bio: Some(bio),
+                    ..Default::default()
+                });
+                match client
+                    .authorized(vault, Method::UpdateProfile, payload)
+                    .await?
+                {
+                    Response::UpdateProfile(reply) => {
+                        let me = reply.profile.ok_or_else(unexpected)?;
+                        if me.user_id != self.uid || !ripple_wire::profile::valid_bio(&me.bio) {
+                            return Err(unexpected());
+                        }
+                        self.bio = me.bio;
+                        self.notice = "个签已更新".into();
+                    }
+                    Response::Error(error) => self.notice = message(&error),
+                    _ => return Err(unexpected()),
+                }
+                return Ok(false);
+            }
+            Action::Find(ref key) | Action::AddEmail(ref key) => {
+                let query = ripple_wire::profile::lookup(key).ok_or_else(unexpected)?;
+                let payload = Request::FindUser(pb::FindUserRequest { query: Some(query) });
+                let user = match client.authorized(vault, Method::FindUser, payload).await? {
+                    Response::FindUser(reply) => reply.user.ok_or_else(unexpected)?,
+                    Response::Error(error) => {
+                        self.notice = message(&error);
+                        return Ok(false);
+                    }
+                    _ => return Err(unexpected()),
+                };
+                if (user.user_id < 10000 && user.user_id != 1)
+                    || !ripple_wire::profile::valid_bio(&user.bio)
+                    || user_id(key).is_some_and(|expected| user.user_id != expected)
+                {
+                    return Err(unexpected());
+                }
+                if matches!(action, Action::Find(_)) {
+                    self.notice = format!(
+                        "#{}  {}  ·  {}",
+                        user.user_id,
+                        clean(&user.nickname),
+                        display_bio(&user.bio)
+                    );
+                    return Ok(false);
+                }
+                Action::Add(user.user_id)
+            }
+            other => other,
+        };
         let (method, payload) = match action {
+            Action::Find(_) | Action::AddEmail(_) | Action::Bio(_) => unreachable!(),
             Action::Quit => return Ok(true),
             Action::Show(tab) => {
                 self.load(client, vault, tab).await?;
@@ -225,7 +298,7 @@ impl Home {
                 if !self
                     .contacts
                     .iter()
-                    .any(|c| c.id == peer && c.decision(accept) == Some(action))
+                    .any(|c| c.id == peer && c.decision(accept).as_ref() == Some(&action))
                 {
                     self.notice = "没有对应的待处理申请".into();
                     return Ok(false);
@@ -240,7 +313,10 @@ impl Home {
                 )
             }
         };
-        match (action, client.authorized(vault, method, payload).await?) {
+        match (
+            action.clone(),
+            client.authorized(vault, method, payload).await?,
+        ) {
             (Action::Logout, Response::Logout(_)) => {
                 vault.clear()?;
                 return Ok(true);
@@ -285,7 +361,14 @@ impl Home {
     }
 
     pub fn command(&self, line: &str) -> Option<Action> {
-        let line = line.trim().trim_start_matches('/').to_ascii_lowercase();
+        let raw = line.trim().trim_start_matches('/');
+        if let Some((verb, text)) = raw.split_once(char::is_whitespace) {
+            if verb.eq_ignore_ascii_case("bio") {
+                let bio = text.trim();
+                return ripple_wire::profile::valid_bio(bio).then(|| Action::Bio(bio.to_owned()));
+            }
+        }
+        let line = raw.to_ascii_lowercase();
         let parts: Vec<_> = line.split_whitespace().collect();
         match parts.as_slice() {
             ["p" | "profile"] => Some(Action::Show(Tab::Me)),
@@ -293,6 +376,11 @@ impl Home {
             ["c" | "contacts"] => Some(Action::Show(Tab::Contacts)),
             ["q" | "quit"] => Some(Action::Quit),
             ["l" | "logout"] => Some(Action::Logout),
+            ["clear-bio"] => Some(Action::Bio(String::new())),
+            ["find", key] => ripple_wire::profile::lookup(key).map(|_| Action::Find((*key).into())),
+            ["a" | "add", email] if email.contains('@') => {
+                ripple_wire::profile::normalized_email(email).map(Action::AddEmail)
+            }
             ["a" | "add", id] => Some(Action::Add(user_id(id)?)),
             [verb @ ("accept" | "decline"), id] => {
                 let peer = user_id(id)?;
@@ -311,7 +399,7 @@ impl Home {
         vault: &mut Vault,
     ) -> io::Result<()> {
         const HELP: &str = concat!(
-            "P Profile | C Contacts | G Groups | add <user-id> | accept <user-id> | ",
+            "P Profile | C Contacts | G Groups | /find <id|email> | /add <id|email> | /bio <text> | /clear-bio | accept <user-id> | ",
             "decline <user-id> | /chat <user-id> | /group <group-id> | /draft [text] | /clear-draft | ",
             "/send [text] | /file <path> | /save <id> <path> | /back | Q Close | L Sign out"
         );
@@ -392,7 +480,7 @@ impl Home {
                     println!("Use C to list incoming requests. {HELP}");
                     continue;
                 };
-                if self.execute(client, vault, action).await? {
+                if self.execute(client, vault, action.clone()).await? {
                     if action == Action::Logout {
                         println!("Signed out.");
                     } else {
@@ -404,7 +492,13 @@ impl Home {
                     println!("  {}", self.notice);
                 }
                 match action {
-                    Action::Show(Tab::Me) => println!("  {}  |  {}", self.name, self.email),
+                    Action::Show(Tab::Me) | Action::Bio(_) => println!(
+                        "  {}  |  {}  |  {}",
+                        self.name,
+                        self.email,
+                        display_bio(&self.bio)
+                    ),
+                    Action::Find(_) => {}
                     Action::Show(Tab::Groups) => {
                         println!("  Groups ({})", self.groups.len());
                         for g in &self.groups {
@@ -415,7 +509,12 @@ impl Home {
                     _ => {
                         println!("  Contacts and requests ({})", self.contacts.len());
                         for c in &self.contacts {
-                            println!("  #{}  {}  [{:?}]", c.id, c.nickname, c.relation);
+                            println!(
+                                "  {}  [{:?}]  {}",
+                                c.nickname,
+                                c.relation,
+                                display_bio(&c.bio)
+                            );
                         }
                     }
                 }

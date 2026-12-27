@@ -268,9 +268,10 @@ internal class ScanActivity(override val presenter: ChatPresenter) : BaseActivit
     val address = presenter.activeAddress()
     val code = address?.let { RippleCode.parse(value, it) }
     val error = when {
-      null == code                                                     -> R.string.qr_invalid
-      RippleCode.Kind.USER == code.kind && presenter.userId == code.id -> R.string.qr_self
-      else                                                             -> 0
+      null == code                                                               -> R.string.qr_invalid
+      RippleCode.Kind.USER == code.kind && presenter.userId == code.id           -> R.string.qr_self
+      RippleCode.Kind.EMAIL == code.kind && presenter.accountEmail == code.email -> R.string.qr_self
+      else                                                                       -> 0
     }
     if (0 == error && presenter.signedIn && null != code && finish()) {
       onScan?.invoke(code)

@@ -49,25 +49,7 @@ pub fn valid_uuid(id: &[u8]) -> bool {
     id.len() == 16 && id[6] & 0xf0 == 0x40 && id[8] & 0xc0 == 0x80
 }
 
-pub fn valid_email(email: &str) -> bool {
-    let Some((name, host)) = email.split_once('@') else {
-        return false;
-    };
-    let basic = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit();
-    email.len() <= 254
-        && (1..=64).contains(&name.len())
-        && !name.starts_with('.')
-        && !name.ends_with('.')
-        && !name.contains("..")
-        && name.bytes().all(|b| basic(b) || b"._%+-".contains(&b))
-        && host.contains('.')
-        && host.split('.').all(|part| {
-            (1..=63).contains(&part.len())
-                && !part.starts_with('-')
-                && !part.ends_with('-')
-                && part.bytes().all(|b| basic(b) || b == b'-')
-        })
-}
+pub use ripple_wire::profile::{lookup, valid_bio, valid_email};
 
 pub fn conversation(viewer: i32, peer: i32) -> i64 {
     if viewer <= 0 || peer <= 0 || viewer == peer {
@@ -81,6 +63,7 @@ pub struct Client {
     runtime: Runtime,
     hello: pb::HelloResponse,
     id: i32,
+    email: Zeroizing<String>,
     access: Zeroizing<Vec<u8>>,
     refresh: Zeroizing<Vec<u8>>,
     retry: u32,
@@ -133,6 +116,7 @@ impl Client {
             runtime,
             hello: Default::default(),
             id: 0,
+            email: Default::default(),
             access: Default::default(),
             refresh: Default::default(),
             retry: 0,

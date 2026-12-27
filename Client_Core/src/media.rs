@@ -52,7 +52,12 @@ pub(crate) fn valid_content(body: &Content) -> bool {
 }
 fn profile(value: Option<pb::User>, expected: i32) -> Result<pb::User> {
     let user = value.ok_or(Status::Protocol)?;
-    check(user.user_id == expected && user.revision > 0 && nickname(&user.nickname))?;
+    check(
+        user.user_id == expected
+            && user.revision > 0
+            && nickname(&user.nickname)
+            && valid_bio(&user.bio),
+    )?;
     check(match &user.avatar {
         Some(f) => {
             descriptor(f)
@@ -73,7 +78,9 @@ impl Client {
         let input = if self.id == id {
             Input::GetProfile(pb::GetProfileRequest {})
         } else {
-            Input::FindUser(pb::FindUserRequest { user_id: id })
+            Input::FindUser(pb::FindUserRequest {
+                query: Some(pb::find_user_request::Query::UserId(id)),
+            })
         };
         match self.call(input)? {
             Output::FindUser(v) => profile(v.user, id),
@@ -82,11 +89,27 @@ impl Client {
         }
     }
 
+    pub fn lookup_user(&mut self, input: &str) -> Result<pb::User> {
+        let query = lookup(input).ok_or(Status::Invalid)?;
+        if let pb::find_user_request::Query::UserId(id) = query {
+            return self.find_user(id);
+        }
+        let Output::FindUser(reply) =
+            self.call(Input::FindUser(pb::FindUserRequest { query: Some(query) }))?
+        else {
+            return Err(Status::Protocol);
+        };
+        let id = reply.user.as_ref().ok_or(Status::Protocol)?.user_id;
+        check(id >= 10000)?;
+        profile(reply.user, id)
+    }
+
     pub fn update_profile(
         &mut self,
         op: &[u8],
         name: Option<&str>,
         avatar: Option<&[u8]>,
+        bio: Option<&str>,
     ) -> Result<pb::User> {
         if !self.supports_profiles() {
             return Err(Status::Unsupported);
@@ -94,7 +117,8 @@ impl Client {
         ensure(
             self.id >= 10000
                 && valid_uuid(op)
-                && (name.is_some() || avatar.is_some())
+                && (name.is_some() || avatar.is_some() || bio.is_some())
+                && bio.is_none_or(valid_bio)
                 && name.is_none_or(nickname),
         )?;
         let avatar_file_id = match avatar {
@@ -110,6 +134,7 @@ impl Client {
             operation_id: op.to_vec(),
             nickname: name.map(String::from),
             avatar_file_id,
+            bio: bio.map(String::from),
         }))? {
             Output::UpdateProfile(v) => profile(v.profile, self.id),
             _ => Err(Status::Protocol),

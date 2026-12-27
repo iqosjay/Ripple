@@ -12,6 +12,7 @@ import com.roy.android.ripple.R
 import com.roy.android.ripple.RippleRoutes
 import com.roy.android.ripple.base.BaseActivity
 import com.roy.android.ripple.core.ContactReply
+import com.roy.android.ripple.core.RippleClient
 import com.roy.android.ripple.modules.chat.ChatPresenter
 import com.roy.android.ripple.modules.chat.ChatState
 import com.roy.android.ripple.modules.main.DialogListAdapter
@@ -21,6 +22,7 @@ import com.roy.android.ripple.modules.profile.ProfileOrigin
 import com.roy.android.ripple.modules.theme.palette
 import com.roy.android.ripple.modules.theme.rippleDialog
 import com.roy.android.ripple.utils.dpi
+import com.roy.android.ripple.widgets.AvatarView
 import com.roy.android.ripple.widgets.RecyclerListView
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
@@ -32,16 +34,16 @@ internal class ContactsActivity(
   override val presenter: ChatPresenter,
   private val strangers: Boolean
 ) : BaseActivity<ChatPresenter>(), ChatPresenter.View {
-  var initialId: Int? = null
+  var initialQuery: String? = null
   override val route get() = if (strangers) {
     RippleRoutes.STRANGERS
   } else {
-    submitted?.takeIf { 0 < it }?.let(RippleRoutes::lookup) ?: RippleRoutes.CONTACTS
+    submitted?.toIntOrNull()?.takeIf { 0 < it }?.let(RippleRoutes::lookup) ?: RippleRoutes.CONTACTS
   }
   override val titleRes = if (strangers) { R.string.contact_strangers } else { R.string.chat_contacts }
   private lateinit var list: RecyclerListView
   private var query = ""
-  private var submitted: Int? = null
+  private var submitted: String? = null
   private var latest: ChatState? = null
   private lateinit var status: TextView
   private val scope = MainScope()
@@ -70,11 +72,11 @@ internal class ContactsActivity(
       bar.onSearchChanged = {
         query = it.trim()
         submitted = null
-        presenter.contacts.search(0)
+        presenter.contacts.search()
         latest?.let(::render)
       }
       bar.onSearchSubmit = ::search
-      initialId?.let { bar.restoreSearch(it.toString(), focus = false) }
+      initialQuery?.let { bar.restoreSearch(it, focus = false) }
     }
   }
 
@@ -101,29 +103,28 @@ internal class ContactsActivity(
 
   private fun search(value: String) {
     query = value.trim()
-    if (query.any { it !in '0'..'9' } || query.isEmpty()) {
-      submitted = null
-      presenter.contacts.search(0)
-      latest?.let(::render)
-      return
+    val id = query.toIntOrNull()
+    val email = query.lowercase()
+    submitted = when {
+      query.isEmpty() || query.any { it !in '0'..'9' } && '@' !in query -> null
+      null != id && (1 == id || 10000 <= id) && id.toString() == query  -> query
+      query.all { 128 > it.code } && RippleClient.validEmail(email)     -> email
+      else                                                              -> ""
     }
-    val id = query.toIntOrNull()?.takeIf { 0 < it && it.toString() == query && it != presenter.userId } ?: 0
-    submitted = id
-    presenter.contacts.search(if (null == presenter.contacts.friend(id)) { id } else { 0 })
+    val local = id == presenter.userId || (null != id && null != presenter.contacts.friend(id)) || email == presenter.accountEmail
+    presenter.contacts.search(submitted?.takeUnless { local || it.isEmpty() })
     latest?.let(::render)
   }
 
   private fun add(id: Int) {
-    if (online && id == submitted && id != presenter.userId) {
+    if (online && null != submitted && id == presenter.contacts.found?.data?.id && id != presenter.userId) {
       presenter.contacts.request(id)
     }
   }
 
-  private fun select(row: DialogSummary) {
+  private fun select(row: DialogSummary, avatar: AvatarView) {
     val person = row.contact
-    if (null == person) {
-      presentActivity(ProfileActivity(row.peerId, presenter, ProfileOrigin.CONTACTS))
-    } else if (person.incoming && person.pending) {
+    if (null != person && person.incoming && person.pending) {
       if (online && !presenter.contacts.busy && null == review) {
         review = scope.launch {
           try {
@@ -137,7 +138,9 @@ internal class ContactsActivity(
         }
       }
     } else {
-      presentActivity(ProfileActivity(person.id, presenter, ProfileOrigin.CONTACTS))
+      val profile = ProfileActivity(row.peerId, presenter, ProfileOrigin.CONTACTS)
+      profile.actionbar.avatarOrigin = avatar.origin(row.peerId)
+      presentActivity(profile)
     }
   }
 
@@ -159,22 +162,16 @@ internal class ContactsActivity(
   }
 
   override fun onStart() {
-    val id = initialId
-    initialId = null
-    if (null == submitted && null == id) {
-      presenter.contacts.search(0)
+    val initial = initialQuery
+    initialQuery = null
+    if (null == submitted && null == initial) {
+      presenter.contacts.search()
     }
     presenter.contacts.review(strangers)
     presenter.contacts.show(true)
     presenter.attach(this)
-    if (null != id) {
-      if (presenter.contacts.found?.data?.id == id) {
-        query = id.toString()
-        submitted = id
-        latest?.let(::render)
-      } else {
-        search(id.toString())
-      }
+    if (null != initial) {
+      search(initial)
     }
   }
 
@@ -196,14 +193,16 @@ internal class ContactsActivity(
     latest = state
     online = state.online
     val sync = presenter.contacts
-    val target = submitted
-    val filtering = query.isNotEmpty() || null != target
+    val key = submitted
+    val target = key?.toIntOrNull() ?: sync.found?.data?.id
+    val filtering = query.isNotEmpty() || null != key
     val hint = when {
-      0 == target                             -> R.string.contact_id_hint
-      filtering && null == target             -> 0
-      !online                                 -> R.string.chat_connecting
-      sync.searching                          -> R.string.contact_searching
-      else                                    -> sync.message
+      "" == key                                                                    -> R.string.contact_id_hint
+      filtering && null == key                                                     -> 0
+      null != key && (target == presenter.userId || key == presenter.accountEmail) -> R.string.contact_self
+      !online                                                                      -> R.string.chat_connecting
+      sync.searching                                                               -> R.string.contact_searching
+      else                                                                         -> sync.message
     }
     list.isEmptyViewEnabled = 0 == hint
     list.emptyState = if (strangers) {
@@ -226,7 +225,8 @@ internal class ContactsActivity(
     val profile = sync.found
     contacts.submitList(when {
       !filtering                                   -> rows.filter { (it.contact?.pending ?: false) == strangers }
-      null == target                               -> rows.filter { row -> row.contact?.let { !it.pending && it.matchesContact(query) } ?: false }
+      null == key                                  -> rows.filter { row -> row.contact?.let { !it.pending && it.matchesContact(query) } ?: false }
+      target == presenter.userId                   -> emptyList()
       null != match                                -> listOf(match)
       null != profile && profile.data.id == target -> listOf(
         DialogSummary(state.userId, profile.data.id, null, "", 0, profile, canAdd = online && !sync.busy)

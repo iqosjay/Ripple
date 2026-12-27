@@ -1,5 +1,6 @@
 package com.roy.android.ripple.modules.group
 
+import android.graphics.Bitmap
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -28,6 +29,7 @@ internal class GroupDetailAdapter :
   }
 
   var onSelect: ((GroupRow) -> Unit)? = null
+  var photo: ((Int) -> Bitmap?)? = null
 
   class Holder(
     val root: LinearLayout,
@@ -217,7 +219,7 @@ internal class GroupDetailAdapter :
 
   private fun Holder.person(userId: Int, nickname: String) {
     val name = nickname.takeIf { it.isNotBlank() }
-    avatar?.bind(userId, name)
+    avatar?.bind(userId, name, photo?.invoke(userId))
     EmojiText.show(title, name ?: userId.toString())
   }
 }

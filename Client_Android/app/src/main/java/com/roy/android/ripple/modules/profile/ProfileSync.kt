@@ -27,6 +27,12 @@ internal fun validNickname(value: String): Boolean {
   if (value.isBlank() || value.trim() != value || value.codePointCount(0, value.length) !in 1..32) {
     return false
   }
+  return validProfileText(value)
+}
+
+internal fun validBio(value: String) = 140 >= value.codePointCount(0, value.length) && validProfileText(value)
+
+private fun validProfileText(value: String): Boolean {
   var index = 0
   while (index < value.length) {
     val code = value.codePointAt(index)
@@ -44,11 +50,14 @@ internal class ProfileSync(
   private val history: ChatHistory? = null,
   private val cacheProfile: (Int) -> Boolean = { false }
 ) {
-  private class Edit(val nickname: String?, val avatar: ByteArray?, val operation: ByteArray = newOperationId())
+  private class Edit(val nickname: String?, val avatar: ByteArray?, val bio: String?, val operation: ByteArray = newOperationId())
   private var edit: Edit? = null
   private var refreshedAt = 0L
   private val requested = linkedSetOf<Int>()
   private val previews = linkedMapOf<Int, RippleClient.Profile>()
+  // Keep the owner's login address out of public profiles and persistent snapshots.
+  var accountEmail: String? = null
+    private set
   var state = Profiles()
     private set
 
@@ -71,12 +80,13 @@ internal class ProfileSync(
     requested.add(id)
   }
 
-  fun save(nickname: String?, avatar: ByteArray?): Boolean {
-    if (null != edit || (null == avatar && null == nickname) || (null != nickname && !validNickname(nickname)) ||
+  fun save(nickname: String?, avatar: ByteArray?, bio: String? = null): Boolean {
+    if (null != edit || (null == avatar && null == nickname && null == bio) ||
+      (null != nickname && !validNickname(nickname)) || (null != bio && !validBio(bio)) ||
       (null != avatar && RippleClient.MAX_AVATAR_BYTES < avatar.size)) {
       return false
     }
-    edit = Edit(nickname, avatar)
+    edit = Edit(nickname, avatar, bio)
     state = state.copy(saving = true, error = 0)
     return true
   }
@@ -91,6 +101,9 @@ internal class ProfileSync(
     if (reconnect || 20.seconds.inWholeMilliseconds <= now - refreshedAt) {
       refreshedAt = now
       requested.add(account)
+      if (null == accountEmail) {
+        accountEmail = withContext(Dispatchers.IO) { link.accountEmail.takeIf { it.isNotEmpty() } }
+      }
     }
     if (!hasWork) {
       return RippleClient.OK
@@ -106,7 +119,7 @@ internal class ProfileSync(
     val pending = edit
     if (null != pending) {
       val result = withContext(Dispatchers.IO) {
-        link.updateProfile(pending.operation, pending.nickname, pending.avatar)
+        link.updateProfile(pending.operation, pending.nickname, pending.avatar, pending.bio)
       }
       if (RippleClient.OK != result && !failed(result)) {
         return result
@@ -124,9 +137,11 @@ internal class ProfileSync(
     for (id in requested.toList()) {
       previews.remove(id)
       requested.remove(id)
-      val result = withContext(Dispatchers.IO) { link.findUser(id) }
+      val result = withContext(Dispatchers.IO) { link.findUser(id.toString()) }
       if (failed(result)) {
-        state = state.copy(entries = state.entries - id)
+        if (RippleClient.NOT_FOUND == result) {
+          state = state.copy(entries = state.entries - id)
+        }
         continue
       }
       if (RippleClient.OK != result) {

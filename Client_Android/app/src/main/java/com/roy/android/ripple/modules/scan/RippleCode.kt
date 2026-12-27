@@ -9,19 +9,27 @@ import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeReader
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
+import com.roy.android.ripple.core.RippleClient
+import java.net.URLDecoder
+import java.net.URLEncoder
 import java.nio.ByteBuffer
 import java.security.MessageDigest
 
-internal data class RippleCode(val kind: Kind, val id: Int) {
+internal data class RippleCode(val kind: Kind, val id: Int, val email: String? = null) {
   enum class Kind(val path: String) {
-    USER("user"), GROUP("group")
+    USER("user"), GROUP("group"), EMAIL("email")
   }
 
   init {
-    require(0 < id)
+    require(if (Kind.EMAIL == kind) { 0 == id && null != email && RippleClient.validEmail(email) } else { 0 < id && null == email })
   }
 
-  fun encode(address: String) = "${prefix(address)}${kind.path}/$id"
+  override fun toString() = "RippleCode($kind)"
+
+  fun encode(address: String): String {
+    val key = email?.let { URLEncoder.encode(it, "UTF-8") } ?: id.toString()
+    return "${prefix(address)}${kind.path}/$key"
+  }
 
   fun matrix(address: String) = QRCodeWriter().encode(
     encode(address), BarcodeFormat.QR_CODE, 0, 0, mapOf(EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M)
@@ -37,7 +45,7 @@ internal data class RippleCode(val kind: Kind, val id: Int) {
     }
 
     fun parse(value: String, address: String): RippleCode? {
-      if (80 < value.length || address.isBlank()) {
+      if (440 < value.length || address.isBlank()) {
         return null
       }
       val prefix = prefix(address)
@@ -46,7 +54,19 @@ internal data class RippleCode(val kind: Kind, val id: Int) {
       }
       val path = value.substring(prefix.length)
       val kind = Kind.entries.firstOrNull { it.path == path.substringBefore('/') } ?: return null
-      val id = path.substringAfter('/').toIntOrNull() ?: return null
+      val key = path.substringAfter('/', "")
+      if (Kind.EMAIL == kind) {
+        val email = try {
+          URLDecoder.decode(key, "UTF-8")
+        } catch (x: Throwable) {
+          return null
+        }
+        if (URLEncoder.encode(email, "UTF-8") != key || !RippleClient.validEmail(email)) {
+          return null
+        }
+        return RippleCode(kind, 0, email)
+      }
+      val id = key.toIntOrNull() ?: return null
       return if (0 < id && path == "${kind.path}/$id") { RippleCode(kind, id) } else { null }
     }
   }

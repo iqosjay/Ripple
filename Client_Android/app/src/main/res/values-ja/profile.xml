@@ -24,4 +24,9 @@
   <string name="qr_failed_save">QR コードを保存できませんでした。もう一度お試しください</string>
   <string name="qr_write_permission">保存するにはストレージへのアクセスを許可してください</string>
   <string name="profile_view_photo">プロフィール写真を拡大</string>
+  <string name="profile_edit_bio">自己紹介を編集</string>
+  <string name="profile_bio_hint">全員に公開されます。140 文字以内で入力してください。空欄で削除できます。</string>
+  <string name="profile_bio_invalid">改行、制御文字、方向制御文字を含めず、140 文字以内で入力してください。</string>
+  <string name="profile_bio_description">自己紹介 · %1$s</string>
+  <string name="profile_bio_empty">まだ自己紹介を書いていません〜</string>
 </resources>

@@ -10,7 +10,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ContactRemarkTest {
-  private fun profile(id: Int) = RippleClient.Profile(id, "Dana".toByteArray(), 4L, byteArrayOf(), byteArrayOf(), 0)
+  private fun profile(id: Int) = RippleClient.Profile(id, "Dana".toByteArray(), 4L, byteArrayOf(), byteArrayOf(), 0, byteArrayOf())
 
   @Test
   fun nameAndSearchArePrivateToEachAccount() {

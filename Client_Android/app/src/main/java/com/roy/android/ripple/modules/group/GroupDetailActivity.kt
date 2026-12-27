@@ -20,6 +20,7 @@ import com.roy.android.ripple.modules.theme.palette
 import com.roy.android.ripple.modules.theme.rippleDialog
 import com.roy.android.ripple.modules.theme.themeHost
 import com.roy.android.ripple.utils.dpi
+import com.roy.android.ripple.widgets.ProfileAvatar
 import com.roy.android.ripple.widgets.RecyclerListView
 import kotlinx.coroutines.CompletableDeferred
 
@@ -33,6 +34,7 @@ internal class GroupDetailActivity(
   override val titleRes = R.string.group_details
 
   private val rows = GroupDetailAdapter().apply {
+    this.photo = { id -> chat.profile(id)?.photo }
     this.onSelect = { row ->
       if (row is GroupRow.Header) {
         copyGroupId()
@@ -61,6 +63,8 @@ internal class GroupDetailActivity(
       this.setPadding(0, 0, 0, 16.dpi)
       this.setBackgroundColor(context.palette().background)
     }
+    // The header holder only exists after the first RecyclerView layout.
+    actionbar.profileAvatar = ProfileAvatar(-presenter.groupId, list) { holder(0)?.avatar }
     return list
   }
 
@@ -90,8 +94,15 @@ internal class GroupDetailActivity(
     }
   }
 
+  private fun holder(position: Int) = list.findViewHolderForAdapterPosition(position) as? GroupDetailAdapter.Holder
+
   override fun profile(userId: Int) {
-    presentActivity(ProfileActivity(userId, chat, ProfileOrigin.GROUP))
+    val profile = ProfileActivity(userId, chat, ProfileOrigin.GROUP)
+    val index = rows.currentList.indexOfFirst { it is GroupRow.Member && it.person.userId == userId }
+    if (0 <= index) {
+      profile.actionbar.avatarOrigin = holder(index)?.avatar?.origin(userId)
+    }
+    presentActivity(profile)
   }
 
   override fun failed() {

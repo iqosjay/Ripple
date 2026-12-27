@@ -111,9 +111,10 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 - 侧栏头像进入本人资料使用共享元素动画。移动时隐藏相机按钮，等侧栏完全收起、真实头像恢复后，再以 36 dp 图标中心为轴从 0 缩放到 1，时长 160 ms。按钮仍有 48 dp 点击区域。返回时普通渐隐并水平滑出，侧栏保持关闭。会话列表进入聊天双向均使用普通转场。
 - 在本人或他人资料页点头像可放大。共用 [ChatMediaPreview](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/media/ChatMediaPreview.kt)，从圆形头像展开到完整图片。双指缩放（1–4 倍），拖动查看，单击图片、顶部返回箭头或系统返回键收起。缩略图先参与过渡，按用户和头像文件标识异步读取本机加密原图。头像变更或离开资料页会关闭预览。Ripple Bot 放大应用图标，只有姓名首字的占位图不响应。右下角相机独立更换头像。
 - 验收时分别使用照片和默认头像，观察移动途中有无相机图标提前出现。头像移动中、按钮放大中分别快速返回再进入，确认按钮不会消失或停在半大状态。查看对方资料时不显示相机按钮。
-- 从私聊进入时，[ProfileTransition](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/ProfileTransition.kt) 以用户 ID 匹配聊天顶部栏和资料页的头像，保留 280 毫秒双向共享元素动画，昵称留在各自界面。资料头像已滚出视口时跳过共享动画。群成员入口不触发该过渡。
+- 从私聊进入时，[ProfileTransition](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/ProfileTransition.kt) 以用户 ID 匹配聊天顶部栏和资料页的头像，保留 280 毫秒双向共享元素动画，昵称留在各自界面。资料头像已滚出视口时跳过共享动画。
+- 群聊顶栏到群详情、群成员和联系人（含搜索结果）到个人资料共用 280 毫秒头像转场，返回沿用 220 毫秒普通转场。群使用负 ID，用户使用正 ID，确保同号不会串图。列表在离开前记录头像内容和窗口坐标，不保留源 View。群头部在首次布局后再查找，未匹配头像时不隐藏目标。查看自己的资料时，相机在头像到位后再缩放出现。
 
-- 本人资料页可复制用户 ID。登录后可修改昵称、更换或移除头像。昵称去除首尾空白后为 1–32 个 Unicode 码点，拒绝控制字符和双向文本控制符。查看他人资料时没有编辑入口。
+- 本人资料页可复制用户 ID。登录后可修改昵称、编辑公开个签、更换或移除头像。个签留空可清除，最多 140 个 Unicode 码点。联系人列表副标题和查找结果展示个签，待处理申请优先显示处理状态。简体中文的空个签显示「这家伙很懒，什么东西都没有留下~」。占位文案只在显示时读取本地化资源，不写进编辑框、加密快照或服务器。昵称去除首尾空白后为 1–32 个 Unicode 码点，拒绝控制字符和双向文本控制符。查看他人资料时没有编辑入口。
 - 更换头像可使用相机拍照或从相册选图。相机通过仅限头像缓存目录的 FileProvider 写入临时文件。读取上限为 16 MiB，选图后进入独立的 [AvatarCropActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/profile/AvatarCropActivity.kt)。校正 EXIF 方向，支持拖动、双指缩放、重置和圆形预览。保存时从原始图片选区生成 512 × 512 的 JPEG，移除原始元数据，最大 1 MiB。本人头像在裁剪页提交，收到服务端确认后返回，资料页及侧栏复用同步后的头像。群创建时裁剪结果仅回填表单。移除头像需要再次确认。
 - [ProfileSync](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/profile/ProfileSync.kt) 通过已鉴权连接同步资料和可见头像。文件标识未变时复用内存缩略图。更换头像或退出账号后不沿用旧图。登录用户可以读取当前公开头像，头像移除后旧文件不再可通过用户 ID 下载。
 
@@ -211,11 +212,11 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 [菜单动效](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/FloatingMenuMotion.kt) 共用一个动画时钟，展开 300 ms，收起 240 ms。点关闭键、点遮罩或按返回键可收起，连点从当前帧反向。菜单显示期间阻止触摸穿透与侧滑打开抽屉，并将键盘及无障碍焦点限制在菜单内。搜索、多选和归档页隐藏整组按钮。宽屏时按钮仍与会话列表对齐，菜单项可在有限高度内滚动。
 
-「联系人」沿用主界面右侧搜索按钮和展开动画。输入对方的公开用户 ID 后，按键盘搜索或回车收起键盘并查询。输入过程中不联网查询。已发送的申请显示等待状态，收到的申请可从侧栏「陌生人」处理，尚未添加的用户右侧显示圆形添加按钮。邮箱服务已接入 [FindUser](../Protocol/ripple/v1/user.proto)。
+「联系人」沿用主界面右侧搜索按钮和展开动画。输入对方的公开用户 ID 或完整邮箱地址后，按键盘搜索或回车收起键盘并查询。输入过程中不联网查询。已发送的申请显示等待状态，收到的申请可从侧栏「陌生人」处理，尚未添加的用户右侧显示圆形添加按钮。邮箱服务已接入 [FindUser](../Protocol/ripple/v1/user.proto)。
 
 「扫一扫」进入 [ScanActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/scan/ScanActivity.kt)，仅请求相机权限。取景区沿用 MFA 的遮罩、四角、渐变扫描线、提示和手电筒，顶栏可从相册选图识别。CameraX 将亮度帧交给本机 ZXing Core，退出时释放本页绑定。侧栏头像 → 本人资料 → 我的二维码，或群聊头像 → 群资料 → 右上角二维码，均打开 [QRCodeActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/scan/QRCodeActivity.kt)。个人码打开用户查询，点添加图标才会发送申请。群码预填群号，点加入才会提交，已有成员直接打开群聊。
 
-[RippleCode](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/scan/RippleCode.kt) 仅接受 `ripple://v1/<服务标识>/<user 或 group>/<正整数 ID>`。服务标识取当前生效的 `IP:端口` 的 SHA-256 前 10 字节，按小写十六进制编码。用不同地址访问同一服务也会被区分。个人码参照 MFA，以白色为底，调整主题主色明度以确保对比度至少为 7:1。码中不含邮箱、会话或密钥。二维码不授予权限，不触发外部链接，用户查询和入群仍由服务器校验。底部「保存到相册」将二维码等倍放大，保留白色静区并关闭滤波，以 PNG 写入 `Pictures/Ripple`。Android 10 及以上通过 MediaStore 待发布记录写入，失败时清除残留。Android 7–9 仅在保存时申请写入权限。
+[RippleCode](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/scan/RippleCode.kt) 接受 `ripple://v1/<服务标识>/<user 或 group>/<正整数 ID>` 和 `ripple://v1/<服务标识>/email/<编码后的邮箱>`。邮箱使用小写、UTF-8 表单百分号编码，解码后重新编码必须完全一致。服务标识取当前生效的 `IP:端口` 的 SHA-256 前 10 字节，按小写十六进制编码。用不同地址访问同一服务也会被区分。个人码参照 MFA，以白色为底，调整主题主色明度以确保对比度至少为 7:1。个人码每次打开默认显示 ID，登录邮箱只从本次鉴权读取，不进入资料和持久路由。仅主动切换到邮箱码后才包含邮箱地址，界面提示扫码者可读。所有码都不含会话凭证或密钥。二维码不授予权限，不触发外部链接，用户查询和入群仍由服务器校验。底部「保存到相册」将二维码等倍放大，保留白色静区并关闭滤波，以 PNG 写入 `Pictures/Ripple`。Android 10 及以上通过 MediaStore 待发布记录写入，失败时清除残留。Android 7–9 仅在保存时申请写入权限。
 
 「群聊」进入 [GroupCreateActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/group/GroupCreateActivity.kt)，沿用全局 Actionbar，路由为 `dialogs → group/create`。页面包含带相机入口的圆形头像、群名称、多行选填介绍、长度提示及创建按钮。可切换到按号加入，返回时恢复输入。[GroupCreatePresenter](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/group/GroupCreatePresenter.kt) 跟随当前账号，保留尚未提交的草稿和待确认操作。选图复用系统文档选择器，后台处理图像，页面停止时取消解码。建群成功后关闭表单并打开目标群。
 
@@ -231,7 +232,7 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 [DayNightDrawable](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/theme/DayNightDrawable.kt) 沿用 Reader 的 24 dp 绘制路径。月牙、圆面和八道光芒通过同一 `sunFraction` 在 240 ms 内变形。截图不含静态图标，覆盖层和实际按钮各持一个 Drawable，跟随同一动画进度，反向时插值同步反转。明暗外观相同的模式切换只保存偏好。
 
-「+ → 联系人」与侧栏「联系人」使用 [ContactsActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/contacts/ContactsActivity.kt)。从加号进入后，点右上角搜索图标输入对方 ID。邮箱账号向本服务的其他用户发起申请，对方从侧栏「陌生人」点击申请同意或拒绝。菜单和对应条目上的红色数字只统计本账号未查看的收到申请。进入「陌生人」标记为已查看，待处理状态不变。点击好友资料页底部「发送消息」进入私聊，可收发文字、载入历史、按可见消息标为已读、删除本账号副本或撤回自己的消息。邮箱私聊提供附件选择、按住录音、切换圆形视频、消息预览和播放控件。下载和发送均绑定最初的好友及会话，切换好友时不带入未发送的附件。私聊资料页的「发消息」返回已有会话，保留当前草稿和滚动位置。本人资料页提供头像编辑入口和可复制的用户 ID。
+「+ → 联系人」与侧栏「联系人」使用 [ContactsActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/contacts/ContactsActivity.kt)。从加号进入后，点右上角搜索图标输入对方 ID 或完整邮箱地址。邮箱账号向本服务的其他用户发起申请，对方从侧栏「陌生人」点击申请同意或拒绝。菜单和对应条目上的红色数字只统计本账号未查看的收到申请。进入「陌生人」标记为已查看，待处理状态不变。点击好友资料页底部「发送消息」进入私聊，可收发文字、载入历史、按可见消息标为已读、删除本账号副本或撤回自己的消息。邮箱私聊提供附件选择、按住录音、切换圆形视频、消息预览和播放控件。下载和发送均绑定最初的好友及会话，切换好友时不带入未发送的附件。私聊资料页的「发消息」返回已有会话，保留当前草稿和滚动位置。本人资料页提供头像编辑入口和可复制的用户 ID。
 
 聊天背景使用 `surfaceContainerLow`。输入栏采用 `surfaceContainerHighest` 和 12 dp 圆角。发送气泡使用 `primaryContainer` 与 `onPrimaryContainer`，接收气泡使用 `surfaceContainerLowest` 与 `onSurface`。气泡圆角半径 16 dp，尾部一角 4 dp。发送侧重试容器允许阴影绘制到边界外，时间按连续消息分组显示在气泡下方。跟随列表底部时，[ChatItemAnimator](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/message/ChatItemAnimator.kt) 把从适配器位置 0 开始的新增消息移到可视区下方，与原有行一起向上移动。首次加载、向前翻页与回执替换不重播入场动画。语音条的波形图标用作媒体类型标识，不代表实际振幅。
 

@@ -88,6 +88,9 @@ pub(crate) fn save(
     if let Some(name) = &input.nickname {
         profile.nickname = name.trim().to_owned();
     }
+    if let Some(bio) = &input.bio {
+        profile.bio = bio.trim().to_owned();
+    }
     if let Some(file) = &input.avatar_file_id {
         profile.avatar_file_id.clone_from(file);
         profile.avatar = image;

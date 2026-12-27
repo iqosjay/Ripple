@@ -5,6 +5,9 @@ impl Client {
     pub fn user_id(&self) -> i32 {
         self.id
     }
+    pub fn account_email(&self) -> &str {
+        &self.email
+    }
     pub fn token(&self, refresh: bool) -> &[u8] {
         if refresh {
             &self.refresh
@@ -77,6 +80,7 @@ impl Client {
             return Err(Status::Protocol);
         }
         self.id = id;
+        self.email = Zeroizing::new(account.email);
         self.link.session = session;
         Ok(())
     }
@@ -138,6 +142,7 @@ impl Client {
         self.refresh.zeroize();
         self.link.session.clear();
         self.id = 0;
+        self.email.zeroize();
         Ok(())
     }
 }

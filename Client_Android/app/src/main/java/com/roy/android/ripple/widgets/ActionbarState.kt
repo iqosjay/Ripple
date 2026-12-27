@@ -15,6 +15,7 @@ internal class ActionbarState(@param:IdRes internal val menuButtonId: Int) {
   var avatar: Avatar? = null
   var retryConnection: (() -> Unit)? = null
   var profileAvatar: ProfileAvatar? = null
+  var avatarOrigin: AvatarView.Origin? = null
   var privateChatBody: View? = null
   internal data class Navigation(val icon: MenuDrawable.Icon, val description: String, val click: () -> Unit)
   internal data class Action(

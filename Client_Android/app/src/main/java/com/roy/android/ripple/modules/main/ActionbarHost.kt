@@ -21,11 +21,13 @@ internal class ActionbarHost(context: Context) {
     finishAnimation()
     val previous = current
     current = state
+    val origin = state.avatarOrigin
+    state.avatarOrigin = null
     if (!started || null == previous || !bar.isLaidOut || !state.animated) {
       showCurrent(state)
       return false
     }
-    val profile = ProfileTransition.create(bar, previous, state, forward)
+    val profile = ProfileTransition.create(bar, previous, state, forward, origin)
     val shared = null != profile
     bar.prepare(state, forward, shared)
     profile?.prepare()

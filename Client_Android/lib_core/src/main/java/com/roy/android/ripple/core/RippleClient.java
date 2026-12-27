@@ -72,14 +72,16 @@ public final class RippleClient implements AutoCloseable {
   public static final class Profile {
     public final int id;
     public final String nickname;
+    public final String bio;
     public final long revision;
     private final byte[] idAvatar;
     private final byte[] sha256;
     private final int sizeBytes;
 
-    public Profile(final int id, final byte[] nickname, final long revision, final byte[] idAvatar, final byte[] sha256, final int sizeBytes) {
+    public Profile(final int id, final byte[] nickname, final long revision, final byte[] idAvatar, final byte[] sha256, final int sizeBytes, final byte[] bio) {
       this.id = id;
       this.nickname = new String(nickname, StandardCharsets.UTF_8);
+      this.bio = new String(bio, StandardCharsets.UTF_8);
       this.revision = revision;
       this.idAvatar = idAvatar.clone();
       this.sha256 = sha256.clone();
@@ -403,19 +405,28 @@ public final class RippleClient implements AutoCloseable {
     return 0 != handle && nativeSupportsProfiles(handle);
   }
 
-  public synchronized int findUser(final int idUser) {
-    return check(nativeFindUser(handle, idUser));
+  public synchronized String getAccountEmail() {
+    final byte[] value = 0 == handle ? null : nativeAccountEmail(handle);
+    return null == value ? "" : new String(value, StandardCharsets.UTF_8);
   }
 
-  // Null leaves a field unchanged. An empty avatar explicitly removes the current image.
-  public synchronized int updateProfile(final byte[] idOperation, final String nickname, final byte[] avatar) {
-    if ((null == nickname && null == avatar) || (null != avatar && MAX_AVATAR_BYTES < avatar.length)) {
+  public synchronized int findUser(final String query) {
+    return check(nativeFindUser(handle, query.getBytes(StandardCharsets.UTF_8)));
+  }
+
+  // Null preserves a field. Empty values clear the avatar or bio.
+  public synchronized int updateProfile(final byte[] idOperation, final String nickname, final byte[] avatar, final String bio) {
+    if ((null == nickname && null == avatar && null == bio) || (null != avatar && MAX_AVATAR_BYTES < avatar.length)) {
       return INVALID;
     }
     if (null != nickname && (nickname.isEmpty() || 32 < nickname.codePointCount(0, nickname.length()) || !StandardCharsets.UTF_8.newEncoder().canEncode(nickname))) {
       return INVALID;
     }
-    return check(nativeUpdateProfile(handle, idOperation, null == nickname ? null : nickname.getBytes(StandardCharsets.UTF_8), avatar));
+    if (null != bio && (140 < bio.codePointCount(0, bio.length()) || !StandardCharsets.UTF_8.newEncoder().canEncode(bio))) {
+      return INVALID;
+    }
+    return check(nativeUpdateProfile(handle, idOperation, null == nickname ? null : nickname.getBytes(StandardCharsets.UTF_8),
+      avatar, null == bio ? null : bio.getBytes(StandardCharsets.UTF_8)));
   }
 
   public synchronized Profile getProfile() {
@@ -560,8 +571,9 @@ public final class RippleClient implements AutoCloseable {
   private static native int nativeResume(final long handle, final byte[] tokenAccess);
   private static native int nativeRefresh(final long handle, final byte[] tokenRefresh, final byte[] idOperation);
   private static native boolean nativeSupportsProfiles(final long handle);
-  private static native int nativeFindUser(final long handle, final int idUser);
-  private static native int nativeUpdateProfile(final long handle, final byte[] idOperation, final byte[] nickname, final byte[] avatar);
+  private static native byte[] nativeAccountEmail(final long handle);
+  private static native int nativeFindUser(final long handle, final byte[] query);
+  private static native int nativeUpdateProfile(final long handle, final byte[] idOperation, final byte[] nickname, final byte[] avatar, final byte[] bio);
   private static native Profile nativeProfile(final long handle);
   private static native int nativeSendMedia(
     final long handle,

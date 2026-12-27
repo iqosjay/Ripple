@@ -53,26 +53,7 @@ fn random_code() -> Result<String, ErrorCode> {
 }
 
 fn normalize(input: &str) -> Result<String, ErrorCode> {
-    let address = input.trim().to_ascii_lowercase();
-    let (name, host) = address.split_once('@').ok_or(ErrorCode::InvalidArgument)?;
-    if address.len() > 254
-        || name.len() > 64
-        || !host.contains('.')
-        || !name.split('.').all(|s| {
-            !s.is_empty()
-                && s.bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || b"_%+-".contains(&c))
-        })
-        || !host.split('.').all(|s| {
-            (1..=63).contains(&s.len())
-                && !s.starts_with('-')
-                && !s.ends_with('-')
-                && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
-        })
-    {
-        return Err(ErrorCode::InvalidArgument);
-    }
-    Ok(address)
+    ripple_wire::profile::normalized_email(input).ok_or(ErrorCode::InvalidArgument)
 }
 
 fn charge(
@@ -351,10 +332,9 @@ impl EmailAuth {
         Ok(Response::Register(pb::RegisterResponse {}))
     }
 
-    fn find_user(&self, viewer: i32, target: i32) -> Result<Response, ErrorCode> {
-        if target <= 0 {
-            return Err(ErrorCode::InvalidArgument);
-        }
+    fn find_user(&self, viewer: i32, input: pb::FindUserRequest) -> Result<Response, ErrorCode> {
+        use pb::find_user_request::Query;
+        let query = input.query.ok_or(ErrorCode::InvalidArgument)?;
         let mut conn = connection(&self.store.pool)?;
         let mut tx = conn
             .start_transaction(TxOpts::default())
@@ -362,12 +342,21 @@ impl EmailAuth {
         // Count misses too. Use a separate bucket from mail delivery and sign-in.
         let key = self.store.keys.tag(b"find-user", &[&viewer.to_be_bytes()]);
         charge(&mut tx, key, 30, 60_000, unix_millis())?;
-        let found: Option<i32> = tx
-            .exec_first(
-                "SELECT user_id FROM ripple_accounts WHERE user_id=?",
-                (target,),
-            )
-            .map_err(unavailable)?;
+        let found: Option<i32> = match query {
+            Query::UserId(id) if id > 0 => {
+                tx.exec_first("SELECT user_id FROM ripple_accounts WHERE user_id=?", (id,))
+            }
+            Query::Email(value) => {
+                let address = normalize(&value)?;
+                let key = self.store.keys.tag(b"email", &[address.as_bytes()]);
+                tx.exec_first(
+                    "SELECT user_id FROM ripple_accounts WHERE email_key=?",
+                    (key,),
+                )
+            }
+            _ => return Err(ErrorCode::InvalidArgument),
+        }
+        .map_err(unavailable)?;
         tx.commit().map_err(unavailable)?;
         Ok(Response::FindUser(pb::FindUserResponse {
             user: Some(profiles::get(&mut conn, found.ok_or(ErrorCode::NotFound)?)?),
@@ -578,7 +567,7 @@ impl EmailClient {
                         .as_ref()
                         .ok_or(ErrorCode::PermissionDenied)?
                         .request(&self.service.store.pool, other),
-                    Request::FindUser(input) => self.service.find_user(uid, input.user_id),
+                    Request::FindUser(input) => self.service.find_user(uid, input),
                     Request::ListContacts(ref input) => {
                         if !input.watch_changes {
                             self.inbox_watch = None;

@@ -24,4 +24,9 @@
   <string name="qr_failed_save">二维码保存失败，请重试</string>
   <string name="qr_write_permission">请允许写入存储空间以保存二维码</string>
   <string name="profile_view_photo">查看大头像</string>
+  <string name="profile_edit_bio">编辑个签</string>
+  <string name="profile_bio_hint">所有人可见，最多 140 个字符。留空即可清除。</string>
+  <string name="profile_bio_invalid">请使用一行、最多 140 个字符，不含控制字符或文字方向符。</string>
+  <string name="profile_bio_description">个签 · %1$s</string>
+  <string name="profile_bio_empty">这家伙很懒，什么东西都没有留下~</string>
 </resources>

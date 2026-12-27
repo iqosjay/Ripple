@@ -30,6 +30,7 @@ public final class ProjectionTest {
     final ContactReply.Contact contact = contacts.entries.get(0);
     require(37 == contact.id && 51 == contact.applicationId && contact.incoming && contact.pending);
     require("涟音🌊".equals(contact.nickname) && 17 == contact.profile.revision && 1024 == contact.profile.getSizeBytes());
+    require("个签 🌊".equals(contact.profile.bio));
     require(16 == contact.profile.getIdAvatar().length && 32 == contact.profile.getSha256().length);
 
     require(group.watching && group.muted.contains(3));

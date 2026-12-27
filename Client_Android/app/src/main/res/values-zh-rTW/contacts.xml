@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <string name="contact_id_hint">請輸入對方的使用者 ID</string>
+  <string name="contact_id_hint">請輸入對方的使用者 ID 或完整電子郵件地址</string>
   <string name="contact_sent">申請已送出，等待對方確認。</string>
-  <string name="contact_not_found">找不到使用者，請確認 ID。</string>
+  <string name="contact_not_found">找不到使用者，請確認 ID 或電子郵件地址。</string>
   <string name="contact_unavailable">暫時無法更新聯絡人，請稍後再試。</string>
   <string name="contact_unsupported">此伺服器尚未支援聯絡人申請。</string>
   <string name="contact_failed">未能更新申請，請檢查聯絡人清單。</string>
@@ -38,11 +38,17 @@
   <string name="contact_requests_empty">暫無好友申請</string>
   <string name="contact_badge">%1$d 則新好友申請</string>
   <string name="private_failed">暫時無法更新私聊，請重試。</string>
-  <string name="contact_search_name">暱稱、備註或 ID</string>
-  <string name="contact_search_hint">可依暱稱或備註搜尋好友。尋找新朋友時，輸入 ID 後按搜尋。</string>
+  <string name="contact_search_name">暱稱、備註、ID 或電子郵件</string>
+  <string name="contact_search_hint">可依暱稱或備註搜尋好友。尋找新朋友時，輸入 ID 或完整電子郵件地址後按搜尋。</string>
   <string name="contact_remark">設定備註</string>
   <string name="contact_original_name">暱稱 · %1$s</string>
   <string name="contact_remark_hint">備註僅自己可見，留空即可恢復顯示對方暱稱。</string>
   <string name="contact_remark_invalid">最多輸入 32 個字元，請勿使用控制字元或文字方向符號。</string>
   <string name="contact_remark_failed">無法儲存備註，請重試。</string>
+  <string name="contact_self">這是你自己的帳號。</string>
+  <string name="qr_use_id">切換為 ID 碼</string>
+  <string name="qr_use_email">切換為電子郵件碼</string>
+  <string name="qr_email_active">目前顯示電子郵件碼</string>
+  <string name="qr_email_privacy">掃描電子郵件碼的人可以看到你的電子郵件地址。ID 碼不含電子郵件地址。</string>
+  <string name="qr_email_offline">請先連線至伺服器，再切換為電子郵件碼。</string>
 </resources>

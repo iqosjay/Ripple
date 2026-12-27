@@ -68,7 +68,7 @@ internal class HomeSnapshot(
 
   companion object {
     // Old display snapshots are disposable. Reject the old record layout before reading any rows.
-    const val FORMAT = 2
+    const val FORMAT = 3
 
     fun decode(bytes: ByteArray): HomeSnapshot = DataInputStream(ByteArrayInputStream(bytes)).use { input ->
       require(FORMAT == input.readUnsignedByte())
@@ -104,12 +104,13 @@ internal class HomeSnapshot(
       binary(value.idAvatar)
       binary(value.sha256)
       writeInt(value.sizeBytes)
+      writeUTF(value.bio)
     }
 
     private fun DataInputStream.profile(): RippleClient.Profile {
       val id = readInt()
       require(0 < id)
-      return RippleClient.Profile(id, readUTF().toByteArray(), readLong(), binary(), binary(), readInt())
+      return RippleClient.Profile(id, readUTF().toByteArray(), readLong(), binary(), binary(), readInt(), readUTF().toByteArray())
     }
 
     private fun DataOutputStream.message(value: ChatMessage?) {

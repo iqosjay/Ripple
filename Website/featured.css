@@ -1,0 +1,37 @@
+nav .ripple-entry { font-weight: 650; padding-block: 14px; color: #4624b7 }
+.ripple-entry span { font-size: 16px }
+.featured {
+  display: grid; grid-template-columns: 1fr 1fr; align-items: center; overflow: hidden;
+  border-radius: 20px; background: linear-gradient(110deg, #f3efff, #eae5fb 48%, #d7cbff);
+  color: #2c214b; margin-bottom: 24px; padding: clamp(36px, 5vw, 68px);
+}
+.featured > div:first-child { position: relative; z-index: 1 }
+.featured .eyebrow { color: #5237aa; font-weight: 600 }
+.featured h3 { font-size: clamp(25px, 3vw, 37px); letter-spacing: -1px; line-height: 1.45; margin: 20px 0 14px }
+.featured h3 + p { color: #5b5177; font-size: 14px; line-height: 1.9; margin-bottom: 28px }
+.featured .button { background: #4520ba; color: white }
+.featured .button:hover { transform: translateY(-2px); background: #37179e }
+.ripples {
+  position: relative; isolation: isolate; display: grid; place-items: center;
+  min-height: 280px; font-size: 14px;
+}
+.ripples::before {
+  content: ""; position: absolute; z-index: -1; inset: 50% auto auto 50%; transform: translate(-50%, -50%);
+  width: 258px; height: 258px; border-radius: 50%; background: #bda8ff80;
+  box-shadow: 0 0 0 49px #d6ccff, 0 0 0 50px #fbfaff99, 0 0 0 105px #dcd4ff80, 0 0 0 106px #937ee340, 0 0 0 161px #ddd3ff3d, 0 0 0 162px #9987df44;
+}
+.ripples img { transform: rotate(8deg); box-shadow: 8px 25px 38px #40239242; border-radius: 24%; transition: transform .35s }
+.featured:hover img { transform: rotate(2deg) translateY(-4px) }
+.ripples span { position: absolute; padding: 13px 19px; border-radius: 20px 20px 20px 4px; background: white; box-shadow: 0 8px 18px #5638a419; top: 6%; right: 54% }
+.ripples span:last-child { left: 57%; right: auto; top: auto; bottom: 7%; border-radius: 20px 20px 4px 20px; color: white; background: #6646d4; white-space: nowrap }
+@media (max-width:760px) {
+  .featured { grid-template-columns: 1fr; padding: 32px 25px 0; gap: 10px }
+  .ripples { transform: scale(.74); min-height: 263px; margin-bottom: -14px }
+  .ripples span { white-space: nowrap }
+  .ripples::before { box-shadow: 0 0 0 49px #d6ccff, 0 0 0 50px #fbfaff99, 0 0 0 105px #dcd4ff80, 0 0 0 106px #937ee340 }
+  .site-header .brand small { display: none }
+}
+@media (max-width:400px) {
+  .site-header nav { gap: 14px }
+  .ripples { transform: scale(.65) }
+}

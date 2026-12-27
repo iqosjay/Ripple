@@ -819,9 +819,9 @@ impl Worker {
                 return Ok(());
             }
             _ if self.db.id.uid == 0 => return Err(Status::Rejected),
-            Find(id) => {
-                let u = c.find_user(id)?;
-                self.notify.send(Event::Found(u));
+            Find(query) => {
+                let user = c.lookup_user(&query)?;
+                self.notify.send(Event::Found(query, user));
                 return Ok(());
             }
             Contact(method, id, accept) => {
@@ -845,12 +845,20 @@ impl Worker {
                 self.notify.send(Event::RemarkSaved(peer, remark));
                 return Ok(());
             }
-            Profile(text, photo) => {
+            Profile {
+                nickname,
+                photo,
+                bio,
+            } => {
                 let data = photo
                     .map(|p| media::avatar(&p).ok_or(Status::Invalid))
                     .transpose()?;
-                self.home.me =
-                    Some(c.update_profile(&operation(), text.as_deref(), data.as_deref())?);
+                self.home.me = Some(c.update_profile(
+                    &operation(),
+                    nickname.as_deref(),
+                    data.as_deref(),
+                    bio.as_deref(),
+                )?);
                 self.publish();
                 self.notify.send(Event::Info("个人资料已更新。"));
             }

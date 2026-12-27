@@ -82,6 +82,8 @@ internal class ProfileActivity(
   private lateinit var avatar: AvatarView
   private lateinit var name: TextView
   private lateinit var publicNickname: TextView
+  private lateinit var bio: TextView
+  private lateinit var bioButton: MaterialButton
   private var remarkButton: MaterialButton? = null
   private lateinit var status: TextView
   private lateinit var camera: FrameLayout
@@ -91,7 +93,9 @@ internal class ProfileActivity(
   private lateinit var removeButton: MaterialButton
 
   fun qrCode() = if (self && presenter.userId == chat.userId) {
-    QRCodeActivity(RippleCode(RippleCode.Kind.USER, presenter.userId), chat.activeAddress())
+    QRCodeActivity(RippleCode(RippleCode.Kind.USER, presenter.userId), chat.activeAddress()).apply {
+      this.accountEmail = { chat.accountEmail }
+    }
   } else {
     null
   }
@@ -177,6 +181,12 @@ internal class ProfileActivity(
       this.gravity = Gravity.CENTER
       this.isVisible = false
     }
+    bio = TextView(context).apply {
+      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
+      this.setTextColor(colors.muted)
+      this.gravity = Gravity.CENTER
+      this.isVisible = false
+    }
     val portrait = FrameLayout(context).apply {
       this.addView(avatar, 108.dpi, 108.dpi)
     }
@@ -255,7 +265,10 @@ internal class ProfileActivity(
       this.addView(publicNickname, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
         this.setMargins(20.dpi, 4.dpi, 20.dpi, 0)
       })
-      this.addView(View(context), MATCH_PARENT, 28.dpi)
+      this.addView(bio, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+        this.setMargins(24.dpi, 8.dpi, 24.dpi, 0)
+      })
+      this.addView(View(context), MATCH_PARENT, 24.dpi)
       this.addView(divider(), MATCH_PARENT, 1)
       this.addView(row, MATCH_PARENT, WRAP_CONTENT)
       if (self) {
@@ -268,6 +281,8 @@ internal class ProfileActivity(
         photoButton = button(R.string.profile_change_photo, R.drawable.ic_profile_camera, ::choosePhoto)
         removeButton = button(R.string.profile_remove_photo, R.drawable.ic_profile_remove) { edit { removeAvatar() } }
         this.addView(nicknameButton, MATCH_PARENT, WRAP_CONTENT)
+        bioButton = button(R.string.profile_edit_bio, R.drawable.ic_profile_edit) { edit { editBio() } }
+        this.addView(bioButton, MATCH_PARENT, WRAP_CONTENT)
         this.addView(photoButton, MATCH_PARENT, WRAP_CONTENT)
         this.addView(removeButton, MATCH_PARENT, WRAP_CONTENT)
       }
@@ -281,9 +296,6 @@ internal class ProfileActivity(
     }
     val scroll = ScrollView(context).apply {
       this.addView(details, MATCH_PARENT, WRAP_CONTENT)
-      if (fromChat || self) {
-        actionbar.profileAvatar = ProfileAvatar(presenter.userId, this, avatar, if (editable) { camera } else { null })
-      }
     }
     profileBody = LinearLayout(context).apply {
       this.orientation = LinearLayout.VERTICAL
@@ -312,6 +324,7 @@ internal class ProfileActivity(
     stage = FrameLayout(context).apply {
       this.addView(profileBody, MATCH_PARENT, MATCH_PARENT)
     }
+    actionbar.profileAvatar = ProfileAvatar(presenter.userId, stage, if (editable) { camera } else { null }) { avatar }
     return stage
   }
 
@@ -363,7 +376,9 @@ internal class ProfileActivity(
     editing?.cancel()
     editing = null
     // ActivityLayout removes the outgoing view before the bar receives the pop event.
-    actionbar.profileAvatar?.captureReturn()
+    if (fromChat) {
+      actionbar.profileAvatar?.captureReturn()
+    }
   }
 
   override fun onDestroy() {
@@ -378,10 +393,19 @@ internal class ProfileActivity(
     val friend = chat.contacts.friend(presenter.userId)
     sendButton?.isVisible = fromChat || (ProfileOrigin.CONTACTS == origin && null != friend)
     val remark = friend?.remark?.takeIf { it.isNotEmpty() }
-    val original = if (null != friend && (user?.data?.revision ?: -1L) <= friend.profile.revision) {
-      friend.profile.nickname
-    } else {
-      user?.name ?: publicName()
+    val profile = listOfNotNull(
+      user?.data,
+      chat.contacts.contacts.firstOrNull { it.id == presenter.userId }?.profile,
+      chat.contacts.found?.data?.takeIf { it.id == presenter.userId }
+    ).maxByOrNull { it.revision }
+    val original = profile?.nickname ?: publicName()
+    bio.let {
+      it.isVisible = null != profile
+      val text = profile?.bio.orEmpty().ifBlank { context.getString(R.string.profile_bio_empty) }
+      if (it.text != text) {
+        it.text = text
+        it.contentDescription = context.getString(R.string.profile_bio_description, text)
+      }
     }
     val display = remark ?: original ?: context.getString(R.string.profile_name_unavailable)
     if (current !== user || name.text != display) {
@@ -415,6 +439,7 @@ internal class ProfileActivity(
     camera.isEnabled = enabled
     camera.alpha = if (enabled) { 1f } else { .45f }
     nicknameButton.isEnabled = enabled
+    bioButton.isEnabled = enabled
     photoButton.isEnabled = enabled
     removeButton.let {
       it.isEnabled = enabled
@@ -446,8 +471,8 @@ internal class ProfileActivity(
     editing = scope.launch { block() }
   }
 
-  private fun save(nickname: String? = null, photo: ByteArray? = null) {
-    if (!chat.updateProfile(presenter.userId, nickname, photo)) {
+  private fun save(nickname: String? = null, photo: ByteArray? = null, signature: String? = null) {
+    if (!chat.updateProfile(presenter.userId, nickname, photo, signature)) {
       Toast.makeText(context, R.string.profile_update_failed, Toast.LENGTH_SHORT).show()
     }
   }
@@ -473,7 +498,7 @@ internal class ProfileActivity(
       return
     }
     editing = scope.launch {
-      val text = editName(contact.remark, remark = true) ?: return@launch
+      val text = editText(contact.remark, Field.REMARK) ?: return@launch
       if (text != contact.remark && !chat.contacts.setRemark(contact.id, text)) {
         Toast.makeText(context, R.string.contact_remark_failed, Toast.LENGTH_SHORT).show()
       }
@@ -482,22 +507,42 @@ internal class ProfileActivity(
 
   private suspend fun editNickname() {
     val original = current?.name ?: return
-    val text = editName(original, remark = false) ?: return
+    val text = editText(original, Field.NICKNAME) ?: return
     if (text != original) {
       save(text)
     }
   }
 
-  private suspend fun editName(original: String, remark: Boolean): String? {
-    val title = if (remark) { R.string.contact_remark } else { R.string.profile_edit_name }
+  private suspend fun editBio() {
+    val original = current?.data?.bio ?: return
+    val text = editText(original, Field.BIO) ?: return
+    if (text != original) {
+      save(signature = text)
+    }
+  }
+
+  private enum class Field(val label: Int, val hint: Int = 0) {
+    NICKNAME(R.string.profile_edit_name),
+    REMARK(R.string.contact_remark, R.string.contact_remark_hint),
+    BIO(R.string.profile_edit_bio, R.string.profile_bio_hint)
+  }
+
+  private suspend fun editText(original: String, kind: Field): String? {
+    val title = kind.label
     val field = rippleInput(context).apply {
       this.hint = context.getString(title)
-      if (remark) {
-        this.helperText = context.getString(R.string.contact_remark_hint)
+      if (0 != kind.hint) {
+        this.helperText = context.getString(kind.hint)
       }
     }
     val input = rippleEditor(field.context).apply {
-      this.setSingleLine()
+      if (Field.BIO == kind) {
+        this.setSingleLine()
+        this.setHorizontallyScrolling(false)
+        this.maxLines = 5
+      } else {
+        this.setSingleLine()
+      }
       this.setText(original)
       this.setSelection(original.length)
     }
@@ -509,11 +554,11 @@ internal class ProfileActivity(
     val result = rippleDialog(context)
       .setTitle(title)
       .setView(content)
-      .await(R.string.profile_save, input, remark)
+      .await(R.string.profile_save, input, kind)
     return if (DialogInterface.BUTTON_POSITIVE == result) { input.text.toString().trim() } else { null }
   }
 
-  private suspend fun MaterialAlertDialogBuilder.await(label: Int, input: AppCompatEditText? = null, remark: Boolean = false): Int {
+  private suspend fun MaterialAlertDialogBuilder.await(label: Int, input: AppCompatEditText? = null, kind: Field? = null): Int {
     val host = context.themeHost()
     if (!started || host.isFinishing || host.isDestroyed) {
       return DialogInterface.BUTTON_NEGATIVE
@@ -530,10 +575,14 @@ internal class ProfileActivity(
     dialog.show()
     dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener {
       val value = input?.text?.toString().orEmpty()
-      if (null != input && remark && null == normalizeRemark(value)) {
-        input.error = context.getString(R.string.contact_remark_invalid)
-      } else if (null != input && !remark && !validNickname(value.trim())) {
-        input.error = context.getString(R.string.profile_invalid_name)
+      val error = when {
+        Field.REMARK == kind && null == normalizeRemark(value) -> R.string.contact_remark_invalid
+        Field.NICKNAME == kind && !validNickname(value.trim()) -> R.string.profile_invalid_name
+        Field.BIO == kind && !validBio(value)                  -> R.string.profile_bio_invalid
+        else                                                   -> 0
+      }
+      if (null != input && 0 != error) {
+        input.error = context.getString(error)
       } else {
         result.complete(DialogInterface.BUTTON_POSITIVE)
       }

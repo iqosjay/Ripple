@@ -93,7 +93,7 @@ internal class DialogListActivity(
   private val dialogs = DialogListAdapter(contacts = false).apply {
     this.onPreviewProfile = presenter::previewProfile
     this.onSelect = ::select
-    this.onOpen = ::openDialog
+    this.onOpen = { row, _ -> openDialog(row) }
   }
 
   private fun openDialog(row: DialogSummary) {
@@ -259,8 +259,10 @@ internal class DialogListActivity(
 
   private fun openCode(code: RippleCode) {
     when (code.kind) {
-      RippleCode.Kind.USER  -> presentActivity(ContactsActivity(presenter, strangers = false).apply { this.initialId = code.id })
-      RippleCode.Kind.GROUP -> {
+      RippleCode.Kind.USER, RippleCode.Kind.EMAIL -> presentActivity(ContactsActivity(presenter, strangers = false).apply {
+        this.initialQuery = code.email ?: code.id.toString()
+      })
+      RippleCode.Kind.GROUP                       -> {
         val room = presenter.groups.threads[code.id]
         if (null != room) {
           openGroup(room)

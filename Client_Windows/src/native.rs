@@ -400,6 +400,7 @@ impl Inputs {
                         PASS => 128,
                         CODE => 6,
                         CHAT => 4096,
+                        SECOND => 280,
                         _ => 256,
                     },
                     0,

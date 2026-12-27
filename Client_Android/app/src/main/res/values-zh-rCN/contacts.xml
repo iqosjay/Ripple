@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <string name="contact_id_hint">请输入对方的用户 ID</string>
+  <string name="contact_id_hint">请输入对方的用户 ID 或完整邮箱地址</string>
   <string name="contact_sent">已发送申请，等待对方确认。</string>
-  <string name="contact_not_found">未找到用户，请核对 ID。</string>
+  <string name="contact_not_found">未找到用户，请核对 ID 或邮箱地址。</string>
   <string name="contact_unavailable">暂时无法刷新联系人，请稍后再试。</string>
   <string name="contact_unsupported">此服务器暂不支持联系人申请。</string>
   <string name="contact_failed">申请未能更新，请检查联系人列表。</string>
@@ -38,11 +38,17 @@
   <string name="contact_requests_empty">暂无好友申请</string>
   <string name="contact_badge">%1$d 条新好友申请</string>
   <string name="private_failed">暂时无法更新私聊，请重试。</string>
-  <string name="contact_search_name">昵称、备注或 ID</string>
-  <string name="contact_search_hint">可按昵称或备注搜索好友。查找新朋友时，输入 ID 后按搜索。</string>
+  <string name="contact_search_name">昵称、备注、ID 或邮箱</string>
+  <string name="contact_search_hint">可按昵称或备注搜索好友。查找新朋友时，输入 ID 或完整邮箱地址后按搜索。</string>
   <string name="contact_remark">设置备注</string>
   <string name="contact_original_name">昵称 · %1$s</string>
   <string name="contact_remark_hint">备注仅自己可见，留空即可恢复显示对方昵称。</string>
   <string name="contact_remark_invalid">最多输入 32 个字符，请勿使用控制字符或文字方向符。</string>
   <string name="contact_remark_failed">备注保存失败，请重试。</string>
+  <string name="contact_self">这是你自己的账号。</string>
+  <string name="qr_use_id">切换到 ID 码</string>
+  <string name="qr_use_email">切换到邮箱码</string>
+  <string name="qr_email_active">当前展示的是邮箱码</string>
+  <string name="qr_email_privacy">扫描邮箱码的人可以看到你的邮箱地址。ID 码不含邮箱。</string>
+  <string name="qr_email_offline">请先连接服务器，再切换到邮箱码。</string>
 </resources>

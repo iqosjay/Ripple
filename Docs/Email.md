@@ -2,9 +2,9 @@
 
 Android、Windows 桌面及 CLI 共用独立邮箱服务。用户在注册页输入邮箱、两次密码和邮件中的验证码。注册成功后返回登录页，回填邮箱和密码，点一次登录才创建会话。已有账号只使用邮箱和密码登录。验证码不能登录、重置密码或接管已有账号。注册、登录和续期均经 TLS 传输。
 
-### 按用户 ID 查找与申请
+### 按用户 ID 或邮箱查找与申请
 
-已登录用户可调用 [FindUser](../Protocol/ripple/v1/user.proto)，按单个公开 ID 精确查询，返回公开 User，不返回邮箱。每个发起账号每分钟最多查询 30 次，包含未找到的有效号码，独立于发信和登录计数。Android 手动搜索与个人扫码使用同一接口。此项改动沿用现有协议和表结构。云端邮箱服务已支持该查询。
+已登录用户可调用 [FindUser](../Protocol/ripple/v1/user.proto)，按单个公开 ID 或完整邮箱精确查询，返回公开 User，不返回邮箱。每个发起账号每分钟最多查询 30 次，ID 与邮箱共用额度，包含未找到的有效查询，独立于发信和登录计数。Android 手动搜索与个人扫码使用同一接口。邮箱与登录共用相同的格式校验、去除首尾空白和 ASCII 小写转换，复用 `email_key` 唯一索引。没有前缀、域名或批量查询。打开其他用户的资料页可能触发一次查询，读取本人 `GetProfile` 和同步 `ListContacts` 不占此额度。
 
 [Windows 终端](../Client_CLI/README.md#邮箱账号)与 Android 共用联系人申请协议。只有收件人可以决定申请，传输时使用 64 位申请 ID 并显式指定同意或拒绝。申请待处理时无法收发私聊。双方成为好友后可以收发多行文字、图片、语音和视频，按消息上报已读。
 
@@ -27,7 +27,7 @@ Android、Windows 桌面及 CLI 共用独立邮箱服务。用户在注册页输
 
 在邮箱专用库完成 0003 后，另行应用 [0006 群聊](../Server/migrations/mysql/0006_groups.sql) 和 [0007 联系人](../Server/migrations/mysql/0007_email_contacts.sql)。运行账号需对 `ripple_contact_locks`、`ripple_contacts` 拥有 SELECT、INSERT、UPDATE，群表授权见[群聊](Groups.md)。云端还已应用 0008 及 [0009 群资料](../Server/migrations/mysql/0009_group_profiles.sql)。授权沿用原群表权限。详见[部署与回滚](Deployment.md)。
 
-- 添加联系人使用 `RequestContact` 提交对方用户 ID。`ListContacts` 只返回本人相关的待处理和已接受关系，合计上限 129 条，其中一条是常驻的 Ripple Bot。联系人公开资料含 ID、昵称、版本及当前头像信息，不返回对方的邮箱。每对账号同时只允许一条有效关系，接收人才能通过 `DecideContact` 作出决定。拒绝后允许再次申请。暂不支持删除联系人。
+- 添加联系人使用 `RequestContact` 提交对方用户 ID。`ListContacts` 只返回本人相关的待处理和已接受关系，合计上限 129 条，其中一条是常驻的 Ripple Bot。联系人公开资料含 ID、昵称、个签、版本及当前头像信息，不返回对方的邮箱。每对账号同时只允许一条有效关系，接收人才能通过 `DecideContact` 作出决定。拒绝后允许再次申请。暂不支持删除联系人。
 - 本机隔离库可以用 `python -B tools/check_email.py --binaries target/debug --social-only` 验证两账号注册、联系人申请与审批、建群加群、在线通知与历史。沿用下文的本机测试环境和邮件替身，测试不调用真实发信接口。
 
 ## 开通前需要准备什么

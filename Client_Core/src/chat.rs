@@ -142,9 +142,9 @@ impl Client {
                                 c.state(),
                                 pb::ContactState::Accepted | pb::ContactState::Pending
                             )
-                            && c.peer
-                                .as_ref()
-                                .is_some_and(|u| u.user_id == peer && nickname(&u.nickname))
+                            && c.peer.as_ref().is_some_and(|u| {
+                                u.user_id == peer && nickname(&u.nickname) && valid_bio(&u.bio)
+                            })
                     })
             }
             Output::RequestContact(v) => v.contact.as_ref().is_some_and(|c| {

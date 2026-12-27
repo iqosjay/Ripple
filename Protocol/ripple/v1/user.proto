@@ -13,6 +13,8 @@ message User {
   int64 revision = 4;
   // Describes the current avatar so clients can verify size, type and digest before display.
   FileInfo avatar = 5;
+  // Empty means unset. Fallback text is local to the client.
+  string bio = 6;
 }
 
 message Account {
@@ -31,15 +33,20 @@ message UpdateProfileRequest {
   optional string nickname = 2;
   // Omit this field to keep the avatar or send an empty value to remove it.
   optional bytes avatar_file_id = 3;
+  // Omission preserves the current bio, an empty string clears it.
+  optional string bio = 4;
 }
 
 message UpdateProfileResponse {
   User profile = 1;
 }
 
-// Scanned IDs and manually entered IDs follow the same authorization path.
+// Scans and manual input share the same authenticated exact lookup and rate limit.
 message FindUserRequest {
-  int32 user_id = 1;
+  oneof query {
+    int32 user_id = 1;
+    string email = 2;
+  }
 }
 
 message FindUserResponse {

@@ -607,7 +607,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, MediaP
       return LicenseNotice.fromRoute(route)?.let(::LicenseDetailActivity)
     }
     RippleRoutes.lookupId(route)?.let {
-      return if (previous is DialogListActivity) { ContactsActivity(chat, strangers = false).apply { this.initialId = it } } else { null }
+      return if (previous is DialogListActivity) { ContactsActivity(chat, strangers = false).apply { this.initialQuery = it.toString() } } else { null }
     }
     RippleRoutes.directId(route)?.let { id ->
       return chat.friendChat(id)?.let { ChatActivity(chat, it) }

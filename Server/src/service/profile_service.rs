@@ -18,7 +18,11 @@ pub(super) fn update(
     input: UpdateProfileRequest,
 ) -> Result<Change, ErrorCode> {
     if !valid_id(&input.operation_id)
-        || (input.nickname.is_none() && input.avatar_file_id.is_none())
+        || (input.nickname.is_none() && input.avatar_file_id.is_none() && input.bio.is_none())
+        || input
+            .bio
+            .as_deref()
+            .is_some_and(|bio| !ripple_wire::profile::valid_bio(bio))
         || input
             .nickname
             .as_ref()

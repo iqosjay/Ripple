@@ -1,5 +1,14 @@
 use super::*;
 use Action::*;
+
+fn display_bio(user: &pb::User) -> &str {
+    if user.bio.is_empty() {
+        "这家伙很懒，什么东西都没有留下~"
+    } else {
+        &user.bio
+    }
+}
+
 impl App {
     pub(super) fn split(&self) -> f32 {
         if self.w < 780. {
@@ -444,8 +453,10 @@ impl App {
                     } else {
                         "等待对方通过".into()
                     }
+                } else if r < 0 {
+                    format!("群 ID  {}", r.abs())
                 } else {
-                    format!("{} ID  {}", if r < 0 { "群" } else { "用户" }, r.abs())
+                    self.home.user(r).map_or("", display_bio).to_owned()
                 }
             } else if !draft.is_empty() {
                 format!("[草稿]  {draft}")
@@ -893,10 +904,24 @@ impl App {
                     13,
                     p.accent,
                 );
+                let shift = if self.pane == Pane::Detail {
+                    if let Some(user) = self.home.user(r) {
+                        let text = display_bio(user);
+                        let height = c.measure(text, 14, bw).1.ceil().max(21.);
+                        c.body(Rect(left, 238., bw, height), text, 14, p.dim);
+                        height + 12.
+                    } else {
+                        0.
+                    }
+                } else {
+                    0.
+                };
+                let full = |y| Rect(left, y + shift, bw, 42.);
                 if self.pane == Pane::Profile {
-                    self.button(c, full(245.), "更换头像", Photo, false);
-                    self.field(c, full(337.), FIRST, "昵称");
-                    self.button(c, full(406.), "保存更改", Nickname, true);
+                    self.button(c, full(238.), "更换头像", Photo, false);
+                    self.field(c, full(316.), FIRST, "昵称");
+                    self.field(c, full(396.), SECOND, "个签 · 所有人可见，最多 140 个字符");
+                    self.button(c, full(456.), "保存更改", Nickname, true);
                 } else if let Some(contact) = self.home.contact(r).filter(|v| v.state == 1) {
                     if contact.target_id == self.home.uid() {
                         self.button(c, full(251.), "接受好友申请", Decide(true), true);
@@ -982,7 +1007,7 @@ impl App {
                     full(132.),
                     FIRST,
                     match self.pane {
-                        Pane::Add => "用户 ID",
+                        Pane::Add => "用户 ID 或完整邮箱地址",
                         Pane::Create => "群名称",
                         _ => "群 ID",
                     },
@@ -1002,12 +1027,16 @@ impl App {
                             17,
                             p.text,
                         );
+                        let text = display_bio(u);
+                        let height = c.measure(text, 14, bw).1.ceil().max(21.);
+                        c.body(Rect(left, 330., bw, height), text, 14, p.dim);
+                        let button = full(352. + height);
                         if id == self.home.uid() {
-                            c.center(full(342.), "这是你自己", 14, p.dim)
+                            c.center(button, "这是你自己", 14, p.dim)
                         } else if self.home.contact(id).is_some() {
-                            self.button(c, full(342.), "打开联系人", Open(id), false)
+                            self.button(c, button, "打开联系人", Open(id), false)
                         } else {
-                            self.button(c, full(342.), "发送好友申请", Request, true)
+                            self.button(c, button, "发送好友申请", Request, true)
                         }
                     }
                 }

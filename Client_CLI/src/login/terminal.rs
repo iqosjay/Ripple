@@ -1,6 +1,6 @@
 //! The interactive email client uses the shared console, editor, palette and shortcuts.
 use super::{
-    home::{Action, Home, Relation, Tab},
+    home::{display_bio, Action, Home, Relation, Tab},
     *,
 };
 use crate::console::{Canvas, Console, Editor, BG, INK, MINT, MUTED, PANEL, PICK, SKY, WARN};
@@ -53,6 +53,9 @@ impl Screen {
     fn choose(&mut self, action: Action) -> Option<Action> {
         if let Action::Show(tab) = action {
             Some(self.switch(tab))
+        } else if matches!(action, Action::Find(_)) {
+            self.mode = Mode::Browse;
+            Some(action)
         } else {
             self.mode = Mode::Confirm(action);
             None
@@ -73,7 +76,7 @@ impl Screen {
                 if code == Key::Esc {
                     self.mode = Mode::Browse;
                 } else if code == Key::Enter && key.kind == KeyEventKind::Press {
-                    let action = *action;
+                    let action = action.clone();
                     self.mode = Mode::Browse;
                     return Some(action);
                 }
@@ -90,7 +93,7 @@ impl Screen {
                         if let Some(action) = home.command(&edit.text) {
                             return self.choose(action);
                         }
-                        home.notice = "请检查命令、用户 ID 和申请状态".into();
+                        home.notice = "请检查命令、ID、邮箱或个签长度".into();
                     }
                     _ => edit.key(key),
                 }
@@ -177,7 +180,11 @@ impl Screen {
                 } else {
                     ""
                 };
-                format!("{kind}    #{}    {}{badge}{label}", c.id, c.nickname)
+                format!(
+                    "{kind}    {}{badge}{label}   ·   {}",
+                    c.nickname,
+                    display_bio(&c.bio)
+                )
             }),
             Tab::Me => None,
         }
@@ -253,9 +260,11 @@ impl Screen {
                     "Enter 进入聊天    群聊按 I 查看详情",
                     "输入时自动同步文字草稿    Ctrl+U 清空",
                     "私聊 Ctrl+O 发送附件    F6 选择附件",
-                    "A 输入用户 ID    Y 同意    N 拒绝",
+                    "A 输入 ID 或邮箱    Y 同意    N 拒绝",
                     "F5 刷新    Q 保留登录并关闭    L 退出登录",
-                    "/add 用户ID    /accept 用户ID",
+                    "/find ID或邮箱    /add ID或邮箱",
+                    "/bio 个签（最多 140 字）    /clear-bio",
+                    "/accept 用户ID",
                     "/decline 用户ID    /contacts    /groups",
                     "申请和决定需要按 Enter 确认",
                 ]
@@ -268,25 +277,28 @@ impl Screen {
             }
             Mode::Confirm(action) => {
                 let text = match action {
+                    Action::AddEmail(email) => format!("向 {email} 发送好友申请？"),
+                    Action::Bio(bio) if bio.is_empty() => "清除公开个签？".into(),
+                    Action::Bio(bio) => format!("公开个签（所有人可见）  {bio}"),
                     Action::Add(id) => format!("向 #{id} 发送好友申请？"),
                     Action::Decide { peer, accept, .. } => {
                         format!("{} #{peer} 的申请？", if *accept { "同意" } else { "拒绝" })
                     }
                     Action::Logout => "退出登录并移除本机保存的会话？".to_owned(),
                     Action::Quit => "关闭 Ripple 并保留登录状态？".to_owned(),
-                    Action::Show(_) => unreachable!(),
+                    Action::Find(_) | Action::Show(_) => unreachable!(),
                 };
                 p.line(4, WARN, BG, "确认操作")?;
                 p.line(6, INK, PICK, &text)?;
                 "Enter 确认    Esc 取消"
             }
             Mode::Input(edit) => {
-                p.line(4, SKY, BG, "输入命令   /   添加联系人请填写对方的用户 ID")?;
+                p.line(4, SKY, BG, "输入命令   /   支持用户 ID 或完整邮箱地址")?;
                 p.line(
                     6,
                     MUTED,
                     BG,
-                    "/add 用户ID    /accept 用户ID    /decline 用户ID",
+                    "/find ID或邮箱    /add ID或邮箱    /bio 个签    /clear-bio",
                 )?;
                 p.input(edit)?;
                 "Enter 继续    Esc 取消"
@@ -314,7 +326,8 @@ impl Screen {
                 p.line(5, MINT, BG, &home.name)?;
                 p.line(7, INK, BG, &format!("ID     {}", home.uid))?;
                 p.line(9, INK, BG, &format!("邮箱   {}", home.email))?;
-                "L 退出登录    Q 保留登录并关闭"
+                p.line(11, INK, BG, &format!("个签   {}", display_bio(&home.bio)))?;
+                "/bio 编辑个签    /clear-bio 清除    L 退出登录    Q 关闭"
             }
             _ => {
                 let contacts = self.tab == Tab::Contacts;
@@ -431,10 +444,13 @@ pub(super) async fn run<S: AsyncRead + AsyncWrite + Unpin>(
             }
         };
         if let Some(action) = action {
-            if home.execute(client, vault, action).await? {
+            if home.execute(client, vault, action.clone()).await? {
                 return Ok(());
             }
-            if matches!(action, Action::Add(_) | Action::Decide { .. }) {
+            if matches!(
+                action,
+                Action::Add(_) | Action::AddEmail(_) | Action::Decide { .. }
+            ) {
                 screen.tab = Tab::Contacts;
                 screen.mode = Mode::Browse;
             }
@@ -505,7 +521,10 @@ mod tests {
                 application: 1_i64 << 35,
                 accept,
             };
-            assert_eq!(screen.key(&mut home, press(Key::Enter)), Some(expected));
+            assert_eq!(
+                screen.key(&mut home, press(Key::Enter)),
+                Some(expected.clone())
+            );
             assert_eq!(
                 home.command(if accept {
                     "/accept 10001"
@@ -527,6 +546,38 @@ mod tests {
             .unwrap()
             .decision(true)
             .is_none());
+    }
+
+    #[test]
+    fn lookup_and_bio_commands_preserve_private_and_public_boundaries() {
+        let mut home = Home::new(10000);
+        assert_eq!(
+            home.command("/find Alice@Example.test"),
+            Some(Action::Find("alice@example.test".into()))
+        );
+        assert_eq!(
+            home.command("/add A+tag@Example.test"),
+            Some(Action::AddEmail("a+tag@example.test".into()))
+        );
+        assert_eq!(
+            home.command("/bio Hello 🌊"),
+            Some(Action::Bio("Hello 🌊".into()))
+        );
+        assert_eq!(home.command("/clear-bio"), Some(Action::Bio(String::new())));
+        assert!(home.command("/find test@").is_none());
+        assert!(home
+            .command(&format!("/bio {}", "🌊".repeat(141)))
+            .is_none());
+        let mut user = row(10001, 10000, 10001);
+        user.state = pb::ContactState::Accepted as i32;
+        home.contacts.push(Contact::parse(home.uid, user).unwrap());
+        let mut screen = Screen::new();
+        screen.switch(Tab::Contacts);
+        let empty = screen.row(&home, 0);
+        assert!(empty.contains("这家伙很懒，什么东西都没有留下~"));
+        assert!(!empty.contains("10001"));
+        home.contacts[0].bio = "Ripple 🌊".into();
+        assert!(screen.row(&home, 0).contains("Ripple 🌊"));
     }
 
     #[test]

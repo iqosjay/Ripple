@@ -42,9 +42,30 @@ fn independent_sessions() {
     android
         .contacts(Method::ListContacts as i32, 0, &[], false)
         .unwrap();
+    assert_eq!(desktop.account_email(), email);
+    assert_eq!(android.account_email(), email);
+    let op = operation();
+    let bio = "涟音 🌊";
+    let saved = desktop.update_profile(&op, None, None, Some(bio)).unwrap();
+    assert_eq!(saved.bio, bio);
+    assert_eq!(
+        desktop.update_profile(&op, None, None, Some(bio)).unwrap(),
+        saved
+    );
+    assert_eq!(
+        android
+            .lookup_user(&format!(" {} ", email.to_ascii_uppercase()))
+            .unwrap(),
+        saved
+    );
+    assert_eq!(android.lookup_user(&uid.to_string()).unwrap(), saved);
+    assert!(matches!(
+        android.lookup_user("absent@example.test"),
+        Err(Status::NotFound)
+    ));
     let data = fs::read(env::var("RIPPLE_TEST_JPEG").unwrap()).unwrap();
     let avatar = desktop
-        .update_profile(&operation(), Some("Desktop QA"), Some(&data))
+        .update_profile(&operation(), Some("Desktop QA"), Some(&data), None)
         .unwrap()
         .avatar
         .unwrap();
@@ -63,6 +84,14 @@ fn independent_sessions() {
             .unwrap(),
         data
     );
+    assert_eq!(android.find_user(uid).unwrap().bio, bio);
+    let cleared = android
+        .update_profile(&operation(), None, None, Some(""))
+        .unwrap();
+    assert!(cleared.bio.is_empty());
+    assert_eq!(cleared.nickname, "Desktop QA");
+    assert_eq!(cleared.avatar_file_id, avatar.file_id);
+    assert_eq!(desktop.lookup_user(&email).unwrap(), cleared);
     let Out::SyncDialogs(patch) = desktop
         .dialogs(1, 0, Some("Desktop draft"), 1, 1, -2)
         .unwrap()

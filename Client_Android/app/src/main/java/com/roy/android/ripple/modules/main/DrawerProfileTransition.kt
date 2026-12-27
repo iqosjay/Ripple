@@ -10,7 +10,6 @@ import androidx.core.view.OneShotPreDrawListener
 import androidx.core.view.doOnPreDraw
 import androidx.core.view.isInvisible
 import androidx.drawerlayout.widget.DrawerLayout
-import androidx.interpolator.view.animation.LinearOutSlowInInterpolator
 import androidx.recyclerview.widget.RecyclerView
 import com.roy.android.ripple.widgets.AvatarView
 import com.roy.android.ripple.widgets.ProfileAvatar
@@ -39,7 +38,7 @@ internal class DrawerProfileTransition(
       layout = null
       val holder = menu.findViewHolderForAdapterPosition(DrawerEntry.HEADER.ordinal) as? MainDrawerAdapter.Holder
       val avatar = holder?.avatar ?: return@doOnPreDraw
-      val image = profile.image
+      val image = profile.image ?: return@doOnPreDraw
       if (avatar.transitionName != image.transitionName || 0 >= avatar.width || 0 >= image.width || 0 >= image.height || 0 >= panel.width) {
         return@doOnPreDraw
       }
@@ -119,19 +118,7 @@ internal class DrawerProfileTransition(
     header = null
     val profile = target ?: return
     target = null
-    profile.image.alpha = 1f
-    val camera = profile.camera ?: return
-    // A stopped profile has already restored its badge and must not start a new animation.
-    if (!camera.isInvisible) {
-      return
-    }
-    camera.isInvisible = false
-    if (arrived && camera.isAttachedToWindow) {
-      camera.run {
-        scaleX = 0f
-        scaleY = 0f
-        animate().scaleX(1f).scaleY(1f).setDuration(160L).setInterpolator(LinearOutSlowInInterpolator()).start()
-      }
-    }
+    profile.image?.alpha = 1f
+    profile.revealCamera(arrived)
   }
 }

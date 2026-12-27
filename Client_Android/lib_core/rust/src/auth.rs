@@ -158,16 +158,25 @@ pub extern "system" fn ripple_supports_profiles(
     get(handle, |s| Ok(s.client.supports_profiles().into()))
 }
 
-#[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativeFindUser"]
-pub extern "system" fn ripple_find_user(
-    _env: JNIEnv,
+#[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativeAccountEmail"]
+pub extern "system" fn ripple_account_email(
+    env: JNIEnv,
     _class: JClass,
     handle: i64,
-    user_id: i32,
+) -> jbyteArray {
+    get(handle, |s| array(&env, s.client.account_email().as_bytes()))
+}
+
+#[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativeFindUser"]
+pub extern "system" fn ripple_find_user(
+    env: JNIEnv,
+    _class: JClass,
+    handle: i64,
+    query: JByteArray,
 ) -> i32 {
     request(handle, |s| {
         s.profile = None;
-        s.profile = Some(s.client.find_user(user_id)?);
+        s.profile = Some(s.client.lookup_user(&utf8(&env, query, 254)?)?);
         Ok(())
     })
 }
@@ -180,6 +189,7 @@ pub extern "system" fn ripple_update_profile(
     operation: JByteArray,
     nickname: JByteArray,
     avatar: JByteArray,
+    bio: JByteArray,
 ) -> i32 {
     request(handle, |s| {
         s.profile = None;
@@ -187,13 +197,16 @@ pub extern "system" fn ripple_update_profile(
         let nickname = (!nickname.is_null())
             .then(|| utf8(&env, nickname, 128))
             .transpose()?;
+        let bio = (!bio.is_null()).then(|| utf8(&env, bio, 560)).transpose()?;
         let avatar = (!avatar.is_null())
             .then(|| bytes(&env, avatar, 1024 * 1024))
             .transpose()?;
-        s.profile = Some(
-            s.client
-                .update_profile(&op, nickname.as_deref(), avatar.as_deref())?,
-        );
+        s.profile = Some(s.client.update_profile(
+            &op,
+            nickname.as_deref(),
+            avatar.as_deref(),
+            bio.as_deref(),
+        )?);
         Ok(())
     })
 }
