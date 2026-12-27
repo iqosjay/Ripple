@@ -72,6 +72,8 @@ internal class ChatMessageAdapter(
   private var selection: ActionMode? = null
   private var selectedHolder: Holder? = null
   private var submitted = emptyList<ChatMessage>()
+  // The presenter and media cache use chronological IDs. Adapter position zero is the newest row.
+  val chronological get() = currentList.asReversed()
   private val peer = groupId?.let { -it } ?: chatId
   var userId = 0
 
@@ -219,12 +221,12 @@ internal class ChatMessageAdapter(
   private fun bindStamp(holder: Holder, position: Int, row: ChatMessage) {
     val instant = Date(row.time)
     holder.date.let {
-      it.isVisible = 0 == position || messageDay(row.time, zone) != messageDay(getItem(position - 1).time, zone)
+      it.isVisible = position == currentList.lastIndex || messageDay(row.time, zone) != messageDay(getItem(position + 1).time, zone)
       if (it.isVisible) {
         it.text = if (DateUtils.isToday(row.time)) { it.context.getString(R.string.chat_today) } else { dateFormat.format(instant) }
       }
     }
-    val show = showMessageTime(row, currentList.getOrNull(position + 1), zone)
+    val show = showMessageTime(row, currentList.getOrNull(position - 1), zone)
     val stamp = if (show || null != holder.receipt) { timeFormat.format(instant) } else { "" }
     holder.time.run {
       isVisible = show
@@ -314,6 +316,7 @@ internal class ChatMessageAdapter(
     }
     holder.run {
       this.row = row
+      bubble.photoOverlay = row.isImage
       when {
         row.isImage -> bubble.setPadding(4.dpi, 4.dpi, 4.dpi, 4.dpi)
         row.isAudio -> bubble.setPadding(12.dpi, 2.dpi, 12.dpi, 2.dpi)
@@ -332,7 +335,7 @@ internal class ChatMessageAdapter(
         contentDescription = if (row.isImage || row.isVideo) { null } else { description }
         minimumHeight = if (isTextSelectable) { 28.dpi } else { 48.dpi }
         minimumWidth = if (isTextSelectable) { 24.dpi } else { 48.dpi }
-        gravity = Gravity.CENTER_VERTICAL
+        gravity = if (row.isImage) { Gravity.CENTER } else { Gravity.CENTER_VERTICAL }
         when {
           row.isImage || row.isVideo -> {
             setText(R.string.media_loading)
@@ -459,34 +462,41 @@ internal class ChatMessageAdapter(
         stopLoading(holder)
       }
     }
-    val previous = currentList
+    val previous = chronological
     val settled = previous == submitted
     submitted = rows
     if (settled && previous.size == rows.size + 1) {
       val removed = previous.indices.firstOrNull { previous[it] !== rows.getOrNull(it) }
       if (null != removed && (removed until rows.size).all { previous[it + 1] === rows[it] }) {
-        removeItem(removed, committed)
+        removeItem(previous.lastIndex - removed, committed)
         return
       }
     }
-    submitList(rows, committed)
+    submitList(rows.asReversed(), committed)
   }
 
   override fun onCurrentListChanged(previousList: List<ChatMessage>, currentList: List<ChatMessage>) {
     super.onCurrentListChanged(previousList, currentList)
     // Inserts, paging and deletions can change the previous time footer and the next day header.
-    var previous = 0
-    for ((position, row) in currentList.withIndex()) {
-      while (previous < previousList.size && previousList[previous].id < row.id) {
-        ++previous
-      }
-      if (previous < previousList.size && previousList[previous].id == row.id) {
-        if (previousList.getOrNull(previous - 1)?.id != currentList.getOrNull(position - 1)?.id ||
-          previousList.getOrNull(previous + 1)?.id != currentList.getOrNull(position + 1)?.id) {
-          notifyItemChanged(position)
+    var previous = previousList.lastIndex
+    for (position in currentList.indices.reversed()) {
+      val row = currentList[position]
+      if (0L > row.id) {
+        // Local rows have no ordering relationship to server IDs.
+        previous = previousList.indexOfFirst { it.id == row.id }
+      } else {
+        while (0 <= previous && 0L < previousList[previous].id && previousList[previous].id < row.id) {
+          --previous
         }
-        ++previous
       }
+      if (previousList.getOrNull(previous)?.id != row.id) {
+        continue
+      }
+      if (previousList.getOrNull(previous - 1)?.id != currentList.getOrNull(position - 1)?.id ||
+        previousList.getOrNull(previous + 1)?.id != currentList.getOrNull(position + 1)?.id) {
+        notifyItemChanged(position)
+      }
+      --previous
     }
   }
 

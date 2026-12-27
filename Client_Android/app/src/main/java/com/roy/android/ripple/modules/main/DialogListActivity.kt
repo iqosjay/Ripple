@@ -345,7 +345,9 @@ internal class DialogListActivity(
       this.addView(list, MATCH_PARENT, MATCH_PARENT)
     }
     gestures = DialogGestures(body, list, archived, { started && selected.isEmpty() && !menuExpanded && !actionbar.searchOpen },
-      { dialogs.currentList.getOrNull(it) }, { row -> move(listOf(row.key)) }, ::revealArchive)
+      { dialogs.currentList.getOrNull(it) }, { row -> move(listOf(row.key)) }, ::revealArchive) { visible ->
+      menu?.showButton(visible)
+    }
     if (!archived) {
       menu = FloatingMenu(menuHost, body, list, menuChanged, { openContacts() }, ::startGroup) { presentActivity(scanner()) }
     }

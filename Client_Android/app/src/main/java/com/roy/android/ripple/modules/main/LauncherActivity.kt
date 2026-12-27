@@ -4,6 +4,10 @@ import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -336,7 +340,24 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
         controller.isAppearanceLightStatusBars = MaterialColors.isColorLight(color)
       }
     }
-    val content = LinearLayout(themed).apply {
+    val content = object : LinearLayout(themed) {
+      override fun dispatchDraw(canvas: Canvas) {
+        super.dispatchDraw(canvas)
+        if (canvas.isHardwareAccelerated || !header.isShown) {
+          return
+        }
+        // A bitmap canvas omits RenderNode shadows. Paint below the header, inside the drawer scrim.
+        val top = header.bottom.toFloat()
+        val bottom = top + 2f * header.elevation
+        val shade = Paint().apply {
+          this.shader = LinearGradient(
+            0f, top, 0f, bottom, intArrayOf(0x25000000, 0x12000000, 0x07000000, 0),
+            floatArrayOf(0f, .25f, .55f, 1f), Shader.TileMode.CLAMP
+          )
+        }
+        canvas.drawRect(0f, top, width.toFloat(), bottom, shade)
+      }
+    }.apply {
       this.clipChildren = false
       this.orientation = LinearLayout.VERTICAL
       this.setBackgroundColor(colors.surface)
@@ -558,7 +579,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, ScanPe
       }
       RippleRoutes.SETTINGS     -> SettingsActivity(chat.cache.takeIf { chat.signedIn })
       RippleRoutes.CACHE        -> (previous as? SettingsActivity)?.cacheActivity()
-      RippleRoutes.LANGUAGE     -> LanguageActivity()
+      RippleRoutes.LANGUAGE     -> (previous as? SettingsActivity)?.languageActivity()
       RippleRoutes.HELP         -> HelpActivity()
       RippleRoutes.ABOUT        -> if (chat.signedIn) { AboutActivity() } else { null }
       RippleRoutes.LICENSES     -> if (chat.signedIn) { LicensesActivity() } else { null }

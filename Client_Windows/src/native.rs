@@ -1,5 +1,7 @@
 //! Native controls keep IME, copy, selection, undo and password handling in Windows.
 use crate::canvas::{bgr, Palette, Rect};
+#[path = "emoji/editor.rs"]
+mod editor;
 use std::{
     cell::Cell,
     ffi::{OsStr, OsString},
@@ -404,6 +406,9 @@ impl Inputs {
                 );
                 if i == CHAT {
                     SendMessageW(*control, EM_SETEVENTMASK, 0, 1);
+                    if !editor::attach(*control) {
+                        return None;
+                    }
                 }
             }
             let inputs = Self {
@@ -478,9 +483,7 @@ impl Inputs {
         }
     }
     pub fn insert(&self, s: &str) {
-        unsafe {
-            SendMessageW(self.hwnd[CHAT], EM_REPLACESEL, 1, wide(s).as_ptr() as isize);
-        }
+        editor::insert(self.hwnd[CHAT], s);
     }
     pub fn text(&self, i: usize) -> String {
         #[cfg(test)]

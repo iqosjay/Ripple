@@ -55,6 +55,48 @@ class GroupSyncTest {
   }
 
   @Test
+  fun reopeningAGroupAtLatestSupersedesAnOlderWindowAndInFlightPagination() = runBlocking {
+    val sync = GroupSync({}, { 100L }) {}
+    val rooms = result().apply { this.groups.add(GroupReply.Group(7, 1, "Room", 1)) }
+    val requests = mutableListOf<GroupCall>()
+    suspend fun refresh() {
+      sync.synchronize(1, true) { call ->
+        when (call.method) {
+          GroupReply.LIST    -> rooms
+          GroupReply.MEMBERS -> result().apply { this.members[1] = "One" }
+          GroupReply.HISTORY -> result().apply {
+            requests.add(call)
+            this.hasNewer = 0L < call.around || 0L < call.after
+            this.messages.add(message(if (this.hasNewer) { 15L } else { 82L }))
+          }
+          else               -> error("Unexpected method")
+        }
+      }
+    }
+    refresh()
+    sync.select(7, 15L)
+    refresh()
+    assertTrue(sync.threads.getValue(7).newer)
+    sync.moreRecent(7, false)
+    sync.moreRecent(7, true)
+    sync.select(0)
+    sync.select(7)
+    refresh()
+    refresh()
+    assertEquals(1, requests.count { it.latest })
+    assertFalse(sync.loading(7))
+    assertFalse(sync.threads.getValue(7).newer)
+    assertEquals(82L, sync.threads.getValue(7).messages.last().id)
+    sync.select(7, 15L)
+    refresh()
+    sync.select(0)
+    sync.select(7)
+    refresh()
+    assertEquals(2, requests.count { it.latest })
+    assertFalse(sync.threads.getValue(7).newer)
+  }
+
+  @Test
   fun unchangedAvatarIsNotFetchedAgainWhenMessagesArrive() = runBlocking {
     val sync = GroupSync({}, { 1L }) {}
     var downloads = 0

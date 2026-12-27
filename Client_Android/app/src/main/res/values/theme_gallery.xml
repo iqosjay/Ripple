@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <item name="theme_palette" type="id" />
+  <item name="theme_modes" type="id" />
   <string name="theme_ripple">Ripple violet</string>
   <string name="theme_ocean">Ocean blue</string>
   <string name="theme_teal">Teal</string>

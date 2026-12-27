@@ -16,6 +16,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import androidx.core.view.updatePadding
+import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import androidx.recyclerview.widget.RecyclerView
 import com.roy.android.ripple.R
 import com.roy.android.ripple.modules.theme.palette
@@ -64,6 +65,8 @@ internal class FloatingMenu(
   private var animator: ValueAnimator? = null
   private var pose = FloatingMenuMotion()
   private var expanded = false
+  private var buttonVisible = true
+  private val buttonEasing = FastOutSlowInInterpolator()
   val showing get() = layer.parent === stage
 
   init {
@@ -111,10 +114,45 @@ internal class FloatingMenu(
   }
 
   fun setAvailable(available: Boolean) {
-    if (!available && showing) {
+    if (!available && (showing || layer.isVisible)) {
       reset()
     }
     layer.isVisible = available
+  }
+
+  fun showButton(visible: Boolean) {
+    if (showing || !layer.isVisible || buttonVisible == visible) {
+      return
+    }
+    buttonVisible = visible
+    controls.main.run {
+      animate().cancel()
+      visibility = View.VISIBLE
+      isClickable = visible
+      isFocusable = visible
+      val scale = if (visible) { 1f } else { 0f }
+      animate().alpha(scale).scaleX(scale).scaleY(scale)
+        .setInterpolator(buttonEasing)
+        .setDuration(if (visible) { 200L } else { 160L })
+        .withEndAction {
+          if (!buttonVisible) {
+            visibility = View.INVISIBLE
+          }
+        }.start()
+    }
+  }
+
+  private fun restoreButton() {
+    buttonVisible = true
+    controls.main.run {
+      animate().cancel()
+      visibility = View.VISIBLE
+      isClickable = true
+      isFocusable = true
+      alpha = 1f
+      scaleX = 1f
+      scaleY = 1f
+    }
   }
 
   fun collapse(): Boolean {
@@ -129,6 +167,7 @@ internal class FloatingMenu(
 
   private fun toggle(open: Boolean) {
     stopMotion()
+    restoreButton()
     expanded = open
     if (!showing) {
       list.stopScroll()
@@ -187,6 +226,7 @@ internal class FloatingMenu(
 
   fun reset() {
     stopMotion()
+    restoreButton()
     expanded = false
     render(FloatingMenuMotion())
     controls.main.contentDescription = context.getString(R.string.chat_new)

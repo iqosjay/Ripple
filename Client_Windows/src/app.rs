@@ -15,6 +15,8 @@ use windows_sys::Win32::{
 use zeroize::Zeroizing;
 #[path = "bubble.rs"]
 mod bubble;
+#[path = "emoji/picker.rs"]
+mod picker;
 #[path = "view.rs"]
 mod view;
 use bubble::Bubbles;
@@ -49,7 +51,11 @@ enum Action {
     Retry(usize),
     Attach,
     Emoji,
-    Emote(usize),
+    Emote(usize, usize),
+    Category(usize),
+    Variants(usize),
+    EmojiPage(i32),
+    EmojiBackground,
     Older,
     New,
     Message(i64),
@@ -87,10 +93,6 @@ enum Action {
     License,
     CopyId(Room),
 }
-const EMOJIS: [&str; 24] = [
-    "😀", "😁", "😂", "🤣", "😊", "😇", "😍", "🥰", "😘", "😋", "😎", "🤔", "😮", "🥹", "😭", "😤",
-    "👍", "👏", "💪", "🙏", "❤️", "🎉", "🔥", "✨",
-];
 struct Pending {
     send: SendItem,
     failed: bool,
@@ -142,6 +144,7 @@ pub struct App {
     player: Option<crate::player::Player>,
     bubbles: Bubbles,
     emoji: bool,
+    picker: picker::Picker,
     avatars: HashMap<Room, (Vec<u8>, Photo)>,
     large: Option<Photo>,
 }
@@ -205,6 +208,7 @@ impl App {
             player: None,
             bubbles: Bubbles::default(),
             emoji: false,
+            picker: Default::default(),
             avatars: HashMap::new(),
             large: None,
         }
@@ -727,7 +731,9 @@ impl App {
                 c.release(PREVIEW)
             }
         } else if self.emoji {
-            self.emoji = false
+            if self.picker.variants.take().is_none() {
+                self.emoji = false;
+            }
         } else if self.pane == Pane::Remark {
             self.panel(Pane::Detail)
         } else if self.pane != Pane::None {
@@ -1056,10 +1062,17 @@ impl App {
             }
             Emoji => {
                 self.emoji = !self.emoji;
+                self.picker.variants = None;
                 self.input.focus(CHAT)
             }
-            Emote(i) => {
-                self.input.insert(EMOJIS[i]);
+            Category(i) => self.picker.jump(i),
+            EmojiPage(rows) => self.picker.scroll(rows),
+            Variants(i) => self.picker.expand(i),
+            EmojiBackground => self.picker.variants = None,
+            Emote(i, choice) => {
+                self.input
+                    .insert(crate::emoji::CATALOG.groups[i].choices[choice].0);
+                self.picker.variants = None;
                 self.capture();
                 self.input.focus(CHAT)
             }
@@ -1338,17 +1351,20 @@ impl App {
                     Action::Open(r) if self.home.contact(r).is_none_or(|x| x.state == 2) => {
                         self.more(r)
                     }
+                    Action::Emote(i, _) => self.action(Action::Variants(i)),
                     Action::Message(id) | Action::Seek(id) => self.message(id, true),
                     _ => {}
                 }
             }
         }
     }
-    pub fn wheel(&mut self, x: f32, delta: f32) {
+    pub fn wheel(&mut self, x: f32, y: f32, delta: f32) {
         if self.preview.is_some() || self.ringing().is_some() || self.bubbles.dragging() {
             return;
         }
-        if self.w >= 780. && x < self.split() || self.room == 0 && self.pane == Pane::None {
+        if self.emoji && self.picker.bounds.contains(x, y) {
+            self.picker.scroll((-delta * 3.).round() as i32);
+        } else if self.w >= 780. && x < self.split() || self.room == 0 && self.pane == Pane::None {
             self.scroll = (self.scroll - delta * 62.).clamp(0., self.max_scroll);
         } else {
             self.offset = (self.offset + delta * 65.).clamp(0., self.max_offset);

@@ -292,6 +292,62 @@ fn inline_media_keeps_layout_and_hit_testing_stable() {
 }
 
 #[test]
+fn android_emoji_picker_and_variants_stay_above_native_input() {
+    for (width, scale) in [(442., 1.), (780., 1.5), (1140., 1.)] {
+        let mut app = scene(width == 780.);
+        with_messages(&mut app);
+        app.w = width;
+        app.h = if width == 442. { 540. } else { 740. };
+        app.emoji = true;
+        let (w, h) = ((app.w * scale) as u32, (app.h * scale) as u32);
+        let image = render_offscreen(w, h, scale * 96., app.p.bg, |c| app.paint(c)).unwrap();
+        let bounds = app.picker.bounds;
+        assert!(bounds.0 >= 0. && bounds.1 >= 75. && bounds.0 + bounds.2 <= app.w);
+        assert!(bounds.1 + bounds.3 < app.input.layout()[CHAT].unwrap().1);
+        assert_eq!(
+            app.hits
+                .iter()
+                .filter(|(_, a)| matches!(a, Action::Category(_)))
+                .count(),
+            8
+        );
+        assert_eq!(
+            app.hits
+                .iter()
+                .filter(|(_, a)| matches!(a, Action::Emote(_, 0)))
+                .count(),
+            40
+        );
+        assert!(matches!(
+            app.hit(bounds.0 + 27., bounds.1 + 70.),
+            Some(Action::Emote(0, 0))
+        ));
+        if let Some(folder) = std::env::var_os("RIPPLE_EMOJI_QA") {
+            image
+                .save(PathBuf::from(folder).join(format!("picker-{width}.png")))
+                .unwrap();
+        }
+        let group = crate::emoji::CATALOG
+            .groups
+            .iter()
+            .position(|g| g.choices.len() == 26)
+            .unwrap();
+        app.picker.expand(group);
+        app.hits.clear();
+        render_offscreen(w, h, scale * 96., app.p.bg, |c| app.paint(c)).unwrap();
+        assert!(app.hits.iter().any(|(_, a)| *a == Action::Emote(group, 25)));
+        app.picker.jump(7);
+        app.picker.scroll(999);
+        app.hits.clear();
+        render_offscreen(w, h, scale * 96., app.p.bg, |c| app.paint(c)).unwrap();
+        assert!(app
+            .hits
+            .iter()
+            .any(|(_, a)| *a == Action::Emote(crate::emoji::CATALOG.groups.len() - 1, 0)));
+    }
+}
+
+#[test]
 fn login_and_conversations() {
     render(scene(false), "login", 1., Action::Login);
     let mut register = scene(true);

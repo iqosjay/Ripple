@@ -1453,6 +1453,7 @@ name = "ripple-desktop"
 version = "0.1.0"
 dependencies = [
  "aws-lc-rs",
+ "flate2",
  "image",
  "lofty",
  "prost",
@@ -1460,8 +1461,10 @@ dependencies = [
  "rusqlite",
  "serde_json",
  "time",
+ "unicode-segmentation",
  "webview2-com",
  "windows",
+ "windows-core",
  "windows-numerics",
  "windows-sys 0.61.2",
  "winresource",

@@ -6,14 +6,13 @@ import android.graphics.drawable.RippleDrawable
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
-import android.view.ViewTreeObserver
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.AppCompatImageButton
-import androidx.core.view.doOnPreDraw
+import androidx.core.view.doOnNextLayout
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -26,10 +25,11 @@ import com.roy.android.ripple.modules.chat.composer.MediaChoice
 import com.roy.android.ripple.modules.chat.message.ChatItemAnimator
 import com.roy.android.ripple.modules.chat.message.ChatMessage
 import com.roy.android.ripple.modules.chat.message.ChatMessageAdapter
+import com.roy.android.ripple.modules.chat.message.ChatViewport
 import com.roy.android.ripple.modules.chat.message.MessageMenu
-import com.roy.android.ripple.modules.chat.message.SendFollow
 import com.roy.android.ripple.modules.chat.message.VisibleMessages
 import com.roy.android.ripple.modules.chat.message.arrivalStart
+import com.roy.android.ripple.modules.chat.message.atMessagePageEnd
 import com.roy.android.ripple.modules.chat.message.message
 import com.roy.android.ripple.modules.group.GroupDetailActivity
 import com.roy.android.ripple.modules.media.ChatMediaPreview
@@ -61,6 +61,7 @@ internal class ChatActivity(
   private lateinit var messages: ChatMessageAdapter
   private lateinit var visible: VisibleMessages
   private lateinit var list: RecyclerListView
+  private lateinit var layout: LinearLayoutManager
   private lateinit var latest: AppCompatImageButton
   private lateinit var composer: ChatComposer
   private lateinit var playback: ChatPlayback
@@ -89,19 +90,9 @@ internal class ChatActivity(
   private val friendId = (target as? ChatTarget.Private)?.id
   private var earlier: MaterialButton? = null
   private val key = groupId?.let { -it } ?: target.id
-  private var restore = presenter.history[key]
-  private var pendingHistory: ChatState? = null
-  private val bindHistory = Runnable {
-    val state = pendingHistory
-    pendingHistory = null
-    if (started && null != state) {
-      showMessages(state)
-    }
-  }
+  private val viewport = ChatViewport()
+  private var submittedWithNewer: Boolean? = null
   private var awaitingLayout = false
-  private var jump = false
-  private val sending = SendFollow()
-  private val keepEnd = ViewTreeObserver.OnPreDrawListener { alignSentMessage() }
   private var scrollGeneration = 0L
   private val newer get() = if (null != groupId) { presenter.groups.threads[groupId]?.newer ?: false } else { presenter.direct.newer }
 
@@ -191,7 +182,7 @@ internal class ChatActivity(
           this.setText(R.string.group_earlier)
           this.setTextColor(context.palette().actionText)
           this.setOnClickListener {
-            cancelFollow()
+            browseHistory()
             if (null != groupId) {
               presenter.groups.earlier(groupId)
             } else {
@@ -216,7 +207,7 @@ internal class ChatActivity(
     return stage
   }
 
-  private fun uncovered() = null == restore && !awaitingLayout && started && !leaving && 0 < unread && null == selected && 1f <= (actionbar.privateChatBody?.alpha ?: 0f) &&
+  private fun uncovered() = null == viewport.restoring && !awaitingLayout && started && !leaving && 0 < unread && null == selected && 1f <= (actionbar.privateChatBody?.alpha ?: 0f) &&
     !previewing && !composer.covered
 
   fun backGesture(active: Boolean) {
@@ -266,25 +257,29 @@ internal class ChatActivity(
       this.elevation = 3.dpf
       this.setOnClickListener { scrollToLatest() }
     }
+    layout = object : LinearLayoutManager(context, RecyclerView.VERTICAL, true) {
+      // The composer and parent own the viewport. A provisional measure must not reposition rows.
+      override fun isAutoMeasureEnabled() = false
+    }
     list = RecyclerListView(context).apply {
       this.isEmptyViewEnabled = false
-      this.layoutManager = LinearLayoutManager(context).apply {
-        this.stackFromEnd = true
-      }
+      this.layoutManager = this@ChatActivity.layout
+      this.setHasFixedSize(true)
       this.adapter = messages
       this.itemAnimator = animator
       this.clipToPadding = false
       this.setPadding(0, 8.dpi, 0, 8.dpi)
       this.setOnGenericMotionListener { _, event ->
-        if (MotionEvent.ACTION_SCROLL == event.actionMasked && sending.pinned) {
-          cancelFollow()
+        if (MotionEvent.ACTION_SCROLL == event.actionMasked) {
+          browseHistory()
         }
         false
       }
       this.addOnScrollListener(object : RecyclerView.OnScrollListener() {
         override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
-          latest.isVisible = newer || recyclerView.canScrollVertically(1)
-          if (0 < dy && newer && !sending.active && !awaitingLayout && !recyclerView.canScrollVertically(1)) {
+          val end = atPageEnd()
+          latest.isVisible = newer || !end
+          if (0 < dy && newer && !viewport.following && !awaitingLayout && end) {
             if (null != groupId) {
               presenter.groups.moreRecent(groupId, false)
             } else {
@@ -294,8 +289,8 @@ internal class ChatActivity(
         }
 
         override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
-          if (RecyclerView.SCROLL_STATE_DRAGGING == newState || (sending.pinned && RecyclerView.SCROLL_STATE_SETTLING == newState)) {
-            cancelFollow()
+          if (RecyclerView.SCROLL_STATE_DRAGGING == newState || RecyclerView.SCROLL_STATE_SETTLING == newState) {
+            browseHistory()
           }
           if (RecyclerView.SCROLL_STATE_IDLE == newState) {
             remember()
@@ -332,89 +327,77 @@ internal class ChatActivity(
     mediaPreview().open(row)
   }
 
-  private fun cancelFollow() {
+  private fun browseHistory() {
     ++scrollGeneration
     awaitingLayout = false
-    sending.cancel()
-    jump = false
+    viewport.browse()
   }
 
-  // A history refresh, an IME resize and a receipt can all lay out different frames after the same send.
-  private fun alignSentMessage(): Boolean {
-    if (!sending.pinned || !started || previewing || displayed.isEmpty() || list.hasPendingAdapterUpdates() ||
-      messages.currentList.lastOrNull() !== displayed.last() || list.height <= list.paddingTop + list.paddingBottom) {
+  private fun atPageEnd(): Boolean {
+    if (0 == messages.itemCount) {
       return true
     }
-    if (!alignTail(messages.itemCount - 1)) {
-      // Do not draw an old viewport between the diff and its corrective layout. Never stall the host.
-      if (!sending.locateMissing()) {
-        return true
-      }
-      animator.jumpToEnd(list)
-      list.scrollToPosition(messages.itemCount - 1)
-      return false
-    }
-    sending.laidOut(displayed, sending.active && presenter.outbox.canRetry(key, displayed.last()))
-    return true
+    val newest = layout.findViewByPosition(0) ?: return false
+    return atMessagePageEnd(list.getChildAdapterPosition(newest), list.height - list.paddingBottom, layout.getDecoratedBottom(newest))
   }
 
-  private fun alignTail(position: Int): Boolean {
-    val layout = list.layoutManager as LinearLayoutManager
-    val tail = layout.findViewByPosition(position) ?: return false
-    if (position != list.getChildAdapterPosition(tail)) {
-      return false
+  private fun savePosition(position: ReadingPosition?) {
+    presenter.history.remember(key, position)
+    if (null != friendId && presenter.direct.peer == friendId) {
+      presenter.direct.anchor = position?.message ?: 0L
     }
-    val remaining = layout.getDecoratedBottom(tail) + list.paddingBottom - list.height
-    if (0 < remaining) {
-      list.scrollBy(0, remaining)
-    }
-    return true
   }
 
   private fun remember() {
-    if (!started || null != restore || sending.pinned || jump || awaitingLayout || !presenter.signedIn || 0 == list.childCount || displayed.isEmpty()) {
+    if (!started || !presenter.signedIn || null != viewport.restoring || viewport.following ||
+      awaitingLayout || 0 == list.childCount) {
       return
     }
-    val layout = list.layoutManager as LinearLayoutManager
-    val index = layout.findFirstVisibleItemPosition()
-    val row = messages.currentList.getOrNull(index) ?: return
-    val view = layout.findViewByPosition(index) ?: return
-    val saved = if (0L < row.id && (newer || list.canScrollVertically(1))) {
-      ReadingPosition(row.id, layout.getDecoratedTop(view) - list.paddingTop)
-    } else {
-      null
+    // A pending receipt can change adapter positions, but it cannot undo a visible scroll to the end.
+    val position = layout.findFirstVisibleItemPosition()
+    if (RecyclerView.NO_POSITION == position) {
+      return
     }
-    presenter.history.remember(key, saved)
-    if (null != friendId && presenter.direct.peer == friendId) {
-      presenter.direct.anchor = saved?.message ?: 0L
+    if (0 == position && !newer && atPageEnd()) {
+      viewport.open(null)
+      savePosition(null)
+      return
+    }
+    if (list.hasPendingAdapterUpdates()) {
+      return
+    }
+    val holder = list.findViewHolderForAdapterPosition(position) as? ChatMessageAdapter.Holder ?: return
+    val row = holder.row ?: return
+    if (0L < row.id && position == holder.bindingAdapterPosition) {
+      val offset = list.height - list.paddingBottom - layout.getDecoratedBottom(holder.itemView)
+      savePosition(ReadingPosition(row.id, offset))
     }
   }
 
   private fun scrollToLatest() {
-    restore = null
-    presenter.history.remember(key, null)
+    // stopScroll may dispatch idle synchronously, before the next layout consumes the request.
+    ++scrollGeneration
+    awaitingLayout = false
+    viewport.open(null)
+    savePosition(null)
+    list.stopScroll()
     if (newer) {
-      jump = true
       if (null != groupId) {
         presenter.groups.moreRecent(groupId, true)
       } else {
         presenter.direct.latest()
       }
-      return
-    }
-    if (null != friendId) {
-      presenter.direct.anchor = 0L
-    }
-    if (0 < messages.itemCount) {
-      list.scrollToPosition(messages.itemCount - 1)
+    } else if (0 < messages.itemCount) {
+      layout.scrollToPositionWithOffset(0, 0)
     }
   }
 
   override fun onStart() {
     started = true
-    list.viewTreeObserver.addOnPreDrawListener(keepEnd)
+    submittedWithNewer = null
+    viewport.open(presenter.history[key])
     composer.start()
-    presenter.groups.select(groupId ?: 0, restore?.message ?: 0L)
+    presenter.groups.select(groupId ?: 0, viewport.restoring?.message ?: 0L)
     presenter.selectDirect(friendId ?: 0)
     if (null != friendId && null == presenter.profile(friendId)) {
       presenter.refreshProfile(friendId)
@@ -428,11 +411,8 @@ internal class ChatActivity(
 
   override fun onStop() {
     remember()
-    list.viewTreeObserver.removeOnPreDrawListener(keepEnd)
-    cancelFollow()
     started = false
-    pendingHistory = null
-    list.removeCallbacks(bindHistory)
+    browseHistory()
     leaving = false
     if (null == groupId) {
       visible.stop()
@@ -523,7 +503,7 @@ internal class ChatActivity(
       notice.render(group)
       messages.members(thread?.members.orEmpty())
       composer.render(group)
-      if (null == restore || !groups.loading(groupId)) {
+      if (!groups.loading(groupId) || (null == viewport.restoring && !newer)) {
         showMessages(group)
       }
       return
@@ -531,12 +511,6 @@ internal class ChatActivity(
   }
 
   private fun showMessages(state: ChatState) {
-    // Coalesce the first asynchronous page while the entrance is drawing. Cached rows bind immediately.
-    if (null != pendingHistory || (displayed.isEmpty() && state.messages.isNotEmpty() &&
-        deferUntilTransitionEnds { list.postOnAnimation(bindHistory) })) {
-      pendingHistory = state
-      return
-    }
     val empty = state.online && state.messages.isEmpty() && if (null != friendId) {
       null == presenter.direct.dialogs[friendId]?.last
     } else {
@@ -550,8 +524,8 @@ internal class ChatActivity(
     val wasEmpty = emptyConversation
     emptyConversation = empty
     list.isEmptyViewEnabled = empty
-    latest.isVisible = newer || list.canScrollVertically(1)
-    if (displayed == state.messages && !jump) {
+    latest.isVisible = newer || !atPageEnd()
+    if (submittedWithNewer == newer && displayed == state.messages) {
       return
     }
     if (selected?.let { null == state.messages.message(it) } ?: false) {
@@ -560,61 +534,38 @@ internal class ChatActivity(
     if (preview?.messageId?.let { null == state.messages.message(it) } ?: false) {
       preview?.hide()
     }
-    // Restore before the next layout so the first visible frame already has the correct offset.
     val rows = state.messages
-    // DiffUtil can coalesce a send and its acknowledgement before either reaches the screen.
-    val previous = messages.currentList
+    val previous = messages.chronological
     val arrival = arrivalStart(previous, rows, wasEmpty)
-    val atBottom = !newer && !list.canScrollVertically(1)
-    if (sending.submit(displayed, rows)) {
-      restore = null
-      presenter.history.remember(key, null)
-      if (null != friendId) {
-        presenter.direct.anchor = 0L
-      }
+    val atBottom = !newer && atPageEnd()
+    if (viewport.submit(displayed, rows)) {
+      savePosition(null)
       list.stopScroll()
     }
-    val follow = !previewing && (previous.isEmpty() || (null != arrival && atBottom))
-    val generation = scrollGeneration
     displayed = rows
+    submittedWithNewer = newer
     messages.userId = state.userId
+    val generation = scrollGeneration
     messages.show(list, rows) {
-      if (!started || rows !== displayed || rows.isEmpty() || generation != scrollGeneration) {
+      if (!started || rows !== displayed || generation != scrollGeneration) {
         return@show
       }
-      val saved = restore
-      if (null == saved && !sending.pinned && !follow && (!jump || newer)) {
-        return@show
+      val target = viewport.anchor(rows, newer) ?: return@show
+      if (viewport.following && !atBottom) {
+        animator.jumpToEnd(list)
+      } else if (viewport.following && null != arrival && !previewing) {
+        animator.arriving(list, rows.size - arrival)
       }
+      // The layout manager resolves the bottom edge during layout, including rows taller than the screen.
       awaitingLayout = true
-      val layout = list.layoutManager as LinearLayoutManager
-      if (null != saved) {
-        layout.scrollToPositionWithOffset(saved.resolve(rows.map { it.id }), saved.offset)
-      } else {
-        if (sending.pinned && !atBottom) {
-          animator.jumpToEnd(list)
-        } else if (null != arrival && !jump && !previewing && atBottom) {
-          animator.arriving(list, arrival)
-        }
-        if (!sending.pinned || !atBottom || null != arrival || null == layout.findViewByPosition(rows.lastIndex)) {
-          list.scrollToPosition(rows.lastIndex)
-        }
-      }
-      list.doOnPreDraw {
-        if (generation != scrollGeneration || !started) {
-          return@doOnPreDraw
+      layout.scrollToPositionWithOffset(target.position, target.offset)
+      list.doOnNextLayout {
+        if (!started || generation != scrollGeneration || rows !== displayed) {
+          return@doOnNextLayout
         }
         awaitingLayout = false
-        if (rows !== displayed) {
-          return@doOnPreDraw
-        }
-        if (null == saved && !sending.pinned) {
-          // A resized composer or a changed time footer can leave the last row partly visible.
-          alignTail(rows.lastIndex)
-        }
-        restore = null
-        jump = false
-        remember()
+        viewport.laidOut(presenter.outbox.canRetry(key, rows.last()))
+        latest.isVisible = newer || !atPageEnd()
       }
     }
   }

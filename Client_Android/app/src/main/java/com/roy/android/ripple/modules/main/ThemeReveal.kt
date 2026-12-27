@@ -22,6 +22,7 @@ import androidx.core.view.OneShotPreDrawListener
 import androidx.core.view.doOnPreDraw
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import com.roy.android.ripple.modules.theme.DayNightDrawable
+import com.roy.android.ripple.modules.theme.ModeButtons
 import com.roy.android.ripple.modules.theme.palette
 import kotlin.math.hypot
 import kotlin.math.max
@@ -37,9 +38,7 @@ internal class ThemeReveal(private val stage: FrameLayout) {
   private var pending: OneShotPreDrawListener? = null
 
   fun start(source: View, applyTheme: () -> Unit) {
-    if (null != overlay) {
-      return
-    }
+    cancel()
     val width = stage.width
     val height = stage.height
     if (!stage.isHardwareAccelerated || 0 >= width || 0 >= height) {
@@ -63,13 +62,21 @@ internal class ThemeReveal(private val stage: FrameLayout) {
         this.setBounds(left, top, left + intrinsicWidth, top + intrinsicHeight)
       }
     }
+    val modes = source.parent as? ModeButtons
+    val checks: ModeButtons.Checks?
     val snapshot = try {
       // Keep the button background in the snapshot, but draw the changing crescent separately.
       val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
       val alpha = icon?.alpha
       try {
         icon?.alpha = 0
-        stage.draw(Canvas(bitmap))
+        val canvas = Canvas(bitmap)
+        checks = if (null == modes) {
+          stage.draw(canvas)
+          null
+        } else {
+          modes.capture(stage) { stage.draw(canvas) }
+        }
       } finally {
         if (null != alpha) {
           icon.alpha = alpha
@@ -88,6 +95,7 @@ internal class ThemeReveal(private val stage: FrameLayout) {
     val colors = stage.getChildAt(0).context.palette()
     val frame = OutgoingFrame(snapshot, x, y, colors.action, previous.dark && !colors.dark).also {
       it.outgoing = outgoing
+      it.checks = checks
     }
     val cover = ShapeDrawable(frame).apply {
       this.setBounds(0, 0, width, height)
@@ -96,6 +104,7 @@ internal class ThemeReveal(private val stage: FrameLayout) {
     overlay = cover
     pending = stage.doOnPreDraw {
       pending = null
+      checks?.attach(stage)
       if (null != outgoing) {
         frame.let {
           it.incoming = stage.findViewById<ImageView>(buttonId)?.drawable as? DayNightDrawable
@@ -143,6 +152,7 @@ private class OutgoingFrame(
   private val retract: Boolean
 ) : Shape() {
   private var elapsed = 0f
+  var checks: ModeButtons.Checks? = null
   var outgoing: DayNightDrawable? = null
   var incoming: DayNightDrawable? = null
   private val easing = FastOutSlowInInterpolator()
@@ -182,6 +192,7 @@ private class OutgoingFrame(
     canvas.withSave {
       clipPath(cutout)
       drawBitmap(snapshot, 0f, 0f, null)
+      checks?.draw(this)
       outgoing?.draw(this)
     }
     if (outer > inner) {

@@ -27,11 +27,13 @@ internal class DialogGestures(
   private val enabled: () -> Boolean,
   private val row: (Int) -> DialogSummary?,
   private val move: (DialogSummary) -> Unit,
-  private val reveal: (Boolean) -> Unit
+  private val reveal: (Boolean) -> Unit,
+  private val showButton: (Boolean) -> Unit
 ) : RecyclerView.SimpleOnItemTouchListener() {
   private val colors = list.context.palette()
   private val slop = ViewConfiguration.get(list.context).scaledTouchSlop
   private val pull = ArchivePull(slop, 1.dpf)
+  private val buttonDrag = FloatingButtonDrag(slop)
   private val neutral = colors.containerHigh
   private val settle = DecelerateInterpolator(2f)
   private var startX = 0f
@@ -53,6 +55,15 @@ internal class DialogGestures(
   }
 
   override fun onInterceptTouchEvent(rv: RecyclerView, event: MotionEvent): Boolean {
+    if (!archived && !opening && enabled() && 1 == event.pointerCount) {
+      when (event.actionMasked) {
+        MotionEvent.ACTION_DOWN -> buttonDrag.begin()
+        MotionEvent.ACTION_MOVE -> buttonDrag.move(event.rawX - startX, event.rawY - startY)?.let(showButton)
+        else                    -> buttonDrag.cancel()
+      }
+    } else {
+      buttonDrag.cancel()
+    }
     when (event.actionMasked) {
       MotionEvent.ACTION_DOWN -> {
         startX = event.rawX
@@ -169,6 +180,7 @@ internal class DialogGestures(
   }
 
   fun reset() {
+    buttonDrag.cancel()
     eligible = false
     pulling = false
     opening = false

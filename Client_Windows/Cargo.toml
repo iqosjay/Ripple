@@ -16,6 +16,9 @@ zeroize = "1"
 aws-lc-rs = { version = "1.20", default-features = false, features = ["non-fips"] }
 time = { version = "0.3", features = ["local-offset"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "bmp"] }
+flate2 = "1"
+unicode-segmentation = "1"
+windows-core = "0.62"
 lofty = { version = "0.22", default-features = false }
 rusqlite = { version = "0.37", features = ["bundled"] }
 webview2-com = "0.39.1"

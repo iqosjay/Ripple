@@ -21,8 +21,6 @@ import androidx.appcompat.widget.TooltipCompat
 import androidx.core.view.ViewCompat
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.R as Material
-import com.google.android.material.button.MaterialButton
-import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.roy.android.ripple.R
 import com.roy.android.ripple.common.BaseListAdapter
@@ -79,13 +77,14 @@ internal class ThemePaletteAdapter(
 
   private fun modes(context: Context): View {
     val section = section(context, context.getString(R.string.theme_mode_title))
-    val group = MaterialButtonToggleGroup(context).apply {
+    val group = ModeButtons(context).apply {
+      this.id = R.id.theme_modes
       this.isSingleSelection = true
       this.isSelectionRequired = true
     }
     val modes = listOf(AppearanceMode.LIGHT, AppearanceMode.SYSTEM, AppearanceMode.DARK)
     val buttons = modes.map { mode ->
-      MaterialButton(context, null, Material.attr.materialButtonOutlinedStyle).apply {
+      ModeButton(context).apply {
         this.id = View.generateViewId()
         this.setText(if (AppearanceMode.SYSTEM == mode) { R.string.theme_system } else { mode.label })
         this.contentDescription = context.getString(mode.label)
@@ -93,9 +92,6 @@ internal class ThemePaletteAdapter(
         this.minWidth = 48.dpi
         this.minHeight = 48.dpi
         this.setPaddingRelative(8.dpi, 8.dpi, 8.dpi, 8.dpi)
-        this.iconPadding = 4.dpi
-        this.iconSize = 18.dpi
-        this.iconGravity = MaterialButton.ICON_GRAVITY_TEXT_START
         this.setOnClickListener { context.selectMode(it, mode) }
       }
     }
@@ -104,10 +100,7 @@ internal class ThemePaletteAdapter(
     }
     val active = buttons[modes.indexOf(context.appearanceMode())]
     group.check(active.id)
-    active.setIconResource(R.drawable.ic_theme_check)
-    group.addOnButtonCheckedListener { layout, id, checked ->
-      layout.findViewById<MaterialButton>(id)?.setIconResource(if (checked) { R.drawable.ic_theme_check } else { 0 })
-    }
+    group.bindChecks()
     // Keep the labels legible in split screen and with large accessibility fonts.
     val minimum = buttons.maxOf { it.paint.measureText(it.text.toString()).toInt() + 40.dpi } * buttons.size
     group.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->

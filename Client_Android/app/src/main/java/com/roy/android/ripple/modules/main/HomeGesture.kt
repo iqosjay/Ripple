@@ -20,6 +20,49 @@ internal enum class HomeGesture {
   }
 }
 
+// Compare against the finger's last turning point. List diffs, flings and overscroll never enter here.
+internal class FloatingButtonDrag(private val slop: Int) {
+  private var direction: HomeGesture? = null
+  private var extreme = 0f
+
+  fun begin() {
+    direction = HomeGesture.WAIT
+    extreme = 0f
+  }
+
+  fun cancel() {
+    direction = null
+  }
+
+  fun move(dx: Float, dy: Float): Boolean? {
+    if (HomeGesture.WAIT == direction) {
+      direction = HomeGesture.resolve(dx, dy, slop)
+      if (HomeGesture.SCROLL == direction && abs(dx) >= abs(dy)) {
+        cancel()
+      }
+      if (HomeGesture.PULL == direction || HomeGesture.SCROLL == direction) {
+        extreme = dy
+        return 0f < dy
+      }
+    } else if (HomeGesture.SCROLL == direction) {
+      extreme = minOf(extreme, dy)
+      if (dy - extreme > slop) {
+        direction = HomeGesture.PULL
+        extreme = dy
+        return true
+      }
+    } else if (HomeGesture.PULL == direction) {
+      extreme = maxOf(extreme, dy)
+      if (extreme - dy > slop) {
+        direction = HomeGesture.SCROLL
+        extreme = dy
+        return false
+      }
+    }
+    return null
+  }
+}
+
 internal class ArchivePull(private val slop: Int, private val density: Float) {
   val height = 72f * density
   private val threshold = 60f * density

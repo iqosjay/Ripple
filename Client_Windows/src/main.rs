@@ -8,6 +8,8 @@ mod calls_media;
 #[cfg(windows)]
 mod canvas;
 #[cfg(windows)]
+mod emoji;
+#[cfg(windows)]
 mod media;
 #[cfg(windows)]
 mod model;

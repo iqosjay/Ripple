@@ -1,8 +1,17 @@
-# Android 离线表情
+# Android 与 Windows 桌面离线表情
 
 Ripple 使用 [Telegram for Android 的固定版本](https://github.com/TelegramMessenger/Telegram-Android/tree/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7)。资源来自该版本的 [assets](https://github.com/TelegramMessenger/Telegram-Android/tree/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/assets)，与上游逐字节一致。
 
-## 使用范围
+## Windows 桌面
+
+桌面端在编译时直接引用 Android 的 [表情资源目录](../Client_Android/app/src/main/assets/emoji/)。[索引](../Client_Windows/src/emoji.rs) 保留 8 类、1894 组、3739 个选项的顺序。按完整字素匹配，忽略 VS16，保留 VS15，未知组合交给系统。额外识别双手写法的 36 种握手组合。[EPK3 解码器](../Client_Windows/src/emoji/pack.rs) 读取 64 像素图层、调色板、预测记录和透明遮罩，按编号处理镜像和分层握手。资源嵌入可执行文件。
+
+- [表情面板](../Client_Windows/src/emoji/picker.rs) 支持分区跳转、滚轮和翻页。右键或点小圆点可选变体，回退先收起变体。
+- [DirectWrite](../Client_Windows/src/emoji/inline.rs) 给每段匹配的 UTF-16 文本创建独立内联对象，测量和绘制共用尺寸。相邻的重复表情也各占一格。图片按需解码，CPU 和绘图目标分别最多缓存 384 项。
+- [原生输入框](../Client_Windows/src/emoji/editor.rs) 在 RichEdit 排版完成后按字符位置绘制，保持文字、选区和撤销栈。消息、草稿与剪贴板沿用 Unicode，协议与 CLI 保持原样。
+- 分发 Windows 版本时使用 `tools/rust_notices.py --windows` 生成第三方声明，包含同一套表情的 NOTICE 和 LICENSE。
+
+## Android 使用范围
 
 未点击笑脸时不初始化面板和表情目录，文本可用系统字形显示。首次点击先展开面板，展开后异步加载目录和资源。打开表情面板后，点顶部图标可以跳到人物、动物、饮食、活动、地点、物品、符号和旗帜八个分区。带小三角的项目可长按选肤色，握手可以选择两种不同肤色。单击退格删除选区或前一个字符，长按可连续删除。插入时替换选区，选区落在组合表情内部时扩展到完整边界。
 

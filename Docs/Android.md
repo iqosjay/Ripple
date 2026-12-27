@@ -62,7 +62,7 @@ py -3 -I -B tools/check_release.py --dexdump "$buildTools/dexdump.exe" --nm $nm
 
 **语言切换与宿主生命周期**
 
-- [LanguageActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/settings/LanguageActivity.kt) 是虚拟页。点击时先弹出该页，重复选择当前项只返回。更改选项后 [SettingsPresenter](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/settings/SettingsPresenter.kt) 调用 `AppCompatDelegate.setApplicationLocales` 并发布 `EventCenter.languagePreferenceChanged`。空语言列表表示跟随系统。
+- [LanguageActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/settings/LanguageActivity.kt) 是虚拟页。重复选择当前项只返回。更改语言时，[SettingsActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/settings/SettingsActivity.kt) 先用目标配置的资源绑定隐藏的设置页，同步更新标题、返回说明、分类、列表及当前语言摘要，再启动返回动画。跟随系统时读取 `LocaleManagerCompat.getSystemLocales`。离开中的选择页保留原先语言。更改选项后 [SettingsPresenter](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/settings/SettingsPresenter.kt) 调用 `AppCompatDelegate.setApplicationLocales` 并发布 `EventCenter.languagePreferenceChanged`。空语言列表表示跟随系统。
 - [EventCenter](../Client_Android/app/src/main/java/com/roy/android/ripple/base/EventCenter.kt) 是进程内 Kotlin 单例。在主线程调用 `subscribe(owner, observer)` 订阅事件，调用 `broadcast()` 同步广播。订阅者可通过 `subscription.unsubscribe()` 主动取消订阅，宿主销毁时也会自动取消。广播过程中新增的订阅从下一次生效，已取消的订阅不会继续收到本次广播。事件只提示偏好改变，实际状态读取 AppCompat 和 Android 资源。登录状态、消息、草稿和会话数据仍由各自的 Presenter 与存储管理。
 - [LauncherActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/LauncherActivity.kt) 通过 [`configChanges`](https://developer.android.com/guide/topics/manifest/activity-element#config) 自行处理 `locale` 和 `layoutDirection`。设置事件与系统配置回调可能先后到达，宿主在页面转场结束后核对当前配置，回到前台时也会补查。只改偏好时刷新设置项和语言选择。有效语言列表变化时沿用主题切换的 `remount()`，保留窗口和长连接，按路由重新创建虚拟页面、侧栏及顶栏，恢复可用的列表位置。页面 View 会更换，新增页面需核对临时状态保存。旋转等其他配置变化仍遵循系统默认处理。
 - 参考 Telegram Android 的 [LocaleController](https://github.com/TelegramMessenger/Telegram-Android/blob/master/TMessagesProj/src/main/java/org/telegram/messenger/LocaleController.java#L1337-L1344)、[NotificationCenter](https://github.com/TelegramMessenger/Telegram-Android/blob/master/TMessagesProj/src/main/java/org/telegram/messenger/NotificationCenter.java#L426) 和 [LaunchActivity](https://github.com/TelegramMessenger/Telegram-Android/blob/master/TMessagesProj/src/main/java/org/telegram/ui/LaunchActivity.java#L7279-L7287)。涟音继续使用系统本地化资源，没有引入远程语言包和通用业务事件总线。
@@ -123,18 +123,18 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 ## 聊天输入与附件
 
-[主页空闲预备](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/ChatViewCache.kt) 在主线程消息队列空闲时逐个创建空白控件，最多准备 1 个输入框、2 个按钮和收发各 6 个消息行。列表滚动时暂停，主页停止时移除调度。未命中时直接创建，不阻塞点击等待缓存，也不读取聊天记录或表情资源。已有消息按原流程立即展示。首次异步返回的历史若赶上页面转场，只保留最新快照，转场结束后的下一帧再绑定。离开页面时取消待显示的结果。
+[主页空闲预备](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/ChatViewCache.kt) 在主线程消息队列空闲时逐个创建空白控件，最多准备 1 个输入框、2 个按钮和收发各 6 个消息行。列表滚动时暂停，主页停止时移除调度。未命中时直接创建，不阻塞点击等待缓存，也不读取聊天记录或表情资源。缓存和异步返回的首批消息直接提交列表，布局前确定目标消息及底边偏移。用户开始滚动或离开页面后，之前的异步回调失效。
 
 [ChatComposer](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/composer/ChatComposer.kt) 的输入框初始最小高度 40 dp，随内容增高至 5 行，之后在框内滚动。回车换行，右侧发送按钮提交。Windows 粘贴的 CRLF 在发送前统一为 LF，保留首尾换行和段间空行。单条文本上限为 4096 个 UTF-8 字节，不允许纯空白或其他控制字符。单个附件上限 16 MiB。
 
-[ChatActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/ChatActivity.kt) 使用垂直布局，消息区高度为 0 且权重为 1，输入栏包裹内容。外层聊天页只处理系统栏，输入栏下的占位 View 跟随 IME 动画调整高度。消息区跟着缩短或恢复。`LinearLayoutManager.stackFromEnd` 打开后，常规重新布局会按可用高度变化调整底部锚点，保持气泡与底边的距离。无需再按键盘高度手动滚动。主动回到最新消息与重进时恢复位置各自处理。
+[ChatActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/ChatActivity.kt) 使用垂直布局，消息区高度为 0 且权重为 1，输入栏包裹内容。外层聊天页只处理系统栏，输入栏下的占位 View 跟随 IME 动画调整高度。消息区跟着缩短或恢复。消息列表使用 `reverseLayout = true`，保持 `stackFromEnd = false`。列表高度由父布局和输入栏决定，消息行可以变高。聊天列表关闭 `LinearLayoutManager` 的内容自动测量，设置 `setHasFixedSize(true)`，避免系统临时测量整屏内容时提前重新定位。实际高度随键盘变化时仍正常布局。详见[聊天阅读位置](#聊天阅读位置)。
 
 键盘和 [Telegram 离线表情面板](Emoji.md) 共用输入栏下方的一块区域。[ChatKeyboard](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/composer/ChatKeyboard.kt) 从 IME 底部插入量扣除导航栏等系统留白，按屏幕方向、可用宽度和密度把高度保存在应用私有 SharedPreferences。首次使用原有屏幕高度的 36%，限制在 144–320 dp。换面板时保留原有高度，输入法实际高度有变化时用动画过渡。输入框、消息气泡和会话摘要使用 Unicode 文本。首次点击笑脸先展开面板，再异步加载目录和表情资源。首屏表情就绪后按从左到右、从上到下的顺序错开弹出。未打开时不初始化面板。笑脸和键盘通过自绘 Drawable 动画切换，录音与发送图标缩放淡变。语音播放自然结束后恢复播放按钮。
 
 录音和圆形视频共用自定义 [RecordModeDrawable](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/recording/RecordModeDrawable.kt)。内置图标为 24 dp，按钮保留 48 dp 触控区域，按下显示无边框波纹。
 
 - 私聊点击回形针直接调用系统图片选择器，不申请相册读取权限。系统选择器打开期间保留发起选图的聊天页引用，返回时核对登录状态与当前聊天页，取消时不更改草稿。图片按最长边不超过 2048 像素采样，校正 EXIF 方向，去除原始元数据并编码为 JPEG。透明背景铺白色，动态图仅保留静态画面。预览后点发送，保留原有文字草稿。输入栏的图片点击区域为 48 dp，居中的缩略图为 36 dp，四周留 6 dp 空隙。输入栏和缩略图圆角均为 12 dp。图片不重复显示文字标签。点缩略图可进入全屏预览。
-- 发送时 [ChatActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/ChatActivity.kt) 按客户端消息标识跟踪待发项。确认后同一文本沿用原控件，继续保持列表底部，避免迟到回执或历史刷新把旧位置写进阅读记录。绘制前按实际末行底边纠偏，末行还未挂载时只拦截一帧用于重新定位。从历史位置发送时跳过跨屏移动，已在底部时保留新消息入场。拖动、滚轮、加载更早消息、退出或发送失败会结束跟随。
+- 发送时 [ChatActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/ChatActivity.kt) 按客户端消息标识跟踪待发项。确认后同一文本沿用原控件，继续保持列表底部，避免迟到回执或历史刷新把旧位置写进阅读记录。[ChatViewport](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/message/ChatViewport.kt) 在列表差异应用后提供目标行及其偏移，布局时直接定位。从历史位置发送时跳过跨屏移动，已在底部时保留新消息入场。拖动、滚轮、加载更早消息、退出或发送失败会结束跟随。
 - 输入为空时轻点右侧按钮切换语音和视频，按住开始录制。语音需要麦克风权限，视频还需要相机权限。首次授权后要重新按住。录制不足半秒会丢弃。在线时松手即发送，离线时保留待确认的附件。
 - [录制手势](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/recording/HoldToRecord.kt) 支持左滑取消、上滑锁定。锁定后松手继续录制，可直接发送、取消或点停止后预览。返回、窗口失焦或离开页面均取消正在进行的录制。计时从录制就绪开始。
 - 列表里的语音气泡使用上下 2 dp 内边距和 48 dp 触控区，仅展示向上取整的录音时长秒数，不显示文件大小。[语音图标](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/media/VoicePlaybackDrawable.kt) 在播放和停止之间以 180° 旋转同步变形。播放时将波形原位换成可拖动的进度条，显示已播放秒数。两者共用 48 dp 触控区，时间标签尺寸固定，避免输入法打开时播放引起列表跳动和顶栏阴影变化。按住暂停并预览时间，松开后从目标位置继续播放。播完、停止、切换消息、失去音频焦点或列表项被回收时收起进度条。录音草稿继续使用输入区原来的预览控件。
@@ -190,7 +190,7 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 [应用主题](../Client_Android/app/src/main/res/values/themes.xml) 继承 `Theme.Material3.DayNight.NoActionBar`。新安装默认使用「涟音紫」，明暗跟随系统。以 Logo 的 `#4014B8` 为种子，用 Material Color Utilities 的 Tonal Spot 标准对比度方案生成[日间](../Client_Android/app/src/main/res/values/colors.xml)和[夜间](../Client_Android/app/src/main/res/values-night/colors.xml)资源。主色角色分别为 `#605790`、`#CABEFF`。背景、容器、正文、次要文字、轮廓与错误提示各用对应角色。
 
-[外观页](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/theme/ThemeActivity.kt) 使用静态示例会话预览当前配色、字号和气泡，不读取用户消息。浅色、跟随系统和深色通过单选分段按钮切换，分屏或大字号下空间不足时纵向排列。内容最大宽度为 560 dp。侧栏保留日夜快捷切换。
+[外观页](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/theme/ThemeActivity.kt) 使用静态示例会话预览当前配色、字号和气泡，不读取用户消息。浅色、跟随系统和深色通过单选分段按钮切换，沿用原有横排宽度阈值，分屏或大字号下空间不足时纵向排列。[ModeButtons](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/theme/ModeButtons.kt) 用 200 ms 在原有 18 dp 勾选和 4 dp 间距内缩放交接，文字同步平移。切换明暗时，揭露前后的分段按钮使用同一组进度。内容最大宽度为 560 dp。侧栏保留日夜快捷切换。
 
 [RipplePalette](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/theme/RipplePalette.kt) 提供五套固定的明暗色彩方案，种子为涟音紫 `#4014B8`、海蓝 `#0061A4`、青绿 `#006B5F`、玫瑰 `#A33964` 和琥珀 `#8B5000`。旧版主色与强调色编辑器及其路由已移除。支持动态取色的 Android 12 及以上设备可开启「使用壁纸配色」，默认关闭。关闭后恢复上次的固定配色，选择任一固定配色会关闭壁纸取色。配色与明暗模式独立保存。切换后沿用圆形揭露，从触控位置展开，并恢复页面栈和外观页滚动位置。
 
@@ -204,7 +204,7 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 ### 首页与功能入口
 
-首页 [FloatingMenu](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/FloatingMenu.kt) 参考 Google Drive 录屏。收起时会话列表末端只显示一个 56 dp 的主按钮，内部加号为 24 dp。展开时表面色遮罩覆盖全窗，按钮由圆角矩形过渡为主色圆形，加号旋转 45 度变成关闭图标。自下而上依次展开「群聊」「联系人」「扫一扫」，图标和文字在胶囊内保持原尺寸，沿末端向内揭露，边缘轻微回弹。
+首页 [FloatingMenu](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/FloatingMenu.kt) 参考 Google Drive 录屏。收起时会话列表末端只显示一个 56 dp 的主按钮，内部加号为 24 dp。手指上滑时主按钮在 160 ms 内缩小淡出，下滑时在 200 ms 内放大淡入。按触摸阈值过滤抖动，反向时从当前进度接续。短列表也能响应手指方向，水平手势、惯性滚动和数据刷新不触发。收起后按钮不拦截触摸，列表底部留白保持不变。展开时表面色遮罩覆盖全窗，按钮由圆角矩形过渡为主色圆形，加号旋转 45 度变成关闭图标。自下而上依次展开「群聊」「联系人」「扫一扫」，图标和文字在胶囊内保持原尺寸，沿末端向内揭露，边缘轻微回弹。
 
 [菜单动效](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/FloatingMenuMotion.kt) 共用一个动画时钟，展开 300 ms，收起 240 ms。点关闭键、点遮罩或按返回键可收起，连点从当前帧反向。菜单显示期间阻止触摸穿透与侧滑打开抽屉，并将键盘及无障碍焦点限制在菜单内。搜索、多选和归档页隐藏整组按钮。宽屏时按钮仍与会话列表对齐，菜单项可在有限高度内滚动。
 
@@ -224,13 +224,13 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 正文包含工程根目录的 LICENSE、Telegram 表情的 NOTICE 和 LICENSE、Apache 2.0 全文、SQLite 版权声明和 [Rust 依赖许可](../Client_Android/app/src/main/assets/licenses/rust.txt)。升级组件时同步核对[正文资源](../Client_Android/app/src/main/assets/licenses/)。
 
-侧栏与主题页共用 [ThemeReveal](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/ThemeReveal.kt)。进入夜间时深色层从按钮向外铺开，返回白天时收拢到按钮。圆形动画 420 ms，波纹与圆边错开 56 ms。旧画面仅暂存在内存。[LauncherActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/LauncherActivity.kt) 重置旧转场与顶栏，按原路由在同一窗口重新挂载页面、顶栏和侧栏，恢复侧栏开合与主题列表位置，全程保留聊天连接。动画结束后移除覆盖层。
+侧栏与主题页共用 [ThemeReveal](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/ThemeReveal.kt)。进入夜间时深色层从按钮向外铺开，返回白天时收拢到按钮。圆形动画 420 ms，波纹与圆边错开 56 ms。旧画面仅暂存在内存。软件画布不包含硬件阴影，截图时在顶栏下方补绘与 3 dp 高度对应的渐变，保持在侧栏遮罩下。正常显示仍由系统绘制真实投影。[LauncherActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/LauncherActivity.kt) 重置旧转场与顶栏，按原路由在同一窗口重新挂载页面、顶栏和侧栏，恢复侧栏开合与主题列表位置，全程保留聊天连接。动画结束后移除覆盖层。
 
 [DayNightDrawable](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/theme/DayNightDrawable.kt) 沿用 Reader 的 24 dp 绘制路径。月牙、圆面和八道光芒通过同一 `sunFraction` 在 240 ms 内变形。截图不含静态图标，覆盖层和实际按钮各持一个 Drawable，跟随同一动画进度，反向时插值同步反转。明暗外观相同的模式切换只保存偏好。
 
 「+ → 联系人」与侧栏「联系人」使用 [ContactsActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/contacts/ContactsActivity.kt)。从加号进入后，点右上角搜索图标输入对方 ID。邮箱账号向本服务的其他用户发起申请，对方从侧栏「陌生人」点击申请同意或拒绝。菜单和对应条目上的红色数字只统计本账号未查看的收到申请。进入「陌生人」标记为已查看，待处理状态不变。点击好友资料页底部「发送消息」进入私聊，可收发文字、载入历史、按可见消息标为已读、删除本账号副本或撤回自己的消息。邮箱私聊提供附件选择、按住录音、切换圆形视频、消息预览和播放控件。下载和发送均绑定最初的好友及会话，切换好友时不带入未发送的附件。私聊资料页的「发消息」返回已有会话，保留当前草稿和滚动位置。本人资料页提供头像编辑入口和可复制的用户 ID。
 
-聊天背景使用 `surfaceContainerLow`。输入栏采用 `surfaceContainerHighest` 和 12 dp 圆角。发送气泡使用 `primaryContainer` 与 `onPrimaryContainer`，接收气泡使用 `surfaceContainerLowest` 与 `onSurface`。气泡圆角半径 16 dp，尾部一角 4 dp。发送侧重试容器允许阴影绘制到边界外，时间按连续消息分组显示在气泡下方。跟随列表底部时，[ChatItemAnimator](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/message/ChatItemAnimator.kt) 在首次绘制前把尾部新行移到可视区下方，与原有行一起向上移动。首次加载、向前翻页与回执替换不重播入场动画。语音条的波形图标用作媒体类型标识，不代表实际振幅。
+聊天背景使用 `surfaceContainerLow`。输入栏采用 `surfaceContainerHighest` 和 12 dp 圆角。发送气泡使用 `primaryContainer` 与 `onPrimaryContainer`，接收气泡使用 `surfaceContainerLowest` 与 `onSurface`。气泡圆角半径 16 dp，尾部一角 4 dp。发送侧重试容器允许阴影绘制到边界外，时间按连续消息分组显示在气泡下方。跟随列表底部时，[ChatItemAnimator](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/message/ChatItemAnimator.kt) 把从适配器位置 0 开始的新增消息移到可视区下方，与原有行一起向上移动。首次加载、向前翻页与回执替换不重播入场动画。语音条的波形图标用作媒体类型标识，不代表实际振幅。
 
 下列为完整产品的交互目标。入群审批和群已读回执仍待实现。
 
@@ -243,7 +243,21 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 注册挑战绑定账号、设备及服务。更换服务后不复用挑战。旧内置地址只有在未手动指定 CA 时才切换到当前 7444 入口。保留原 Android Keystore 别名以读取既有正式会话。
 
-[ChatHistory](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/storage/ChatHistory.kt) 在应用私有 SQLite 中按账号与会话保存加密的首条可见消息 ID 和顶部偏移。私聊和群聊分区。离开聊天时记录位置，重进或杀进程后按锚点读取授权历史，支持向前和向后分页。退出账号清理位置。阅读位置只用于定位，不产生已读回执。私聊复用有限数量的内存窗口。
+### 聊天阅读位置
+
+参考 Telegram Android [离开时保存或清除位置](https://github.com/TelegramMessenger/Telegram-Android/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java#L31627-L31701)、[重新打开时读取记录](https://github.com/TelegramMessenger/Telegram-Android/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java#L3078-L3086) 和 [首屏应用偏移](https://github.com/TelegramMessenger/Telegram-Android/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java#L22812-L22819) 的处理。对照 [Telegram 反向布局](https://github.com/TelegramMessenger/Telegram-Android/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java#L6686) 与[回到最新消息](https://github.com/TelegramMessenger/Telegram-Android/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java#L16453-L16461)，涟音让最新消息固定在适配器位置 0，屏幕上仍从上到下按时间阅读。通信与缓存保持时间正序，[ChatMessageAdapter](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/message/ChatMessageAdapter.kt) 只在提交列表时反转顺序。
+
+- **跟随最新消息**　[ChatHistory](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/storage/ChatHistory.kt) 没有位置记录时，[ChatActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/ChatActivity.kt) 在列表提交时请求 `scrollToPositionWithOffset(0, 0)`。滚动停稳或离开时，仅当位置 0 的实际底边已对齐列表内底边，且服务端没有后续消息时，才清除书签。末条部分可见时仍保存其偏移。点击回到底部时先清除旧位置，再处理滚动和请求。取消了逐帧检查与绘制前补滚。
+- **翻看历史**　用户主动滚动会取消跟随。列表稳定后和离开时，将靠近输入栏的可见消息 ID 与距列表底边的偏移（列表高度减下内边距再减消息行底边）加密写入应用私有 SQLite。重进时键盘默认收起，按消息 ID 恢复相对输入栏的偏移。键盘重新展开后，相同消息与输入栏之间的距离保持不变。消息已删除时找后一条，末尾的本地待发送行不参与查找。阅读位置与已读回执独立，按账号和私聊、群聊分别保存，退出账号时清理。
+- **分页**　私聊只复用少量内存窗口。打开最新页时，若缓存还有后续分页，或首页最新消息 ID 已超过缓存末行，则直接请求最新页。拉取更早的消息时若会话版本已更新，继续刷新当前阅读区间，避免把新消息误标为已同步。返回底部后丢弃仍有后续页的迟到历史响应并重新请求最新页。群聊重进时若缓存只有旧页，补取最新页。已有翻页请求时，显式回到最新消息的请求只排队一次。
+
+旧版的顶部偏移与底部偏移含义不同。新书签使用独立的 `positions.bottom.v2` 加密用途，升级后旧阅读位置不再生效。消息、草稿、附件和登录凭据沿用原有存储。
+
+回归时用超过一屏、行高不同的消息，停在靠近输入栏、只露出一部分的一行。退出重进，在每一帧可见消息中核对消息 ID 与像素偏移。分别验证手动滑到底后重进、回执正在刷新时退出、点击回到底部后在下一帧布局前退出。检查末行的布局底边加列表下内边距是否等于列表高度。让首页先收到更新的会话摘要，再打开聊天，首批可见消息应包含新末行。弹出键盘，确认列表高度已变，再测试发送和确认。最后重新打开数据库，验证历史位置仍能恢复，回到底部后旧位置不会复活。只有历史页时先确认仍能向后翻页。
+
+真机回归还要覆盖末条只露出一部分、加载竖图及图片横跨上下边缘的场景。聊天在临时测量时的上限可能大于实际可视高度。PJX110 上观察到临时高度 2376 px、实际列表高度 1836 px，重排把原本正确的锚点推移 540 px。图片加载和重试提示现在使用图片内部的占位区域，缩略图到达前后不增加行高。比较键盘开关两种状态时，应以输入栏上沿对齐重叠区域，避免将键盘本身造成的高度差计为偏移。
+
+### 首页与附件缓存
 
 [首页快照](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/storage/HomeCache.kt) 与阅读位置共用私有 SQLite 文件和数据库线程。读取会话凭据后优先恢复本人资料、正式联系人、私聊和群聊摘要、未读数与头像。本人头像和最近 16 条会话的头像优先解码，其他图片在需要时按头像标识读取。头像以独立加密行保存，标识变化或移除后淘汰旧图。首页等首轮列表同步完成后才判断是否展示空数据提示。缓存不赋予群聊权限，也不推进同步游标。完整历史仍由服务端提供。
 

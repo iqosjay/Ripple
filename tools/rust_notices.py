@@ -54,4 +54,6 @@ if __name__ == "__main__":
     result = notices(component, triple)
     if args.windows:
         result += "\n" + (ANDROID.parent / "ffmpeg.txt").read_text(encoding="utf-8")
+        for name in ("NOTICE.txt", "LICENSE"):
+            result += "\n" + (ANDROID.parent.parent / "emoji" / name).read_text(encoding="utf-8")
     dest.write_text(result, encoding="utf-8", newline="\n")

@@ -75,7 +75,6 @@ internal class DirectSync(
   }
   var newer = false
     private set
-  private var around = 0L
   private var after = 0L
   var anchor = 0L
 
@@ -88,15 +87,19 @@ internal class DirectSync(
     }
     ++selection
     active = peer
+    val latestId = dialogs[peer]?.last?.id ?: 0L
     val cached = windows.remove(peer)?.takeIf {
-      if (0L == saved) { !it.newer } else { null != it.rows.message(saved) }
+      if (0L == saved) {
+        !it.newer && latestId <= it.rows.last().id
+      } else {
+        null != it.rows.message(saved)
+      }
     }
     revision = cached?.revision ?: -1L
     messages = cached?.rows.orEmpty()
     cursor = cached?.cursor ?: byteArrayOf()
     newer = cached?.newer ?: false
     anchor = saved
-    around = if (null == cached) { saved } else { 0L }
     after = 0L
     loading = false
     stale = 0 < peer
@@ -118,7 +121,6 @@ internal class DirectSync(
     ++selection
     after = 0L
     anchor = 0L
-    around = 0L
     revision = -1L
     loading = false
     stale = true
@@ -284,12 +286,7 @@ internal class DirectSync(
     if (0 < peer && (revision != latest || loading || null != command)) {
       val append = 0L < after
       val prepend = loading && !append
-      val center = when {
-        loading       -> 0L
-        0L < around   -> around
-        0L < anchor   -> anchor
-        else          -> 0L
-      }
+      val center = if (loading) { 0L } else { anchor }
       val call = DirectCall(DirectReply.HISTORY, peer, cursor = if (prepend) { cursor } else { byteArrayOf() }, around = center, after = after)
       val reply = request(call)
       if (retryable(reply.status)) {
@@ -300,7 +297,6 @@ internal class DirectSync(
         return RippleClient.OK
       }
       after = 0L
-      around = 0L
       loading = false
       if (RippleClient.OK != reply.status) {
         errors[peer] = R.string.private_failed
@@ -311,6 +307,11 @@ internal class DirectSync(
           newer = false
         }
         changed()
+        return RippleClient.OK
+      }
+      // The user reached the bottom of the cached window while this older page was in flight.
+      if (0L < center && 0L == anchor && reply.hasNewer) {
+        latest()
         return RippleClient.OK
       }
       if (reply.cursor.isNotEmpty() && (call.cursor.contentEquals(reply.cursor) || reply.messages.isEmpty())) {
@@ -328,11 +329,15 @@ internal class DirectSync(
       if (!append) {
         cursor = reply.cursor
       }
-      if (!prepend) {
+      if (prepend) {
+        // A page before the cursor says nothing about a concurrent change at the other end.
+        if (revision != latest) {
+          stale = true
+        }
+      } else {
         newer = reply.hasNewer
+        revision = latest
       }
-      revision = latest
-      loading = false
     }
     changed()
     return RippleClient.OK

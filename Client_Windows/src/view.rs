@@ -8,7 +8,7 @@ impl App {
             (68. + self.column).min(self.w - 394.)
         }
     }
-    fn hitbox(&mut self, r: Rect, a: Action) -> bool {
+    pub(super) fn hitbox(&mut self, r: Rect, a: Action) -> bool {
         self.hits.push((r, a));
         self.hover == Some(a)
     }
@@ -29,7 +29,7 @@ impl App {
         c.fill(r, 8., color);
         c.center(r, label, 14, if primary { 0xffffff } else { p.accent })
     }
-    fn tool(&mut self, c: &Canvas, r: Rect, icon: &str, a: Action) {
+    pub(super) fn tool(&mut self, c: &Canvas, r: Rect, icon: &str, a: Action) {
         if self.hitbox(r, a) {
             c.fill(r, 8., self.p.selected)
         }
@@ -750,21 +750,7 @@ impl App {
             )
         }
         if self.emoji {
-            let boxr = Rect(x + 18., foot - 149., 344., 140.);
-            c.fill(boxr.shift(0., 3.), 14., p.shadow);
-            c.fill(boxr, 14., p.pane);
-            for (i, emoji) in EMOJIS.iter().enumerate() {
-                let b = Rect(
-                    boxr.0 + 8. + (i % 8) as f32 * 41.,
-                    boxr.1 + 8. + (i / 8) as f32 * 41.,
-                    40.,
-                    40.,
-                );
-                if self.hitbox(b, Emote(i)) {
-                    c.fill(b, 8., p.hot)
-                }
-                c.center(b, emoji, 24, p.text)
-            }
+            self.draw_picker(c, x, w, foot)
         }
     }
     fn item(&mut self, c: &Canvas, r: Rect, name: &str, value: &str, a: Action) {

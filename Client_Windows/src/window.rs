@@ -75,6 +75,9 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: usize, l: isize) -> isize {
             let id = w & 65535;
             let code = (w >> 16) as u32;
             if code == EN_CHANGE && (100..107).contains(&id) {
+                if id == 100 + CHAT && l != 0 {
+                    invalidate(l as HWND);
+                }
                 PostMessageW(h, EDIT, id - 100, 0);
             }
             if code == EN_SETFOCUS || code == EN_KILLFOCUS {
@@ -139,7 +142,13 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: usize, l: isize) -> isize {
                 y: (l >> 16) as i16 as i32,
             };
             ScreenToClient(h, &mut pos);
-            handle(|a| a.wheel(pos.x as f32 / a.scale, (w >> 16) as i16 as f32 / 120.));
+            handle(|a| {
+                a.wheel(
+                    pos.x as f32 / a.scale,
+                    pos.y as f32 / a.scale,
+                    (w >> 16) as i16 as f32 / 120.,
+                )
+            });
         }
         WM_DROPFILES => {
             if let Some(path) = dropped(w as _) {

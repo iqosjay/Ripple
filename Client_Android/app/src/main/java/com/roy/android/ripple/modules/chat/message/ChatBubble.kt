@@ -31,6 +31,7 @@ internal class ChatBubble(context: Context, attrs: AttributeSet?, style: Int, re
   private var receipt: ImageView? = null
   private val gap = 6.dpi
   private var overlayReceipt = false
+  var photoOverlay = false
   private var timeline: SeekBar? = null
   private var waveform: Drawable? = null
   private var voiceLabel = 0
@@ -129,11 +130,6 @@ internal class ChatBubble(context: Context, attrs: AttributeSet?, style: Int, re
       setMeasuredDimension(resolveSize(slot.width + horizontal, widthMeasureSpec), resolveSize(height + paddingTop + paddingBottom, heightMeasureSpec))
       return
     }
-    if (body.isVisible) {
-      body.measure(atMost, unconstrained)
-    }
-    val bodyWidth = if (body.isVisible) { body.measuredWidth } else { 0 }
-    val bodyHeight = if (body.isVisible) { body.measuredHeight } else { 0 }
     var mediaWidth = 0
     var mediaHeight = 0
     if (media.isVisible) {
@@ -142,9 +138,19 @@ internal class ChatBubble(context: Context, attrs: AttributeSet?, style: Int, re
       mediaHeight = (params.height * mediaWidth / params.width.coerceAtLeast(1)).coerceAtLeast(1)
       media.measure(MeasureSpec.makeMeasureSpec(mediaWidth, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(mediaHeight, MeasureSpec.EXACTLY))
     }
+    // A placeholder or retry must occupy the same slot as the decoded photo.
+    if (body.isVisible) {
+      if (photoOverlay) {
+        body.measure(MeasureSpec.makeMeasureSpec(mediaWidth, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(mediaHeight, MeasureSpec.AT_MOST))
+      } else {
+        body.measure(atMost, unconstrained)
+      }
+    }
+    val bodyWidth = if (body.isVisible && !photoOverlay) { body.measuredWidth } else { 0 }
+    val bodyHeight = if (body.isVisible && !photoOverlay) { body.measuredHeight } else { 0 }
     val together = bodyWidth + gap + tickWidth
     val inline = null != tick && !media.isVisible && 1 == body.lineCount && together <= available
-    overlayReceipt = null != tick && media.isVisible && !body.isVisible && mediaWidth >= tickWidth + gap && mediaHeight > tickHeight + gap
+    overlayReceipt = null != tick && photoOverlay && mediaWidth >= tickWidth + gap && mediaHeight > tickHeight + gap
     val w = if (inline) { together } else { maxOf(mediaWidth, bodyWidth, tickWidth) }
     val h = when {
       inline         -> maxOf(bodyHeight, tickHeight)
@@ -164,7 +170,12 @@ internal class ChatBubble(context: Context, attrs: AttributeSet?, style: Int, re
       place(media, paddingTop, false)
     }
     if (body.isVisible) {
-      place(body, if (media.isVisible) { media.bottom } else { paddingTop }, false)
+      val y = when {
+        photoOverlay    -> paddingTop + (media.measuredHeight - body.measuredHeight) / 2
+        media.isVisible -> media.bottom
+        else            -> paddingTop
+      }
+      place(body, y, false)
     }
     val inset = if (overlayReceipt) { 6.dpi } else { 0 }
     val bottomEdge = height - paddingBottom

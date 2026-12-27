@@ -1,5 +1,6 @@
 package com.roy.android.ripple.modules.settings
 
+import android.content.res.Resources
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.ViewGroup
@@ -22,7 +23,7 @@ internal data class SettingsRow(
   val action: (() -> Unit)? = null
 )
 
-internal class SettingsAdapter(rows: List<SettingsRow>) : BaseListAdapter<SettingsRow, SettingsAdapter.Holder>({ it.title }) {
+internal class SettingsAdapter(rows: List<SettingsRow>, private val strings: Resources? = null) : BaseListAdapter<SettingsRow, SettingsAdapter.Holder>({ it.title }) {
   class Holder(
     val root: LinearLayout,
     val title: TextView,
@@ -66,8 +67,9 @@ internal class SettingsAdapter(rows: List<SettingsRow>) : BaseListAdapter<Settin
     val row = getItem(position)
     holder.run {
       val colors = root.context.palette()
+      val labels = strings ?: root.resources
       title.let {
-        it.setText(row.title)
+        it.text = labels.getText(row.title)
         val appearance = if (row.heading) {
           com.google.android.material.R.style.TextAppearance_Material3_TitleSmall
         } else {
@@ -86,7 +88,7 @@ internal class SettingsAdapter(rows: List<SettingsRow>) : BaseListAdapter<Settin
       summary.setTextColor(colors.muted)
       summary.let { label ->
         label.isVisible = null != row.summary
-        row.summary?.let { label.setText(it) }
+        row.summary?.let { label.text = labels.getText(it) }
       }
       radio.let {
         it.isVisible = null != row.selected

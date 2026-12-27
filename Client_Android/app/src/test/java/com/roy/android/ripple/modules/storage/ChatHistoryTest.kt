@@ -26,6 +26,14 @@ import org.junit.rules.TemporaryFolder
 
 class ReadingPositionTest {
   @Test
+  fun pendingSendsAreNeverUsedAsHistoryBookmarks() {
+    val ids = listOf(3L, 7L, -1L, -2L, -3L)
+    assertEquals(1, ReadingPosition(7, -5).resolve(ids))
+    assertEquals(1, ReadingPosition(9, -5).resolve(ids))
+    assertEquals(-1, ReadingPosition(9, -5).resolve(listOf(-1L)))
+  }
+
+  @Test
   fun deletedAnchorUsesNextRowOrLastRemainingRow() {
     val ids = listOf(3L, 7L, 11L)
     assertEquals(1, ReadingPosition(7, -5).resolve(ids))

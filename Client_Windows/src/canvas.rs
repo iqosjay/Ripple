@@ -1,5 +1,7 @@
 //! Device-independent dimensions throughout. Only the native window boundary uses physical pixels.
-use crate::model::Photo;
+use crate::{emoji, model::Photo};
+#[path = "emoji/inline.rs"]
+mod inline;
 use std::{cell::RefCell, collections::HashMap};
 use windows::{
     core::{w, Interface, Result},
@@ -144,6 +146,7 @@ pub struct Canvas {
     fonts: RefCell<HashMap<(u32, u8), IDWriteTextFormat>>,
     bitmaps: RefCell<HashMap<ImageKey, ID2D1Bitmap>>,
     thumbs: RefCell<HashMap<i64, ID2D1BitmapBrush>>,
+    glyphs: RefCell<HashMap<i32, ID2D1Bitmap>>,
 }
 pub const BRAND: i32 = i32::MIN;
 pub const PREVIEW: i32 = i32::MIN + 1;
@@ -177,6 +180,7 @@ impl Canvas {
                 fonts: Default::default(),
                 bitmaps: Default::default(),
                 thumbs: Default::default(),
+                glyphs: Default::default(),
             };
             c.upload(
                 BRAND,
@@ -298,22 +302,58 @@ impl Canvas {
             Ok(font)
         }
     }
+    fn layout(
+        &self,
+        s: &str,
+        size: u32,
+        flags: u8,
+        area: (f32, f32),
+        spans: &[emoji::Span],
+        paint: bool,
+    ) -> Result<IDWriteTextLayout> {
+        let font = self.format(size, flags)?;
+        let layout = unsafe {
+            self.dw.CreateTextLayout(
+                &s.encode_utf16().collect::<Vec<_>>(),
+                &font,
+                area.0,
+                area.1,
+            )?
+        };
+        for span in spans {
+            let image = if paint {
+                let Some(bitmap) = self.glyph(span.id) else {
+                    continue;
+                };
+                Some((self.rt.clone(), bitmap))
+            } else {
+                None
+            };
+            // Adjacent ranges sharing a COM object coalesce into a single glyph in DirectWrite.
+            let object = inline::object(size, image);
+            unsafe {
+                layout.SetInlineObject(
+                    &object,
+                    DWRITE_TEXT_RANGE {
+                        startPosition: span.start,
+                        length: span.length,
+                    },
+                )?;
+            }
+        }
+        Ok(layout)
+    }
     pub fn measure(&self, s: &str, size: u32, max: f32) -> (f32, f32) {
         unsafe {
-            if let Ok(format) = self.format(size, 8) {
-                if let Ok(layout) = self.dw.CreateTextLayout(
-                    &s.encode_utf16().collect::<Vec<_>>(),
-                    &format,
-                    max.max(1.),
-                    50000.,
-                ) {
-                    let mut m = DWRITE_TEXT_METRICS::default();
-                    if layout.GetMetrics(&mut m).is_ok() {
-                        return (
-                            m.widthIncludingTrailingWhitespace.ceil().min(max),
-                            m.height.ceil(),
-                        );
-                    }
+            if let Ok(layout) =
+                self.layout(s, size, 8, (max.max(1.), 50000.), &emoji::spans(s), false)
+            {
+                let mut m = DWRITE_TEXT_METRICS::default();
+                if layout.GetMetrics(&mut m).is_ok() {
+                    return (
+                        m.widthIncludingTrailingWhitespace.ceil().min(max),
+                        m.height.ceil(),
+                    );
                 }
             }
         }
@@ -326,12 +366,28 @@ impl Canvas {
         if let Ok(font) = self.format(size, flags) {
             unsafe {
                 self.brush.SetColor(&color(tint));
+                let options =
+                    D2D1_DRAW_TEXT_OPTIONS_CLIP | D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT;
+                if flags & 4 == 0 {
+                    let spans = emoji::spans(s);
+                    if !spans.is_empty() {
+                        if let Ok(layout) = self.layout(s, size, flags, (r.2, r.3), &spans, true) {
+                            self.rt.DrawTextLayout(
+                                Vector2 { X: r.0, Y: r.1 },
+                                &layout,
+                                &self.brush,
+                                options,
+                            );
+                            return;
+                        }
+                    }
+                }
                 self.rt.DrawText(
                     &s.encode_utf16().collect::<Vec<_>>(),
                     &font,
                     &r.raw(),
                     &self.brush,
-                    D2D1_DRAW_TEXT_OPTIONS_CLIP | D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT,
+                    options,
                     DWRITE_MEASURING_MODE_NATURAL,
                 );
             }
@@ -355,7 +411,32 @@ impl Canvas {
     pub fn body(&self, r: Rect, s: &str, size: u32, c: Color) {
         self.draw(r, s, size, c, 8)
     }
-    pub fn upload(&self, id: impl Into<ImageKey>, p: &Photo) {
+    fn glyph(&self, key: i32) -> Option<ID2D1Bitmap> {
+        let mut glyphs = self.glyphs.borrow_mut();
+        if let Some(bitmap) = glyphs.get(&key) {
+            return Some(bitmap.clone());
+        }
+        let bitmap = self.bitmap(emoji::picture(key)?.as_ref())?;
+        if glyphs.len() >= emoji::CAPACITY {
+            glyphs.clear();
+        }
+        glyphs.insert(key, bitmap.clone());
+        Some(bitmap)
+    }
+    pub fn emoji(&self, key: i32, bounds: Rect) {
+        if let Some(bitmap) = self.glyph(key) {
+            unsafe {
+                self.rt.DrawBitmap(
+                    &bitmap,
+                    Some(&bounds.raw()),
+                    1.,
+                    D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+                    None,
+                )
+            }
+        }
+    }
+    fn bitmap(&self, p: &Photo) -> Option<ID2D1Bitmap> {
         let desc = D2D1_BITMAP_PROPERTIES {
             pixelFormat: D2D1_PIXEL_FORMAT {
                 format: DXGI_FORMAT_B8G8R8A8_UNORM,
@@ -368,9 +449,9 @@ impl Canvas {
             || p.height == 0
             || p.pixels.len() != p.width as usize * p.height as usize * 4
         {
-            return;
+            return None;
         }
-        if let Ok(bitmap) = unsafe {
+        unsafe {
             self.rt.CreateBitmap(
                 D2D_SIZE_U {
                     width: p.width,
@@ -380,7 +461,11 @@ impl Canvas {
                 p.width * 4,
                 &desc,
             )
-        } {
+        }
+        .ok()
+    }
+    pub fn upload(&self, id: impl Into<ImageKey>, p: &Photo) {
+        if let Some(bitmap) = self.bitmap(p) {
             let id = id.into();
             if let ImageKey::Thumbnail(key) = id {
                 if let Ok(brush) = unsafe { self.rt.CreateBitmapBrush(&bitmap, None, None) } {

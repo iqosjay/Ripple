@@ -118,6 +118,120 @@ class DirectSyncTest {
   }
 
   @Test
+  fun reopeningAtLatestRejectsACachedWindowWithNewerMessages() = runBlocking {
+    sync.select(2, 41L)
+    sync.synchronize(false) {
+      if (DirectReply.HISTORY == it.method) {
+        assertEquals(41L, it.around)
+        success(row(40), row(41)).apply { this.hasNewer = true }
+      } else {
+        success()
+      }
+    }
+    sync.select(0)
+    sync.select(2, 41L)
+    assertTrue(sync.newer)
+    assertEquals(41L, sync.messages.last().id)
+    sync.select(0)
+    sync.select(2)
+    assertTrue(sync.messages.isEmpty())
+    sync.synchronize(false) {
+      if (DirectReply.HISTORY == it.method) {
+        assertEquals(0L, it.around)
+        success(row(80), row(81))
+      } else {
+        success()
+      }
+    }
+    sync.select(0)
+    sync.select(2)
+    assertFalse(sync.newer)
+    assertEquals(81L, sync.messages.last().id)
+  }
+
+  @Test
+  fun theInboxCanAdvanceWhileTheConversationIsClosed() = runBlocking {
+    sync.select(2)
+    sync.synchronize(false) {
+      if (DirectReply.HISTORY == it.method) { success(row(41)) } else { success() }
+    }
+    sync.select(0)
+    val inbox = success().apply { this.dialogs.add(DirectReply.Dialog(2, 2L, 0, row(42))) }
+    sync.synchronize(true) { inbox }
+    sync.select(2)
+    assertTrue(sync.messages.isEmpty())
+    sync.synchronize(false) {
+      if (DirectReply.HISTORY == it.method) { success(row(41), row(42)) } else { inbox }
+    }
+    assertEquals(42L, sync.messages.last().id)
+  }
+
+  @Test
+  fun loadingOlderRowsCannotConsumeTheRevisionOfANewArrival() = runBlocking {
+    sync.select(2)
+    sync.synchronize(false) {
+      if (DirectReply.HISTORY == it.method) {
+        success(row(41)).apply { this.cursor = byteArrayOf(41) }
+      } else {
+        success().apply { this.dialogs.add(DirectReply.Dialog(2, 1L, 0, row(41))) }
+      }
+    }
+    sync.earlier()
+    val inbox = success().apply { this.dialogs.add(DirectReply.Dialog(2, 2L, 0, row(42))) }
+    sync.synchronize(false) {
+      if (DirectReply.HISTORY == it.method) {
+        assertArrayEquals(byteArrayOf(41), it.cursor)
+        success(row(40))
+      } else {
+        inbox
+      }
+    }
+    assertTrue(sync.hasWork)
+    sync.synchronize(false) {
+      if (DirectReply.HISTORY == it.method) {
+        assertTrue(it.cursor.isEmpty())
+        assertEquals(0L, it.around)
+        success(row(41), row(42))
+      } else {
+        inbox
+      }
+    }
+    assertEquals(42L, sync.messages.last().id)
+    assertFalse(sync.hasWork)
+  }
+
+  @Test
+  fun reachingBottomDuringARefreshRejectsTheLateHistoricalWindow() = runBlocking {
+    sync.select(2)
+    sync.synchronize(false) {
+      if (DirectReply.HISTORY == it.method) { success(row(40), row(41)) } else { success() }
+    }
+    sync.anchor = 40L
+    val update = success().apply { this.dialogs.add(DirectReply.Dialog(2, 2L, 0, row(82))) }
+    sync.synchronize(true) {
+      if (DirectReply.HISTORY == it.method) {
+        assertEquals(40L, it.around)
+        sync.anchor = 0L
+        success(row(39), row(40)).apply { this.hasNewer = true }
+      } else {
+        update
+      }
+    }
+    assertTrue(sync.hasWork)
+    assertEquals(41L, sync.messages.last().id)
+    sync.synchronize(false) {
+      if (DirectReply.HISTORY == it.method) {
+        assertEquals(0L, it.around)
+        success(row(81), row(82))
+      } else {
+        update
+      }
+    }
+    assertFalse(sync.newer)
+    assertEquals(82L, sync.messages.last().id)
+  }
+
+  @Test
   fun readReceiptOnlyCoversVisibleNewIncomingMessagesOnce() = runBlocking {
     sync.select(2)
     sync.synchronize(false) {

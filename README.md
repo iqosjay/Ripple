@@ -69,7 +69,7 @@ powershell.exe -NoProfile -File .\Client_Android\tools\restore_native_deps.ps1
 
 感谢 [pinealctx/nexus-proto](https://github.com/pinealctx/nexus-proto) 提供的协议设计参考，尤其是用两个用户 ID 确定性生成私聊会话 ID 的方法。Ripple 独立定义通信协议、逐条回执与同步逻辑。
 
-Android 交互参考 [Reader](https://github.com/iqosjay/Reader)，扫码参考 [MFA](https://github.com/iqosjay/MFA)。聊天输入、长按消息操作和已读标记参考 [Telegram Android 的 ChatActivity](https://github.com/TelegramMessenger/Telegram-Android/blob/master/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java)，内置其静态表情、Unicode 映射和适配后的解码器。来源、许可与公开分发前的注意事项见 [Android 离线表情](Docs/Emoji.md)。
+Android 交互参考 [Reader](https://github.com/iqosjay/Reader)，扫码参考 [MFA](https://github.com/iqosjay/MFA)。聊天输入、长按消息操作和已读标记参考 [Telegram Android 的 ChatActivity](https://github.com/TelegramMessenger/Telegram-Android/blob/master/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java)。Android 与 Windows 桌面共用其静态表情和 Unicode 映射。来源、许可与公开分发前的注意事项见[离线表情](Docs/Emoji.md)。
 
 ## 开源许可
 

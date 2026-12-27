@@ -5,7 +5,7 @@ import androidx.recyclerview.widget.DefaultItemAnimator
 import androidx.recyclerview.widget.RecyclerView
 
 internal class ChatItemAnimator : DefaultItemAnimator() {
-  private var first = Int.MAX_VALUE
+  private var arrivals = 0
   private var distance = 0
   private var jumping = false
 
@@ -15,10 +15,10 @@ internal class ChatItemAnimator : DefaultItemAnimator() {
     moveDuration = 150L
   }
 
-  fun arriving(list: RecyclerView, position: Int) {
-    first = minOf(first, position)
+  fun arriving(list: RecyclerView, count: Int) {
+    arrivals = maxOf(arrivals, count)
     list.doOnPreDraw {
-      first = Int.MAX_VALUE
+      arrivals = 0
       distance = 0
     }
   }
@@ -41,15 +41,15 @@ internal class ChatItemAnimator : DefaultItemAnimator() {
   override fun animateAdd(holder: RecyclerView.ViewHolder): Boolean {
     val view = holder.itemView
     val list = view.parent as? RecyclerView
-    if (jumping || null == list || holder.bindingAdapterPosition < first) {
+    if (jumping || null == list || holder.bindingAdapterPosition !in 0 until arrivals) {
       // Opening a conversation, restoring a bookmark and paging must never replay history.
       dispatchAddFinished(holder)
       return false
     }
     if (0 == distance) {
       val manager = list.layoutManager
-      val top = manager?.findViewByPosition(first)?.top ?: view.top
-      val previous = manager?.findViewByPosition(first - 1)
+      val top = manager?.findViewByPosition(arrivals - 1)?.top ?: view.top
+      val previous = manager?.findViewByPosition(arrivals)
       val edge = if (null == previous) { list.height } else { maxOf(list.height, previous.bottom + previous.translationY.toInt()) }
       distance = (edge - top).coerceAtLeast(1)
     }

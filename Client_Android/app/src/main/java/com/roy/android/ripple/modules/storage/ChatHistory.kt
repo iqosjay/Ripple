@@ -13,10 +13,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
 
-internal data class ReadingPosition(val message: Long, val offset: Int) {
+internal data class ReadingPosition(val message: Long, val bottomOffset: Int) {
   fun resolve(ids: List<Long>): Int {
-    val index = ids.binarySearch(message)
-    return if (0 <= index) { index } else { (-index - 1).coerceAtMost(ids.lastIndex) }
+    // Pending sends are appended after the sorted server window and have negative IDs.
+    val last = ids.indexOfLast { 0L < it }
+    if (0 > last) {
+      return -1
+    }
+    val index = ids.binarySearch(message, toIndex = last + 1)
+    return if (0 <= index) { index } else { (-index - 1).coerceAtMost(last) }
   }
 }
 
@@ -47,7 +52,8 @@ internal class ChatHistory(private val directory: () -> File) {
       database?.close()
       home = null
       attachments = null
-      val codec = StorageCipher(key, "positions.v1", account, endpoint)
+      // A top-relative bookmark cannot describe the bottom edge of a variable-height row.
+      val codec = StorageCipher(key, "positions.bottom.v2", account, endpoint)
       cipher = codec
       val result = mutableMapOf<Int, ReadingPosition>()
       val db = SQLiteDatabase.open(file.absolutePath)
@@ -208,7 +214,7 @@ internal class ChatHistory(private val directory: () -> File) {
       if (null == value) {
         db.execute("DELETE FROM positions WHERE chat=?", id.toLong())
       } else {
-        val bytes = ByteBuffer.allocate(12).putLong(value.message).putInt(value.offset).array()
+        val bytes = ByteBuffer.allocate(12).putLong(value.message).putInt(value.bottomOffset).array()
         val sealed = checkNotNull(cipher).seal(bytes, id.toLong())
         db.execute("INSERT OR REPLACE INTO positions VALUES(?, ?)", id.toLong(), sealed)
       }

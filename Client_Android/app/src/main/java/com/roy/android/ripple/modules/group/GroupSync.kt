@@ -147,7 +147,9 @@ internal class GroupSync(
     active = id
     if (0 < id) {
       val room = threads[id]
-      if (null != room && !loading(id) && 0L < saved && null == room.messages.message(saved)) {
+      if (0L == saved && null != room && (room.newer || pending.any { it.id == id && 0L < it.around })) {
+        requestLatest(id)
+      } else if (null != room && !loading(id) && 0L < saved && null == room.messages.message(saved)) {
         enqueue(GroupCall(GroupReply.HISTORY, id, around = saved))
       }
       refreshMembers = true
@@ -190,8 +192,20 @@ internal class GroupSync(
 
   fun moreRecent(id: Int, latest: Boolean) {
     val room = threads[id] ?: return
-    if (room.newer && !loading(id) && room.messages.isNotEmpty()) {
-      enqueue(GroupCall(GroupReply.HISTORY, id, after = if (latest) { 0L } else { room.messages.last().id }, latest = latest))
+    if (!room.newer) {
+      return
+    }
+    if (latest) {
+      requestLatest(id)
+    } else if (!loading(id) && room.messages.isNotEmpty()) {
+      enqueue(GroupCall(GroupReply.HISTORY, id, after = room.messages.last().id))
+    }
+  }
+
+  // A jump to the present must survive an older pagination request already in the queue.
+  private fun requestLatest(id: Int) {
+    if (pending.none { it.id == id && it.latest }) {
+      enqueue(GroupCall(GroupReply.HISTORY, id, latest = true))
     }
   }
 

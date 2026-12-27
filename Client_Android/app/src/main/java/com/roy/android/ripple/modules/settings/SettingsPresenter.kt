@@ -28,8 +28,7 @@ internal class SettingsPresenter {
     }
   }
 
-  fun entries(language: () -> Unit, cache: (() -> Unit)?, help: () -> Unit): List<SettingsRow> {
-    val tag = currentTag()
+  fun entries(language: () -> Unit, cache: (() -> Unit)?, help: () -> Unit, tag: String = currentTag()): List<SettingsRow> {
     val label = options.find { tag == it.first }?.second ?: R.string.language_system
     return buildList {
       add(SettingsRow(R.string.section_general, heading = true))
@@ -42,11 +41,11 @@ internal class SettingsPresenter {
     }
   }
 
-  fun languages(done: () -> Unit): List<SettingsRow> {
+  fun languages(done: (String?) -> Unit): List<SettingsRow> {
     val current = currentTag()
     return options.map { (tag, label) ->
       SettingsRow(label, selected = tag == current) {
-        done()
+        done(tag.takeUnless { it == current })
         if (tag != current) {
           AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(tag))
           // Choosing the system language explicitly may leave the effective locale unchanged.
