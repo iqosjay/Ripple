@@ -1,6 +1,6 @@
 //! One private Windows session per server address and CA. No email or password is persisted.
 use aws_lc_rs::digest::{digest, SHA256};
-use prost::Message;
+use rl_runtime::Wire;
 use std::{
     env,
     fs::{self, File, OpenOptions},
@@ -20,21 +20,17 @@ use windows_sys::Win32::{
 };
 use zeroize::{Zeroize, Zeroizing};
 
-#[derive(Message)]
-pub(super) struct Saved {
-    #[prost(bytes, tag = "1")]
-    device: Vec<u8>,
-    #[prost(int32, tag = "2")]
-    pub user_id: i32,
-    #[prost(bytes, tag = "3")]
-    pub id: Vec<u8>,
-    #[prost(bytes, tag = "4")]
-    pub access: Vec<u8>,
-    #[prost(bytes, tag = "5")]
-    pub refresh: Vec<u8>,
-    // A retry after a crash must use the operation paired with this refresh token.
-    #[prost(bytes, tag = "6")]
-    pub operation: Vec<u8>,
+rl_runtime::record! {
+    #[derive(Default, Debug)]
+    pub(super) struct Saved {
+        device: Vec<u8>,
+        pub user_id: i32,
+        pub id: Vec<u8>,
+        pub access: Vec<u8>,
+        pub refresh: Vec<u8>,
+        // A retry after a crash must use the operation paired with this refresh token.
+        pub operation: Vec<u8>,
+    }
 }
 impl Drop for Saved {
     fn drop(&mut self) {
@@ -109,7 +105,7 @@ impl Vault {
 
     pub(super) fn at(dir: &Path, server: SocketAddr, ca: &[u8]) -> io::Result<Self> {
         fs::create_dir_all(dir)?;
-        let mut context = format!("ripple-windows-v1/{server}/").into_bytes();
+        let mut context = format!("ripple-windows-rl/{server}/").into_bytes();
         context.extend_from_slice(ca);
         let binding = digest(&SHA256, &context).as_ref().to_vec();
         let name: String = binding.iter().map(|byte| format!("{byte:02x}")).collect();
@@ -177,7 +173,7 @@ impl Vault {
         {
             return Err(super::unexpected());
         }
-        let record = Zeroizing::new(saved.encode_to_vec());
+        let record = Zeroizing::new(saved.encode_to_vec()?);
         let bytes = protect(&record, &self.binding, true)?;
         let temp = self.path.with_extension(format!("{}.tmp", Uuid::new_v4()));
         let replace = || -> io::Result<()> {

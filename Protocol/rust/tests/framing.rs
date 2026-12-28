@@ -1,21 +1,21 @@
 use std::io::ErrorKind;
 
-use prost::Message;
 use ripple_wire::{
-    pb::{self, frame::Packet, request, response, Method, PacketType},
-    read_frame, write_frame, MAX_FRAME_BYTES, VERSION,
+    read_frame,
+    rl::{self, frame::Packet, response},
+    write_frame, MAX_FRAME_BYTES,
 };
+use rl_runtime::Wire;
 use tokio::io::{duplex, BufWriter};
 
-const PING: &[u8] = &[0, 0, 0, 8, 8, 1, 16, 1, 24, 4, 106, 0];
+const PING: &[u8] = &[
+    0, 0, 0, 20, 96, 117, 198, 153, 1, 0, 0, 0, 0, 0, 0, 0, 135, 92, 126, 48, 5, 112, 227, 228,
+];
 
-fn ping() -> pb::Frame {
-    pb::Frame {
-        version: VERSION,
+fn ping() -> rl::Frame {
+    rl::Frame {
         request_id: 1,
-        r#type: PacketType::Ping as i32,
-        method: 0,
-        packet: Some(Packet::Ping(pb::Ping {})),
+        packet: Packet::Ping(rl::Ping {}),
     }
 }
 
@@ -46,42 +46,27 @@ async fn one_byte_buffer_splits_both_header_and_body() {
 }
 
 #[tokio::test]
-async fn unknown_request_payload_keeps_the_method_for_error_dispatch() {
-    // A v1 reader skips the nested oneof field numbered 134. The outer method still identifies it.
-    let mut source: &[u8] = &[
-        0, 0, 0, 14, 0x08, 1, 0x10, 8, 0x18, 1, 0x20, 0x86, 1, 0x52, 3, 0xb2, 8, 0,
-    ];
-    let frame = read_frame(&mut source).await.unwrap().unwrap();
-    assert_eq!(frame.request_id, 8);
-    assert_eq!(frame.method, 134);
-    assert_eq!(
-        frame.packet,
-        Some(Packet::Request(pb::Request { payload: None }))
-    );
-    assert!(source.is_empty());
+async fn unknown_constructor_is_rejected_before_dispatch() {
+    let mut wire = PING.to_vec();
+    wire[16..20].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert!(read_frame(&mut wire.as_slice()).await.is_err());
 }
 
 #[tokio::test]
-async fn events_cannot_claim_a_request_id_or_rpc_method() {
-    let mut event = pb::Frame {
-        version: VERSION,
+async fn events_cannot_claim_a_request_id() {
+    let mut event = rl::Frame {
         request_id: 0,
-        r#type: PacketType::Event as i32,
-        method: 0,
-        packet: Some(Packet::Event(pb::Event {
-            payload: Some(pb::event::Payload::Revoked(pb::SessionRevoked::default())),
-        })),
+        packet: Packet::Event(rl::Event::Revoked(rl::SessionRevoked::default())),
     };
     let mut bytes = Vec::new();
     write_frame(&mut bytes, &event).await.unwrap();
     let valid = bytes.clone();
-    for (request_id, method) in [(1, 0), (0, Method::Logout as i32)] {
-        event.request_id = request_id;
-        event.method = method;
-        let error = write_frame(&mut bytes, &event).await.unwrap_err();
-        assert_eq!(error.kind(), ErrorKind::InvalidData);
-        assert_eq!(bytes, valid);
-    }
+    event.request_id = 1;
+    assert_eq!(
+        write_frame(&mut bytes, &event).await.unwrap_err().kind(),
+        ErrorKind::InvalidData
+    );
+    assert_eq!(bytes, valid);
 }
 
 #[tokio::test]
@@ -106,37 +91,28 @@ async fn rejects_truncation_length_abuse_and_invalid_payloads() {
 }
 
 #[tokio::test]
-async fn mismatched_rpc_is_invalid_before_dispatch_or_write() {
-    let frame = pb::Frame {
-        version: VERSION,
-        request_id: 7,
-        r#type: PacketType::Request as i32,
-        method: Method::Hello as i32,
-        packet: Some(Packet::Request(pb::Request {
-            payload: Some(request::Payload::Logout(pb::LogoutRequest {})),
-        })),
+async fn rejects_an_invalid_id_before_dispatch_or_write() {
+    let frame = rl::Frame {
+        request_id: 0,
+        packet: Packet::Request(rl::Request::Logout(rl::LogoutRequest {})),
     };
     let mut bytes = Vec::new();
     assert!(write_frame(&mut bytes, &frame).await.is_err());
     assert!(bytes.is_empty());
-    bytes.extend_from_slice(&(frame.encoded_len() as u32).to_be_bytes());
-    frame.encode(&mut bytes).unwrap();
+    let wire = frame.encode_to_vec().unwrap();
+    bytes.extend_from_slice(&(wire.len() as u32).to_be_bytes());
+    bytes.extend_from_slice(&wire);
     assert!(read_frame(&mut bytes.as_slice()).await.is_err());
 }
 
 #[tokio::test]
 async fn unknown_method_can_receive_a_typed_error() {
     let mut bytes = Vec::new();
-    let frame = pb::Frame {
-        version: VERSION,
+    let frame = rl::Frame {
         request_id: 8,
-        r#type: PacketType::Response as i32,
-        method: 134,
-        packet: Some(Packet::Response(pb::Response {
-            payload: Some(response::Payload::Error(pb::Error {
-                code: pb::ErrorCode::UnsupportedMethod as i32,
-                ..Default::default()
-            })),
+        packet: Packet::Response(response::Payload::Error(rl::Error {
+            code: rl::ErrorCode::UnsupportedMethod as i32,
+            ..Default::default()
         })),
     };
     write_frame(&mut bytes, &frame).await.unwrap();

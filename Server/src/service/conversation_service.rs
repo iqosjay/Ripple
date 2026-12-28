@@ -25,10 +25,10 @@ impl PrivateChat {
         conversation_id == self.id && self.members.contains(&viewer)
     }
 
-    pub(crate) fn index(&self, viewer: i32) -> Result<usize, ripple_wire::pb::ErrorCode> {
+    pub(crate) fn index(&self, viewer: i32) -> Result<usize, ripple_wire::rl::ErrorCode> {
         self.members
             .iter()
             .position(|&member| member == viewer)
-            .ok_or(ripple_wire::pb::ErrorCode::PermissionDenied)
+            .ok_or(ripple_wire::rl::ErrorCode::PermissionDenied)
     }
 }

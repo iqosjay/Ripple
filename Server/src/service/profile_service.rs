@@ -3,7 +3,7 @@ use crate::{
     common::valid_id,
     repository::profile_repository::{self, Change},
 };
-use ripple_wire::pb::{ErrorCode, UpdateProfileRequest};
+use ripple_wire::rl::{ErrorCode, UpdateProfileRequest};
 
 pub(super) fn valid_display_name(value: &str) -> bool {
     (1..=32).contains(&value.trim().chars().count()) && !value.chars().any(|c| {

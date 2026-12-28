@@ -4,7 +4,7 @@ mod token_manager;
 
 pub(crate) use durable::DurableSessions;
 
-use ripple_wire::pb::{self, ErrorCode};
+use ripple_wire::rl::{self, ErrorCode};
 use uuid::Uuid;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -21,16 +21,16 @@ pub(crate) struct Identity {
 }
 
 pub(crate) struct Session {
-    pub(crate) device: pb::Device,
-    pub(crate) current: pb::Session,
-    previous_refresh: Option<pb::RefreshSessionRequest>,
+    pub(crate) device: rl::Device,
+    pub(crate) current: rl::Session,
+    previous_refresh: Option<rl::RefreshSessionRequest>,
 }
 
 impl Session {
-    pub(crate) fn new(device: pb::Device, account: pb::Account) -> Result<Self, ErrorCode> {
+    pub(crate) fn new(device: rl::Device, account: rl::Account) -> Result<Self, ErrorCode> {
         let mut session = Self {
             device,
-            current: pb::Session {
+            current: rl::Session {
                 session_id: Uuid::new_v4().as_bytes().to_vec(),
                 account: Some(account),
                 ..Default::default()

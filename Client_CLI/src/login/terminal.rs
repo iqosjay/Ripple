@@ -461,13 +461,13 @@ mod tests {
     use super::*;
     use crate::login::home::Contact;
 
-    fn row(sender: i32, target: i32, peer: i32) -> pb::Contact {
-        pb::Contact {
+    fn row(sender: i32, target: i32, peer: i32) -> rl::Contact {
+        rl::Contact {
             applicant_id: sender,
             target_id: target,
             application_id: 1_i64 << 35,
-            state: pb::ContactState::Pending as i32,
-            peer: Some(pb::User {
+            state: rl::ContactState::Pending as i32,
+            peer: Some(rl::User {
                 user_id: peer,
                 nickname: "测试".into(),
                 ..Default::default()
@@ -484,7 +484,7 @@ mod tests {
             Contact::parse(10000, entry.clone()).unwrap().nickname,
             "测试"
         );
-        entry.state = pb::ContactState::Accepted as i32;
+        entry.state = rl::ContactState::Accepted as i32;
         assert_eq!(
             Contact::parse(10000, entry.clone()).unwrap().nickname,
             "好友 🌊"
@@ -538,7 +538,7 @@ mod tests {
         assert!(Contact::parse(10000, row(10001, 10003, 10001)).is_err());
         assert!(Contact::parse(10000, row(10001, 10000, 10002)).is_err());
         let mut friend = row(10001, 10000, 10001);
-        friend.state = pb::ContactState::Accepted as i32;
+        friend.state = rl::ContactState::Accepted as i32;
         assert!(Contact::parse(home.uid, friend)
             .unwrap()
             .decision(true)
@@ -566,7 +566,7 @@ mod tests {
             .command(&format!("/bio {}", "🌊".repeat(141)))
             .is_none());
         let mut user = row(10001, 10000, 10001);
-        user.state = pb::ContactState::Accepted as i32;
+        user.state = rl::ContactState::Accepted as i32;
         home.contacts.push(Contact::parse(home.uid, user).unwrap());
         let mut screen = Screen::new();
         screen.switch(Tab::Contacts);

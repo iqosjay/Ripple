@@ -42,7 +42,6 @@ abstract class RippleNative @Inject constructor(
   @get:Internal abstract val workspace: DirectoryProperty
   @get:Internal abstract val dependenciesRoot: DirectoryProperty
   @get:Internal abstract val cargoTarget: DirectoryProperty
-  @get:InputFile abstract val protoc: RegularFileProperty
   @get:InputFiles abstract val sources: ConfigurableFileCollection
   @get:OutputDirectory abstract val output: DirectoryProperty
 
@@ -67,7 +66,6 @@ abstract class RippleNative @Inject constructor(
     processes.exec {
       workingDir(workspace.get().asFile)
       environment("ANDROID_NDK_HOME", ndk.get())
-      environment("PROTOC", protoc.get().asFile)
       environment("RIPPLE_NATIVE_DEPS", dependenciesRoot.get().asFile)
       environment("CARGO_TARGET_DIR", target)
       executable(toolchain.get())
@@ -90,7 +88,6 @@ androidComponents {
   val root = rootProject.layout.projectDirectory.dir("..")
   val deps = layout.dir(nativeDeps.map { file(it) })
   val targetRoot = layout.buildDirectory.dir("rust")
-  val compiler = if (File.separatorChar == '\\') { "protoc.exe" } else { "protoc" }
   val cargo = providers.environmentVariable("CARGO").orElse("cargo")
   onVariants { variant ->
     val variantName = variant.name.replaceFirstChar { it.uppercase() }
@@ -105,10 +102,9 @@ androidComponents {
       workspace.set(root)
       cargoTarget.set(targetRoot)
       dependenciesRoot.set(deps)
-      protoc.set(deps.map { it.file("bin/$compiler") })
       sources.from(root.asFileTree.matching {
-        include("Cargo.toml", "Cargo.lock", "Protocol/ripple/v1/*.proto", "Client_Core/third_party/ffmpeg/*")
-        for (crate in listOf("Protocol/rust", "Client_Core", "Client_Android/lib_core/rust")) {
+        include("Cargo.toml", "Cargo.lock", "Protocol/ripple/v1/*.rl", "Client_Core/third_party/ffmpeg/*")
+        for (crate in listOf("Language/compiler", "Language/runtime", "Protocol/rust", "Client_Core", "Client_Android/lib_core/rust")) {
           include("$crate/Cargo.toml", "$crate/build.rs", "$crate/src/**/*.rs")
         }
       })

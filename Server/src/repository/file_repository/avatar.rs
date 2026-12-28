@@ -1,6 +1,6 @@
 //! Reject oversized frames and malformed JPEG headers before publishing an avatar.
 //! The client must still decode within its own limits. This does not validate entropy data.
-use ripple_wire::pb::ErrorCode;
+use ripple_wire::rl::ErrorCode;
 
 pub(crate) const MAX_AVATAR_BYTES: u64 = 1024 * 1024;
 const MAX_SIDE: u16 = 2048;

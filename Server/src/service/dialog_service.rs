@@ -2,7 +2,7 @@
 use super::{change_events::ChangeEvents, conversation_service::PrivateChat};
 use crate::repository::database::{connection, unavailable};
 use mysql::{prelude::Queryable, Pool, TxOpts};
-use ripple_wire::pb::{
+use ripple_wire::rl::{
     response::Payload as Response, DialogPatch, DialogState, ErrorCode, SyncDialogsRequest,
     SyncDialogsResponse,
 };

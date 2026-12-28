@@ -6,7 +6,7 @@ use std::{
 };
 
 use clap::{Parser, Subcommand};
-use ripple_client_core::{pb, AsyncClient, Status};
+use ripple_client_core::{rl, AsyncClient, Status};
 
 mod attachment;
 #[cfg(test)]
@@ -94,7 +94,7 @@ async fn connect(server: SocketAddr, ca: &[u8], mode: Mode) -> io::Result<()> {
         server.port(),
         ca,
         device.as_bytes(),
-        pb::Platform::WindowsCli,
+        rl::Platform::WindowsCli,
     )
     .await
     .map_err(connection_error)?;
@@ -104,8 +104,8 @@ async fn connect(server: SocketAddr, ca: &[u8], mode: Mode) -> io::Result<()> {
         core.connect_time().as_millis()
     );
     println!(
-        "Ripple v{} | frame limit {} bytes | heartbeat {} ms | Ping {:.2} ms",
-        hello.selected_version,
+        "Ripple RL layer {} | frame limit {} bytes | heartbeat {} ms | Ping {:.2} ms",
+        hello.layer,
         hello.max_frame_bytes,
         hello.heartbeat_interval_ms,
         core.ping_time().as_secs_f64() * 1000.0

@@ -1,6 +1,6 @@
 use super::*;
 use crate::player::inline::{Command, Engine};
-use pb::message_body::Content;
+use rl::message_body::Content;
 use std::collections::VecDeque;
 
 const CAPACITY: usize = 24;
@@ -85,7 +85,7 @@ pub(super) enum ContentView {
 }
 
 impl ContentView {
-    pub fn measure(m: &pb::ChatMessage, c: &Canvas, max: f32) -> (Self, f32, f32) {
+    pub fn measure(m: &rl::ChatMessage, c: &Canvas, max: f32) -> (Self, f32, f32) {
         // Derive bounds only from message metadata. Arrival of pixels or progress never reflows history.
         match m.body.as_ref().and_then(|body| body.content.as_ref()) {
             Some(Content::Image(i)) => {

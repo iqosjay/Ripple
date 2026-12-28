@@ -4,7 +4,7 @@ use super::{
     *,
 };
 use crate::attachment;
-use pb::message_body::Content;
+use rl::message_body::Content;
 
 #[derive(Default)]
 pub(super) struct Thread {
@@ -17,7 +17,7 @@ pub(super) struct Line {
     pub id: i64,
     pub sender: i32,
     pub text: String,
-    pub file: Option<pb::FileInfo>,
+    pub file: Option<rl::FileInfo>,
     pub time: i64,
     pub read: bool,
 }
@@ -53,7 +53,7 @@ impl Home {
             Response::ListConversations(list) => {
                 self.unread.clear();
                 for entry in list.conversations {
-                    let Some(pb::conversation::Peer::UserId(id)) = entry.peer else {
+                    let Some(rl::conversation::Peer::UserId(id)) = entry.peer else {
                         return Err(unexpected());
                     };
                     if id == self.uid
@@ -105,12 +105,12 @@ impl Home {
         } else {
             vec![]
         };
-        let request = Request::GetHistory(pb::GetHistoryRequest {
+        let request = Request::GetHistory(rl::GetHistoryRequest {
             seek: None,
             conversation_id: id,
             include_media: peer > 0,
-            pagination: Some(pb::SnapshotPage {
-                page: Some(pb::PageRequest {
+            pagination: Some(rl::SnapshotPage {
+                page: Some(rl::PageRequest {
                     limit: if peer > 0 { 64 } else { 40 },
                     cursor,
                 }),
@@ -204,7 +204,7 @@ impl Home {
         self.send_content(
             client,
             vault,
-            Content::Text(pb::TextContent {
+            Content::Text(rl::TextContent {
                 text,
                 mentions: vec![],
             }),
@@ -263,7 +263,7 @@ impl Home {
                 return Ok(());
             }
         }
-        let source = pb::download_chunk_request::Source::Message(pb::MessageKey {
+        let source = rl::download_chunk_request::Source::Message(rl::MessageKey {
             conversation_id: conversation(self.uid, self.direct.peer),
             message_id: id,
         });
@@ -303,10 +303,10 @@ impl Home {
         let room = self.direct.peer;
         let id = conversation(self.uid, room);
         let sends_draft = matches!(&content, Content::Text(t) if t.text == self.drafts.text(room).replace("\r\n", "\n"));
-        let request = Request::SendMessage(pb::SendMessageRequest {
+        let request = Request::SendMessage(rl::SendMessageRequest {
             conversation_id: id,
             client_message_id: operation(),
-            body: Some(pb::MessageBody {
+            body: Some(rl::MessageBody {
                 content: Some(content),
             }),
         });
@@ -338,7 +338,7 @@ impl Home {
             return Ok(());
         }
         let id = conversation(self.uid, self.direct.peer);
-        let request = Request::ReportRead(pb::ReportReadRequest {
+        let request = Request::ReportRead(rl::ReportReadRequest {
             conversation_id: id,
             message_ids: ids.clone(),
         });

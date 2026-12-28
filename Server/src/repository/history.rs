@@ -1,13 +1,13 @@
 //! Both queries run under the same authorization and transaction snapshot.
-use ripple_wire::pb::{get_history_request::Seek, ErrorCode};
+use ripple_wire::rl::{get_history_request::Seek, ErrorCode};
 
 type Result<T> = std::result::Result<T, ErrorCode>;
 
 pub(crate) fn display(
-    body: ripple_wire::pb::MessageBody,
+    body: ripple_wire::rl::MessageBody,
     include_media: bool,
-) -> Result<ripple_wire::pb::MessageBody> {
-    use ripple_wire::pb::{self, message_body::Content};
+) -> Result<ripple_wire::rl::MessageBody> {
+    use ripple_wire::rl::{self, message_body::Content};
     if include_media {
         return Ok(body);
     }
@@ -18,8 +18,8 @@ pub(crate) fn display(
         Some(Content::File(_)) => "🎬",
         _ => return Err(ErrorCode::Internal),
     };
-    Ok(pb::MessageBody {
-        content: Some(Content::Text(pb::TextContent {
+    Ok(rl::MessageBody {
+        content: Some(Content::Text(rl::TextContent {
             text: preview.to_owned(),
             mentions: vec![],
         })),

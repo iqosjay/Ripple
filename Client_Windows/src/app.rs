@@ -1,7 +1,7 @@
 use crate::{canvas::*, media, model::*, native::*, storage::Settings, worker::Bridge};
 use ripple_client_core::{
     operation,
-    pb::{self, Method},
+    rl::{self, Method},
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -126,8 +126,8 @@ pub struct App {
     tab: Tab,
     pane: Pane,
     room: Room,
-    found: Option<pb::User>,
-    members: Vec<pb::GroupMember>,
+    found: Option<rl::User>,
+    members: Vec<rl::GroupMember>,
     hits: Vec<(Rect, Action)>,
     hover: Option<Action>,
     column: f32,
@@ -137,7 +137,7 @@ pub struct App {
     offset: f32,
     max_offset: f32,
     positions: HashMap<Room, f32>,
-    history: Vec<pb::ChatMessage>,
+    history: Vec<rl::ChatMessage>,
     cursor: Vec<u8>,
     reading: HashSet<i64>,
     older: bool,
@@ -1188,11 +1188,11 @@ impl App {
                         }
                     }
                     ToggleApproval => {
-                        let next = if group.join_policy() == pb::JoinPolicy::Approval {
+                        let next = if group.join_policy() == rl::JoinPolicy::Approval {
                             if !ask(self.hwnd,"关闭审批后，知道群号的用户可以直接加入。待处理申请会清空，申请人需重新加入。确定关闭？"){return}
-                            pb::JoinPolicy::Open
+                            rl::JoinPolicy::Open
                         } else {
-                            pb::JoinPolicy::Approval
+                            rl::JoinPolicy::Approval
                         };
                         self.bridge
                             .send(UserAction::GroupEdit(r, String::new(), None, Some(next)))

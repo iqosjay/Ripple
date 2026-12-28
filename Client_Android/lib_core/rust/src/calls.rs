@@ -3,7 +3,7 @@ use jni::{
     objects::{JObject, JValue},
     sys::jobject,
 };
-use pb::{call_event::Update, signal::Content, CallKind, CallState};
+use rl::{call_event::Update, signal::Content, CallKind, CallState};
 
 fn state_result(body: impl FnOnce() -> Result<CallState>) -> i32 {
     guard(-(Status::Io as i32), || match body() {
@@ -78,14 +78,14 @@ pub extern "system" fn send_signal(
         let content = match kind {
             3 => Content::OfferSdp(utf8(&env, data, 65536)?),
             4 => Content::AnswerSdp(utf8(&env, data, 65536)?),
-            5 if line >= -1 => Content::Candidate(pb::IceCandidate {
+            5 if line >= -1 => Content::Candidate(rl::IceCandidate {
                 candidate: utf8(&env, data, 4096)?,
                 sdp_mid: utf8(&env, mid, 256)?,
                 sdp_mline_index: u32::try_from(line).ok(),
             }),
             _ => return Err(Status::Invalid.into()),
         };
-        state.client.send_signal(pb::Signal {
+        state.client.send_signal(rl::Signal {
             call_id: bytes(&env, id, 16)?,
             sequence: sequence.try_into().map_err(|_| Status::Invalid)?,
             content: Some(content),
@@ -94,7 +94,7 @@ pub extern "system" fn send_signal(
     })
 }
 
-pub(super) fn project<'a>(env: &mut JNIEnv<'a>, event: pb::CallEvent) -> Result<JObject<'a>> {
+pub(super) fn project<'a>(env: &mut JNIEnv<'a>, event: rl::CallEvent) -> Result<JObject<'a>> {
     let (state, sequence, content) = match event.update.ok_or(Status::Protocol)? {
         Update::State(state) => (state, 0, None),
         Update::Signal(signal) => (0, signal.sequence as i64, signal.content),
@@ -138,7 +138,7 @@ pub extern "system" fn take_call_event(mut env: JNIEnv, _class: JClass, handle: 
     })
 }
 
-pub(super) fn project_ice<'a>(env: &mut JNIEnv<'a>, ice: pb::CallIce) -> Result<JObject<'a>> {
+pub(super) fn project_ice<'a>(env: &mut JNIEnv<'a>, ice: rl::CallIce) -> Result<JObject<'a>> {
     let username = zeroize::Zeroizing::new(ice.username);
     let credential = zeroize::Zeroizing::new(ice.credential);
     let urls = env.new_object_array(ice.urls.len() as i32, "java/lang/String", JObject::null())?;

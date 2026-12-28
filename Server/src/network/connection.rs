@@ -44,13 +44,14 @@ where
     let (mut reader, mut writer) = tokio::io::split(stream);
     loop {
         // Pushes must neither cancel a partially consumed frame nor restart its deadline.
-        let incoming = transport::read(&mut reader, deadline);
+        let layer = context.layer();
+        let incoming = transport::read(&mut reader, deadline, layer);
         tokio::pin!(incoming);
         let frame = loop {
             tokio::select! {
                 _ = stop.changed() => return Ok(()),
                 result = &mut incoming => break result?,
-                event = context.next_event() => transport::write(&mut writer, &event?).await?,
+                event = context.next_event() => transport::write(&mut writer, &event?,layer).await?,
             }
         };
         let Some(frame) = frame else {
@@ -58,7 +59,7 @@ where
         };
         let (updated, reply) = gateway.handle(context, frame).await?;
         context = updated;
-        transport::write(&mut writer, &reply.frame).await?;
+        transport::write(&mut writer, &reply.frame, context.layer()).await?;
         if reply.close {
             return Ok(());
         }

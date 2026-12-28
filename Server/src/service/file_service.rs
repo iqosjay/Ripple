@@ -1,6 +1,6 @@
 //! Validate declarations and require the same purpose and owner on every publication and read.
 
-use ripple_wire::pb::{
+use ripple_wire::rl::{
     self, download_chunk_request::Source, message_body::Content, request::Payload as Request,
     response::Payload as Response, ErrorCode,
 };
@@ -48,7 +48,7 @@ impl FileService {
         self.0.upload(owner, request)
     }
 
-    fn validate_declaration(input: &pb::BeginUploadRequest) -> Result<(), ErrorCode> {
+    fn validate_declaration(input: &rl::BeginUploadRequest) -> Result<(), ErrorCode> {
         if !valid_id(&input.operation_id)
             || input.name.len() > 255
             || matches!(input.name.trim(), "" | "." | "..")
@@ -61,8 +61,8 @@ impl FileService {
             return Err(ErrorCode::InvalidArgument);
         }
         let limit = match input.purpose() {
-            pb::FilePurpose::Chat => MAX_FILE_BYTES,
-            pb::FilePurpose::UserAvatar if input.mime_type == "image/jpeg" => MAX_AVATAR_BYTES,
+            rl::FilePurpose::Chat => MAX_FILE_BYTES,
+            rl::FilePurpose::UserAvatar if input.mime_type == "image/jpeg" => MAX_AVATAR_BYTES,
             _ => return Err(ErrorCode::InvalidArgument),
         };
         if input.size_bytes > limit {
@@ -76,8 +76,8 @@ impl FileService {
         &self,
         owner: i32,
         file_id: &[u8],
-        purpose: pb::FilePurpose,
-    ) -> Result<pb::FileInfo, ErrorCode> {
+        purpose: rl::FilePurpose,
+    ) -> Result<rl::FileInfo, ErrorCode> {
         let (actual_owner, actual_purpose, stored) = self.0.metadata(file_id)?;
         if owner != actual_owner || purpose != actual_purpose {
             return Err(ErrorCode::PermissionDenied);
@@ -85,18 +85,18 @@ impl FileService {
         Ok(stored)
     }
 
-    pub(super) fn avatar(&self, owner: i32, file_id: &[u8]) -> Result<pb::FileInfo, ErrorCode> {
-        self.completed(owner, file_id, pb::FilePurpose::UserAvatar)
+    pub(super) fn avatar(&self, owner: i32, file_id: &[u8]) -> Result<rl::FileInfo, ErrorCode> {
+        self.completed(owner, file_id, rl::FilePurpose::UserAvatar)
     }
 
     fn validate_file(
         &self,
         sender: i32,
-        info: Option<&pb::FileInfo>,
+        info: Option<&rl::FileInfo>,
         expected: MediaKind,
     ) -> Result<(), ErrorCode> {
         let info = info.ok_or(ErrorCode::InvalidArgument)?;
-        let stored = self.completed(sender, &info.file_id, pb::FilePurpose::Chat)?;
+        let stored = self.completed(sender, &info.file_id, rl::FilePurpose::Chat)?;
         // Never accept substituted metadata or a different type for an existing file.
         if &stored != info || media_kind(&info.mime_type, &info.name) != Some(expected) {
             return Err(ErrorCode::InvalidArgument);
@@ -128,7 +128,7 @@ impl FileService {
         messages: &MysqlMessages,
         chat: &PrivateChat,
         viewer: i32,
-        input: pb::DownloadChunkRequest,
+        input: rl::DownloadChunkRequest,
     ) -> Result<Response, ErrorCode> {
         let Some(Source::Message(key)) = input.source else {
             return Err(ErrorCode::PermissionDenied);
@@ -149,11 +149,11 @@ impl FileService {
 
     pub(super) fn download_message(
         &self,
-        input: pb::DownloadChunkRequest,
+        input: rl::DownloadChunkRequest,
         owner: i32,
-        body: &pb::MessageBody,
+        body: &rl::MessageBody,
     ) -> Result<Response, ErrorCode> {
-        let matches_file = |file: &pb::FileInfo| file.file_id == input.file_id;
+        let matches_file = |file: &rl::FileInfo| file.file_id == input.file_id;
         let referenced = match body.content.as_ref() {
             Some(Content::Image(image)) => {
                 image.image.as_ref().is_some_and(matches_file)
@@ -169,27 +169,27 @@ impl FileService {
         if !referenced {
             return Err(ErrorCode::PermissionDenied);
         }
-        self.read_chunk(input, owner, pb::FilePurpose::Chat)
+        self.read_chunk(input, owner, rl::FilePurpose::Chat)
             .map(Response::DownloadChunk)
     }
 
     // The caller must authorize the exact current profile reference, not just the user ID.
     pub(super) fn download_avatar(
         &self,
-        input: pb::DownloadChunkRequest,
-    ) -> Result<pb::DownloadChunkResponse, ErrorCode> {
+        input: rl::DownloadChunkRequest,
+    ) -> Result<rl::DownloadChunkResponse, ErrorCode> {
         let Some(Source::UserId(owner)) = input.source else {
             return Err(ErrorCode::PermissionDenied);
         };
-        self.read_chunk(input, owner, pb::FilePurpose::UserAvatar)
+        self.read_chunk(input, owner, rl::FilePurpose::UserAvatar)
     }
 
     fn read_chunk(
         &self,
-        input: pb::DownloadChunkRequest,
+        input: rl::DownloadChunkRequest,
         owner: i32,
-        purpose: pb::FilePurpose,
-    ) -> Result<pb::DownloadChunkResponse, ErrorCode> {
+        purpose: rl::FilePurpose,
+    ) -> Result<rl::DownloadChunkResponse, ErrorCode> {
         if input.length == 0 || input.length as u64 > CHUNK_BYTES {
             return Err(ErrorCode::InvalidArgument);
         }

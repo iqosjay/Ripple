@@ -43,7 +43,7 @@ adb uninstall com.roy.android.ripple.alertcheck
 
 ## 连接和隐私
 
-- [协议](../Protocol/ripple/v1/call.proto)沿用 TLS 上的自研 Protobuf RPC。登录后使用 `WatchCalls`（103）登记当前聊天连接，Android 可由后台接收服务继续持有，关闭订阅或断线就释放。不会把 SDP、ICE 写入消息历史、推送重放或日志。服务端可读取通话信令。
+- [协议](../Protocol/ripple/v1/call.rl)沿用 TLS 上的自研 RL RPC。登录后使用 `WatchCalls`登记当前聊天连接，Android 可由后台接收服务继续持有，关闭订阅或断线就释放。不会把 SDP、ICE 写入消息历史、推送重放或日志。服务端可读取通话信令。
 - `StartCall`（100）使用 UUIDv4 和好友 ID。有效联系人两个在线端同时收到邀请。一人同一时间仅占一个通话。服务端振铃 45 秒，忙线和不在线分别返回 `CALL_BUSY` 和 `PEER_OFFLINE`。
 - `ChangeCall`（101）带操作 UUID。被叫可以接听或拒绝，主叫可取消。最先成功接听的设备取得通话，其他设备结束响铃，后续信令仅发给通话双方。接通后任一方可挂断。接听后 45 秒没有完成信令建立则释放。
 - `SendSignal`（102）按方向各自从 1 开始递增。最多 256 个序号，SDP 最多 64 KiB，候选串最多 4096 字节，MID 最多 256 字节。客户端可缓存提前到达的 ICE，待设置远端描述后按序应用。信令失败后结束本次呼叫，不会在新连接自动开启麦克风。

@@ -2,8 +2,8 @@
 use std::collections::HashMap;
 
 use mysql::{prelude::Queryable, Params, TxOpts, Value};
-use prost::Message;
-use ripple_wire::pb::{self, ErrorCode};
+use ripple_wire::rl::{self, ErrorCode};
+use rl_runtime::Wire;
 
 use super::{connection, unavailable, MysqlMessages, Positions, StateRow, COPIES, STATE};
 use crate::{
@@ -57,16 +57,17 @@ impl MysqlMessages {
     pub(crate) fn append(
         &self,
         sender: i32,
-        input: pb::SendMessageRequest,
-        answer: Option<&pb::MessageBody>,
-    ) -> Result<(pb::SendMessageResponse, Positions), ErrorCode> {
+        input: rl::SendMessageRequest,
+        answer: Option<&rl::MessageBody>,
+    ) -> Result<(rl::SendMessageResponse, Positions), ErrorCode> {
         if !self.chat.can_read(sender, input.conversation_id) {
             return Err(ErrorCode::PermissionDenied);
         }
         let body = input
             .body
             .ok_or(ErrorCode::InvalidArgument)?
-            .encode_to_vec();
+            .encode_to_vec()
+            .map_err(|_| ErrorCode::Internal)?;
         let operation = input.client_message_id.as_slice();
         let mut conn = connection(&self.pool)?;
         let mut tx = conn
@@ -125,7 +126,7 @@ impl MysqlMessages {
                     next,
                     uuid::Uuid::new_v4().as_bytes(),
                     created,
-                    &answer.encode_to_vec(),
+                    &answer.encode_to_vec().map_err(|_| ErrorCode::Internal)?,
                 )?;
                 next
             } else {
@@ -140,8 +141,8 @@ impl MysqlMessages {
         };
         tx.commit().map_err(unavailable)?;
         Ok((
-            pb::SendMessageResponse {
-                key: Some(pb::MessageKey {
+            rl::SendMessageResponse {
+                key: Some(rl::MessageKey {
                     conversation_id: self.chat.id,
                     message_id,
                 }),
@@ -238,7 +239,7 @@ impl MysqlMessages {
     pub(crate) fn clear_private_history(
         &self,
         actor: i32,
-        input: &pb::ClearPrivateHistoryRequest,
+        input: &rl::ClearPrivateHistoryRequest,
     ) -> Result<(), ErrorCode> {
         if !self.chat.can_read(actor, input.conversation_id) {
             return Err(ErrorCode::PermissionDenied);
@@ -254,7 +255,7 @@ impl MysqlMessages {
             return Err(ErrorCode::InvalidArgument);
         }
         let mut canonical = b"ClearPrivateHistory:".to_vec();
-        canonical.extend(input.encode_to_vec());
+        canonical.extend(input.encode_to_vec().map_err(|_| ErrorCode::Internal)?);
         if !Self::claim_delete(&mut tx, actor, &input.operation_id, fingerprint(&canonical))? {
             return tx.commit().map_err(unavailable);
         }
@@ -291,7 +292,7 @@ impl MysqlMessages {
         actor: i32,
         ids: &[i64],
         action: Action<'_>,
-    ) -> Result<(Vec<pb::Receipt>, Positions), ErrorCode> {
+    ) -> Result<(Vec<rl::Receipt>, Positions), ErrorCode> {
         self.chat.index(actor)?;
         let mut conn = connection(&self.pool)?;
         let mut tx = conn
@@ -299,7 +300,7 @@ impl MysqlMessages {
             .map_err(unavailable)?;
         self.lock(&mut tx)?;
         let mut positions = self.positions(&mut tx)?;
-        if let Some((id, hash)) = action.operation() {
+        if let Some((id, hash)) = action.operation()? {
             if !Self::claim_delete(&mut tx, actor, id, hash)? {
                 tx.commit().map_err(unavailable)?;
                 return Ok((Vec::new(), positions));

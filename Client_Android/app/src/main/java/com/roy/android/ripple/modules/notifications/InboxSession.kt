@@ -28,7 +28,9 @@ internal class InboxSession(private val app: Application) {
 
   fun acquire(): ChatPresenter {
     ++hosts
-    return session ?: ChatPresenter(servers, SessionVault(app), ChatHistory { app.noBackupFilesDir }).also { session = it }
+    return session ?: ChatPresenter(servers, SessionVault(app), ChatHistory {
+      app.noBackupFilesDir.resolve("rl").apply { this.mkdirs() }
+    }).also { session = it }
   }
 
   fun release() {

@@ -9,16 +9,16 @@ fn applicant(
     user_id: i32,
     nickname: String,
     updated_at: i64,
-) -> pb::JoinApplication {
-    pb::JoinApplication {
+) -> rl::JoinApplication {
+    rl::JoinApplication {
         application_id: id,
         group_id,
-        applicant: Some(pb::User {
+        applicant: Some(rl::User {
             user_id,
             nickname,
             ..Default::default()
         }),
-        state: pb::JoinState::Pending as i32,
+        state: rl::JoinState::Pending as i32,
         updated_at,
     }
 }
@@ -47,7 +47,7 @@ impl Store<'_> {
         Ok(())
     }
 
-    pub(crate) fn requests(&mut self, group: i32) -> Result<Vec<pb::JoinApplication>> {
+    pub(crate) fn requests(&mut self, group: i32) -> Result<Vec<rl::JoinApplication>> {
         match self {
             Self::Memory(data) => Ok(data.requests.values().filter(|v| v.group_id == group).cloned().collect()),
             Self::Mysql(tx, _) => tx
@@ -62,7 +62,7 @@ impl Store<'_> {
         }
     }
 
-    pub(crate) fn apply(&mut self, group: i32, member: Member) -> Result<pb::JoinApplication> {
+    pub(crate) fn apply(&mut self, group: i32, member: Member) -> Result<rl::JoinApplication> {
         let pending = self.requests(group)?;
         if let Some(previous) = pending.iter().find(|a| {
             a.applicant
@@ -145,7 +145,7 @@ impl Store<'_> {
         Ok(())
     }
 
-    pub(crate) fn counts(&mut self, viewer: i32, groups: &mut [pb::Group]) -> Result<()> {
+    pub(crate) fn counts(&mut self, viewer: i32, groups: &mut [rl::Group]) -> Result<()> {
         match self {
             Self::Memory(data) => {
                 for g in groups {
@@ -194,7 +194,7 @@ impl Store<'_> {
         &mut self,
         id: i32,
         viewer: i32,
-        items: &mut [pb::ChatMessage],
+        items: &mut [rl::ChatMessage],
     ) -> Result<()> {
         if items.is_empty() {
             return Ok(());
@@ -242,13 +242,13 @@ impl Store<'_> {
             let &(_, recipients, count, time) =
                 rows.iter().find(|r| r.0 == n).ok_or(ErrorCode::Internal)?;
             if item.sender_id == viewer {
-                item.author_summary = Some(pb::ReceiptSummary {
+                item.author_summary = Some(rl::ReceiptSummary {
                     recipients: recipients as u32,
                     read: count as u32,
                     delivered: count as u32,
                 });
             } else {
-                item.my_receipt = Some(pb::Receipt {
+                item.my_receipt = Some(rl::Receipt {
                     key: item.key,
                     user_id: viewer,
                     read_at: time,
@@ -265,7 +265,7 @@ impl Store<'_> {
         uid: i32,
         ids: &[i64],
         now: i64,
-    ) -> Result<(Vec<pb::Receipt>, bool)> {
+    ) -> Result<(Vec<rl::Receipt>, bool)> {
         if ids.is_empty()
             || ids.len() > 64
             || ids.iter().any(|&n| n <= 0)
@@ -344,8 +344,8 @@ impl Store<'_> {
         };
         Ok((
             ids.iter()
-                .map(|&n| pb::Receipt {
-                    key: Some(pb::MessageKey {
+                .map(|&n| rl::Receipt {
+                    key: Some(rl::MessageKey {
                         conversation_id: id.into(),
                         message_id: n,
                     }),

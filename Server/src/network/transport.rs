@@ -1,6 +1,6 @@
 use std::{fs, io, path::Path, sync::Arc, time::Duration};
 
-use ripple_wire::{pb::Frame, read_frame, tls::server_config, write_frame};
+use ripple_wire::{read_frame_at, rl::Frame, tls::server_config, write_frame_at};
 use tokio::{
     io::{AsyncRead, AsyncWrite, AsyncWriteExt},
     net::TcpStream,
@@ -30,14 +30,19 @@ pub(super) async fn accept(
 pub(super) async fn read(
     reader: &mut (impl AsyncRead + Unpin),
     deadline: Instant,
+    layer: u32,
 ) -> io::Result<Option<Frame>> {
-    timeout_at(deadline, read_frame(reader))
+    timeout_at(deadline, read_frame_at(reader, layer))
         .await
         .map_err(|_| io::ErrorKind::TimedOut)?
 }
 
-pub(super) async fn write(writer: &mut (impl AsyncWrite + Unpin), frame: &Frame) -> io::Result<()> {
-    timeout(WRITE_TIMEOUT, write_frame(writer, frame))
+pub(super) async fn write(
+    writer: &mut (impl AsyncWrite + Unpin),
+    frame: &Frame,
+    layer: u32,
+) -> io::Result<()> {
+    timeout(WRITE_TIMEOUT, write_frame_at(writer, frame, layer))
         .await
         .map_err(|_| io::ErrorKind::TimedOut)?
 }

@@ -61,7 +61,7 @@ def group_media(first, second, room, voice, movie, error):
         expect_error(second, "send_message", error.ERROR_CODE_PERMISSION_DENIED, **request)
     rows = second.call("get_history", conversation_id=room, include_media=True).messages
     assert len(rows) == 3 and rows[1].body.audio.file == audio and rows[2].body.file == video
-    assert all(row.body.HasField("text") for row in second.call("get_history", conversation_id=room).messages)
+    assert all(row.body.has("text") for row in second.call("get_history", conversation_id=room).messages)
     for row, file, data in zip(rows[1:], [audio, video], [voice, movie]):
         received = bytearray()
         while len(received) < len(data):
@@ -84,7 +84,7 @@ def group_media(first, second, room, voice, movie, error):
 
 
 def social(first, second, listener, binaries, folder, port, tls, connect):
-    from ripple.v1 import error_pb2 as error
+    error = first.frames.errors
 
     expect_error(first, "find_user", error.ERROR_CODE_UNAUTHENTICATED, user_id=10001)
     expect_error(first, "find_user", error.ERROR_CODE_UNAUTHENTICATED, email="unknown@example.test")
@@ -107,11 +107,26 @@ def social(first, second, listener, binaries, folder, port, tls, connect):
     update = dict(operation_id=uuid.uuid4().bytes, bio="🌊" * 140)
     public = first.call("update_profile", **update).profile
     assert public.bio == update["bio"] and public.nickname == edited.nickname
+    with connect(port) as current:
+        viewer, _, _ = register(current, listener)
+        current.call("update_profile", operation_id=uuid.uuid4().bytes, bio="visible in layer 2")
+    with connect(port, current.device, layer=1) as base:
+        base.call("resume_session", access_token=current.access)
+        renamed = base.call("update_profile", operation_id=uuid.uuid4().bytes, nickname="Base layer").profile
+        assert renamed.nickname == "Base layer" and "bio" not in vars(renamed)
+        # The first account separately exercises the exact lookup rate limit below.
+        updated = second.call("find_user", user_id=viewer).user
+        assert updated.nickname == renamed.nickname and updated.bio == "visible in layer 2"
+        legacy = base.call("find_user", user_id=owner).user
+        assert legacy.nickname == public.nickname and "bio" not in vars(legacy)
+        assert first.call("get_profile").account.profile.bio == public.bio
+        assert base.call("find_user", user_id=owner).user == legacy
+    print("Concurrent layer 1 and layer 2 connections received distinct profile constructors.")
     assert first.call("update_profile", **update).profile == public
     expect_error(first, "update_profile", error.ERROR_CODE_IDEMPOTENCY_MISMATCH, **dict(update, bio=""))
     assert second.call("find_user", email=f" {left[1].decode().upper()} ").user == public
     assert second.call("find_user", user_id=owner).user == public
-    assert left[1] not in public.SerializeToString()
+    assert left[1] not in first.frames.encode("User", public)
     assert first.call("update_profile", operation_id=uuid.uuid4().bytes, nickname=edited.nickname).profile.bio == public.bio
     assert first.call("update_profile", operation_id=uuid.uuid4().bytes, bio="").profile.bio == ""
     print("Non-contact bio, email lookup, omission, clearing and public data isolation passed.")
@@ -144,7 +159,7 @@ def social(first, second, listener, binaries, folder, port, tls, connect):
         assert bot.state == 2 and bot.peer.nickname == "Ripple Bot"
         return [item for item in contacts if item.peer.user_id != 1]
 
-    assert right[1] not in found.SerializeToString() and not human_contacts(first)
+    assert right[1] not in first.frames.encode("User", found) and not human_contacts(first)
     assert second.call("find_user", user_id=owner).user.user_id == owner
 
     def cli(person, commands, *expected, login=False):
@@ -163,7 +178,7 @@ def social(first, second, listener, binaries, folder, port, tls, connect):
     expect_error(first, "send_message", error.ERROR_CODE_PERMISSION_DENIED, **message)
     second.call("list_contacts", watch_changes=True)
     cli(left, f"/find {right[1].decode()}\n/add {right[1].decode()}\n/accept {member}", f"#{member}".encode(), b"[Outgoing]", login=True)
-    assert second.read_packet().event.HasField("inbox_changed")
+    assert second.read_packet().event.has("inbox_changed")
     expect_error(first, "send_message", error.ERROR_CODE_PERMISSION_DENIED, **message)
     expect_error(second, "get_history", error.ERROR_CODE_PERMISSION_DENIED, conversation_id=direct)
     pending, = human_contacts(second)
@@ -194,7 +209,7 @@ def social(first, second, listener, binaries, folder, port, tls, connect):
     assert not first.call("get_history", conversation_id=direct).messages
     second.call("list_contacts", watch_changes=True)
     sent = first.call("send_message", **message)
-    assert second.read_packet().event.HasField("inbox_changed")
+    assert second.read_packet().event.has("inbox_changed")
     second.call("list_contacts")
     assert first.call("send_message", **message) == sent
     expect_error(first, "send_message", error.ERROR_CODE_IDEMPOTENCY_MISMATCH,
@@ -238,8 +253,8 @@ def social(first, second, listener, binaries, folder, port, tls, connect):
     assert len(media) == 3
     files = [media[0].body.image.image, media[1].body.audio.file, media[2].body.file]
     assert [item.mime_type for item in files] == ["image/jpeg", "audio/wav", "video/mp4"]
-    assert all(m.body.HasField("text") for m in second.call("get_history", **private).messages)
-    assert second.call("list_conversations").conversations[0].last_message.body.HasField("text")
+    assert all(m.body.has("text") for m in second.call("get_history", **private).messages)
+    assert second.call("list_conversations").conversations[0].last_message.body.has("text")
     paths = [folder / ("download " + str(index)) for index in range(3)]
     saves = [f"/save {m.key.message_id} {dest}" for m, dest in zip(media, paths)]
     cli(right, f"/chat {owner}\n" + "\n".join(saves), b"KiB")
@@ -272,7 +287,7 @@ def social(first, second, listener, binaries, folder, port, tls, connect):
     assert listing.watching and listing.groups[0].description == "🌊" * 256
     assert second.call("get_group", group_id=room.group_id, include_avatar=True).avatar_jpeg == single_pixel_jpeg()
     first.call("send_message", conversation_id=room.group_id, client_message_id=uuid.uuid4().bytes, body={"text": {"text": "test"}})
-    assert second.read_packet().event.HasField("group_list_changed")
+    assert second.read_packet().event.has("group_list_changed")
     message, = second.call("get_history", conversation_id=room.group_id).messages
     assert message.sender_id == owner and message.body.text.text == "test"
     print("Offline email registration, contact approval, group notification and message history passed.")
@@ -354,8 +369,8 @@ def social(first, second, listener, binaries, folder, port, tls, connect):
 
 
 def run(folder, binaries, url, listener, replacement, social_only=False, suite=None):
-    frames = bindings(folder)
-    from ripple.v1 import error_pb2 as error
+    frames = bindings(binaries)
+    error = frames.errors
     tls = prepare_tls(folder)
     key, helper, config = folder / "auth.key", folder / "stub.py", folder / "port"
     key.write_bytes(secrets.token_bytes(32))
@@ -382,8 +397,10 @@ def run(folder, binaries, url, listener, replacement, social_only=False, suite=N
             process.stderr.close()
 
     @contextmanager
-    def connect(port, device=None):
+    def connect(port, device=None, *, layer=None):
         with closing(Sender(frames, folder, port)) as client:
+            if layer is not None:
+                client.layer = layer
             if device:
                 client.device = device
             client.connect()
@@ -423,7 +440,7 @@ def run(folder, binaries, url, listener, replacement, social_only=False, suite=N
         expect_error(client, "register", error.ERROR_CODE_INVALID_ARGUMENT, **dict(register, password=b"short"))
         expect_error(client, "register", error.ERROR_CODE_INVALID_CODE, **dict(register, email="other@example.test"))
         reply = client.call("register", **register)
-        assert not reply.ListFields()
+        assert not vars(reply)
         expect_error(client, "get_profile", error.ERROR_CODE_UNAUTHENTICATED)
         expect_error(client, "register", error.ERROR_CODE_IDEMPOTENCY_MISMATCH, **dict(register, password=password+b"!"))
         expect_error(client, "password_login", error.ERROR_CODE_UNAUTHENTICATED, email=address, password=password+b"!")

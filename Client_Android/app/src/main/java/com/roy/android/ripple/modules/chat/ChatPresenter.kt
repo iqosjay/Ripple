@@ -504,7 +504,6 @@ internal class ChatPresenter(
     val endpoint = checkNotNull(servers.endpoint())
     val id = state.userId
     val credentials = withContext(Dispatchers.IO) { vault.load(id, endpoint) }
-    credentials.upgrade?.let { vault.save(id, it) }
     history.open(id, endpoint, credentials.historyKey)
     refreshHistory.open()
     history.drafts.open(id, endpoint, vault::draftWrappingKey)

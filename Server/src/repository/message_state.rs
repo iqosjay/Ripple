@@ -1,7 +1,7 @@
 //! Shared private-chat rules. Apply a whole RPC to scratch state before either store commits.
 use aws_lc_rs::digest::{digest, SHA256};
-use prost::Message;
-use ripple_wire::pb::{self, ErrorCode};
+use ripple_wire::rl::{self, ErrorCode};
+use rl_runtime::Wire;
 
 use crate::{common::clock::unix_millis, service::conversation_service::PrivateChat};
 
@@ -27,21 +27,24 @@ pub(super) struct EventRef {
 pub(crate) enum Action<'a> {
     Delivered,
     Read,
-    Delete(&'a pb::DeleteMessagesRequest),
+    Delete(&'a rl::DeleteMessagesRequest),
 }
 
 impl Action<'_> {
-    pub(super) fn operation(&self) -> Option<(&[u8], [u8; 32])> {
-        match self {
-            Self::Delete(input) => Some((&input.operation_id, fingerprint(&input.encode_to_vec()))),
+    pub(super) fn operation(&self) -> Result<Option<(&[u8], [u8; 32])>, ErrorCode> {
+        Ok(match self {
+            Self::Delete(input) => Some((
+                &input.operation_id,
+                fingerprint(&input.encode_to_vec().map_err(|_| ErrorCode::Internal)?),
+            )),
             _ => None,
-        }
+        })
     }
 }
 
 #[derive(Clone, Copy)]
 pub(crate) struct MessageState {
-    pub key: pb::MessageKey,
+    pub key: rl::MessageKey,
     pub author: i32,
     pub reader: i32,
     pub author_deleted: bool,
@@ -53,7 +56,7 @@ pub(crate) struct MessageState {
 impl MessageState {
     pub(super) fn new(chat: PrivateChat, id: i64, author: i32) -> Result<Self, ErrorCode> {
         Ok(Self {
-            key: pb::MessageKey {
+            key: rl::MessageKey {
                 conversation_id: chat.id,
                 message_id: id,
             },
@@ -71,8 +74,8 @@ impl MessageState {
             || (viewer == self.reader && !self.reader_deleted)
     }
 
-    pub(crate) fn receipt(&self) -> pb::Receipt {
-        pb::Receipt {
+    pub(crate) fn receipt(&self) -> rl::Receipt {
+        rl::Receipt {
             key: Some(self.key),
             user_id: self.reader,
             delivered_at: self.delivered_at,
@@ -80,8 +83,8 @@ impl MessageState {
         }
     }
 
-    pub(crate) fn summary(&self) -> pb::ReceiptSummary {
-        pb::ReceiptSummary {
+    pub(crate) fn summary(&self) -> rl::ReceiptSummary {
+        rl::ReceiptSummary {
             recipients: 1,
             delivered: self.delivered_at.is_some().into(),
             read: self.read_at.is_some().into(),
@@ -92,7 +95,7 @@ impl MessageState {
 #[derive(Default)]
 pub(super) struct Changes {
     pub events: Vec<EventRef>,
-    pub receipts: Vec<pb::Receipt>,
+    pub receipts: Vec<rl::Receipt>,
     pub erase: Vec<i64>,
 }
 

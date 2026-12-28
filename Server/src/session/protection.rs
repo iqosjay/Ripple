@@ -5,7 +5,7 @@ use aws_lc_rs::{
     aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM},
     hmac,
 };
-use ripple_wire::pb::ErrorCode;
+use ripple_wire::rl::ErrorCode;
 
 pub(crate) struct Protection {
     cipher: LessSafeKey,

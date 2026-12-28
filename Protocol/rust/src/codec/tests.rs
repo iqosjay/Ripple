@@ -1,20 +1,15 @@
 use super::*;
-use crate::{
-    pb::{self, frame::Packet, request, Method, PacketType},
-    VERSION,
-};
+use crate::rl::{self, frame::Packet, request};
 
 #[test]
-fn pong_uses_protobuf_varints_inside_a_fixed_width_prefix() {
+fn pong_uses_little_endian_rl_inside_a_big_endian_prefix() {
     let pong = Frame {
-        version: VERSION,
         request_id: 150,
-        r#type: PacketType::Pong as i32,
-        method: 0,
-        packet: Some(Packet::Pong(pb::Pong { server_time: 300 })),
+        packet: Packet::Pong(rl::Pong { server_time: 300 }),
     };
     let bytes = [
-        0, 0, 0, 12, 0x08, 1, 0x10, 0x96, 1, 0x18, 5, 0x72, 3, 0x08, 0xac, 2,
+        0, 0, 0, 28, 96, 117, 198, 153, 150, 0, 0, 0, 0, 0, 0, 0, 15, 177, 187, 229, 3, 215, 77,
+        244, 44, 1, 0, 0, 0, 0, 0, 0,
     ];
     assert_eq!(encode(&pong).unwrap(), bytes);
     assert_eq!(decode_body(&bytes[PREFIX_BYTES..]).unwrap(), pong);
@@ -33,25 +28,19 @@ fn inbound_lengths_are_bounded_before_reading_the_body() {
 }
 
 fn chunk(data_len: usize) -> Frame {
-    let payload = request::Payload::UploadChunk(pb::UploadChunkRequest {
+    let payload = request::Payload::UploadChunk(rl::UploadChunkRequest {
         data: vec![0; data_len],
         ..Default::default()
     });
     Frame {
-        version: VERSION,
         request_id: 1,
-        r#type: PacketType::Request as i32,
-        method: Method::UploadChunk as i32,
-        packet: Some(Packet::Request(pb::Request {
-            payload: Some(payload),
-        })),
+        packet: Packet::Request(payload),
     }
 }
 
 #[test]
 fn outbound_limit_counts_the_entire_body_but_excludes_the_prefix() {
-    // The nested length varints keep the same width on both sides of this boundary.
-    let overhead = chunk(MAX_FRAME_BYTES).encoded_len() - MAX_FRAME_BYTES;
+    let overhead = chunk(0).encode_to_vec().unwrap().len();
     let capacity = MAX_FRAME_BYTES - overhead;
     let body = chunk(capacity);
     let bytes = encode(&body).unwrap();

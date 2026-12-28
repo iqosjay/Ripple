@@ -1,12 +1,12 @@
 //! Call events are ephemeral and ordered. Never persist SDP or candidates in the account stream.
-use crate::{ensure, pb, valid_uuid, Client, Input, Output, Result, Status};
-use pb::{call_event::Update, signal::Content, CallEvent, CallKind, CallState};
+use crate::{ensure, rl, valid_uuid, Client, Input, Output, Result, Status};
+use rl::{call_event::Update, signal::Content, CallEvent, CallKind, CallState};
 use std::collections::VecDeque;
 
 const MAX_PENDING: usize = 128;
 const MAX_SEQUENCE: u64 = 256;
 
-fn valid_signal(signal: &pb::Signal) -> bool {
+fn valid_signal(signal: &rl::Signal) -> bool {
     (1..=MAX_SEQUENCE).contains(&signal.sequence)
         && match &signal.content {
             Some(Content::OfferSdp(s) | Content::AnswerSdp(s)) => (1..=65536).contains(&s.len()),
@@ -22,18 +22,18 @@ fn valid_signal(signal: &pb::Signal) -> bool {
 #[derive(Default)]
 pub(crate) struct PendingCalls {
     queue: VecDeque<CallEvent>,
-    ice: Option<(Vec<u8>, pb::CallIce)>,
+    ice: Option<(Vec<u8>, rl::CallIce)>,
 }
 
 impl PendingCalls {
-    fn remember(&mut self, id: &[u8], ice: Option<pb::CallIce>) {
+    fn remember(&mut self, id: &[u8], ice: Option<rl::CallIce>) {
         // An invalid optional relay must not tear down the authenticated IM connection.
         self.ice = ice
             .filter(ripple_wire::ice::valid_config)
             .map(|config| (id.to_owned(), config));
     }
 
-    fn take_ice(&mut self, id: &[u8]) -> Option<pb::CallIce> {
+    fn take_ice(&mut self, id: &[u8]) -> Option<rl::CallIce> {
         if self.ice.as_ref().is_some_and(|(current, _)| current == id) {
             return self.ice.take().map(|(_, ice)| ice);
         }
@@ -79,7 +79,7 @@ impl PendingCalls {
 impl Client {
     pub fn watch_calls(&mut self, enabled: bool) -> Result<()> {
         ensure(self.user_id() > 0)?;
-        match self.call(Input::WatchCalls(pb::WatchCallsRequest { enabled }))? {
+        match self.call(Input::WatchCalls(rl::WatchCallsRequest { enabled }))? {
             Output::WatchCalls(_) => {
                 if !enabled {
                     self.inner.link.calls = PendingCalls::default();
@@ -98,7 +98,7 @@ impl Client {
                 && valid_uuid(id)
                 && kind != CallKind::Unspecified,
         )?;
-        match self.call(Input::StartCall(pb::StartCallRequest {
+        match self.call(Input::StartCall(rl::StartCallRequest {
             call_id: id.into(),
             peer_id: peer,
             kind: kind as i32,
@@ -128,7 +128,7 @@ impl Client {
                         | CallState::Ended
                 ),
         )?;
-        match self.call(Input::ChangeCall(pb::ChangeCallRequest {
+        match self.call(Input::ChangeCall(rl::ChangeCallRequest {
             call_id: id.into(),
             operation_id: operation.into(),
             state: state as i32,
@@ -145,9 +145,9 @@ impl Client {
         }
     }
 
-    pub fn send_signal(&mut self, signal: pb::Signal) -> Result<()> {
+    pub fn send_signal(&mut self, signal: rl::Signal) -> Result<()> {
         ensure(self.user_id() > 0 && valid_uuid(&signal.call_id) && valid_signal(&signal))?;
-        match self.call(Input::SendSignal(pb::SendSignalRequest {
+        match self.call(Input::SendSignal(rl::SendSignalRequest {
             signal: Some(signal),
         }))? {
             Output::SendSignal(_) => Ok(()),
@@ -160,7 +160,7 @@ impl Client {
     }
 
     /// Consume the relay configuration once, only for the matching accepted call.
-    pub fn take_call_ice(&mut self, id: &[u8]) -> Option<pb::CallIce> {
+    pub fn take_call_ice(&mut self, id: &[u8]) -> Option<rl::CallIce> {
         self.inner.link.calls.take_ice(id)
     }
 }
@@ -196,7 +196,7 @@ mod tests {
         let mut calls = PendingCalls::default();
         let mut item = event();
         let id = item.call_id.clone();
-        item.ice = Some(pb::CallIce {
+        item.ice = Some(rl::CallIce {
             urls: vec!["turn:example.org:3478".into()],
             username: "test".into(),
             credential: "fixture".into(),
@@ -218,7 +218,7 @@ mod tests {
     fn validate_nested_signal_identity_sequence_and_size() {
         let mut item = event();
         let mut queue = PendingCalls::default();
-        let mut signal = pb::Signal {
+        let mut signal = rl::Signal {
             call_id: crate::operation(),
             sequence: 1,
             content: Some(Content::AnswerSdp("v=0".into())),

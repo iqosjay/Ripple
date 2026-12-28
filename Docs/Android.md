@@ -2,6 +2,8 @@
 
 最低支持 Android 7.0（API 24）。`app` 提供标准 Material Design 3 界面，`lib_ktv` 管理虚拟页面，`lib_common` 提供通用列表，`lib_core` 通过 Java 与 JNI 接入 [Rust 共享通信核心](../Client_Core/) 和本机 SQLite。正式邮箱账号支持私聊、群聊、媒体消息、资料编辑及会话恢复。
 
+从旧协议升级至 RL 可以保留应用数据覆盖安装。RL 使用独立的 Keystore 别名、会话及登录预填设置，历史、附件缓存和草稿使用 `noBackupFilesDir/rl/`。旧文件留在本机，新版不会加载它们。原用户在任一新版客户端重新注册后即可在其他设备登录。后续支持的 RL 层共用这套存储。
+
 ## Release 构建和签名
 
 ### Windows x64 开发机准备
@@ -14,11 +16,11 @@ cargo install cargo-ndk --version 4.1.2 --locked
 powershell.exe -NoProfile -File .\Client_Android\tools\restore_native_deps.ps1
 ```
 
-[恢复脚本](../Client_Android/tools/restore_native_deps.ps1) 默认从仓库离线包中提取宿主 `protoc.exe` 和 SQLite 3.55.0 的 `sqlite3.c`、`sqlite3.h`。如需自行准备压缩包，使用 `-UseOfficialArchives` 和 `-ArchiveDirectory` 指定缓存目录，或用 `-Download` 下载缺失的官方压缩包。默认输出目录 `.local/native-deps/` 不随 Git 同步。自定义依赖目录时，建议在恢复和构建前统一设置绝对路径 `RIPPLE_NATIVE_DEPS`。详见[原生依赖快速恢复](../Client_Android/lib_core/README.md#原生依赖快速恢复)。
+[恢复脚本](../Client_Android/tools/restore_native_deps.ps1) 默认从仓库离线包中提取 SQLite 3.55.0 的 `sqlite3.c`、`sqlite3.h`。如需自行准备压缩包，使用 `-UseOfficialArchives` 和 `-ArchiveDirectory` 指定缓存目录，或用 `-Download` 下载缺失的官方压缩包。默认输出目录 `.local/native-deps/` 不随 Git 同步。自定义依赖目录时，建议在恢复和构建前统一设置绝对路径 `RIPPLE_NATIVE_DEPS`。详见[原生依赖快速恢复](../Client_Android/lib_core/README.md#原生依赖快速恢复)。
 
 ### 四架构打包
 
-[lib_core 的 Gradle 任务](../Client_Android/lib_core/build.gradle.kts) 通过 `cargo ndk` 4.1.2 为各 ABI 指定最低版本 `-P 24`，构建 [ripple-android](../Client_Android/lib_core/rust/Cargo.toml)。Debug 使用 Cargo 的 dev 配置，Release 追加 `--release`。构建使用 `--locked` 和仓库根目录的 [Cargo.lock](../Cargo.lock)。[协议构建脚本](../Protocol/rust/build.rs) 调用宿主 `protoc`，通过 prost-build 生成 Rust 类型。
+[lib_core 的 Gradle 任务](../Client_Android/lib_core/build.gradle.kts) 通过 `cargo ndk` 4.1.2 为各 ABI 指定最低版本 `-P 24`，构建 [ripple-android](../Client_Android/lib_core/rust/Cargo.toml)。Debug 使用 Cargo 的 dev 配置，Release 追加 `--release`。构建使用 `--locked` 和仓库根目录的 [Cargo.lock](../Cargo.lock)。[协议构建脚本](../Protocol/rust/build.rs) 调用 [RL 编译器](../Language/README.md)生成 Rust 类型。
 
 | Android ABI | Rust 目标 |
 | --- | --- |
@@ -54,7 +56,7 @@ py -3 -I -B tools/check_release.py --dexdump "$buildTools/dexdump.exe" --nm $nm 
 
 ### 宿主数据库测试
 
-在 Windows 仓库根目录指定 `PROTOC`，使用 `cargo build --locked -p ripple-android --features host-sqlite` 构建宿主库。将 `RIPPLE_TEST_SQLITE_LIBRARY` 指向 `target/debug/ripple.dll` 的绝对路径后，再运行 Android 单元测试。完整命令和可选的 JNI、调试密码检查见[宿主回归测试](../Client_Android/lib_core/README.md#宿主回归测试)。
+在 Windows 仓库根目录使用 `cargo build --locked -p ripple-android --features host-sqlite` 构建宿主库。将 `RIPPLE_TEST_SQLITE_LIBRARY` 指向 `target/debug/ripple.dll` 的绝对路径后，再运行 Android 单元测试。完整命令和可选的 JNI、调试密码检查见[宿主回归测试](../Client_Android/lib_core/README.md#宿主回归测试)。
 
 ## 启动、语言和备份
 
@@ -177,7 +179,7 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 登录成功后，[LoginMemory](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/auth/LoginMemory.kt) 保存最近一次成功登录的邮箱。只有勾选「记住密码」时才保存密码。取消勾选即清除已保存密码，邮箱被修改时清空自动填入的密码。邮箱和密码分别经 Android Keystore 密钥与 AES-GCM 加密，绑定账号、设备及服务端点，密码额外绑定邮箱。登录预填独立于静默恢复和草稿，退出后仍按选择回填。
 
-已登录用户再次启动时，根据本机账号标记，直接显示 `DialogListActivity`。不等待网络确认，不先闪现登录页。后台按 [账号协议](../Protocol/ripple/v1/auth.proto) 恢复会话。
+已登录用户再次启动时，根据本机账号标记，直接显示 `DialogListActivity`。不等待网络确认，不先闪现登录页。后台按 [账号协议](../Protocol/ripple/v1/auth.rl) 恢复会话。
 
 [SessionController](../Client_Android/lib_core/src/main/java/com/roy/android/ripple/core/SessionController.java) 的状态机和单元测试位于 [session.rs](../Client_Android/lib_core/rust/src/session.rs)。它独立于网络连接，使用尝试编号忽略迟到的应答。[ChatPresenter](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/ChatPresenter.kt) 负责调度恢复、刷新、重试和界面更新。凭据处理见[安全与会话恢复](Security.md)。
 
@@ -218,7 +220,7 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 [菜单动效](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/FloatingMenuMotion.kt) 共用一个动画时钟，展开 300 ms，收起 240 ms。点关闭键、点遮罩或按返回键可收起，连点从当前帧反向。菜单显示期间阻止触摸穿透与侧滑打开抽屉，并将键盘及无障碍焦点限制在菜单内。搜索、多选和归档页隐藏整组按钮。宽屏时按钮仍与会话列表对齐，菜单项可在有限高度内滚动。
 
-「联系人」沿用主界面右侧搜索按钮和展开动画。输入对方的公开用户 ID 或完整邮箱地址后，按键盘搜索或回车收起键盘并查询。输入过程中不联网查询。已发送的申请显示等待状态，收到的申请可从侧栏「陌生人」处理，尚未添加的用户右侧显示圆形添加按钮。邮箱服务已接入 [FindUser](../Protocol/ripple/v1/user.proto)。
+「联系人」沿用主界面右侧搜索按钮和展开动画。输入对方的公开用户 ID 或完整邮箱地址后，按键盘搜索或回车收起键盘并查询。输入过程中不联网查询。已发送的申请显示等待状态，收到的申请可从侧栏「陌生人」处理，尚未添加的用户右侧显示圆形添加按钮。邮箱服务已接入 [FindUser](../Protocol/ripple/v1/user.rl)。
 
 「扫一扫」进入 [ScanActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/scan/ScanActivity.kt)，仅请求相机权限。取景区沿用 MFA 的遮罩、四角、渐变扫描线、提示和手电筒，顶栏可从相册选图识别。[TorchDrawable](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/scan/TorchDrawable.kt) 随 CameraX 上报的实际开关状态移动开关、渐亮灯头并展开光束，全程 220 毫秒，快速切换从当前进度反向。CameraX 将亮度帧交给本机 ZXing Core，退出时释放本页绑定。侧栏头像 → 本人资料 → 我的二维码，或群聊头像 → 群资料 → 右上角二维码，均打开 [QRCodeActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/scan/QRCodeActivity.kt)。个人码打开用户查询，点添加图标才会发送申请。群码预填群号，点加入才会提交，已有成员直接打开群聊。
 
@@ -305,7 +307,7 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 `lib_core` 的[通信适配器](../Client_Android/lib_core/rust/src/lib.rs) 在宿主工作线程接收 Java 调用。Android 与 Windows 桌面共用 [Client_Core](../Client_Core/src/) 的鉴权、会话同步、消息、附件及推送处理。Android、CLI 与 Windows 桌面分别使用独立的平台标识。Android 端的 SQLite 封装、Android Keystore 和加密缓存仍由本机管理。
 
-[传输层](../Client_Core/src/transport.rs) 基于 Tokio 的非阻塞 TCP 和 rustls，Android 使用 ring 后端。自研 RPC 直接在 TLS 1.3 上发送 Protobuf，协商 `TLS_AES_256_GCM_SHA384`。四字节大端长度只计算后续正文。服务端可以读取消息，帮助页应明确说明当前未提供端到端加密。好友前台通话的媒体和信令边界见[音视频通话](Calls.md)。
+[传输层](../Client_Core/src/transport.rs) 基于 Tokio 的非阻塞 TCP 和 rustls，Android 使用 ring 后端。自研 RPC 直接在 TLS 1.3 上发送 RL，协商 `TLS_AES_256_GCM_SHA384`。四字节大端长度只计算后续正文。服务端可以读取消息，帮助页应明确说明当前未提供端到端加密。好友前台通话的媒体和信令边界见[音视频通话](Calls.md)。
 
 本地使用 SQLite 官方源码，沿用 Reader 的 [Java 数据库接口](https://github.com/iqosjay/Reader/tree/0bd63052d9a71c695546ddfce57eac286648c827/lib_common/src/main/java/com/roy/android/reader/common/sqlite)，由 [Rust JNI](../Client_Android/lib_core/rust/src/jni_sqlite.rs) 调用 SQLite C 接口。连接和语句仅由所属数据库线程操作。适配包名时同步更新 JNI 导出符号与异常类路径。敏感内容用 AES-GCM 加密后再绑定 BLOB，读取时校验并解密。这只保护已加密的字段。不得保留明文备份或把消息原文写入搜索索引、日志和未加密缓存。
 

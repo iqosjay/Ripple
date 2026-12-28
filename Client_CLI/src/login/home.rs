@@ -41,7 +41,7 @@ pub(super) struct Contact {
 }
 
 impl Contact {
-    pub(super) fn parse(uid: i32, c: pb::Contact) -> io::Result<Self> {
+    pub(super) fn parse(uid: i32, c: rl::Contact) -> io::Result<Self> {
         let (other, incoming) = if c.target_id == uid {
             (c.applicant_id, true)
         } else if c.applicant_id == uid {
@@ -50,9 +50,9 @@ impl Contact {
             return Err(unexpected());
         };
         let relation = match c.state() {
-            pb::ContactState::Pending if incoming => Relation::Incoming,
-            pb::ContactState::Pending => Relation::Outgoing,
-            pb::ContactState::Accepted => Relation::Friend,
+            rl::ContactState::Pending if incoming => Relation::Incoming,
+            rl::ContactState::Pending => Relation::Outgoing,
+            rl::ContactState::Accepted => Relation::Friend,
             _ => return Err(unexpected()),
         };
         let user = c.peer.ok_or_else(unexpected)?;
@@ -92,7 +92,7 @@ pub(super) struct Home {
     pub email: String,
     pub bio: String,
     pub contacts: Vec<Contact>,
-    pub groups: Vec<pb::Group>,
+    pub groups: Vec<rl::Group>,
     pub notice: String,
     pub direct: direct::Thread,
     pub drafts: drafts::Drafts,
@@ -114,14 +114,14 @@ pub(super) fn user_id(value: &str) -> Option<i32> {
         .filter(|id| (*id == 1 || *id >= 10_000) && id.to_string() == value)
 }
 
-pub(super) fn message(error: &pb::Error) -> String {
+pub(super) fn message(error: &rl::Error) -> String {
     match error.code() {
-        pb::ErrorCode::NotFound => "找不到该用户或申请",
-        pb::ErrorCode::AlreadyDecided => "该申请已在其他设备上处理",
-        pb::ErrorCode::Conflict => "已是联系人或已有待处理申请",
-        pb::ErrorCode::InvalidArgument => "用户 ID 或申请无效",
-        pb::ErrorCode::RateLimited => "操作过于频繁，请稍后再试",
-        pb::ErrorCode::UnsupportedMethod => "当前服务端尚不支持此操作",
+        rl::ErrorCode::NotFound => "找不到该用户或申请",
+        rl::ErrorCode::AlreadyDecided => "该申请已在其他设备上处理",
+        rl::ErrorCode::Conflict => "已是联系人或已有待处理申请",
+        rl::ErrorCode::InvalidArgument => "用户 ID 或申请无效",
+        rl::ErrorCode::RateLimited => "操作过于频繁，请稍后再试",
+        rl::ErrorCode::UnsupportedMethod => "当前服务端尚不支持此操作",
         _ => return error.code().as_str_name().to_owned(),
     }
     .into()
@@ -150,11 +150,11 @@ impl Home {
         tab: Tab,
     ) -> io::Result<()> {
         let payload = match tab {
-            Tab::Contacts => Request::ListContacts(pb::ListContactsRequest {
+            Tab::Contacts => Request::ListContacts(rl::ListContactsRequest {
                 watch_changes: client.watching,
                 ..Default::default()
             }),
-            Tab::Groups => Request::ListGroups(pb::ListGroupsRequest {
+            Tab::Groups => Request::ListGroups(rl::ListGroupsRequest {
                 watch_changes: client.watching,
                 ..Default::default()
             }),
@@ -211,7 +211,7 @@ impl Home {
         }
         let action = match action {
             Action::Bio(bio) => {
-                let payload = Request::UpdateProfile(pb::UpdateProfileRequest {
+                let payload = Request::UpdateProfile(rl::UpdateProfileRequest {
                     operation_id: operation(),
                     bio: Some(bio),
                     ..Default::default()
@@ -232,7 +232,7 @@ impl Home {
             }
             Action::Find(ref key) | Action::AddEmail(ref key) => {
                 let query = ripple_client_core::lookup(key).ok_or_else(unexpected)?;
-                let payload = Request::FindUser(pb::FindUserRequest { query: Some(query) });
+                let payload = Request::FindUser(rl::FindUserRequest { query: Some(query) });
                 let user = match client.authorized(vault, payload).await? {
                     Response::FindUser(reply) => reply.user.ok_or_else(unexpected)?,
                     Response::Error(error) => {
@@ -267,13 +267,13 @@ impl Home {
                 self.load(client, vault, tab).await?;
                 return Ok(false);
             }
-            Action::Logout => Request::Logout(pb::LogoutRequest {}),
+            Action::Logout => Request::Logout(rl::LogoutRequest {}),
             Action::Add(peer) => {
                 if peer == self.uid || peer < 10_000 || self.contacts.iter().any(|c| c.id == peer) {
                     self.notice = "不能添加自己或重复申请".into();
                     return Ok(false);
                 }
-                Request::RequestContact(pb::RequestContactRequest {
+                Request::RequestContact(rl::RequestContactRequest {
                     target_id: peer,
                     operation_id: operation(),
                 })
@@ -291,7 +291,7 @@ impl Home {
                     self.notice = "没有对应的待处理申请".into();
                     return Ok(false);
                 }
-                Request::DecideContact(pb::DecideContactRequest {
+                Request::DecideContact(rl::DecideContactRequest {
                     application_id: application,
                     accept: Some(accept),
                     operation_id: operation(),
@@ -320,9 +320,9 @@ impl Home {
             ) => {
                 let c = reply.contact.ok_or_else(unexpected)?;
                 let state = if accept {
-                    pb::ContactState::Accepted
+                    rl::ContactState::Accepted
                 } else {
-                    pb::ContactState::Rejected
+                    rl::ContactState::Rejected
                 };
                 if c.application_id != application
                     || c.applicant_id != peer

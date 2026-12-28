@@ -9,10 +9,10 @@ use std::{
 
 use aws_lc_rs::digest;
 use mysql::{prelude::Queryable, Pool, PooledConn, TxOpts};
-use prost::Message;
-use ripple_wire::pb::{
+use ripple_wire::rl::{
     self, request::Payload as Request, response::Payload as Response, ErrorCode,
 };
+use rl_runtime::Wire;
 use uuid::Uuid;
 
 use super::{
@@ -40,12 +40,12 @@ fn storage_error(_: io::Error) -> ErrorCode {
     ErrorCode::Unavailable
 }
 
-fn declaration(bytes: &[u8]) -> Result<pb::BeginUploadRequest, ErrorCode> {
-    pb::BeginUploadRequest::decode(bytes).map_err(|_| ErrorCode::Internal)
+fn declaration(bytes: &[u8]) -> Result<rl::BeginUploadRequest, ErrorCode> {
+    rl::BeginUploadRequest::decode(bytes).map_err(|_| ErrorCode::Internal)
 }
 
-fn info(input: pb::BeginUploadRequest, file_id: Vec<u8>) -> pb::FileInfo {
-    pb::FileInfo {
+fn info(input: rl::BeginUploadRequest, file_id: Vec<u8>) -> rl::FileInfo {
+    rl::FileInfo {
         file_id,
         name: input.name,
         mime_type: input.mime_type,
@@ -135,7 +135,7 @@ impl DurableFiles {
         .map_err(unavailable)
     }
 
-    fn begin(&self, owner: i32, input: &pb::BeginUploadRequest) -> Result<Response, ErrorCode> {
+    fn begin(&self, owner: i32, input: &rl::BeginUploadRequest) -> Result<Response, ErrorCode> {
         let _guard = self.reservations.lock().map_err(|_| ErrorCode::Internal)?;
         let mut conn = connection(&self.pool)?;
         self.reclaim(&mut conn)?;
@@ -185,7 +185,7 @@ impl DurableFiles {
                     &id,
                     owner,
                     &input.operation_id,
-                    input.encode_to_vec(),
+                    input.encode_to_vec().map_err(|_| ErrorCode::Internal)?,
                     input.size_bytes,
                     unix_millis(),
                 ),
@@ -194,7 +194,7 @@ impl DurableFiles {
             (id, 0)
         };
         tx.commit().map_err(unavailable)?;
-        Ok(Response::BeginUpload(pb::BeginUploadResponse {
+        Ok(Response::BeginUpload(rl::BeginUploadResponse {
             upload_id,
             chunk_bytes: CHUNK_BYTES as u32,
             next_offset,
@@ -233,9 +233,9 @@ impl DurableFiles {
                     (next_offset, unix_millis(), key),
                 )
                 .map_err(unavailable)?;
-                Response::UploadChunk(pb::UploadChunkResponse { next_offset })
+                Response::UploadChunk(rl::UploadChunkResponse { next_offset })
             }
-            Request::GetUpload(_) => Response::GetUpload(pb::GetUploadResponse {
+            Request::GetUpload(_) => Response::GetUpload(rl::GetUploadResponse {
                 next_offset: offset,
                 completed: published.map(|file_id| info(input, file_id)),
             }),
@@ -255,7 +255,7 @@ impl DurableFiles {
                     .map_err(unavailable)?;
                     file_id
                 };
-                Response::FinishUpload(pb::FinishUploadResponse {
+                Response::FinishUpload(rl::FinishUploadResponse {
                     file: Some(info(input, file_id)),
                 })
             }
@@ -271,7 +271,7 @@ impl DurableFiles {
                 tx.commit().map_err(unavailable)?;
                 // A failed cleanup is retried before accepting more reservations.
                 let _ = self.discard(&mut conn, id);
-                return Ok(Response::CancelUpload(pb::CancelUploadResponse {}));
+                return Ok(Response::CancelUpload(rl::CancelUploadResponse {}));
             }
             _ => return Err(ErrorCode::UnsupportedMethod),
         };
@@ -282,7 +282,7 @@ impl DurableFiles {
     fn published(
         &self,
         file_id: &[u8],
-    ) -> Result<(PathBuf, i32, pb::FilePurpose, pb::FileInfo), ErrorCode> {
+    ) -> Result<(PathBuf, i32, rl::FilePurpose, rl::FileInfo), ErrorCode> {
         identifier(file_id)?;
         let (id, owner, encoded): (Vec<u8>, i32, Vec<u8>) = connection(&self.pool)?
             .exec_first(
@@ -302,17 +302,17 @@ impl DurableFiles {
     pub(crate) fn metadata(
         &self,
         file_id: &[u8],
-    ) -> Result<(i32, pb::FilePurpose, pb::FileInfo), ErrorCode> {
+    ) -> Result<(i32, rl::FilePurpose, rl::FileInfo), ErrorCode> {
         let (_, owner, purpose, file) = self.published(file_id)?;
         Ok((owner, purpose, file))
     }
 
     pub(crate) fn download(
         &self,
-        input: pb::DownloadChunkRequest,
+        input: rl::DownloadChunkRequest,
         owner: i32,
-        purpose: pb::FilePurpose,
-    ) -> Result<pb::DownloadChunkResponse, ErrorCode> {
+        purpose: rl::FilePurpose,
+    ) -> Result<rl::DownloadChunkResponse, ErrorCode> {
         let (path, actual_owner, actual_purpose, file) = self.published(&input.file_id)?;
         if owner != actual_owner || purpose != actual_purpose {
             return Err(ErrorCode::PermissionDenied);
@@ -325,7 +325,7 @@ impl DurableFiles {
         }
         let remaining = file.size_bytes - input.offset;
         let length = remaining.min(u64::from(input.length));
-        Ok(pb::DownloadChunkResponse {
+        Ok(rl::DownloadChunkResponse {
             offset: input.offset,
             data: read_bytes(&path, input.offset, length as usize)?,
             eof: length == remaining,
@@ -353,7 +353,7 @@ fn append(
     path: &Path,
     size: u64,
     confirmed: u64,
-    chunk: &pb::UploadChunkRequest,
+    chunk: &rl::UploadChunkRequest,
 ) -> Result<u64, ErrorCode> {
     if chunk.offset >= size
         || chunk.offset > confirmed
@@ -402,9 +402,9 @@ fn append(
     Ok(next)
 }
 
-fn verify(path: &Path, input: &pb::BeginUploadRequest) -> Result<(), ErrorCode> {
+fn verify(path: &Path, input: &rl::BeginUploadRequest) -> Result<(), ErrorCode> {
     check_length(path, input.size_bytes)?;
-    if input.purpose() == pb::FilePurpose::UserAvatar {
+    if input.purpose() == rl::FilePurpose::UserAvatar {
         if input.size_bytes > avatar::MAX_AVATAR_BYTES {
             return Err(ErrorCode::FileTooLarge);
         }
@@ -439,8 +439,8 @@ mod tests {
         std::env::temp_dir().join(format!("ripple-upload-{}", Uuid::new_v4()))
     }
 
-    fn chunk(offset: u64, data: Vec<u8>) -> pb::UploadChunkRequest {
-        pb::UploadChunkRequest {
+    fn chunk(offset: u64, data: Vec<u8>) -> rl::UploadChunkRequest {
+        rl::UploadChunkRequest {
             upload_id: Vec::new(),
             offset,
             data,
@@ -466,7 +466,7 @@ mod tests {
         );
         let mut expected = first.data;
         expected.extend_from_slice(&final_chunk.data);
-        let mut input = pb::BeginUploadRequest {
+        let mut input = rl::BeginUploadRequest {
             size_bytes: size,
             sha256: digest::digest(&digest::SHA256, &expected).as_ref().to_vec(),
             ..Default::default()

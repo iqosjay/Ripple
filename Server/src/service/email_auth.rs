@@ -3,7 +3,7 @@ use std::{io, net::IpAddr, sync::Arc};
 
 use super::password;
 use mysql::{prelude::Queryable, TxOpts};
-use ripple_wire::pb::{
+use ripple_wire::rl::{
     self, request::Payload as Request, response::Payload as Response, ErrorCode,
 };
 use subtle::ConstantTimeEq;
@@ -35,9 +35,9 @@ pub(crate) struct EmailAuth {
 
 pub(crate) struct EmailClient {
     service: Arc<EmailAuth>,
-    device: pb::Device,
+    device: rl::Device,
     peer: IpAddr,
-    bound: Option<(Identity, pb::Account)>,
+    bound: Option<(Identity, rl::Account)>,
     group_watch: Option<super::change_events::ChangeWatch>,
     inbox_watch: Option<super::change_events::ChangeWatch>,
     calls: Option<super::call_service::Endpoint>,
@@ -134,9 +134,9 @@ impl EmailAuth {
 
     fn issue(
         &self,
-        device: &pb::Device,
+        device: &rl::Device,
         peer: IpAddr,
-        input: pb::SendEmailCodeRequest,
+        input: rl::RegistrationCodeRequest,
     ) -> Result<Response, ErrorCode> {
         if !valid_id(&input.operation_id) {
             return Err(ErrorCode::InvalidArgument);
@@ -233,8 +233,8 @@ impl EmailAuth {
 
     fn register(
         &self,
-        device: &pb::Device,
-        input: pb::RegisterRequest,
+        device: &rl::Device,
+        input: rl::RegisterRequest,
     ) -> Result<Response, ErrorCode> {
         let password = Zeroizing::new(input.password);
         if !valid_id(&input.operation_id)
@@ -331,11 +331,11 @@ impl EmailAuth {
             .map_err(unavailable)?;
             tx.commit().map_err(unavailable)?;
         }
-        Ok(Response::Register(pb::RegisterResponse {}))
+        Ok(Response::Register(rl::RegisterResponse {}))
     }
 
-    fn find_user(&self, viewer: i32, input: pb::FindUserRequest) -> Result<Response, ErrorCode> {
-        use pb::find_user_request::Query;
+    fn find_user(&self, viewer: i32, input: rl::FindUserRequest) -> Result<Response, ErrorCode> {
+        use rl::find_user_request::Query;
         let query = input.query.ok_or(ErrorCode::InvalidArgument)?;
         let mut conn = connection(&self.store.pool)?;
         let mut tx = conn
@@ -360,16 +360,16 @@ impl EmailAuth {
         }
         .map_err(unavailable)?;
         tx.commit().map_err(unavailable)?;
-        Ok(Response::FindUser(pb::FindUserResponse {
+        Ok(Response::FindUser(rl::FindUserResponse {
             user: Some(profiles::get(&mut conn, found.ok_or(ErrorCode::NotFound)?)?),
         }))
     }
 
     fn password_login(
         &self,
-        device: &pb::Device,
+        device: &rl::Device,
         peer: IpAddr,
-        input: pb::PasswordLoginRequest,
+        input: rl::PasswordLoginRequest,
     ) -> Result<Session, ErrorCode> {
         let password = Zeroizing::new(input.password);
         let email = normalize(&input.email)?;
@@ -415,7 +415,7 @@ impl EmailAuth {
         if !password::matches(&password, &hash)? {
             return Err(ErrorCode::Unauthenticated);
         }
-        let account = pb::Account {
+        let account = rl::Account {
             email,
             profile: Some(profiles::get(&mut connection(&self.store.pool)?, user_id)?),
         };
@@ -444,7 +444,7 @@ impl EmailAuth {
 }
 
 fn code_response(id: Vec<u8>, expires: i64, now: i64) -> Response {
-    Response::RegistrationCode(pb::SendEmailCodeResponse {
+    Response::RegistrationCode(rl::RegistrationCodeResponse {
         challenge_id: id,
         expires_at: expires,
         resend_after_ms: (expires - TTL + COOLDOWN - now).clamp(0, COOLDOWN) as u32,
@@ -452,7 +452,7 @@ fn code_response(id: Vec<u8>, expires: i64, now: i64) -> Response {
 }
 
 impl EmailClient {
-    pub(crate) fn new(service: Arc<EmailAuth>, device: pb::Device, peer: IpAddr) -> Self {
+    pub(crate) fn new(service: Arc<EmailAuth>, device: rl::Device, peer: IpAddr) -> Self {
         Self {
             service,
             device,
@@ -480,7 +480,7 @@ impl EmailClient {
                 self.service
                     .calls
                     .credentials_changed(&session.identity()?, false);
-                Ok(Response::PasswordLogin(pb::PasswordLoginResponse {
+                Ok(Response::PasswordLogin(rl::PasswordLoginResponse {
                     session: Some(session.current),
                 }))
             }
@@ -499,12 +499,12 @@ impl EmailClient {
                 }
                 self.bind(&session)?;
                 if matches!(request, Request::ResumeSession(_)) {
-                    Ok(Response::ResumeSession(pb::ResumeSessionResponse {
+                    Ok(Response::ResumeSession(rl::ResumeSessionResponse {
                         account: session.current.account,
                         session_id: session.current.session_id,
                     }))
                 } else {
-                    Ok(Response::RefreshSession(pb::RefreshSessionResponse {
+                    Ok(Response::RefreshSession(rl::RefreshSessionResponse {
                         session: Some(session.current),
                     }))
                 }
@@ -518,7 +518,7 @@ impl EmailClient {
                     self.bound = None;
                     self.group_watch = None;
                     self.inbox_watch = None;
-                    return Ok(Response::Logout(pb::LogoutResponse {}));
+                    return Ok(Response::Logout(rl::LogoutResponse {}));
                 }
                 self.service.store.authorize(identity)?;
                 let uid = account.profile.as_ref().ok_or(ErrorCode::Internal)?.user_id;
@@ -534,7 +534,7 @@ impl EmailClient {
                     );
                 }
                 if let Request::DownloadChunk(input) = &other {
-                    if let Some(pb::download_chunk_request::Source::Message(key)) = input.source {
+                    if let Some(rl::download_chunk_request::Source::Message(key)) = input.source {
                         if (1..=i64::from(i32::MAX)).contains(&key.conversation_id) {
                             let message = self.service.groups.file_message(uid, key)?;
                             return self
@@ -616,7 +616,7 @@ impl EmailClient {
                             &mut connection(&self.service.store.pool)?,
                             uid,
                         )?);
-                        Ok(Response::GetProfile(pb::GetProfileResponse {
+                        Ok(Response::GetProfile(rl::GetProfileResponse {
                             account: Some(current),
                         }))
                     }
@@ -629,12 +629,12 @@ impl EmailClient {
                         )?;
                         self.service.inbox_events.publish(&change.contacts);
                         self.service.group_events.publish(&change.members);
-                        Ok(Response::UpdateProfile(pb::UpdateProfileResponse {
+                        Ok(Response::UpdateProfile(rl::UpdateProfileResponse {
                             profile: Some(change.profile),
                         }))
                     }
                     Request::GetUpdates(input) if input.after_seq == 0 && input.limit <= 256 => {
-                        Ok(Response::GetUpdates(pb::GetUpdatesResponse::default()))
+                        Ok(Response::GetUpdates(rl::GetUpdatesResponse::default()))
                     }
                     Request::GetUpdates(_) => Err(ErrorCode::InvalidArgument),
                     _ => Err(ErrorCode::UnsupportedMethod),
@@ -643,7 +643,7 @@ impl EmailClient {
         }
     }
 
-    pub(crate) async fn next_event(&self) -> io::Result<pb::event::Payload> {
+    pub(crate) async fn next_event(&self) -> io::Result<rl::event::Payload> {
         let Some((identity, _)) = &self.bound else {
             return std::future::pending().await;
         };
@@ -662,8 +662,8 @@ impl EmailClient {
                     None => std::future::pending().await,
                 }
             } => return call,
-            change = wait(&self.group_watch) => (change, pb::event::Payload::GroupListChanged(pb::GroupListChanged {})),
-            change = wait(&self.inbox_watch) => (change, pb::event::Payload::InboxChanged(pb::InboxChanged {})),
+            change = wait(&self.group_watch) => (change, rl::event::Payload::GroupListChanged(rl::GroupListChanged {})),
+            change = wait(&self.inbox_watch) => (change, rl::event::Payload::InboxChanged(rl::InboxChanged {})),
         };
         let service = self.service.clone();
         let identity = identity.clone();

@@ -1,9 +1,6 @@
 use std::time::Duration;
 
-use ripple_wire::{
-    pb::{frame::Packet, Frame, PacketType, Pong},
-    VERSION,
-};
+use ripple_wire::rl::{frame::Packet, Frame, Pong};
 
 use crate::common::clock::unix_millis;
 
@@ -12,12 +9,9 @@ pub(super) const IDLE_TIMEOUT: Duration = Duration::from_millis(3 * INTERVAL_MS 
 
 pub(crate) fn pong(request_id: u64) -> Frame {
     Frame {
-        version: VERSION,
         request_id,
-        r#type: PacketType::Pong as i32,
-        method: 0,
-        packet: Some(Packet::Pong(Pong {
+        packet: Packet::Pong(Pong {
             server_time: unix_millis(),
-        })),
+        }),
     }
 }

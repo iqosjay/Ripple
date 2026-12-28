@@ -1,5 +1,5 @@
 //! The service owns the contact and the message transaction. Providers only decide what to reply.
-use ripple_wire::pb::{ErrorCode, MessageBody};
+use ripple_wire::rl::{ErrorCode, MessageBody};
 
 pub(crate) const ID: i32 = 1;
 pub(crate) const NAME: &str = "Ripple Bot";
@@ -30,7 +30,7 @@ impl ReplyProvider for Echo {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ripple_wire::pb::{message_body::Content, TextContent};
+    use ripple_wire::rl::{message_body::Content, TextContent};
 
     #[test]
     fn echo_preserves_unicode_and_newlines() {

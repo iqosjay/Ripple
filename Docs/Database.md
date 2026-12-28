@@ -1,5 +1,9 @@
 # Ripple v1 服务端存储
 
+当前源码中的资料、消息、会话和幂等结果包含 RL 二进制数据。部署时为 Ripple 使用新建的独立业务库，按顺序初始化表结构。仅更新表结构无法转换原有二进制记录。详情见[分层与存储](../Language/README.md#分层与存储)。
+
+首次从旧协议切换时，先停止旧服务写入，同时备份业务库与附件。新库建表后，将 `ripple_accounts` 和 `ripple_groups` 的自增起点分别设到旧库对应表的下一个可用编号，避免旧二维码指向新用户或新群。新库使用单独的附件目录。独立维护的累计发信计数沿用原文件。
+
 ## MySQL 8.4 群聊
 
 邮箱库执行 [0006_groups.sql](../Server/migrations/mysql/0006_groups.sql) 和 [0009_group_profiles.sql](../Server/migrations/mysql/0009_group_profiles.sql)。当前群头像直接保存在 `ripple_groups.avatar_jpeg`，与 `avatar_id` 同时为空或同时赋值，介绍最多占 1024 字节。群表权限、成员期、消息与重试处理见[群聊](Groups.md)。邮箱库还需应用 [0007_email_contacts.sql](../Server/migrations/mysql/0007_email_contacts.sql) 和 [0008_email_passwords.sql](../Server/migrations/mysql/0008_email_passwords.sql)。后者仅适用于已清空账号与旧挑战的邮箱库。授权见[邮箱联系人](Email.md#联系人与群聊)。
@@ -16,7 +20,7 @@
 
 两名成员按用户 ID 升序锁定联系人记录，在同一事务内验证关系并追加消息或更新回执。会话 ID 由两个用户 ID 组成，消息编号仅在会话内唯一。附件目录与邮箱库一一对应，备份和恢复要同时处理两者。详见[邮箱部署](Email.md#好友私聊与媒体)。
 
-公开个签与昵称、头像一起序列化在 `ripple_profiles.profile` 中。空个签在 Protobuf 中读取为空串。按邮箱查找复用 `ripple_accounts.email_key` 等值查询，不增加明文邮箱列或修改登录数据。
+公开个签与昵称、头像一起序列化在 `ripple_profiles.profile` 中。空个签在 RL 中读取为空串。按邮箱查找复用 `ripple_accounts.email_key` 等值查询，不增加明文邮箱列或修改登录数据。
 
 ## 初始化与启动
 

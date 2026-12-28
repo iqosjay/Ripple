@@ -1,7 +1,7 @@
 use super::*;
 use Action::*;
 
-fn display_bio(user: &pb::User) -> &str {
+fn display_bio(user: &rl::User) -> &str {
     if user.bio.is_empty() {
         "这家伙很懒，什么东西都没有留下~"
     } else {
@@ -878,7 +878,7 @@ impl App {
             }
             Pane::Manage => {
                 if let Some(g) = self.home.group(r).filter(|g| g.owner_id == self.home.uid()) {
-                    let review = g.join_policy() == pb::JoinPolicy::Approval;
+                    let review = g.join_policy() == rl::JoinPolicy::Approval;
                     let count = g.pending_count;
                     self.avatar(c, r, Rect(x + w / 2. - 36., 80., 72., 72.));
                     self.item(c, full(164.), "修改群头像", "", GroupPhoto);

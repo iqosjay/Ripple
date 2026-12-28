@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use ripple_wire::pb::ErrorCode;
+use ripple_wire::rl::ErrorCode;
 use uuid::Uuid;
 
 use crate::common::valid_id;

@@ -1,5 +1,5 @@
 //! Rules shared by profile writers and readers.
-use crate::pb::find_user_request::Query;
+use crate::rl::find_user_request::Query;
 
 pub const BIO_LIMIT: usize = 140;
 

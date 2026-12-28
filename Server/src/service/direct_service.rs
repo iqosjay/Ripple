@@ -9,12 +9,12 @@ use crate::{
     repository::{message_state::Action, mysql_messages::MysqlMessages},
 };
 use mysql::{prelude::Queryable, Pool};
-use pb::{download_chunk_request::Source, message_body::Content};
 use ripple_wire::{
     message_text,
     message_text::MAX_TEXT_BYTES,
-    pb::{self, request::Payload as Request, response::Payload as Response, ErrorCode},
+    rl::{self, request::Payload as Request, response::Payload as Response, ErrorCode},
 };
+use rl::{download_chunk_request::Source, message_body::Content};
 
 type Result<T> = std::result::Result<T, ErrorCode>;
 
@@ -57,10 +57,10 @@ pub(super) fn request(
     let storage = || files.ok_or(ErrorCode::UnsupportedMethod);
     let id = match &request {
         Request::BeginUpload(r) => {
-            if r.purpose == pb::FilePurpose::UserAvatar as i32 {
+            if r.purpose == rl::FilePurpose::UserAvatar as i32 {
                 return storage()?.upload(uid, request);
             }
-            if r.purpose != pb::FilePurpose::Chat as i32 {
+            if r.purpose != rl::FilePurpose::Chat as i32 {
                 return Err(ErrorCode::InvalidArgument);
             }
             let has_friend: Option<u8> = connection(pool)?.exec_first(
@@ -143,19 +143,19 @@ pub(super) fn request(
         Request::ReportRead(r) => {
             validate_ids(&r.message_ids)?;
             let (receipts, _) = store.change(uid, &r.message_ids, Action::Read)?;
-            Response::ReportRead(pb::ReportReadResponse { receipts })
+            Response::ReportRead(rl::ReportReadResponse { receipts })
         }
         Request::ReportDelivered(r) => {
             validate_ids(&r.message_ids)?;
             let (receipts, _) = store.change(uid, &r.message_ids, Action::Delivered)?;
-            Response::ReportDelivered(pb::ReportDeliveredResponse { receipts })
+            Response::ReportDelivered(rl::ReportDeliveredResponse { receipts })
         }
         Request::ClearPrivateHistory(r) => {
             if !valid_id(&r.operation_id) || r.through_message_id <= 0 {
                 return Err(ErrorCode::InvalidArgument);
             }
             store.clear_private_history(uid, &r)?;
-            Response::ClearPrivateHistory(pb::ClearPrivateHistoryResponse {
+            Response::ClearPrivateHistory(rl::ClearPrivateHistoryResponse {
                 conversation_id: chat.id,
                 through_message_id: r.through_message_id,
             })
@@ -166,7 +166,7 @@ pub(super) fn request(
                 return Err(ErrorCode::InvalidArgument);
             }
             store.change(uid, &r.message_ids, Action::Delete(&r))?;
-            Response::DeleteMessages(pb::DeleteMessagesResponse {
+            Response::DeleteMessages(rl::DeleteMessagesResponse {
                 deleted_message_ids: r.message_ids,
             })
         }

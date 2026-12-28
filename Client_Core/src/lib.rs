@@ -1,6 +1,6 @@
 //! Shared async connection and blocking facade for native worker threads.
-use pb::{request::Payload as Input, response::Payload as Output};
-pub use ripple_wire::{message_text, pb};
+pub use ripple_wire::{message_text, rl};
+use rl::{request::Payload as Input, response::Payload as Output};
 use tokio::runtime::{Builder, Runtime};
 
 mod audio;
@@ -74,8 +74,8 @@ pub struct Client {
     runtime: Runtime,
 }
 
-fn classify(error: &pb::Error) -> Status {
-    use pb::ErrorCode::*;
+fn classify(error: &rl::Error) -> Status {
+    use rl::ErrorCode::*;
     match error.code() {
         AlreadyDecided | Conflict | CursorExpired | InvalidArgument | IdempotencyMismatch
         | ChunkOffset | DigestMismatch | FileTooLarge => Status::Invalid,
@@ -98,7 +98,7 @@ impl Client {
         port: u16,
         ca: &[u8],
         device: &[u8],
-        platform: pb::Platform,
+        platform: rl::Platform,
     ) -> Result<Self> {
         let runtime = Builder::new_current_thread()
             .enable_all()
@@ -136,7 +136,7 @@ impl Client {
 
     pub fn poll(&mut self, after: i64) -> Result<()> {
         ensure(self.user_id() > 0 && after >= 0)?;
-        match self.call(Input::GetUpdates(pb::GetUpdatesRequest {
+        match self.call(Input::GetUpdates(rl::GetUpdatesRequest {
             after_seq: after,
             limit: 64,
         }))? {
@@ -163,10 +163,10 @@ mod tests {
     #[test]
     fn only_explicit_credential_rejections_end_authentication() {
         for code in [
-            pb::ErrorCode::Unauthenticated,
-            pb::ErrorCode::SessionReplaced,
+            rl::ErrorCode::Unauthenticated,
+            rl::ErrorCode::SessionReplaced,
         ] {
-            let mut e = pb::Error {
+            let mut e = rl::Error {
                 code: code as i32,
                 ..Default::default()
             };
@@ -174,9 +174,9 @@ mod tests {
             e.retryable = true;
             assert_eq!(classify(&e), Status::Unavailable);
         }
-        for code in [pb::ErrorCode::PermissionDenied as i32, 50001] {
+        for code in [rl::ErrorCode::PermissionDenied as i32, 50001] {
             assert_ne!(
-                classify(&pb::Error {
+                classify(&rl::Error {
                     code,
                     ..Default::default()
                 }),

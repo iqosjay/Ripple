@@ -1,8 +1,10 @@
 # 涟音 · Ripple
 
-涟音是一款支持自建服务的即时通信应用。Android、Windows 桌面端和 Windows 命令行客户端使用同一个 Rust 服务端，支持好友申请、私聊、群聊和逐条已读。客户端通过 TLS 保护的 TCP 连接发送 Protobuf RPC。
+涟音是一款支持自建服务的即时通信应用。Android、Windows 桌面端和 Windows 命令行客户端使用同一个 Rust 服务端，支持好友申请、私聊、群聊和逐条已读。客户端通过 TLS 保护的 TCP 连接发送 [Ripple Language](Language/README.md) 定义的 RPC。
 
 [涟音官网与下载](https://www.stupidxp.icu/ripple) · [Roy 空间](https://www.stupidxp.icu/)
+
+> 正式服务、[官网下载](https://www.stupidxp.icu/ripple/#downloads)和 `Builds/` 已切换到 Ripple Language（RL）。旧版用户请在任一新版客户端用邮箱重新注册一次，再用新账号登录其他设备。原账号和聊天记录未迁移。自建服务请使用配套的 RL 客户端、全新业务库与独立附件目录。
 
 ## 开始使用
 
@@ -11,7 +13,7 @@
 | Android 7.0 及以上 | 不确定设备架构时，下载[兼容包](Builds/Android/Ripple.apk)。也可单独安装 [arm64-v8a](Builds/Android/Ripple-arm64-v8a.apk)、[armeabi-v7a](Builds/Android/Ripple-armeabi-v7a.apk)、[x86_64](Builds/Android/Ripple-x86_64.apk) 或 [x86](Builds/Android/Ripple-x86.apk)。 |
 | Windows x64 桌面 | 解压 [RippleDesktop.zip](Builds/Windows/RippleDesktop.zip)，运行 `RippleDesktop.exe`。可与手机、CLI 同时登录。详见[桌面说明](Client_Windows/README.md)。 |
 | Windows x64 命令行 | 直接运行 [ripple-email.exe](Builds/Windows/ripple-email.exe)。按 R 注册，F3 选择联系人，Enter 开始聊天，F1 查看快捷键。 |
-| 自建服务 | 按[连接与运行](Docs/Connection.md)配置 MySQL、TLS 和发信服务，再启动 [Rust 服务端](Server/README.md)。已有部署升级前请核对[数据库迁移](Docs/Database.md)。 |
+| 自建服务 | 按[连接与运行](Docs/Connection.md)配置 MySQL、TLS 和发信服务，再启动 [Rust 服务端](Server/README.md)。首次切换至 RL 时请先核对[存储要求](Docs/Database.md)。 |
 
 `Builds/` 提供 MD3 版 Android 安装包、Windows 桌面便携包、命令行客户端和[服务端](Builds/Windows/ripple-server.exe)。自建服务需按[数据库说明](Docs/Database.md#初始化与启动)将表结构更新至 [0015](Server/migrations/mysql/0015_group_management.sql)。MD2 版保存在 `dev_m2`。
 
@@ -47,7 +49,7 @@
 
 接手开发请先读[开发交接](Docs/Handoff.md)和[工程约定](AGENTS.md)。服务端持久化授权历史，登录新设备可以恢复账号有权查看的消息。传输和本地缓存已加密，服务端可读取消息与同步的文字草稿。当前源码包含[群主编辑资料、入群审批及群消息已读统计](Docs/Groups.md)，需使用应用了 0015 的服务端。Android 在系统允许时支持[后台来电与消息提醒](Docs/Calls.md#android-后台接收)。公开下载版本以[部署记录](Docs/Deployment.md)为准。后续计划包括 @ 提及和逐条群已读名单。
 
-Windows x64 首次打开 Android 工程前，在仓库根目录运行以下命令恢复 [SQLite 源码和 protoc](Client_Android/lib_core/README.md#原生依赖快速恢复)。Rust 直接导出 JNI，静态链接官方 SQLite C 源码。每个架构仅生成一个自研 `libripple.so`，CameraX 自带库独立保留。默认 APK 包含 armeabi-v7a、arm64-v8a、x86 和 x86_64。
+Windows x64 首次打开 Android 工程前，在仓库根目录运行以下命令恢复 [SQLite 源码](Client_Android/lib_core/README.md#原生依赖快速恢复)。Rust 直接导出 JNI，静态链接官方 SQLite C 源码。每个架构仅生成一个自研 `libripple.so`，CameraX 自带库独立保留。默认 APK 包含 armeabi-v7a、arm64-v8a、x86 和 x86_64。
 
 ```powershell
 powershell.exe -NoProfile -File .\Client_Android\tools\restore_native_deps.ps1
@@ -59,7 +61,8 @@ powershell.exe -NoProfile -File .\Client_Android\tools\restore_native_deps.ps1
 
 | 目录 | 职责 |
 | --- | --- |
-| [Protocol](Protocol/) | Protobuf v1 契约、Rust 共享帧编解码、TLS 和静态检查 |
+| [Language](Language/README.md) | 自研 RL 编译器、二进制运行库及示例 |
+| [Protocol](Protocol/) | RL 契约、Rust 共享帧编解码、TLS 和互通检查 |
 | [Server](Server/) | Rust/Tokio 服务端、邮箱认证、消息与会话同步、机器人及 MySQL 8.4 存储 |
 | [Client_Core](Client_Core/) | Android、Windows 桌面和 Windows CLI 共享的 Rust 通信核心 |
 | [Client_Android](Client_Android/) | Android 7.0 起，标准 Material Design 3、MVP、Kotlin 布局和 Java/JNI 桥接 |

@@ -1,4 +1,4 @@
-use ripple_wire::pb::ErrorCode;
+use ripple_wire::rl::ErrorCode;
 use std::collections::HashSet;
 pub(super) fn validate_ids(ids: &[i64]) -> Result<(), ErrorCode> {
     if !(1..=256).contains(&ids.len()) {

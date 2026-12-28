@@ -1,4 +1,4 @@
-# Restore only the SQLite amalgamation and Windows x64 protoc, without running a build.
+# Restore the SQLite amalgamation, without running a build.
 param(
     [string]$Destination = $env:RIPPLE_NATIVE_DEPS,
     [switch]$UseOfficialArchives,
@@ -46,7 +46,6 @@ function Get-RippleArchive([string]$Name, [string]$URL, [string]$Hash) {
 
 # Check both the archive and its contents, including files left by earlier restores.
 $inputs = [ordered]@{
-    'bin/protoc.exe' = 'cbc01dc80d1e9435b2f1e9e4faafa89c1b001807b46eae5f3ebe0e876f7ef344'
     'sqlite-amalgamation-3550000/sqlite3.c' = 'd16663a4682aed21b2e595c68d94758b94c1efba655636093cf18f12b4c1df5a'
     'sqlite-amalgamation-3550000/sqlite3.h' = '40f64c4288bb9ec835d5f8926bfcbb610e715af625d4041a4d82beaaa3945ed6'
 }
@@ -56,15 +55,13 @@ if ($UseOfficialArchives -or $ArchiveDirectory -or $Download) {
     }
     $ArchiveDirectory = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ArchiveDirectory)
     $sqlite = Get-RippleArchive 'sqlite-amalgamation-3550000.zip' 'https://www.sqlite.org/2026/sqlite-amalgamation-3550000.zip' 'c3408626159420e3096ff78825648787eb92e3e1250ecbae1ea096cfeb1fd782'
-    $protoc = Get-RippleArchive 'protoc-37.1-win64.zip' 'https://github.com/protocolbuffers/protobuf/releases/download/v37.1/protoc-37.1-win64.zip' '45c8ba4bd45cee831504da9a1bd410e5c50e3a48bf658553de5586071e7640c0'
     $prefix = ''
 } else {
     $sqlite = Join-Path $android 'third_party/native-deps-windows-x64.zip'
     if (![IO.File]::Exists($sqlite)) {
         throw "Missing $sqlite. Restore it from Git or use -Download for the official archives."
     }
-    Assert-RippleHash $sqlite 'cf92e1ad1ee58f54bef0fed00336a6c6f05fbd61e8dedaa5f84bf3f41e693880'
-    $protoc = $sqlite
+    Assert-RippleHash $sqlite '233d1024f6cc37e25b6da6e4d790d0a5d367e7b75107745d39a733f4dc3ea327'
     $prefix = 'native-deps/'
 }
 
@@ -78,8 +75,7 @@ try {
             Assert-RippleHash $path $inputs[$relative]
             continue
         }
-        $source = if ($relative -eq 'bin/protoc.exe') { $protoc } else { $sqlite }
-        $archive = [IO.Compression.ZipFile]::OpenRead($source)
+        $archive = [IO.Compression.ZipFile]::OpenRead($sqlite)
         try {
             # Resolve only these exact entries, never paths supplied by the archive.
             $entry = $archive.GetEntry($prefix + $relative)
@@ -106,4 +102,4 @@ try {
         }
     }
 }
-Write-Host "Windows x64 protoc and SQLite inputs are ready at $deps"
+Write-Host "SQLite inputs are ready at $deps"

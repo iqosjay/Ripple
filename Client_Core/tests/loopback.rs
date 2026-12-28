@@ -1,6 +1,6 @@
 use ripple_client_core::{
     operation,
-    pb::{self, response::Payload as Out, Method, Platform},
+    rl::{self, response::Payload as Out, Method, Platform},
     Client, Status,
 };
 use std::{env, fs};
@@ -76,7 +76,7 @@ fn independent_sessions() {
     assert_eq!(
         desktop
             .download(
-                pb::download_chunk_request::Source::UserId(uid),
+                rl::download_chunk_request::Source::UserId(uid),
                 &avatar.file_id,
                 &avatar.sha256,
                 data.len()
@@ -192,14 +192,14 @@ fn independent_sessions() {
     assert!(matches.next().is_none());
     let key = message.key.unwrap();
     assert_eq!(key.conversation_id, i64::from(gid));
-    let Some(pb::message_body::Content::Image(image)) = message.body.unwrap().content else {
+    let Some(rl::message_body::Content::Image(image)) = message.body.unwrap().content else {
         panic!("group history must include the media descriptor")
     };
     let file = image.image.unwrap();
     assert_eq!(
         android
             .download(
-                pb::download_chunk_request::Source::Message(key),
+                rl::download_chunk_request::Source::Message(key),
                 &file.file_id,
                 &file.sha256,
                 data.len()

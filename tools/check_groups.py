@@ -22,7 +22,7 @@ def send(client, group_id, text):
 
 def check_notice(client):
     event = client.read_packet().event
-    assert event.HasField("group_list_changed") and not event.group_list_changed.ByteSize()
+    assert event.has("group_list_changed") and not vars(event.group_list_changed)
 
 
 def exercise(server, connect, listener, **_):

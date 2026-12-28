@@ -1,6 +1,6 @@
 # Ripple 服务端
 
-Rust 和 Tokio 实现 TCP、TLS 1.3 和 [Protobuf RPC](../Docs/Protocol.md)。不带 `--email` 时仅提供连接探测。业务服务使用 `--email --bind <IP:端口> --cert <证书链> --key <私钥>`，通过 MySQL 8.4 持久化。启动方式见[连接与联调](../Docs/Connection.md)。
+Rust 和 Tokio 实现 TCP、TLS 1.3 和 [RL RPC](../Docs/Protocol.md)。不带 `--email` 时仅提供连接探测。业务服务使用 `--email --bind <IP:端口> --cert <证书链> --key <私钥>`，通过 MySQL 8.4 持久化。启动方式见[连接与联调](../Docs/Connection.md)。
 
 ## 正式账号
 

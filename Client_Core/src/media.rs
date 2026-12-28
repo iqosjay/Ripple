@@ -1,6 +1,6 @@
 use super::*;
 use crate::chat::{check, nickname, send, sent};
-use pb::{download_chunk_request::Source, message_body::Content, FileInfo, FilePurpose};
+use rl::{download_chunk_request::Source, message_body::Content, FileInfo, FilePurpose};
 use sha2::{Digest, Sha256};
 
 const AVATAR: usize = 1024 * 1024;
@@ -50,13 +50,13 @@ pub(crate) fn valid_content(body: &Content) -> bool {
         _ => false,
     }
 }
-fn profile(value: Option<pb::User>, expected: i32) -> Result<pb::User> {
+fn profile(value: Option<rl::User>, expected: i32) -> Result<rl::User> {
     let user = value.ok_or(Status::Protocol)?;
     check(user.user_id == expected && valid_card(&user))?;
     Ok(user)
 }
 
-pub(crate) fn valid_card(user: &pb::User) -> bool {
+pub(crate) fn valid_card(user: &rl::User) -> bool {
     user.revision > 0
         && nickname(&user.nickname)
         && valid_bio(&user.bio)
@@ -72,15 +72,15 @@ pub(crate) fn valid_card(user: &pb::User) -> bool {
 }
 
 impl Client {
-    pub fn find_user(&mut self, id: i32) -> Result<pb::User> {
+    pub fn find_user(&mut self, id: i32) -> Result<rl::User> {
         if id != 1 && id < 10000 {
             return Err(Status::NotFound);
         }
         let input = if self.user_id() == id {
-            Input::GetProfile(pb::GetProfileRequest {})
+            Input::GetProfile(rl::GetProfileRequest {})
         } else {
-            Input::FindUser(pb::FindUserRequest {
-                query: Some(pb::find_user_request::Query::UserId(id)),
+            Input::FindUser(rl::FindUserRequest {
+                query: Some(rl::find_user_request::Query::UserId(id)),
             })
         };
         match self.call(input)? {
@@ -90,13 +90,13 @@ impl Client {
         }
     }
 
-    pub fn lookup_user(&mut self, input: &str) -> Result<pb::User> {
+    pub fn lookup_user(&mut self, input: &str) -> Result<rl::User> {
         let query = lookup(input).ok_or(Status::Invalid)?;
-        if let pb::find_user_request::Query::UserId(id) = query {
+        if let rl::find_user_request::Query::UserId(id) = query {
             return self.find_user(id);
         }
         let Output::FindUser(reply) =
-            self.call(Input::FindUser(pb::FindUserRequest { query: Some(query) }))?
+            self.call(Input::FindUser(rl::FindUserRequest { query: Some(query) }))?
         else {
             return Err(Status::Protocol);
         };
@@ -111,7 +111,7 @@ impl Client {
         name: Option<&str>,
         avatar: Option<&[u8]>,
         bio: Option<&str>,
-    ) -> Result<pb::User> {
+    ) -> Result<rl::User> {
         if !self.supports_profiles() {
             return Err(Status::Unsupported);
         }
@@ -131,7 +131,7 @@ impl Client {
             None => None,
         };
         self.active()?;
-        match self.call(Input::UpdateProfile(pb::UpdateProfileRequest {
+        match self.call(Input::UpdateProfile(rl::UpdateProfileRequest {
             operation_id: op.to_vec(),
             nickname: name.map(String::from),
             avatar_file_id,
@@ -181,14 +181,14 @@ impl Client {
         let f = self.upload(op, data, FilePurpose::Chat, name, mime)?;
         self.active()?;
         let content = match mime {
-            JPEG => Content::Image(pb::ImageContent {
+            JPEG => Content::Image(rl::ImageContent {
                 image: Some(f),
                 width: width as u32,
                 height: height as u32,
                 thumbnail: None,
             }),
             VIDEO => Content::File(f),
-            _ => Content::Audio(pb::AudioContent {
+            _ => Content::Audio(rl::AudioContent {
                 file: Some(f),
                 duration_ms: duration_ms as u64,
             }),
@@ -221,7 +221,7 @@ impl Client {
         // Keep the idempotency key compatible with in-flight Android uploads.
         let mut operation_id = op.to_vec();
         operation_id[0] ^= 1;
-        let Output::BeginUpload(start) = self.call(Input::BeginUpload(pb::BeginUploadRequest {
+        let Output::BeginUpload(start) = self.call(Input::BeginUpload(rl::BeginUploadRequest {
             operation_id,
             purpose: purpose as i32,
             name: name.into(),
@@ -241,7 +241,7 @@ impl Client {
             Ok(f) => f,
             Err(s) => {
                 if s == Status::Invalid || self.inner.link.signal.cancelled() {
-                    let _ = self.call(Input::CancelUpload(pb::CancelUploadRequest {
+                    let _ = self.call(Input::CancelUpload(rl::CancelUploadRequest {
                         upload_id: start.upload_id,
                     }));
                 }
@@ -258,7 +258,7 @@ impl Client {
         Ok(f)
     }
 
-    fn transfer(&mut self, start: &pb::BeginUploadResponse, data: &[u8]) -> Result<FileInfo> {
+    fn transfer(&mut self, start: &rl::BeginUploadResponse, data: &[u8]) -> Result<FileInfo> {
         let id = &start.upload_id;
         let mut offset = 0;
         let mut query = start.next_offset > 0;
@@ -266,7 +266,7 @@ impl Client {
         loop {
             self.active()?;
             if query {
-                let Output::GetUpload(v) = self.call(Input::GetUpload(pb::GetUploadRequest {
+                let Output::GetUpload(v) = self.call(Input::GetUpload(rl::GetUploadRequest {
                     upload_id: id.clone(),
                 }))?
                 else {
@@ -285,12 +285,12 @@ impl Client {
             }
             check(offset.is_multiple_of(CHUNK))?;
             let end = data.len().min(offset + CHUNK);
-            let result = self.call(Input::UploadChunk(pb::UploadChunkRequest {
+            let result = self.call(Input::UploadChunk(rl::UploadChunkRequest {
                 upload_id: id.clone(),
                 offset: offset as u64,
                 data: data[offset..end].to_vec(),
             }));
-            if self.inner.error_code() == Some(pb::ErrorCode::ChunkOffset) && !recovered {
+            if self.inner.error_code() == Some(rl::ErrorCode::ChunkOffset) && !recovered {
                 query = true;
                 recovered = true;
                 continue;
@@ -301,7 +301,7 @@ impl Client {
             check(v.next_offset == end as u64)?;
             offset = end;
         }
-        let Output::FinishUpload(v) = self.call(Input::FinishUpload(pb::FinishUploadRequest {
+        let Output::FinishUpload(v) = self.call(Input::FinishUpload(rl::FinishUploadRequest {
             upload_id: id.clone(),
         }))?
         else {
@@ -359,7 +359,7 @@ impl Download {
         ensure(self.data.len() < self.size)?;
         let count = CHUNK.min(self.size - self.data.len());
         let Output::DownloadChunk(v) =
-            client.call(Input::DownloadChunk(pb::DownloadChunkRequest {
+            client.call(Input::DownloadChunk(rl::DownloadChunkRequest {
                 source: Some(self.source),
                 file_id: self.file_id.clone(),
                 offset: self.data.len() as u64,
@@ -372,7 +372,7 @@ impl Download {
         self.accept(v, count)
     }
 
-    fn accept(&mut self, v: pb::DownloadChunkResponse, count: usize) -> Result<Option<Vec<u8>>> {
+    fn accept(&mut self, v: rl::DownloadChunkResponse, count: usize) -> Result<Option<Vec<u8>>> {
         check(
             v.offset == self.data.len() as u64
                 && v.data.len() == count
@@ -404,7 +404,7 @@ mod tests {
             )
             .unwrap()
         };
-        let chunk = || pb::DownloadChunkResponse {
+        let chunk = || rl::DownloadChunkResponse {
             offset: 0,
             data: sample[..CHUNK].to_vec(),
             eof: false,
@@ -412,7 +412,7 @@ mod tests {
         let mut transfer = create();
         assert_eq!(transfer.accept(chunk(), CHUNK), Ok(None));
         assert!(transfer.accept(chunk(), CHUNK).is_err());
-        let mut last = pb::DownloadChunkResponse {
+        let mut last = rl::DownloadChunkResponse {
             offset: CHUNK as u64,
             data: sample[CHUNK..].to_vec(),
             eof: true,

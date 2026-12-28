@@ -1,8 +1,8 @@
 //! MySQL storage scoped to one pair of private chat participants. No global history is loaded on startup.
 
 use mysql::{prelude::Queryable, Pool};
-use prost::Message;
-use ripple_wire::pb::{self, ErrorCode};
+use ripple_wire::rl::{self, ErrorCode};
+use rl_runtime::Wire;
 
 use super::{
     database::{connection, unavailable},
@@ -66,7 +66,7 @@ impl MysqlMessages {
         &self,
         viewer: i32,
         id: i64,
-    ) -> Result<(MessageState, pb::MessageBody), ErrorCode> {
+    ) -> Result<(MessageState, rl::MessageBody), ErrorCode> {
         self.chat.index(viewer)?;
         // Verify the relationship and the visible copy in the same snapshot for every download chunk.
         let relationship = " JOIN ripple_conversations c ON c.conversation_id=m.conversation_id
@@ -80,7 +80,7 @@ impl MysqlMessages {
         ).map_err(unavailable)?.ok_or(ErrorCode::NotFound)?.map_err(|_| ErrorCode::Internal)?;
         let (id, author, a, r, delivered, read, body) = row;
         let state = self.state((id, author, a, r, delivered, read))?;
-        let body = pb::MessageBody::decode(body.as_slice()).map_err(|_| ErrorCode::Internal)?;
+        let body = rl::MessageBody::decode(body.as_slice()).map_err(|_| ErrorCode::Internal)?;
         Ok((state, body))
     }
 }

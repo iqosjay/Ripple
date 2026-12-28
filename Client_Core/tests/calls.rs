@@ -1,7 +1,7 @@
 //! TLS loopback with three disposable email accounts and two platforms on the callee.
 use ripple_client_core::{
     operation,
-    pb::{
+    rl::{
         self, call_event::Update, response::Payload as Out, signal::Content, CallKind, CallState,
         Method, Platform,
     },
@@ -33,8 +33,8 @@ fn state(value: CallState) -> Update {
     Update::State(value as i32)
 }
 
-fn signal(id: &[u8], sequence: u64, content: Content) -> pb::Signal {
-    pb::Signal {
+fn signal(id: &[u8], sequence: u64, content: Content) -> rl::Signal {
+    rl::Signal {
         call_id: id.to_vec(),
         sequence,
         content: Some(content),
@@ -140,7 +140,7 @@ fn android_desktop_call_flow() {
     let ice = signal(
         &id,
         2,
-        Content::Candidate(pb::IceCandidate {
+        Content::Candidate(rl::IceCandidate {
             candidate: "candidate:1 1 udp 100 192.0.2.1 12345 typ host".into(),
             sdp_mid: "video".into(),
             sdp_mline_index: Some(0),
@@ -214,7 +214,7 @@ fn android_desktop_call_flow() {
     );
 }
 
-fn contact(client: &mut Client, peer: i32) -> pb::Contact {
+fn contact(client: &mut Client, peer: i32) -> rl::Contact {
     let Out::ListContacts(page) = client
         .contacts(Method::ListContacts as i32, 0, &[], false)
         .unwrap()
@@ -228,7 +228,7 @@ fn contact(client: &mut Client, peer: i32) -> pb::Contact {
 }
 
 fn private_remarks(phone: &mut Client, pc: &mut Client, other: &mut Client) {
-    use pb::request::Payload as Input;
+    use rl::request::Payload as Input;
     let applicant = phone.user_id();
     let target = pc.user_id();
     let original = contact(phone, target);
@@ -266,7 +266,7 @@ fn private_remarks(phone: &mut Client, pc: &mut Client, other: &mut Client) {
         (1, String::from("Bot"), Status::PermissionDenied),
     ] {
         assert_eq!(
-            phone.call(Input::SetContactRemark(pb::SetContactRemarkRequest {
+            phone.call(Input::SetContactRemark(rl::SetContactRemarkRequest {
                 peer_id,
                 remark
             })),
@@ -275,7 +275,7 @@ fn private_remarks(phone: &mut Client, pc: &mut Client, other: &mut Client) {
     }
     for device in [phone, pc, other] {
         device
-            .call(Input::ListContacts(pb::ListContactsRequest::default()))
+            .call(Input::ListContacts(rl::ListContactsRequest::default()))
             .unwrap();
         device.take_inbox_change();
     }

@@ -3,15 +3,12 @@ package com.roy.android.ripple.modules.session
 import com.roy.android.ripple.modules.connection.fixtureEndpoint
 import com.roy.android.ripple.modules.connection.newOperationId
 import com.roy.android.ripple.modules.storage.StorageCipher
-import java.security.MessageDigest
 import javax.crypto.BadPaddingException
-import javax.crypto.Cipher
 import javax.crypto.spec.SecretKeySpec
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -26,25 +23,12 @@ class HistoryRecordsTest {
   private val cipher = StorageCipher(key, "positions.v1", account, endpoint)
 
   @Test
-  fun oldEnvelopeUpgradeKeepsRefreshAttemptAndTokens() {
-    val operation = newOperationId()
-    val binding = MessageDigest.getInstance("SHA-256").run {
-      update("ripple.demo.session.v1:$account:127.0.0.1:7443:".toByteArray())
-      update(endpoint.device)
-      digest(endpoint.ca)
-    }
-    val legacy = Cipher.getInstance("AES/GCM/NoPadding").run {
-      init(Cipher.ENCRYPT_MODE, key)
-      updateAAD(binding)
-      iv + doFinal(access + refresh + operation)
-    }
-    val previous = envelope.load(legacy)
-    val upgraded = envelope.load(requireNotNull(previous.upgrade))
-    assertArrayEquals(access, upgraded.access)
-    assertArrayEquals(refresh, upgraded.refresh)
-    assertArrayEquals(operation, upgraded.operation)
-    assertEquals(previous.historyKey, upgraded.historyKey)
-    assertNull(upgraded.upgrade)
+  fun rejectsPreRlCredentialsAndEnvelopesWithoutHistoryKeys() {
+    val payload = access + refresh + newOperationId()
+    val previous = StorageCipher(key, "ripple.demo.session.v1", account, endpoint)
+    val current = StorageCipher(key, SessionEnvelope.ALIAS, account, endpoint)
+    assertThrows(BadPaddingException::class.java) { envelope.load(previous.seal(payload + key.encoded)) }
+    assertThrows(IllegalArgumentException::class.java) { envelope.load(current.seal(payload)) }
   }
 
   @Test

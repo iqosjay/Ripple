@@ -1,22 +1,22 @@
 //! Opt-in host check of the release Java constructor and callback descriptors.
 use super::*;
 use jni::{objects::JObject, InitArgsBuilder, JNIVersion, JavaVM};
-use pb::{message_body::Content, response::Payload};
+use rl::{message_body::Content, response::Payload};
 use std::{path::PathBuf, process::Command};
 
-fn row(content: Content) -> pb::ChatMessage {
-    pb::ChatMessage {
-        key: Some(pb::MessageKey {
+fn row(content: Content) -> rl::ChatMessage {
+    rl::ChatMessage {
+        key: Some(rl::MessageKey {
             conversation_id: 1,
             message_id: 13,
         }),
         client_message_id: vec![1; 16],
-        body: Some(pb::MessageBody {
+        body: Some(rl::MessageBody {
             content: Some(content),
         }),
         created_at: 29,
         sender_id: 19,
-        author_summary: Some(pb::ReceiptSummary {
+        author_summary: Some(rl::ReceiptSummary {
             recipients: 1,
             delivered: 1,
             read: 1,
@@ -25,8 +25,8 @@ fn row(content: Content) -> pb::ChatMessage {
     }
 }
 
-fn file(mime_type: &str) -> pb::FileInfo {
-    pb::FileInfo {
+fn file(mime_type: &str) -> rl::FileInfo {
+    rl::FileInfo {
         mime_type: mime_type.into(),
         size_bytes: 1024,
         sha256: vec![2; 32],
@@ -35,10 +35,10 @@ fn file(mime_type: &str) -> pb::FileInfo {
     }
 }
 
-fn history(messages: Vec<pb::ChatMessage>) -> Payload {
-    Payload::GetHistory(pb::GetHistoryResponse {
+fn history(messages: Vec<rl::ChatMessage>) -> Payload {
+    Payload::GetHistory(rl::GetHistoryResponse {
         messages,
-        page: Some(pb::PageInfo {
+        page: Some(rl::PageInfo {
             next_cursor: vec![7],
             has_more: true,
         }),
@@ -49,14 +49,14 @@ fn history(messages: Vec<pb::ChatMessage>) -> Payload {
 fn fixtures(env: &mut JNIEnv, test: &JObject) -> Result<()> {
     let call = calls::project(
         env,
-        pb::CallEvent {
+        rl::CallEvent {
             peer_id: 17,
             ice: None,
             call_id: vec![1; 16],
             kind: 2,
-            update: Some(pb::call_event::Update::Signal(pb::Signal {
+            update: Some(rl::call_event::Update::Signal(rl::Signal {
                 sequence: 7,
-                content: Some(pb::signal::Content::Candidate(pb::IceCandidate {
+                content: Some(rl::signal::Content::Candidate(rl::IceCandidate {
                     candidate: "candidate:test".into(),
                     sdp_mid: "audio".into(),
                     sdp_mline_index: Some(2),
@@ -70,7 +70,7 @@ fn fixtures(env: &mut JNIEnv, test: &JObject) -> Result<()> {
     assert_eq!(env.get_field(&call, "type", "I")?.i()?, 5);
     let ice = calls::project_ice(
         env,
-        pb::CallIce {
+        rl::CallIce {
             urls: vec!["turn:one.invalid".into(), "turns:two.invalid".into()],
             username: "fixture".into(),
             credential: "example".into(),
@@ -104,18 +104,18 @@ fn fixtures(env: &mut JNIEnv, test: &JObject) -> Result<()> {
         .get_field(test, "dialogs", "Lcom/roy/android/ripple/core/DialogReply;")?
         .l()?;
     let text = "涟音🌊";
-    let message = row(Content::Text(pb::TextContent {
+    let message = row(Content::Text(rl::TextContent {
         text: text.into(),
         ..Default::default()
     }));
-    let item = pb::Conversation {
-        peer: Some(pb::conversation::Peer::UserId(37)),
+    let item = rl::Conversation {
+        peer: Some(rl::conversation::Peer::UserId(37)),
         revision: 6,
         unread_count: 5,
         last_message: Some(message.clone()),
         ..Default::default()
     };
-    let list = pb::ListConversationsResponse {
+    let list = rl::ListConversationsResponse {
         conversations: vec![item; 129],
         ..Default::default()
     };
@@ -125,20 +125,20 @@ fn fixtures(env: &mut JNIEnv, test: &JObject) -> Result<()> {
         &direct,
         37,
         history(vec![
-            row(Content::Image(pb::ImageContent {
+            row(Content::Image(rl::ImageContent {
                 image: Some(file("image/jpeg")),
                 width: 640,
                 height: 480,
                 ..Default::default()
             })),
-            row(Content::Audio(pb::AudioContent {
+            row(Content::Audio(rl::AudioContent {
                 file: Some(file("audio/ogg")),
                 duration_ms: 1200,
             })),
             row(Content::File(file("video/mp4"))),
         ]),
     )?;
-    let user = pb::User {
+    let user = rl::User {
         user_id: 37,
         nickname: text.into(),
         bio: "个签 🌊".into(),
@@ -150,21 +150,21 @@ fn fixtures(env: &mut JNIEnv, test: &JObject) -> Result<()> {
         env,
         &contacts,
         19,
-        Payload::ListContacts(pb::ListContactsResponse {
-            contacts: vec![pb::Contact {
+        Payload::ListContacts(rl::ListContactsResponse {
+            contacts: vec![rl::Contact {
                 application_id: 51,
                 applicant_id: 37,
                 target_id: 19,
                 peer: Some(user.clone()),
-                state: pb::ContactState::Pending as i32,
+                state: rl::ContactState::Pending as i32,
                 ..Default::default()
             }],
             ..Default::default()
         }),
     )?;
-    let room = pb::Group {
+    let room = rl::Group {
         group_id: 3,
-        join_policy: pb::JoinPolicy::Approval as i32,
+        join_policy: rl::JoinPolicy::Approval as i32,
         pending_count: 1,
         unread_count: 8,
         description: text.into(),
@@ -173,7 +173,7 @@ fn fixtures(env: &mut JNIEnv, test: &JObject) -> Result<()> {
     projection::group(
         env,
         &group,
-        Payload::ListGroups(pb::ListGroupsResponse {
+        Payload::ListGroups(rl::ListGroupsResponse {
             groups: vec![room.clone()],
             muted_group_ids: vec![3],
             watching: true,
@@ -183,23 +183,23 @@ fn fixtures(env: &mut JNIEnv, test: &JObject) -> Result<()> {
     projection::group(
         env,
         &group,
-        Payload::GetGroup(pb::GetGroupResponse {
+        Payload::GetGroup(rl::GetGroupResponse {
             group: Some(room),
             avatar_jpeg: vec![1, 2],
             ..Default::default()
         }),
     )?;
-    let application = pb::JoinApplication {
+    let application = rl::JoinApplication {
         application_id: i64::from(i32::MAX) + 1,
         group_id: 3,
         applicant: Some(user.clone()),
-        state: pb::JoinState::Pending as i32,
+        state: rl::JoinState::Pending as i32,
         ..Default::default()
     };
     projection::group(
         env,
         &group,
-        Payload::ListJoinApplications(pb::ListJoinApplicationsResponse {
+        Payload::ListJoinApplications(rl::ListJoinApplicationsResponse {
             applications: vec![application.clone()],
             ..Default::default()
         }),
@@ -207,15 +207,15 @@ fn fixtures(env: &mut JNIEnv, test: &JObject) -> Result<()> {
     projection::group(
         env,
         &group,
-        Payload::JoinGroup(pb::JoinGroupResponse {
+        Payload::JoinGroup(rl::JoinGroupResponse {
             application: Some(application),
         }),
     )?;
     projection::group(
         env,
         &group,
-        Payload::ListMembers(pb::ListMembersResponse {
-            members: vec![pb::GroupMember {
+        Payload::ListMembers(rl::ListMembersResponse {
+            members: vec![rl::GroupMember {
                 user: Some(user),
                 ..Default::default()
             }],
@@ -223,7 +223,7 @@ fn fixtures(env: &mut JNIEnv, test: &JObject) -> Result<()> {
         }),
     )?;
     let mut message = message;
-    message.author_summary = Some(pb::ReceiptSummary {
+    message.author_summary = Some(rl::ReceiptSummary {
         recipients: 11,
         delivered: 4,
         read: 4,
@@ -233,9 +233,9 @@ fn fixtures(env: &mut JNIEnv, test: &JObject) -> Result<()> {
         env,
         &dialogs,
         19,
-        Payload::SyncDialogs(pb::SyncDialogsResponse {
+        Payload::SyncDialogs(rl::SyncDialogsResponse {
             dialogs: vec![
-                pb::DialogState {
+                rl::DialogState {
                     conversation_id: ripple_client_core::conversation(19, 37),
                     draft: text.into(),
                     pinned: true,
@@ -243,7 +243,7 @@ fn fixtures(env: &mut JNIEnv, test: &JObject) -> Result<()> {
                     hidden_through: -1,
                     ..Default::default()
                 },
-                pb::DialogState {
+                rl::DialogState {
                     conversation_id: 3,
                     muted: true,
                     ..Default::default()

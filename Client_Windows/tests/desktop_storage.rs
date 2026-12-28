@@ -15,7 +15,7 @@ mod web_surface;
 mod worker;
 
 use model::{Event, SendItem, UserAction, ARCHIVE, BOT};
-use ripple_client_core::{pb::Platform, Client};
+use ripple_client_core::{rl::Platform, Client};
 use std::env;
 use std::time::{Duration, Instant};
 use storage::Storage;

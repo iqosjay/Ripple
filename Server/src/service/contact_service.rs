@@ -4,7 +4,7 @@ use crate::{
     repository::database::{connection, unavailable},
 };
 use mysql::{prelude::Queryable, Pool, Transaction, TxOpts};
-use ripple_wire::pb::{
+use ripple_wire::rl::{
     self, request::Payload as Request, response::Payload as Response, ContactState, ErrorCode,
 };
 
@@ -16,13 +16,13 @@ type Result<T> = std::result::Result<T, ErrorCode>;
 fn contact(
     viewer: i32,
     (application_id, applicant_id, target_id, state, updated_at, remark): Row,
-) -> pb::Contact {
+) -> rl::Contact {
     let user_id = if viewer == applicant_id {
         target_id
     } else {
         applicant_id
     };
-    pb::Contact {
+    rl::Contact {
         application_id,
         applicant_id,
         target_id,
@@ -33,14 +33,14 @@ fn contact(
         } else {
             String::new()
         },
-        peer: Some(pb::User {
+        peer: Some(rl::User {
             user_id,
             ..Default::default()
         }),
     }
 }
 
-fn list(tx: &mut Transaction<'_>, uid: i32, input: pb::ListContactsRequest) -> Result<Response> {
+fn list(tx: &mut Transaction<'_>, uid: i32, input: rl::ListContactsRequest) -> Result<Response> {
     let pagination = input.pagination.unwrap_or_default();
     if !pagination.snapshot_id.is_empty() {
         return Err(ErrorCode::CursorExpired);
@@ -86,16 +86,16 @@ fn list(tx: &mut Transaction<'_>, uid: i32, input: pb::ListContactsRequest) -> R
     } else {
         vec![]
     };
-    Ok(Response::ListContacts(pb::ListContactsResponse {
+    Ok(Response::ListContacts(rl::ListContactsResponse {
         contacts: rows.into_iter().map(|row| contact(uid, row)).collect(),
-        page: Some(pb::PageInfo {
+        page: Some(rl::PageInfo {
             has_more,
             next_cursor,
         }),
     }))
 }
 
-fn submit(tx: &mut Transaction<'_>, uid: i32, input: pb::RequestContactRequest) -> Result<Row> {
+fn submit(tx: &mut Transaction<'_>, uid: i32, input: rl::RequestContactRequest) -> Result<Row> {
     let peer = input.target_id;
     if peer == super::bot::ID {
         return Err(ErrorCode::PermissionDenied);
@@ -181,7 +181,7 @@ fn submit(tx: &mut Transaction<'_>, uid: i32, input: pb::RequestContactRequest) 
     ))
 }
 
-fn decide(tx: &mut Transaction<'_>, uid: i32, input: pb::DecideContactRequest) -> Result<Row> {
+fn decide(tx: &mut Transaction<'_>, uid: i32, input: rl::DecideContactRequest) -> Result<Row> {
     let key = input.operation_id;
     let id = input.application_id;
     if !valid_id(&key) || id <= 0 {
@@ -234,7 +234,7 @@ fn normalized_remark(value: &str) -> Result<&str> {
 pub(super) fn set_remark(
     pool: &Pool,
     uid: i32,
-    input: pb::SetContactRemarkRequest,
+    input: rl::SetContactRemarkRequest,
     events: &super::change_events::ChangeEvents,
 ) -> Result<Response> {
     let peer = input.peer_id;
@@ -268,7 +268,7 @@ pub(super) fn set_remark(
     if remark != old {
         events.publish(&[uid]);
     }
-    Ok(Response::SetContactRemark(pb::SetContactRemarkResponse {}))
+    Ok(Response::SetContactRemark(rl::SetContactRemarkResponse {}))
 }
 
 pub(super) fn request(pool: &Pool, uid: i32, request: Request) -> Result<Response> {
@@ -278,16 +278,16 @@ pub(super) fn request(pool: &Pool, uid: i32, request: Request) -> Result<Respons
         .map_err(unavailable)?;
     let mut reply = match request {
         Request::ListContacts(input) => list(&mut tx, uid, input)?,
-        Request::RequestContact(input) => Response::RequestContact(pb::RequestContactResponse {
+        Request::RequestContact(input) => Response::RequestContact(rl::RequestContactResponse {
             contact: Some(contact(uid, submit(&mut tx, uid, input)?)),
         }),
-        Request::DecideContact(input) => Response::DecideContact(pb::DecideContactResponse {
+        Request::DecideContact(input) => Response::DecideContact(rl::DecideContactResponse {
             contact: Some(contact(uid, decide(&mut tx, uid, input)?)),
         }),
         _ => return Err(ErrorCode::UnsupportedMethod),
     };
     // Fetch bounded contact pages in one query instead of one lookup per person.
-    let list: &mut [pb::Contact] = match &mut reply {
+    let list: &mut [rl::Contact] = match &mut reply {
         Response::ListContacts(page) => &mut page.contacts,
         Response::RequestContact(r) => r.contact.as_mut_slice(),
         Response::DecideContact(r) => r.contact.as_mut_slice(),

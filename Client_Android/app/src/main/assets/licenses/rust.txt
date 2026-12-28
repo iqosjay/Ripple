@@ -915,8 +915,6 @@ itertools v0.15.0    MIT OR Apache-2.0
 jni v0.21.1    MIT/Apache-2.0
 log v0.4.35    MIT OR Apache-2.0
 once_cell v1.21.4    MIT OR Apache-2.0
-prost v0.14.6    Apache-2.0
-prost-derive v0.14.6    Apache-2.0
 rustls v0.23.49    Apache-2.0 OR ISC OR MIT
 socket2 v0.6.7    MIT OR Apache-2.0
 uuid v1.30.0    Apache-2.0 OR MIT

@@ -1,8 +1,8 @@
 use crate::{Input, Output, Result, Status};
 use ripple_wire::{
     codec,
-    pb::{self, event::Payload as Event, frame::Packet, Frame, PacketType},
-    VERSION,
+    rl::{self, event::Payload as Event, frame::Packet, Frame},
+    LAYER,
 };
 use std::{
     net::{IpAddr, SocketAddr},
@@ -81,9 +81,6 @@ impl Reader {
                 self.body.zeroize();
                 self.used = 0;
                 self.deadline = None;
-                if frame.version != VERSION {
-                    return Err(Status::Protocol);
-                }
                 return Ok(frame);
             }
         }
@@ -105,10 +102,7 @@ pub(crate) struct Link<S> {
 
 fn encode(mut frame: Frame) -> Result<Zeroizing<Vec<u8>>> {
     let encoded = codec::encode(&frame);
-    if let Some(Packet::Request(pb::Request {
-        payload: Some(input),
-    })) = &mut frame.packet
-    {
+    if let Packet::Request(input) = &mut frame.packet {
         match input {
             Input::PasswordLogin(v) => v.password.zeroize(),
             Input::Register(v) => {
@@ -165,20 +159,18 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Link<S> {
         }
     }
 
-    fn event(&mut self, event: pb::Event) -> Result<()> {
+    fn event(&mut self, event: rl::Event) -> Result<()> {
         if self.session.is_empty() {
             return Err(Status::Protocol);
         }
-        match event.payload {
-            Some(Event::Call(event)) => self.calls.push(event)?,
-            Some(Event::InboxChanged(_)) => self.inbox = true,
-            Some(Event::GroupListChanged(_)) => self.groups = true,
-            Some(Event::Revoked(v)) if v.session_id == self.session => {
-                return Err(Status::Rejected)
-            }
-            Some(Event::Revoked(_)) => {}
+        match event {
+            Event::Call(event) => self.calls.push(event)?,
+            Event::InboxChanged(_) => self.inbox = true,
+            Event::GroupListChanged(_) => self.groups = true,
+            Event::Revoked(v) if v.session_id == self.session => return Err(Status::Rejected),
+            Event::Revoked(_) => {}
             // Pull authoritative pages by cursor. A burst needs only one wake per stream.
-            Some(Event::Sync(v)) if v.sync_seq > 0 && v.update.is_some() => {
+            Event::Sync(v) if v.sync_seq > 0 && v.update.is_some() => {
                 self.inbox = true;
                 self.groups = true;
             }
@@ -187,14 +179,12 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Link<S> {
         Ok(())
     }
 
-    async fn exchange(&mut self, kind: PacketType, method: i32, packet: Packet) -> Result<Packet> {
+    async fn exchange(&mut self, packet: Packet) -> Result<Packet> {
         self.next = self.next.checked_add(1).ok_or(Status::Protocol)?;
+        let registration = matches!(packet, Packet::Request(Input::RegistrationCode(_)));
         let bytes = encode(Frame {
-            version: VERSION,
             request_id: self.next,
-            r#type: kind as i32,
-            method,
-            packet: Some(packet),
+            packet,
         })?;
         if !self.ready {
             return Err(Status::Io);
@@ -204,7 +194,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Link<S> {
         }
         self.ready = false;
         // Registration may wait for the mail provider. Other calls keep the shorter deadline.
-        let deadline = if method == pb::Method::RegistrationCode as i32 {
+        let deadline = if registration {
             Duration::from_secs(45)
         } else {
             RPC
@@ -219,10 +209,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Link<S> {
             loop {
                 let frame = self.reader.read(&mut self.stream, self.limit).await?;
                 match frame.packet {
-                    Some(Packet::Event(e)) => self.event(e)?,
-                    Some(packet) if frame.request_id == self.next && frame.method == method => {
-                        return Ok(packet)
-                    }
+                    Packet::Event(e) => self.event(e)?,
+                    packet if frame.request_id == self.next => return Ok(packet),
                     _ => return Err(Status::Protocol),
                 }
             }
@@ -234,31 +222,27 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Link<S> {
     }
 
     pub async fn ping(&mut self) -> Result<()> {
-        match self
-            .exchange(PacketType::Ping, 0, Packet::Ping(pb::Ping {}))
-            .await?
-        {
+        match self.exchange(Packet::Ping(rl::Ping {})).await? {
             Packet::Pong(p) if p.server_time > 0 => Ok(()),
             _ => Err(Status::Protocol),
         }
     }
 
     pub async fn call(&mut self, input: Input) -> Result<Output> {
-        let method = ripple_wire::request_method(&input) as i32;
-        match self
-            .exchange(
-                PacketType::Request,
-                method,
-                Packet::Request(pb::Request {
-                    payload: Some(input),
-                }),
-            )
-            .await?
-        {
-            Packet::Response(pb::Response {
-                payload: Some(output),
-            }) => Ok(output),
-            _ => Err(Status::Protocol),
+        let method = ripple_wire::request_method(&input);
+        let packet = match input {
+            Input::Hello(query) => Packet::InvokeWithLayer(rl::RlInvokeWithLayer {
+                layer: LAYER,
+                query,
+            }),
+            input => Packet::Request(input),
+        };
+        match self.exchange(packet).await? {
+            Packet::Response(output) if method.accepts(&output) => Ok(output),
+            _ => {
+                self.ready = false;
+                Err(Status::Protocol)
+            }
         }
     }
 
@@ -273,7 +257,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Link<S> {
         }
         let frame = self.reader.read(&mut self.stream, self.limit).await;
         self.ready = false;
-        let Some(Packet::Event(event)) = frame?.packet else {
+        let Packet::Event(event) = frame?.packet else {
             return Err(Status::Protocol);
         };
         self.event(event)?;
@@ -306,11 +290,8 @@ mod tests {
     #[tokio::test]
     async fn wake_does_not_lose_a_partial_prefix_or_body() {
         let frame = Frame {
-            version: VERSION,
             request_id: 7,
-            r#type: PacketType::Pong as i32,
-            method: 0,
-            packet: Some(Packet::Pong(pb::Pong { server_time: 1 })),
+            packet: Packet::Pong(rl::Pong { server_time: 1 }),
         };
         let bytes = codec::encode(&frame).unwrap();
         for offset in 1..bytes.len() {

@@ -8,11 +8,11 @@ use std::{
 use aws_lc_rs::digest;
 use image::{codecs::jpeg::JpegEncoder, imageops::FilterType, DynamicImage, ImageReader, Limits};
 use lofty::{file::AudioFile, probe::Probe};
-use pb::message_body::Content;
-use ripple_client_core::pb::{
+use ripple_client_core::rl::{
     self, download_chunk_request::Source, request::Payload as Request,
     response::Payload as Response,
 };
+use rl::message_body::Content;
 use std::{
     fs::OpenOptions,
     io::{self, Write},
@@ -136,13 +136,13 @@ fn unexpected() -> io::Error {
 pub(crate) async fn publish(
     item: Upload,
     mut call: impl AsyncFnMut(Request) -> io::Result<Response>,
-) -> io::Result<Result<Content, pb::Error>> {
-    let purpose = pb::FilePurpose::Chat;
+) -> io::Result<Result<Content, rl::Error>> {
+    let purpose = rl::FilePurpose::Chat;
     let size = item.data.len() as u64;
     let hash = digest::digest(&digest::SHA256, &item.data)
         .as_ref()
         .to_vec();
-    let start = pb::BeginUploadRequest {
+    let start = rl::BeginUploadRequest {
         operation_id: Uuid::new_v4().as_bytes().to_vec(),
         purpose: purpose as i32,
         name: item.name.into(),
@@ -163,7 +163,7 @@ pub(crate) async fn publish(
     };
     let mut offset = 0;
     for part in item.data.chunks(65536) {
-        let chunk = pb::UploadChunkRequest {
+        let chunk = rl::UploadChunkRequest {
             upload_id: id.clone(),
             offset,
             data: part.to_vec(),
@@ -175,7 +175,7 @@ pub(crate) async fn publish(
             _ => return Err(unexpected()),
         }
     }
-    let finish = pb::FinishUploadRequest { upload_id: id };
+    let finish = rl::FinishUploadRequest { upload_id: id };
     let file = match call(Request::FinishUpload(finish)).await? {
         Response::FinishUpload(reply) => reply
             .file
@@ -191,13 +191,13 @@ pub(crate) async fn publish(
         _ => return Err(unexpected()),
     };
     let content = match item.kind {
-        Kind::Image(width, height) => Content::Image(pb::ImageContent {
+        Kind::Image(width, height) => Content::Image(rl::ImageContent {
             image: Some(file),
             thumbnail: None,
             width,
             height,
         }),
-        Kind::Voice(duration_ms) => Content::Audio(pb::AudioContent {
+        Kind::Voice(duration_ms) => Content::Audio(rl::AudioContent {
             file: Some(file),
             duration_ms,
         }),
@@ -208,7 +208,7 @@ pub(crate) async fn publish(
 
 const CHUNK_BYTES: u64 = 65_536;
 
-pub(crate) fn describe(content: Content) -> io::Result<(pb::FileInfo, String)> {
+pub(crate) fn describe(content: Content) -> io::Result<(rl::FileInfo, String)> {
     let (file, label) = match content {
         Content::Image(image)
             if (1..=4096).contains(&image.width) && (1..=4096).contains(&image.height) =>
@@ -257,7 +257,7 @@ pub(crate) fn write_new(path: &Path, data: &[u8]) -> io::Result<()> {
 }
 
 pub(crate) async fn download(
-    file: &pb::FileInfo,
+    file: &rl::FileInfo,
     source: Source,
     mut call: impl AsyncFnMut(Request) -> io::Result<Response>,
 ) -> io::Result<Result<Vec<u8>, String>> {
@@ -269,7 +269,7 @@ pub(crate) async fn download(
     while (bytes.len() as u64) < file.size_bytes {
         let offset = bytes.len() as u64;
         let length = CHUNK_BYTES.min(file.size_bytes - offset) as u32;
-        let request = pb::DownloadChunkRequest {
+        let request = rl::DownloadChunkRequest {
             file_id: file.file_id.clone(),
             offset,
             length,

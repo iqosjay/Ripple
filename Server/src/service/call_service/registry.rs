@@ -5,7 +5,7 @@ use std::{
     time::Duration,
 };
 
-use ripple_wire::pb::{
+use ripple_wire::rl::{
     self, call_event::Update, signal::Content, CallKind, CallState as State, ErrorCode,
 };
 use tokio::{sync::Notify, time::Instant};
@@ -33,7 +33,7 @@ struct Listener {
     owner: Owner,
     session: Vec<u8>,
     wake: Arc<Notify>,
-    queue: VecDeque<pb::CallEvent>,
+    queue: VecDeque<rl::CallEvent>,
 }
 
 struct Call {
@@ -76,8 +76,8 @@ impl Call {
         std::iter::once(self.participants[1]).chain(self.alternate)
     }
 
-    fn event(&self, id: Uuid, sender: usize, update: Update) -> pb::CallEvent {
-        pb::CallEvent {
+    fn event(&self, id: Uuid, sender: usize, update: Update) -> rl::CallEvent {
+        rl::CallEvent {
             call_id: id.as_bytes().to_vec(),
             peer_id: self.participants[sender].key.user_id,
             kind: self.kind as i32,
@@ -88,7 +88,7 @@ impl Call {
 }
 
 impl Listener {
-    fn push(&mut self, event: pb::CallEvent) {
+    fn push(&mut self, event: rl::CallEvent) {
         self.queue.push_back(event);
         self.wake.notify_one();
     }
@@ -336,7 +336,7 @@ impl Registry {
         Ok(())
     }
 
-    pub(super) fn signal(&mut self, owner: Owner, id: Uuid, signal: pb::Signal) -> Result<()> {
+    pub(super) fn signal(&mut self, owner: Owner, id: Uuid, signal: rl::Signal) -> Result<()> {
         self.expire(id, Instant::now());
         let call = self.active.get_mut(&id).ok_or(ErrorCode::CallEnded)?;
         let side = call.index(owner)?;
@@ -382,7 +382,7 @@ impl Registry {
         Err(id.and_then(|id| self.active.get(&id)?.deadline))
     }
 
-    pub(super) fn pop(&mut self, owner: Owner, peer: i32) -> Option<pb::CallEvent> {
+    pub(super) fn pop(&mut self, owner: Owner, peer: i32) -> Option<rl::CallEvent> {
         if self.next(owner) != Ok(peer) {
             return None;
         }

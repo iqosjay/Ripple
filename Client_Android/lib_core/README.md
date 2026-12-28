@@ -89,41 +89,37 @@ cargo install cargo-ndk --version 4.1.2 --locked
 
 [Gradle](build.gradle.kts) 依照 [rippleAbi](../gradle.properties) 调用 `cargo ndk`，指定最低系统版本 `-P 24`。默认四种 ABI 共用同一套输入。开发时可用 `-PrippleAbi=x86_64` 只编译模拟器版本。依赖由仓库根目录的 [Cargo.lock](../../Cargo.lock) 锁定。
 
-- [协议构建脚本](../../Protocol/rust/build.rs) 使用宿主 `protoc` 和 prost-build 将 [v1 契约](../../Protocol/ripple/v1/) 生成到 Cargo 的 `OUT_DIR`。
+- [协议构建脚本](../../Protocol/rust/build.rs) 调用仓库内的 [RL 编译器](../../Language/README.md) 将 [v1 契约](../../Protocol/ripple/v1/) 生成到 Cargo 的 `OUT_DIR`。
 - [原生构建脚本](rust/build.rs) 用 `cc` 编译官方 SQLite 3.55.0 的 `sqlite3.c`，定义 `SQLITE_OMIT_LOAD_EXTENSION`、`SQLITE_SECURE_DELETE`、`SQLITE_TEMP_STORE=3` 和 `SQLITE_DQS=0`。Android 自动包含 SQLite，宿主测试通过 `host-sqlite` 启用。
 - [ripple-android](rust/Cargo.toml) 直接生成名为 `ripple` 的 `cdylib`。Rust JNI、共享通信核心、ring、FFmpeg 音频 DSP 和 SQLite 在每种 Android ABI 下合为一份 `libripple.so`，使用 16 KiB 最大页对齐。Gradle 通过 `jniLibs` 打包，CameraX 和 WebRTC 的原生库另计。
 
 ## 原生依赖快速恢复
 
-Windows x64 开发机从仓库根目录执行下列命令。默认使用仓库的[离线依赖包](../third_party/native-deps-windows-x64.zip)。只提取宿主工具与 SQLite 源码，四种 ABI 均可使用。
+Windows x64 开发机从仓库根目录执行下列命令。默认使用仓库的[离线依赖包](../third_party/native-deps-windows-x64.zip)。只提取 SQLite 源码，四种 ABI 均可使用。
 
 ```powershell
 powershell.exe -NoProfile -File .\Client_Android\tools\restore_native_deps.ps1
-& .\.local\native-deps\bin\protoc.exe --version
 ```
 
-默认输出目录为 `.local/native-deps/`，预期版本为 `libprotoc 37.1`。目录结构如下，非 Windows 宿主使用对应平台的 `bin/protoc`。
+默认输出目录为 `.local/native-deps/`。目录结构如下。
 
 ```text
-bin/protoc.exe
 sqlite-amalgamation-3550000/sqlite3.c
 sqlite-amalgamation-3550000/sqlite3.h
 ```
 
 [恢复脚本](../tools/restore_native_deps.ps1)也支持官方压缩包。以下两种方式任选其一。
 
-- 已有文件时，用 `-UseOfficialArchives` 读取 `.local/native-archives/` 中的 SQLite 和 Windows protoc 压缩包。可通过 `-ArchiveDirectory` 更改缓存位置，单独使用该选项也会启用官方包模式。
+- 已有文件时，用 `-UseOfficialArchives` 读取 `.local/native-archives/` 中的 SQLite 压缩包。可通过 `-ArchiveDirectory` 更改缓存位置，单独使用该选项也会启用官方包模式。
 - 允许联网时，用 `-Download` 启用官方包模式。脚本调用 `curl.exe` 下载缺少的压缩包，核对 SHA-256 后放入缓存。
 
-恢复时先校验压缩包，再单独校验三个构建输入。现有文件不匹配时保留文件并报告错误，可改用空目录恢复。脚本的输出目录优先级为 `-Destination`、`RIPPLE_NATIVE_DEPS`、默认目录。Gradle 的输入目录优先级为属性 `rippleNativeDeps`、环境变量 `RIPPLE_NATIVE_DEPS`、默认目录。使用自定义路径时两者应指向同一绝对路径。直接运行 Cargo 时用 `RIPPLE_NATIVE_DEPS` 指定 SQLite 源码所在的依赖根目录，另用 `PROTOC` 指向宿主可执行文件。
+恢复时先校验压缩包，再单独校验两个构建输入。现有文件不匹配时保留文件并报告错误，可改用空目录恢复。脚本的输出目录优先级为 `-Destination`、`RIPPLE_NATIVE_DEPS`、默认目录。Gradle 的输入目录优先级为属性 `rippleNativeDeps`、环境变量 `RIPPLE_NATIVE_DEPS`、默认目录。使用自定义路径时两者应指向同一绝对路径。直接运行 Cargo 时用 `RIPPLE_NATIVE_DEPS` 指定 SQLite 源码所在的依赖根目录。
 
 ### 官方发布包 SHA-256
 
 | 发布包 | SHA-256 |
 | --- | --- |
 | [sqlite-amalgamation-3550000.zip](https://www.sqlite.org/2026/sqlite-amalgamation-3550000.zip) | `c3408626159420e3096ff78825648787eb92e3e1250ecbae1ea096cfeb1fd782` |
-| [protoc-37.1-win64.zip](https://github.com/protocolbuffers/protobuf/releases/download/v37.1/protoc-37.1-win64.zip) | `45c8ba4bd45cee831504da9a1bd410e5c50e3a48bf658553de5586071e7640c0` |
-| [protoc-37.1-linux-x86_64.zip](https://github.com/protocolbuffers/protobuf/releases/download/v37.1/protoc-37.1-linux-x86_64.zip) | `46f17ec11a31c78aee697c1e588924b8a3c85d72ffbd10690f6b617a331e4bd8` |
 
 准备好工具后参阅 [Android 构建和签名](../../Docs/Android.md#release-构建和签名)。
 
@@ -132,7 +128,6 @@ sqlite-amalgamation-3550000/sqlite3.h
 以下示例从仓库根目录运行，使用 Windows x64 MSVC 工具链和完整 JDK，`JAVA_HOME` 指向 JDK 根目录。示例采用默认依赖目录和 Cargo 输出目录。
 
 ```powershell
-$env:PROTOC = (Resolve-Path '.local/native-deps/bin/protoc.exe').Path
 cargo test --locked -p ripple-android
 cargo test --locked -p ripple-android jvm_test::java_callbacks -- --ignored
 cargo test --locked -p ripple-wire -p ripple-client-core

@@ -8,11 +8,11 @@ use jni::{
 };
 use ripple_client_core::{
     conversation,
-    pb::{self, conversation::Peer, message_body::Content, response::Payload},
+    rl::{self, conversation::Peer, message_body::Content, response::Payload},
     Status,
 };
 
-pub fn profile<'local>(env: &mut JNIEnv<'local>, user: &pb::User) -> Result<JObject<'local>> {
+pub fn profile<'local>(env: &mut JNIEnv<'local>, user: &rl::User) -> Result<JObject<'local>> {
     let nickname = env.byte_array_from_slice(user.nickname.as_bytes())?;
     let bio = env.byte_array_from_slice(user.bio.as_bytes())?;
     let id = env.byte_array_from_slice(&user.avatar_file_id)?;
@@ -45,7 +45,7 @@ pub fn contacts(env: &mut JNIEnv, output: &JObject, viewer: i32, reply: Payload)
             let peer = profile(env, row.peer.as_ref().ok_or(Status::Protocol)?)?;
             let incoming = row.target_id == viewer;
             let remark = env.new_string(&row.remark)?;
-            let pending = row.state() == pb::ContactState::Pending;
+            let pending = row.state() == rl::ContactState::Pending;
             env.call_method(
                 output,
                 "add",
@@ -111,7 +111,7 @@ pub fn dialogs(env: &mut JNIEnv, output: &JObject, viewer: i32, reply: Payload) 
     Ok(())
 }
 
-fn next(env: &mut JNIEnv, output: &JObject, history: &pb::GetHistoryResponse) -> Result<()> {
+fn next(env: &mut JNIEnv, output: &JObject, history: &rl::GetHistoryResponse) -> Result<()> {
     let cursor = history
         .page
         .as_ref()
@@ -126,7 +126,7 @@ fn next(env: &mut JNIEnv, output: &JObject, history: &pb::GetHistoryResponse) ->
     Ok(())
 }
 
-fn body(message: &pb::ChatMessage) -> Result<&Content> {
+fn body(message: &rl::ChatMessage) -> Result<&Content> {
     message
         .body
         .as_ref()
@@ -134,11 +134,11 @@ fn body(message: &pb::ChatMessage) -> Result<&Content> {
         .ok_or(Status::Protocol.into())
 }
 
-fn message_id(message: &pb::ChatMessage) -> Result<i64> {
+fn message_id(message: &rl::ChatMessage) -> Result<i64> {
     Ok(message.key.as_ref().ok_or(Status::Protocol)?.message_id)
 }
 
-fn message<'local>(env: &mut JNIEnv<'local>, item: &pb::ChatMessage) -> Result<JObject<'local>> {
+fn message<'local>(env: &mut JNIEnv<'local>, item: &rl::ChatMessage) -> Result<JObject<'local>> {
     let mut text = JByteArray::default();
     let mut mime = JByteArray::default();
     let mut digest = JByteArray::default();
@@ -207,7 +207,7 @@ fn add_message(
     peer: i32,
     revision: i64,
     unread: i32,
-    row: &pb::ChatMessage,
+    row: &rl::ChatMessage,
 ) -> Result<()> {
     env.with_local_frame(12, |env| {
         let item = message(env, row)?;
@@ -254,7 +254,7 @@ pub fn direct(env: &mut JNIEnv, output: &JObject, peer: i32, reply: Payload) -> 
     Ok(())
 }
 
-fn add_group(env: &mut JNIEnv, output: &JObject, group: &pb::Group, avatar: &[u8]) -> Result<()> {
+fn add_group(env: &mut JNIEnv, output: &JObject, group: &rl::Group, avatar: &[u8]) -> Result<()> {
     env.with_local_frame(8, |env| {
         let name = env.byte_array_from_slice(group.name.as_bytes())?;
         let description = env.byte_array_from_slice(group.description.as_bytes())?;
@@ -284,7 +284,7 @@ fn add_group(env: &mut JNIEnv, output: &JObject, group: &pb::Group, avatar: &[u8
 fn application(
     env: &mut JNIEnv,
     output: &JObject,
-    app: pb::JoinApplication,
+    app: rl::JoinApplication,
     joining: bool,
 ) -> Result<()> {
     let user = app.applicant.ok_or(Status::Protocol)?;
@@ -371,7 +371,7 @@ pub fn group(env: &mut JNIEnv, output: &JObject, reply: Payload) -> Result<()> {
         }
         Payload::JoinGroup(reply) => {
             let app = reply.application.ok_or(Status::Protocol)?;
-            if app.state() == pb::JoinState::Pending {
+            if app.state() == rl::JoinState::Pending {
                 application(env, output, app, true)?;
             }
         }

@@ -20,19 +20,15 @@ if (!(Test-Path -LiteralPath "$jdkBin/java.exe" -PathType Leaf)) {
 }
 
 $previousDeps = $env:RIPPLE_NATIVE_DEPS
-$previousProtoc = $env:PROTOC
 $deps = if ($previousDeps) { $previousDeps } else { Join-Path $workspace '.local/native-deps' }
 if (!(Test-Path -LiteralPath (Join-Path $deps 'sqlite-amalgamation-3550000/sqlite3.c') -PathType Leaf)) {
     throw 'Run Client_Android/tools/restore_native_deps.ps1 before testing the host JNI library.'
 }
 $deps = (Resolve-Path -LiteralPath $deps).Path
-$protoc = if ($previousProtoc) { $previousProtoc } else { Join-Path $deps 'bin/protoc.exe' }
-$protoc = (Resolve-Path -LiteralPath $protoc).Path
 [void][IO.Directory]::CreateDirectory($build)
 Push-Location -LiteralPath $workspace
 try {
     $env:RIPPLE_NATIVE_DEPS = $deps
-    $env:PROTOC = $protoc
     cargo build --locked -p ripple-android --features host-sqlite --target-dir $target
     if ($LASTEXITCODE -or !(Test-Path -LiteralPath $library -PathType Leaf)) {
         throw 'Rust JNI host build failed.'
@@ -48,6 +44,5 @@ try {
     }
 } finally {
     $env:RIPPLE_NATIVE_DEPS = $previousDeps
-    $env:PROTOC = $previousProtoc
     Pop-Location
 }

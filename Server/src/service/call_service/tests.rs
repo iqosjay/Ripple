@@ -1,5 +1,5 @@
 use super::*;
-use pb::{
+use rl::{
     call_event::Update,
     CallState::*,
     Platform::{self, Android, WindowsCli, WindowsDesktop},
@@ -28,7 +28,7 @@ fn subscribe(calls: &Calls, user: i32, platform: Platform) -> Endpoint {
 }
 
 fn start(id: Uuid, peer: i32) -> Request {
-    Request::StartCall(pb::StartCallRequest {
+    Request::StartCall(rl::StartCallRequest {
         call_id: id.as_bytes().to_vec(),
         peer_id: peer,
         kind: CallKind::Video as i32,
@@ -36,7 +36,7 @@ fn start(id: Uuid, peer: i32) -> Request {
 }
 
 fn change(id: Uuid, state: CallState) -> Request {
-    Request::ChangeCall(pb::ChangeCallRequest {
+    Request::ChangeCall(rl::ChangeCallRequest {
         call_id: id.as_bytes().to_vec(),
         operation_id: Uuid::new_v4().as_bytes().to_vec(),
         state: state as i32,
@@ -44,8 +44,8 @@ fn change(id: Uuid, state: CallState) -> Request {
 }
 
 fn send(id: Uuid, sequence: u64, content: Content) -> Request {
-    Request::SendSignal(pb::SendSignalRequest {
-        signal: Some(pb::Signal {
+    Request::SendSignal(rl::SendSignalRequest {
+        signal: Some(rl::Signal {
             call_id: id.as_bytes().to_vec(),
             sequence,
             content: Some(content),
@@ -62,7 +62,7 @@ fn answer() -> Content {
 }
 
 fn candidate() -> Content {
-    Content::Candidate(pb::IceCandidate {
+    Content::Candidate(rl::IceCandidate {
         candidate: "candidate:1 1 udp 100 192.0.2.5 1234 typ host".into(),
         sdp_mid: "audio".into(),
         sdp_mline_index: Some(0),
@@ -139,7 +139,7 @@ fn only_supported_subscribers_and_friends_can_reach_an_endpoint() {
         Err(ErrorCode::PermissionDenied)
     );
     assert_eq!(rpc(&a, change(id, Missed)), Err(ErrorCode::InvalidArgument));
-    let invalid = Request::ChangeCall(pb::ChangeCallRequest {
+    let invalid = Request::ChangeCall(rl::ChangeCallRequest {
         call_id: id.as_bytes().to_vec(),
         operation_id: vec![0; 15],
         state: Accepted as i32,
@@ -200,16 +200,16 @@ fn independent_sequences_and_ordered_bounded_signals() {
         Content::OfferSdp("".into()),
         Content::OfferSdp("a".repeat(65537)),
         Content::OfferSdp("a\0b".into()),
-        Content::Candidate(pb::IceCandidate {
+        Content::Candidate(rl::IceCandidate {
             candidate: "a".repeat(4097),
             ..Default::default()
         }),
-        Content::Candidate(pb::IceCandidate {
+        Content::Candidate(rl::IceCandidate {
             candidate: "a".into(),
             sdp_mid: "a".repeat(257),
             ..Default::default()
         }),
-        Content::Candidate(pb::IceCandidate {
+        Content::Candidate(rl::IceCandidate {
             candidate: "a\r\nb".into(),
             ..Default::default()
         }),
@@ -278,7 +278,7 @@ fn timeouts_retries_and_terminal_cleanup() {
     for _ in 0..2 {
         assert_eq!(
             rpc(&a, start(id, BOB)),
-            Ok(Response::StartCall(pb::StartCallResponse {
+            Ok(Response::StartCall(rl::StartCallResponse {
                 state: Ringing as i32
             }))
         );
@@ -297,7 +297,7 @@ fn timeouts_retries_and_terminal_cleanup() {
     assert_eq!(rpc(&b, change(id, Accepted)), Err(ErrorCode::CallEnded));
     assert_eq!(
         rpc(&a, start(id, BOB)),
-        Ok(Response::StartCall(pb::StartCallResponse {
+        Ok(Response::StartCall(rl::StartCallResponse {
             state: Missed as i32
         }))
     );

@@ -1,5 +1,14 @@
 # 涟音 Ripple · 开发交接
 
+## 2026-12-28 · Ripple Language
+
+- **实现**　按最新要求采用[构造器、函数和分层升级](../Language/README.md)。13 个 `.rl` 模块定义 47 个 RPC 和 5 种推送。由 rlc 计算声明 CRC32 并生成 Rust 编解码。服务端与 Android、CLI、桌面共用这些代码。每条连接初始化时绑定 RL 层号。
+- **升级**　[资料模块](../Protocol/ripple/v1/user.rl)的 `user` 和 `updateProfile` 分别保留两层签名。第 1 层修改昵称后，第 2 层仍可读到原个签。自动升级支持同名声明尾部追加字段。重排、改类型或删除字段需要另设构造器并定义业务处理。
+- **验证**　Rust 工作区构建成功，141 项通过，8 项按条件跳过，其中 JVM、通话、独立会话和桌面存储已另行通过。编译器、运行库及协议模块的严格 Clippy、全工作区格式、185 个 ID 复算、47 组 RPC 独立字节检查和[六组 MySQL 8.4 隔离联调](../tools/check_rl.py)通过。Android 单测 194 项全过，宿主 JNI 和五个 Release APK 校验通过。Release Lint 0 错误、54 警告，Android 原生构建仍有 ring 后端弃用警告。
+- **发布**　[正式服务与七个下载包](Deployment.md)已切换至 RL。旧账号和聊天记录未迁移，需在任一新版客户端重新注册一次。旧库和附件已备份并隔离，保留发信计数，新用户和群号不复用旧编号。三端隔离旧凭据与缓存，各 RL 层共用新存储。
+- **复验**　Windows 发布版通过六组隔离 MySQL 联调。公网 7444 的三种平台标识在第 1、2 层均通过 TLS 握手、心跳和未登录拒绝检查。官网七个下载与十个静态文件经 HTTPS 回读比对一致。PJX110 已覆盖安装 ARM64 Release，实装摘要与官网一致，保留通知权限与电池豁免。
+- **下一步**　用户自行注册。本轮没有代用户申请验证码或操作真实账号，仍待真机复验跨端聊天、通话和长时间后台接收。主机重启后仍需手动启动 `ripple-email`。以下历史记录早于 RL 上线。
+
 ## 2026-12-28 · Android 分架构下载与连接通知
 
 - **改动**　[官网下载区](https://www.stupidxp.icu/ripple/#downloads)保留原兼容包入口，增加四个独立架构包。Android 8.0 起可在「设置 → 后台连接通知」进入系统，单独关闭「后台连接」。保留前台服务、消息和来电渠道，详见[后台接收](Calls.md#android-后台接收)。
@@ -139,8 +148,8 @@
 
 ## 功能索引
 
-- [Android 开发与验证](Android.md)包括登录、缓存、草稿恢复、头像与聊天交互。[会话管理与机器人](Dialogs.md)记录归档、按范围删除及回声策略。[协议目录](../Protocol/ripple/v1/)维护线上的 Protobuf 契约。
-- [连接说明](Connection.md#websocket-握手约定)允许未来浏览器通过 HTTP 建立 WebSocket，业务仍走 Protobuf RPC。Web 和 iOS 暂不开发，iOS 方向为 Swift + UIKit。
+- [Android 开发与验证](Android.md)包括登录、缓存、草稿恢复、头像与聊天交互。[会话管理与机器人](Dialogs.md)记录归档、按范围删除及回声策略。[协议目录](../Protocol/ripple/v1/)维护当前源代码的 RL 契约。
+- [连接说明](Connection.md#websocket-握手约定)允许未来浏览器通过 HTTP 建立 WebSocket，业务仍走 RL RPC。Web 和 iOS 暂不开发，iOS 方向为 Swift + UIKit。
 
 ## 待完成
 

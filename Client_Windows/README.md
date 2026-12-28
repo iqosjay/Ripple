@@ -1,10 +1,12 @@
 # 涟音 Ripple Desktop
 
-Windows 客户端使用 Rust、Win32、Direct2D、DirectWrite 和系统 Rich Edit。程序直接调用 `Client_Core` 的 TLS / Protobuf RPC。桌面设备使用独立的 `WINDOWS_DESKTOP` 登录位置，可以和 Android、CLI 同时在线。
+Windows 客户端使用 Rust、Win32、Direct2D、DirectWrite 和系统 Rich Edit。程序直接调用 `Client_Core` 的 TLS / RL RPC。桌面设备使用独立的 `WINDOWS_DESKTOP` 登录位置，可以和 Android、CLI 同时在线。
+
+首次从旧协议版本升级时，请在任一新版客户端用邮箱重新注册一次。其他设备直接用新账号登录。原账号和聊天记录未迁移，桌面端使用独立的本地数据库。
 
 ## 本地构建
 
-在仓库根目录使用 MSVC 工具链、Windows SDK、CMake、NASM 和协议编译器。将 `PROTOC` 指向本机的 `protoc.exe` 后运行以下命令。
+在仓库根目录使用 MSVC 工具链、Windows SDK、CMake 和 NASM。Cargo 自动编译 RL 契约。
 
 ```powershell
 cargo build --release -p ripple-desktop

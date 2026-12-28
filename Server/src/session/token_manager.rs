@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use ripple_wire::pb::{self, ErrorCode};
+use ripple_wire::rl::{self, ErrorCode};
 use subtle::ConstantTimeEq;
 
 use super::Session;
@@ -37,7 +37,7 @@ impl Session {
         self.current.access_expires_at != 0 && self.current.access_expires_at <= unix_millis()
     }
 
-    pub(super) fn refresh(&mut self, input: &pb::RefreshSessionRequest) -> Result<(), ErrorCode> {
+    pub(super) fn refresh(&mut self, input: &rl::RefreshSessionRequest) -> Result<(), ErrorCode> {
         if self.current.refresh_expires_at <= unix_millis() {
             return Err(ErrorCode::Unauthenticated);
         }

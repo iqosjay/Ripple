@@ -6,7 +6,7 @@ license = "GPL-3.0-only"
 publish = false
 
 [dependencies]
-prost = "0.14"
+rl-runtime = { path = "../../Language/runtime" }
 tokio = { version = "1", features = ["io-util"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
@@ -16,7 +16,7 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["ring"]
 tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs"] }
 
 [build-dependencies]
-prost-build = "0.14"
+rl-compiler = { path = "../../Language/compiler" }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt"] }

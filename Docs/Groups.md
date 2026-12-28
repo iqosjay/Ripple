@@ -22,16 +22,16 @@
 
 - 群名去掉首尾空白后为 1 至 32 个 Unicode 码点。群介绍可空，去掉首尾空白后最多 256 个码点，允许换行。Android 按码点提示长度，服务端独立校验长度和控制字符。
 - Android 读取照片后校正方向，居中裁剪为 512 × 512 的 JPEG，去除原始 EXIF。上传上限 256 KiB，服务端检查 JPEG 头和尺寸，客户端仍需限制解码大小。选择照片不触发上传。创建时随请求提交，群信息、图片和群主成员记录一起写入。
-- [HelloResponse](../Protocol/ripple/v1/auth.proto) 的 `supports_group_profiles` 表示支持保存头像和介绍。旧版服务端未声明时，Android 仍可只填名称创建，带新字段的请求会提示升级，避免静默丢失资料。
+- [HelloResponse](../Protocol/ripple/v1/auth.rl) 的 `supports_group_profiles` 表示支持保存头像和介绍。服务端关闭该能力时，Android 仍可只填名称创建，带新字段的请求会提示升级，避免静默丢失资料。
 - 客户端不指定 `avatar_file_id`。服务端分配 16 字节标识，`ListGroups` 含介绍和标识，不含图片。只有当前成员显式请求 `GetGroup.include_avatar` 才返回图片。Android 依据标识按需拉取，头像与群消息附件相互独立。
 - 建群草稿和操作仅在当前账号的进程内保留。重连时复用原操作标识。退出或解散后，客户端清理本地群资料中的图片和介绍。更新资料时只提交改变的字段。头像字段留空字节表示移除，省略表示保留。
 
 ## 读写与可见性
 
-- [协议](../Protocol/ripple/v1/group.proto) 中的群 ID 同时是会话 ID。私聊 ID 大于正 32 位整数，不与群混用。创建者成为群主。每账号最多加入 64 个群，每群最多 128 名成员。待处理申请另限每人 64 条、每群 128 条。
+- [协议](../Protocol/ripple/v1/group.rl) 中的群 ID 同时是会话 ID。私聊 ID 大于正 32 位整数，不与群混用。创建者成为群主。每账号最多加入 64 个群，每群最多 128 名成员。待处理申请另限每人 64 条、每群 128 条。
 - [服务端](../Server/src/service/group_service.rs) 从已鉴权会话取得操作者，按账号、操作 UUID 和请求摘要去重。相同请求重放原应答，同键异参拒绝。写事务先锁账号，再锁群。群主离开需解散群，普通成员可退出。免打扰按个人保存。
 - 文字上限 4096 个 UTF-8 字节。服务端分配群内消息号和时间。读取历史需要当前成员身份，且每条记录必须位于一次有效成员期的左闭右开区间。退群重进可以读取曾经在群期间的消息。首屏取最近 40 条并按正序显示，下一批游标绑定用户、群和排他上界，每次重新检查成员身份。
-- `ListGroups.watch_changes` 按连接开启通知，`watching` 确认支持，`muted_group_ids` 只含本批本人已静音的群。事务提交后只通知相关账号。协议 [Event.group_list_changed](../Protocol/ripple/v1/frame.proto) 为空，可合并，不推进私聊同步序号。旧客户端默认不订阅。通知只用于在线同步，静音不会阻止同步。
+- `ListGroups.watch_changes` 按连接开启通知，`watching` 确认支持，`muted_group_ids` 只含本批本人已静音的群。事务提交后只通知相关账号。协议 [Event.group_list_changed](../Protocol/ripple/v1/frame.rl) 为空，可合并，不推进私聊同步序号。每条连接默认不订阅。通知只用于在线同步，静音不会阻止同步。
 - Android 共用一个登录连接。首次连接、重连、收到通知或空闲校准时检查群版本，仅按需读取历史。群通知在单进程内分发，断连靠重新查询恢复。一次处理至多两个变化的群，打开的群优先。突发消息超过一批时保留最新窗口和向前读取的游标。旧服务器返回不支持时保留私聊与登录状态。
 
 ## 群消息已读
@@ -48,6 +48,6 @@
 
 ## MySQL 与验证
 
-邮箱库先执行 [0006_groups.sql](../Server/migrations/mysql/0006_groups.sql)，再按顺序应用 [0009_group_profiles.sql](../Server/migrations/mysql/0009_group_profiles.sql) 与 [0015_group_management.sql](../Server/migrations/mysql/0015_group_management.sql)，各一次。0015 保留既有群的开放设置。运行账号对 `ripple_group_requests` 需要 SELECT、INSERT、DELETE，对 `ripple_group_reads` 需要 SELECT、INSERT。完整顺序见[数据库](Database.md)和[邮箱](Email.md)。0009 给 `ripple_groups` 增加介绍、头像标识和图片，原群默认为空介绍且无头像。群表独立于私聊表，服务启动时不自动迁移。运行账号对 `ripple_group_actors`、`ripple_groups`、`ripple_group_periods` 需要 SELECT、INSERT、UPDATE 权限，对 `ripple_group_messages` 和 `ripple_group_operations` 需要 SELECT、INSERT 权限。消息正文为 Protobuf 编码，未做应用层静态加密。
+邮箱库先执行 [0006_groups.sql](../Server/migrations/mysql/0006_groups.sql)，再按顺序应用 [0009_group_profiles.sql](../Server/migrations/mysql/0009_group_profiles.sql) 与 [0015_group_management.sql](../Server/migrations/mysql/0015_group_management.sql)，各一次。0015 保留既有群的开放设置。运行账号对 `ripple_group_requests` 需要 SELECT、INSERT、DELETE，对 `ripple_group_reads` 需要 SELECT、INSERT。完整顺序见[数据库](Database.md)和[邮箱](Email.md)。0009 给 `ripple_groups` 增加介绍、头像标识和图片，原群默认为空介绍且无头像。群表独立于私聊表，服务启动时不自动迁移。运行账号对 `ripple_group_actors`、`ripple_groups`、`ripple_group_periods` 需要 SELECT、INSERT、UPDATE 权限，对 `ripple_group_messages` 和 `ripple_group_operations` 需要 SELECT、INSERT 权限。消息正文为 RL 编码，未做应用层静态加密。
 
 [隔离群聊测试](../tools/check_groups.py)覆盖群资料修改、默认审批、拒绝后重申、重复审批、按成员期过滤、逐条已读、整批拒绝、重入、双向分页、重启与通知。正式库不得用于回归。

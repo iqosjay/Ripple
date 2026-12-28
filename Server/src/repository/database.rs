@@ -2,7 +2,7 @@
 use std::{env, io, time::Duration};
 
 use mysql::{Opts, OptsBuilder, Pool, PoolConstraints, PoolOpts, PooledConn};
-use ripple_wire::pb::ErrorCode;
+use ripple_wire::rl::ErrorCode;
 use tokio::sync::Semaphore;
 
 const POOL_SIZE: usize = 4;

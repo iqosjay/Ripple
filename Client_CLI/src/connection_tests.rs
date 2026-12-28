@@ -1,22 +1,22 @@
-use pb::{frame::Packet, response::Payload, PacketType};
 use ripple_client_core::AsyncClient;
-use ripple_wire::{pb, read_frame, write_frame, MAX_FRAME_BYTES, VERSION};
+use ripple_wire::{read_frame, rl, write_frame, LAYER, MAX_FRAME_BYTES};
+use rl::{frame::Packet, response::Payload};
 use tokio::io::duplex;
 use uuid::Uuid;
 
 pub(crate) async fn handshake(server: &mut tokio::io::DuplexStream, wrong_id: bool) {
     let frame = read_frame(server).await.unwrap().unwrap();
-    assert_eq!(frame.method, pb::Method::Hello as i32);
-    let Some(Packet::Request(pb::Request {
-        payload: Some(pb::request::Payload::Hello(hello)),
-    })) = frame.packet
+    let Packet::InvokeWithLayer(rl::RlInvokeWithLayer {
+        layer: LAYER,
+        query: hello,
+    }) = frame.packet
     else {
         panic!("expected Hello");
     };
     let device = hello.device.unwrap();
     assert_eq!(hello.client_version, "0.1.1");
     assert!(hello.supports_message_events);
-    assert_eq!(device.platform(), pb::Platform::WindowsCli);
+    assert_eq!(device.platform(), rl::Platform::WindowsCli);
     assert_eq!(
         Uuid::from_slice(&device.device_id)
             .unwrap()
@@ -25,38 +25,30 @@ pub(crate) async fn handshake(server: &mut tokio::io::DuplexStream, wrong_id: bo
     );
     write_frame(
         server,
-        &pb::Frame {
-            version: VERSION,
+        &rl::Frame {
             request_id: frame.request_id,
-            r#type: PacketType::Response as i32,
-            method: pb::Method::Hello as i32,
-            packet: Some(Packet::Response(pb::Response {
-                payload: Some(Payload::Hello(pb::HelloResponse {
-                    selected_version: VERSION,
-                    server_time: 1,
-                    max_frame_bytes: MAX_FRAME_BYTES as u32,
-                    heartbeat_interval_ms: 30_000,
-                    ..Default::default()
-                })),
+            packet: Packet::Response(Payload::Hello(rl::HelloResponse {
+                layer: LAYER,
+                server_time: 1,
+                max_frame_bytes: MAX_FRAME_BYTES as u32,
+                heartbeat_interval_ms: 30_000,
+                ..Default::default()
             })),
         },
     )
     .await
     .unwrap();
     let ping = read_frame(server).await.unwrap().unwrap();
-    assert!(matches!(ping.packet, Some(Packet::Ping(_))));
+    assert!(matches!(ping.packet, Packet::Ping(_)));
     write_frame(
         server,
-        &pb::Frame {
-            version: VERSION,
+        &rl::Frame {
             request_id: if wrong_id {
                 frame.request_id
             } else {
                 ping.request_id
             },
-            r#type: PacketType::Pong as i32,
-            method: 0,
-            packet: Some(Packet::Pong(pb::Pong { server_time: 2 })),
+            packet: Packet::Pong(rl::Pong { server_time: 2 }),
         },
     )
     .await
@@ -69,37 +61,40 @@ async fn negotiates_cli_identity_and_correlates_pong() {
         let (stream, mut server) = duplex(4096);
         let device = Uuid::new_v4();
         let (result, ()) = tokio::join!(
-            AsyncClient::open_test_stream(stream, device.as_bytes(), pb::Platform::WindowsCli),
+            AsyncClient::open_test_stream(stream, device.as_bytes(), rl::Platform::WindowsCli),
             handshake(&mut server, wrong_id)
         );
         if wrong_id {
             assert!(matches!(result, Err(ripple_client_core::Status::Protocol)));
         } else {
-            assert_eq!(result.unwrap().hello().selected_version, VERSION);
+            assert_eq!(result.unwrap().hello().layer, LAYER);
         }
     }
 }
 
 #[tokio::test]
 async fn partial_event_survives_input_and_pong_does_not_consume_changes() {
-    use pb::event::Payload as Event;
     use ripple_client_core::operation;
+    use rl::event::Payload as Event;
     use tokio::io::AsyncWriteExt;
 
     let (stream, mut server) = duplex(4096);
     let device = operation();
     let (client, ()) = tokio::join!(
-        AsyncClient::open_test_stream(stream, &device, pb::Platform::WindowsCli),
+        AsyncClient::open_test_stream(stream, &device, rl::Platform::WindowsCli),
         handshake(&mut server, false)
     );
     let mut client = client.unwrap();
     let resume = async {
         let frame = read_frame(&mut server).await.unwrap().unwrap();
-        assert_eq!(frame.method(), pb::Method::ResumeSession);
-        let reply = pb::ResumeSessionResponse {
+        assert!(matches!(
+            frame.packet,
+            Packet::Request(rl::Request::ResumeSession(_))
+        ));
+        let reply = rl::ResumeSessionResponse {
             session_id: operation(),
-            account: Some(pb::Account {
-                profile: Some(pb::User {
+            account: Some(rl::Account {
+                profile: Some(rl::User {
                     user_id: 10001,
                     ..Default::default()
                 }),
@@ -108,11 +103,8 @@ async fn partial_event_survives_input_and_pong_does_not_consume_changes() {
         };
         write_frame(
             &mut server,
-            &pb::Frame {
-                r#type: PacketType::Response as i32,
-                packet: Some(Packet::Response(pb::Response {
-                    payload: Some(Payload::ResumeSession(reply)),
-                })),
+            &rl::Frame {
+                packet: Packet::Response(Payload::ResumeSession(reply)),
                 ..frame
             },
         )
@@ -121,12 +113,8 @@ async fn partial_event_survives_input_and_pong_does_not_consume_changes() {
     };
     let (resumed, ()) = tokio::join!(client.resume(&[1; 32]), resume);
     resumed.unwrap();
-    let notice = |event| pb::Frame {
-        version: VERSION,
-        r#type: PacketType::Event as i32,
-        packet: Some(Packet::Event(pb::Event {
-            payload: Some(event),
-        })),
+    let notice = |event| rl::Frame {
+        packet: Packet::Event(event),
         ..Default::default()
     };
     let mut bytes = Vec::new();
@@ -142,7 +130,7 @@ async fn partial_event_survives_input_and_pong_does_not_consume_changes() {
         }
         let respond = async {
             let ping = read_frame(&mut server).await.unwrap().unwrap();
-            assert!(matches!(ping.packet, Some(Packet::Ping(_))));
+            assert!(matches!(ping.packet, Packet::Ping(_)));
             server.write_all(&bytes[cut..]).await.unwrap();
             write_frame(
                 &mut server,
@@ -152,9 +140,8 @@ async fn partial_event_survives_input_and_pong_does_not_consume_changes() {
             .unwrap();
             write_frame(
                 &mut server,
-                &pb::Frame {
-                    r#type: PacketType::Pong as i32,
-                    packet: Some(Packet::Pong(pb::Pong { server_time: 2 })),
+                &rl::Frame {
+                    packet: Packet::Pong(rl::Pong { server_time: 2 }),
                     ..ping
                 },
             )

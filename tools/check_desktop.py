@@ -45,9 +45,8 @@ def signed_in_cli(binaries, folder, tls, port, uid, address, password):
 
 
 def suite(server, connect, listener, *, binaries, folder, tls):
-    from ripple.v1 import error_pb2 as error
-
     with server() as port, connect(port) as phone, closing(CliSlot(phone.frames, folder, port)) as cli:
+        error = phone.frames.errors
         uid, address, password = register(phone, listener)
         cli.connect()
         session = cli.call("password_login", email=address.decode(), password=password).session

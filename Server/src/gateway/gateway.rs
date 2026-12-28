@@ -1,10 +1,7 @@
 use crate::service::email_auth::EmailAuth;
 use std::{io, net::IpAddr, sync::Arc};
 
-use ripple_wire::{
-    pb::{self, frame::Packet, response::Payload as Response, PacketType},
-    VERSION,
-};
+use ripple_wire::rl::{self, frame::Packet, response::Payload as Response};
 
 use crate::network::heartbeat;
 
@@ -23,7 +20,7 @@ pub(crate) struct Gateway {
 }
 
 pub(crate) struct Reply {
-    pub(crate) frame: pb::Frame,
+    pub(crate) frame: rl::Frame,
     pub(crate) close: bool,
 }
 
@@ -43,9 +40,14 @@ impl Gateway {
     pub(crate) async fn handle(
         &self,
         mut context: RequestContext,
-        input: pb::Frame,
+        input: rl::Frame,
     ) -> io::Result<(RequestContext, Reply)> {
-        if self.email.is_some() && matches!(input.packet, Some(Packet::Request(_))) {
+        if self.email.is_some()
+            && matches!(
+                input.packet,
+                Packet::Request(_) | Packet::InvokeWithLayer(_)
+            )
+        {
             let gateway = self.clone();
             return crate::repository::database::run(move || {
                 let reply = gateway.dispatch(&mut context, input)?;
@@ -60,35 +62,29 @@ impl Gateway {
     pub(crate) fn dispatch(
         &self,
         context: &mut RequestContext,
-        input: pb::Frame,
+        input: rl::Frame,
     ) -> io::Result<Reply> {
-        // The shared decoder already matched packet type, method and payload tag.
         let checked = middleware::check_envelope(context, &input);
         let mut close = context.request_limit_reached();
         let frame = match input.packet {
-            Some(Packet::Request(request)) => {
+            request @ (Packet::Request(_) | Packet::InvokeWithLayer(_)) => {
                 let result = checked.and_then(|()| dispatcher::request(self, context, request));
                 let payload = match result {
                     Ok(payload) => payload,
                     Err(code) => {
                         close |= middleware::close_after_error(context, code);
-                        Response::Error(pb::Error {
+                        Response::Error(rl::Error {
                             code: code as i32,
                             ..Default::default()
                         })
                     }
                 };
-                pb::Frame {
-                    version: VERSION,
+                rl::Frame {
                     request_id: input.request_id,
-                    r#type: PacketType::Response as i32,
-                    method: input.method,
-                    packet: Some(Packet::Response(pb::Response {
-                        payload: Some(payload),
-                    })),
+                    packet: Packet::Response(payload),
                 }
             }
-            Some(Packet::Ping(_)) if context.negotiated && checked.is_ok() => {
+            Packet::Ping(_) if context.layer.is_some() && checked.is_ok() => {
                 heartbeat::pong(input.request_id)
             }
             // Server-only packets and invalid heartbeats have no RPC response envelope.

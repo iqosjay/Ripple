@@ -6,7 +6,7 @@ use std::{
 };
 
 use mysql::Pool;
-use ripple_wire::pb::{
+use ripple_wire::rl::{
     self, event, request::Payload as Request, response::Payload as Response, signal::Content,
     CallKind, CallState, ErrorCode,
 };
@@ -67,8 +67,8 @@ impl Calls {
         enabled: bool,
     ) -> Result<Response> {
         if !matches!(
-            pb::Platform::try_from(identity.key.platform),
-            Ok(pb::Platform::Android | pb::Platform::WindowsDesktop)
+            rl::Platform::try_from(identity.key.platform),
+            Ok(rl::Platform::Android | rl::Platform::WindowsDesktop)
         ) || identity.key.user_id == super::bot::ID
         {
             return Err(ErrorCode::PermissionDenied);
@@ -87,7 +87,7 @@ impl Calls {
                 calls: self.clone(),
             });
         }
-        Ok(Response::WatchCalls(pb::WatchCallsResponse {}))
+        Ok(Response::WatchCalls(rl::WatchCallsResponse {}))
     }
 
     // Another authenticated socket may replace or sign out the same login.
@@ -117,7 +117,7 @@ fn friends(pool: &Pool, user: i32, peer: i32) -> Result<()> {
     MysqlMessages::friends(pool.clone(), chat).authorize(&mut database::connection(pool)?)
 }
 
-fn check_signal(signal: &pb::Signal) -> Result<()> {
+fn check_signal(signal: &rl::Signal) -> Result<()> {
     let valid = match &signal.content {
         Some(Content::OfferSdp(sdp) | Content::AnswerSdp(sdp)) => {
             sdp.len() <= 64 * 1024
@@ -177,7 +177,7 @@ impl Endpoint {
                     .calls
                     .registry()
                     .start(self.owner, id, input.peer_id, kind)?;
-                Ok(Response::StartCall(pb::StartCallResponse {
+                Ok(Response::StartCall(rl::StartCallResponse {
                     state: state as i32,
                 }))
             }
@@ -199,7 +199,7 @@ impl Endpoint {
                 self.calls
                     .registry()
                     .change(self.owner, id, operation, state)?;
-                Ok(Response::ChangeCall(pb::ChangeCallResponse {
+                Ok(Response::ChangeCall(rl::ChangeCallResponse {
                     state: state as i32,
                     ice: self.ice(id, state),
                 }))
@@ -211,13 +211,13 @@ impl Endpoint {
                 let peer = self.calls.registry().peer(self.owner, id)?;
                 authorize(peer)?;
                 self.calls.registry().signal(self.owner, id, signal)?;
-                Ok(Response::SendSignal(pb::SendSignalResponse {}))
+                Ok(Response::SendSignal(rl::SendSignalResponse {}))
             }
             _ => Err(ErrorCode::UnsupportedMethod),
         }
     }
 
-    fn ice(&self, id: Uuid, state: CallState) -> Option<pb::CallIce> {
+    fn ice(&self, id: Uuid, state: CallState) -> Option<rl::CallIce> {
         let turn = self.calls.turn.as_ref()?;
         // A repeated Answer after hangup can acknowledge the action but must not mint a new credential.
         if state != CallState::Accepted || !self.calls.registry().accepted(self.owner, id) {
@@ -262,7 +262,7 @@ impl Endpoint {
             // Only dequeue on the same poll that returns the event to the writer.
             let pending = self.calls.registry().pop(self.owner, peer);
             if let Some(mut event) = pending {
-                if let Some(pb::call_event::Update::State(raw)) = event.update {
+                if let Some(rl::call_event::Update::State(raw)) = event.update {
                     if let (Ok(id), Ok(state)) =
                         (Uuid::from_slice(&event.call_id), CallState::try_from(raw))
                     {

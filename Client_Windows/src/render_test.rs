@@ -2,8 +2,8 @@
 use super::*;
 use std::path::PathBuf;
 
-fn person(id: i32, name: &str) -> pb::User {
-    pb::User {
+fn person(id: i32, name: &str) -> rl::User {
+    rl::User {
         user_id: id,
         nickname: name.into(),
         ..Default::default()
@@ -23,9 +23,9 @@ fn scene(dark: bool) -> App {
     app.h = 740.;
     app
 }
-fn message(owner: i32, other: i32, n: i64, sender: i32, text: &str) -> pb::ChatMessage {
-    pb::ChatMessage {
-        key: Some(pb::MessageKey {
+fn message(owner: i32, other: i32, n: i64, sender: i32, text: &str) -> rl::ChatMessage {
+    rl::ChatMessage {
+        key: Some(rl::MessageKey {
             conversation_id: ripple_client_core::conversation(owner, other),
             message_id: n,
         }),
@@ -36,13 +36,13 @@ fn message(owner: i32, other: i32, n: i64, sender: i32, text: &str) -> pb::ChatM
             .unix_timestamp()
             * 1000
             + n * 120000,
-        body: Some(pb::MessageBody {
-            content: Some(pb::message_body::Content::Text(pb::TextContent {
+        body: Some(rl::MessageBody {
+            content: Some(rl::message_body::Content::Text(rl::TextContent {
                 text: text.into(),
                 ..Default::default()
             })),
         }),
-        author_summary: (sender == owner).then_some(pb::ReceiptSummary {
+        author_summary: (sender == owner).then_some(rl::ReceiptSummary {
             recipients: 1,
             delivered: 1,
             read: 1,
@@ -83,7 +83,7 @@ fn with_messages(app: &mut App) {
     .into_iter()
     .enumerate()
     {
-        app.home.contacts.push(pb::Contact {
+        app.home.contacts.push(rl::Contact {
             peer: Some(person(r, name)),
             state: 2,
             ..Default::default()
@@ -93,7 +93,7 @@ fn with_messages(app: &mut App) {
         } else {
             message(uid, r, 10 - i as i64, r, text)
         };
-        app.home.conversations.push(pb::Conversation {
+        app.home.conversations.push(rl::Conversation {
             conversation_id: app.home.id(r),
             unread_count: if i == 2 { 3 } else { 0 },
             last_message: Some(last),
@@ -189,25 +189,25 @@ fn render(mut app: App, id: &str, scale: f32, expected: Action) {
 }
 #[test]
 fn inline_media_keeps_layout_and_hit_testing_stable() {
-    use pb::message_body::Content;
+    use rl::message_body::Content;
     for (dark, width, scale) in [(false, 1140., 1.), (true, 420., 1.5)] {
         let mut app = scene(dark);
         with_messages(&mut app);
         app.w = width;
         app.h = 864.;
         app.history.truncate(3);
-        let file = |mime: &str| pb::FileInfo {
+        let file = |mime: &str| rl::FileInfo {
             mime_type: mime.into(),
             ..Default::default()
         };
-        app.history[0].body.as_mut().unwrap().content = Some(Content::Image(pb::ImageContent {
+        app.history[0].body.as_mut().unwrap().content = Some(Content::Image(rl::ImageContent {
             width: 240,
             height: 140,
             image: Some(file("image/jpeg")),
             thumbnail: None,
         }));
         app.history[1].body.as_mut().unwrap().content = Some(Content::File(file("video/mp4")));
-        app.history[2].body.as_mut().unwrap().content = Some(Content::Audio(pb::AudioContent {
+        app.history[2].body.as_mut().unwrap().content = Some(Content::Audio(rl::AudioContent {
             file: Some(file("audio/mp4")),
             duration_ms: 5900,
         }));

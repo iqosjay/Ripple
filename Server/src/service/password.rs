@@ -3,7 +3,7 @@ use argon2::{
     password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
     Argon2, Params,
 };
-use ripple_wire::pb::ErrorCode;
+use ripple_wire::rl::ErrorCode;
 use tokio::sync::Semaphore;
 
 // Reserve headroom for session recovery and mail on the shared host.

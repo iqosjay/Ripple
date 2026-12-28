@@ -22,7 +22,7 @@ internal class LoginMemory(context: Context, private val key: (Boolean) -> Secre
     const val SECRET = "secret"
   }
 
-  private val storage = context.getSharedPreferences("ripple.login.prefill", Context.MODE_PRIVATE)
+  private val storage = context.getSharedPreferences("ripple.rl.login.prefill", Context.MODE_PRIVATE)
 
   fun forgetPassword() {
     storage.edit().remove(SECRET).apply()

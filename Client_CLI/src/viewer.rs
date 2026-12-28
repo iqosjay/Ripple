@@ -1,5 +1,5 @@
 //! Open only a verified local file. Sender-provided names never reach the shell.
-use ripple_client_core::pb::FileInfo;
+use ripple_client_core::rl::FileInfo;
 use std::{
     ffi::OsStr,
     fs, io,

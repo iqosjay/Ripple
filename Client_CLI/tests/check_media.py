@@ -1,12 +1,10 @@
 """Local Android wire client shared by the email integration suites."""
 
 import hashlib
-import os
 from pathlib import Path
 import socket
 import ssl
 import struct
-import subprocess
 import sys
 import uuid
 
@@ -14,15 +12,8 @@ ROOT = Path(__file__).resolve().parents[2]
 CHUNK = 65536
 
 
-def bindings(directory):
-    protoc = ROOT / ".local/native-deps/bin/protoc.exe"
-    protocol = ROOT / "Protocol"
-    files = sorted((protocol / "ripple/v1").glob("*.proto"))
-    subprocess.run([str(protoc) if protoc.is_file() else "protoc", f"-I{protocol}",
-                    f"--python_out={directory}", *files], check=True)
-    sys.path.insert(0, str(directory))
-    from ripple.v1 import frame_pb2
-    return frame_pb2
+sys.path.insert(0, str(ROOT / "Protocol/tests"))
+from rl_codec import bindings
 
 
 class Sender:
@@ -30,6 +21,7 @@ class Sender:
 
     def __init__(self, frames, directory, port):
         self.frames = frames
+        self.layer = frames.layer
         self.port = port
         self.tls = ssl.create_default_context(cafile=str(directory / ".local/smoke-tls/ca.pem"))
         self.tls.minimum_version = ssl.TLSVersion.TLSv1_3
@@ -48,33 +40,36 @@ class Sender:
         with socket.create_connection(("127.0.0.1", self.port), timeout=10) as sock:
             with self.tls.wrap_socket(sock, server_hostname="127.0.0.1") as secure:
                 self.connection = secure.makefile("rwb")
-        self.hello = self.call("hello", supported_versions=[1], client_version="0.1.1",
+        self.hello = self.call("hello", client_version="0.1.1",
                                supports_message_events=True,
                                device={"device_id": self.device, "platform": "PLATFORM_ANDROID"})
+        assert self.hello.layer == self.layer
 
     def read_packet(self):
         size, = struct.unpack(">I", self.connection.read(4))
         assert 0 < size <= 1024 * 1024
-        packet = self.frames.Frame.FromString(self.connection.read(size))
-        if packet.HasField("event"):
-            assert packet.request_id == packet.method == 0
-            self.pushes.append(packet.event.sync)
+        packet = self.frames.decode("Frame", self.connection.read(size), self.layer)
+        if packet.has("event"):
+            assert packet.request_id == 0
+            self.pushes.append(packet.event)
         return packet
 
     def call(self, method, **fields):
         self.counter += 1
-        tag = self.frames.Request.DESCRIPTOR.fields_by_name[method].number
-        request = self.frames.Frame(version=1, type=self.frames.PACKET_TYPE_REQUEST, method=tag,
-                                    request_id=self.counter, request={method: fields})
-        body = request.SerializeToString()
+        request = dict(request_id=self.counter)
+        if method == "hello":
+            request["invoke_with_layer"] = dict(layer=self.layer, query=fields)
+        else:
+            request["request"] = {method: fields}
+        body = self.frames.encode("Frame", request, self.layer)
         self.connection.write(struct.pack(">I", len(body)) + body)
         self.connection.flush()
         while True:
             packet = self.read_packet()
-            if packet.HasField("event"):
+            if packet.has("event"):
                 continue
-            assert packet.request_id == self.counter and packet.method == tag
-            assert packet.response.HasField(method), (method, packet.response.error.code)
+            assert packet.request_id == self.counter
+            assert packet.response.has(method), (method, packet.response.error.code)
             return getattr(packet.response, method)
 
     def upload(self, name, mime, data, purpose="FILE_PURPOSE_CHAT"):

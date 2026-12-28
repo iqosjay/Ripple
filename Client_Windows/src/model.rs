@@ -1,30 +1,25 @@
 use crate::storage::Settings;
-use prost::Message;
 use ripple_client_core::{
     conversation,
-    pb::{self, message_body::Content},
+    rl::{self, message_body::Content},
 };
+#[cfg(test)]
+use rl_runtime::Wire;
 use std::{path::PathBuf, sync::Arc};
 use zeroize::Zeroizing;
 
-#[derive(Message, Clone)]
-pub struct Snapshot {
-    #[prost(message, optional, tag = "1")]
-    pub me: Option<pb::User>,
-    #[prost(message, repeated, tag = "2")]
-    pub contacts: Vec<pb::Contact>,
-    #[prost(message, repeated, tag = "3")]
-    pub groups: Vec<pb::Group>,
-    #[prost(message, repeated, tag = "4")]
-    pub conversations: Vec<pb::Conversation>,
-    #[prost(message, repeated, tag = "5")]
-    pub dialogs: Vec<pb::DialogState>,
-    #[prost(int64, tag = "6")]
-    pub cursor: i64,
-    #[prost(map = "int32,string", tag = "7")]
-    pub unsynced: std::collections::HashMap<i32, String>,
-    #[prost(message, repeated, tag = "8")]
-    pub group_tips: Vec<pb::ChatMessage>,
+rl_runtime::record! {
+    #[derive(Default, Debug, Clone)]
+    pub struct Snapshot {
+        pub me: Option<rl::User>,
+        pub contacts: Vec<rl::Contact>,
+        pub groups: Vec<rl::Group>,
+        pub conversations: Vec<rl::Conversation>,
+        pub dialogs: Vec<rl::DialogState>,
+        pub cursor: i64,
+        pub unsynced: std::collections::BTreeMap<i32, String>,
+        pub group_tips: Vec<rl::ChatMessage>,
+    }
 }
 pub type Room = i32;
 pub const BOT: i32 = 1;
@@ -61,10 +56,10 @@ pub fn peer(uid: i32, conversation: i64) -> Room {
         hi
     }
 }
-pub fn message_id(msg: &pb::ChatMessage) -> i64 {
+pub fn message_id(msg: &rl::ChatMessage) -> i64 {
     msg.key.map_or(0, |k| k.message_id)
 }
-pub fn file_of(msg: &pb::ChatMessage) -> Option<&pb::FileInfo> {
+pub fn file_of(msg: &rl::ChatMessage) -> Option<&rl::FileInfo> {
     match msg.body.as_ref()?.content.as_ref()? {
         Content::Image(i) => i.image.as_ref(),
         Content::Audio(a) => a.file.as_ref(),
@@ -72,7 +67,7 @@ pub fn file_of(msg: &pb::ChatMessage) -> Option<&pb::FileInfo> {
         _ => None,
     }
 }
-pub fn summary(msg: &pb::ChatMessage) -> String {
+pub fn summary(msg: &rl::ChatMessage) -> String {
     match msg.body.as_ref().and_then(|b| b.content.as_ref()) {
         Some(Content::Text(t)) => t.text.clone(),
         Some(Content::Image(_)) => "图片".into(),
@@ -90,7 +85,7 @@ pub fn summary(msg: &pb::ChatMessage) -> String {
         _ => "消息".into(),
     }
 }
-pub fn bubble_label(msg: &pb::ChatMessage) -> String {
+pub fn bubble_label(msg: &rl::ChatMessage) -> String {
     let label = summary(msg);
     match msg.body.as_ref().and_then(|b| b.content.as_ref()) {
         Some(Content::Audio(_)) => label,
@@ -125,29 +120,29 @@ impl Snapshot {
             conversation(self.uid(), r)
         }
     }
-    pub fn contact(&self, r: Room) -> Option<&pb::Contact> {
+    pub fn contact(&self, r: Room) -> Option<&rl::Contact> {
         self.contacts
             .iter()
             .find(|v| v.peer.as_ref().is_some_and(|u| u.user_id == r))
     }
-    pub fn friend(&self, r: Room) -> Option<&pb::Contact> {
+    pub fn friend(&self, r: Room) -> Option<&rl::Contact> {
         if r <= BOT || r == self.uid() {
             return None;
         }
         self.contact(r)
-            .filter(|contact| contact.state() == pb::ContactState::Accepted)
+            .filter(|contact| contact.state() == rl::ContactState::Accepted)
     }
     pub fn remark(&self, r: Room) -> &str {
         self.friend(r).map_or("", |contact| contact.remark.trim())
     }
-    pub fn user(&self, r: Room) -> Option<&pb::User> {
+    pub fn user(&self, r: Room) -> Option<&rl::User> {
         if r == self.uid() {
             self.me.as_ref()
         } else {
             self.contact(r)?.peer.as_ref()
         }
     }
-    pub fn group(&self, r: Room) -> Option<&pb::Group> {
+    pub fn group(&self, r: Room) -> Option<&rl::Group> {
         self.groups.iter().find(|v| v.group_id == -r)
     }
     pub fn name(&self, r: Room) -> String {
@@ -164,19 +159,19 @@ impl Snapshot {
                 .unwrap_or_else(|| format!("ID {}", r.abs()))
         }
     }
-    pub fn dialog(&self, r: Room) -> pb::DialogState {
+    pub fn dialog(&self, r: Room) -> rl::DialogState {
         let id = self.id(r);
         self.dialogs
             .iter()
             .find(|d| d.conversation_id == id)
             .cloned()
-            .unwrap_or(pb::DialogState {
+            .unwrap_or(rl::DialogState {
                 conversation_id: id,
                 hidden_through: -1,
                 ..Default::default()
             })
     }
-    pub fn merge(&mut self, rows: Vec<pb::DialogState>) {
+    pub fn merge(&mut self, rows: Vec<rl::DialogState>) {
         for row in rows {
             if let Some(d) = self
                 .dialogs
@@ -197,7 +192,7 @@ impl Snapshot {
             .cloned()
             .unwrap_or_else(|| self.dialog(r).draft)
     }
-    pub fn last(&self, r: Room) -> Option<&pb::ChatMessage> {
+    pub fn last(&self, r: Room) -> Option<&rl::ChatMessage> {
         if r < 0 {
             self.group_tips
                 .iter()
@@ -296,7 +291,7 @@ pub enum UserAction {
     },
     Create(String, String),
     Join(i32),
-    GroupEdit(Room, String, Option<PathBuf>, Option<pb::JoinPolicy>),
+    GroupEdit(Room, String, Option<PathBuf>, Option<rl::JoinPolicy>),
     Applications(Room),
     DecideGroup(Room, i64, bool),
     Leave(Room, bool),
@@ -304,8 +299,8 @@ pub enum UserAction {
     Older(Room, Vec<u8>),
     Read(Room, Vec<i64>),
     Send(SendItem),
-    Download(pb::MessageKey, pb::FileInfo, Option<PathBuf>, usize),
-    Thumbnail(usize, Room, pb::MessageKey, pb::FileInfo),
+    Download(rl::MessageKey, rl::FileInfo, Option<PathBuf>, usize),
+    Thumbnail(usize, Room, rl::MessageKey, rl::FileInfo),
     CancelThumbnail,
     RetainMedia(Room, std::collections::HashSet<i64>),
     PreviewDraft(Attachment, usize),
@@ -336,11 +331,11 @@ pub enum Event {
     Online(bool),
     Code(u32),
     Home(Box<Snapshot>),
-    Found(String, pb::User),
+    Found(String, rl::User),
     Open(Room),
-    History(Room, pb::GetHistoryResponse, bool),
-    Members(Room, Vec<pb::GroupMember>),
-    Applications(Room, Vec<pb::JoinApplication>),
+    History(Room, rl::GetHistoryResponse, bool),
+    Members(Room, Vec<rl::GroupMember>),
+    Applications(Room, Vec<rl::JoinApplication>),
     Avatar(i32, Vec<u8>, Photo),
     Preview(usize, crate::media::Preview),
     PreviewFailed(usize),
@@ -360,10 +355,10 @@ mod tests {
     #[test]
     fn voice_labels_only_show_seconds() {
         for (ms, expected) in [(80, "1″"), (2300, "3″"), (61000, "61″")] {
-            let message = pb::ChatMessage {
-                body: Some(pb::MessageBody {
-                    content: Some(Content::Audio(pb::AudioContent {
-                        file: Some(pb::FileInfo {
+            let message = rl::ChatMessage {
+                body: Some(rl::MessageBody {
+                    content: Some(Content::Audio(rl::AudioContent {
+                        file: Some(rl::FileInfo {
                             size_bytes: 61440,
                             mime_type: "audio/mp4".into(),
                             ..Default::default()
@@ -380,13 +375,13 @@ mod tests {
 
     fn data() -> Snapshot {
         Snapshot {
-            me: Some(pb::User {
+            me: Some(rl::User {
                 user_id: 10100,
                 ..Default::default()
             }),
-            contacts: vec![pb::Contact {
+            contacts: vec![rl::Contact {
                 state: 2,
-                peer: Some(pb::User {
+                peer: Some(rl::User {
                     user_id: 1,
                     nickname: "Ripple Bot".into(),
                     ..Default::default()
@@ -400,9 +395,9 @@ mod tests {
     fn private_remarks_survive_cache_and_search_keeps_the_real_name() {
         let mut home = data();
         home.contacts[0].remark = "ignore this robot alias".into();
-        home.contacts.push(pb::Contact {
-            state: pb::ContactState::Accepted as i32,
-            peer: Some(pb::User {
+        home.contacts.push(rl::Contact {
+            state: rl::ContactState::Accepted as i32,
+            peer: Some(rl::User {
                 user_id: 10002,
                 nickname: "Alice".into(),
                 ..Default::default()
@@ -410,16 +405,16 @@ mod tests {
             remark: "姐姐 🌻".into(),
             ..Default::default()
         });
-        let mut cached = Snapshot::decode(home.encode_to_vec().as_slice()).unwrap();
+        let mut cached = Snapshot::decode(home.encode_to_vec().unwrap().as_slice()).unwrap();
         assert_eq!(cached.name(10002), "姐姐 🌻");
         assert_eq!(cached.rooms(true, false, "姐姐"), [10002]);
         assert_eq!(cached.rooms(true, false, "ALICE"), [10002]);
         assert_eq!(cached.name(BOT), "Ripple Bot");
         assert!(cached.friend(BOT).is_none());
-        cached.contacts[1].state = pb::ContactState::Pending as i32;
+        cached.contacts[1].state = rl::ContactState::Pending as i32;
         assert!(cached.friend(10002).is_none());
         assert_eq!(cached.name(10002), "Alice");
-        cached.contacts[1].state = pb::ContactState::Accepted as i32;
+        cached.contacts[1].state = rl::ContactState::Accepted as i32;
         cached.contacts[1].remark.clear();
         assert_eq!(cached.name(10002), "Alice");
     }

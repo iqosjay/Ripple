@@ -5,12 +5,12 @@ use crate::{
     repository::group_repository::{Groups, Member, Room, Store},
 };
 use aws_lc_rs::digest::{digest, SHA256};
-use prost::Message;
 use ripple_wire::{
     message_text,
     message_text::MAX_TEXT_BYTES,
-    pb::{self, request::Payload as Request, response::Payload as Response, ErrorCode},
+    rl::{self, request::Payload as Request, response::Payload as Response, ErrorCode},
 };
+use rl_runtime::Wire;
 
 type Result<T> = std::result::Result<T, ErrorCode>;
 const MAX_GROUPS: usize = 64;
@@ -51,7 +51,7 @@ fn operation(request: &Request) -> Option<&[u8]> {
 }
 
 impl Groups {
-    pub(super) fn file_message(&self, uid: i32, key: pb::MessageKey) -> Result<pb::ChatMessage> {
+    pub(super) fn file_message(&self, uid: i32, key: rl::MessageKey) -> Result<rl::ChatMessage> {
         let id = group_id(key.conversation_id)?;
         self.transaction(false, |store| {
             check(store, id, uid, false)?;
@@ -69,7 +69,7 @@ impl Groups {
 
     pub(super) fn request(
         &self,
-        user: &pb::User,
+        user: &rl::User,
         request: Request,
         events: &ChangeEvents,
         watch: &mut Option<ChangeWatch>,
@@ -86,7 +86,7 @@ impl Groups {
         }
         // Resolve file ownership outside the group transaction to avoid a nested pool checkout.
         if let Request::SendMessage(input) = &request {
-            use pb::message_body::Content;
+            use rl::message_body::Content;
             match input.body.as_ref().and_then(|body| body.content.as_ref()) {
                 Some(Content::Text(t))
                     if message_text::valid(&t.text, MAX_TEXT_BYTES) && t.mentions.is_empty() => {}
@@ -110,7 +110,7 @@ impl Groups {
                     store.save(room)?;
                     recipients = store.members(id)?.into_iter().map(|m| m.user).collect();
                 }
-                return Ok(Response::ReportRead(pb::ReportReadResponse { receipts }));
+                return Ok(Response::ReportRead(rl::ReportReadResponse { receipts }));
             }
             let Some(key) = operation(&request) else {
                 return read(store, uid, request);
@@ -121,19 +121,13 @@ impl Groups {
             let key = key.to_vec();
             let hash = digest(
                 &SHA256,
-                &pb::Request {
-                    payload: Some(request.clone()),
-                }
-                .encode_to_vec(),
+                &request.encode_to_vec().map_err(|_| ErrorCode::Internal)?,
             );
             if let Some((saved, bytes)) = store.replay(uid, &key)? {
                 if saved != hash.as_ref() {
                     return Err(ErrorCode::IdempotencyMismatch);
                 }
-                return pb::Response::decode(&*bytes)
-                    .ok()
-                    .and_then(|r| r.payload)
-                    .ok_or(ErrorCode::Internal);
+                return rl::Response::decode(&*bytes).map_err(|_| ErrorCode::Internal);
             }
             // For departures capture the old roster before closing the intervals.
             let affected = match &request {
@@ -162,7 +156,7 @@ impl Groups {
                         .into_iter()
                         .map(|m| m.user)
                         .collect();
-                    if app.state() == pb::JoinState::Rejected {
+                    if app.state() == rl::JoinState::Rejected {
                         recipients.push(app.applicant.as_ref().ok_or(ErrorCode::Internal)?.user_id);
                     }
                 }
@@ -173,14 +167,7 @@ impl Groups {
                 Response::CreateGroup(_) | Response::SetMute(_) => recipients.push(uid),
                 _ => {}
             }
-            store.remember(
-                uid,
-                key,
-                hash.as_ref().to_vec(),
-                pb::Response {
-                    payload: Some(response.clone()),
-                },
-            )?;
+            store.remember(uid, key, hash.as_ref().to_vec(), response.clone())?;
             Ok(response)
         })?;
         if !recipients.is_empty() {
@@ -199,9 +186,9 @@ fn group_id(id: i64) -> Result<i32> {
 
 fn role(room: &Room, uid: i32) -> i32 {
     if room.meta.owner_id == uid {
-        pb::GroupRole::Owner as i32
+        rl::GroupRole::Owner as i32
     } else {
-        pb::GroupRole::Member as i32
+        rl::GroupRole::Member as i32
     }
 }
 
@@ -211,7 +198,7 @@ fn check(store: &mut Store<'_>, id: i32, uid: i32, write: bool) -> Result<Room> 
     Ok(room)
 }
 
-fn write(store: &mut Store<'_>, user: &pb::User, request: Request) -> Result<Response> {
+fn write(store: &mut Store<'_>, user: &rl::User, request: Request) -> Result<Response> {
     let uid = user.user_id;
     let now = unix_millis();
     let member = Member {
@@ -222,8 +209,8 @@ fn write(store: &mut Store<'_>, user: &pb::User, request: Request) -> Result<Res
     };
     match request {
         Request::CreateGroup(input) => {
-            let policy = match pb::JoinPolicy::try_from(input.join_policy) {
-                Ok(pb::JoinPolicy::Unspecified) => pb::JoinPolicy::Approval,
+            let policy = match rl::JoinPolicy::try_from(input.join_policy) {
+                Ok(rl::JoinPolicy::Unspecified) => rl::JoinPolicy::Approval,
                 Ok(policy) => policy,
                 Err(_) => return Err(ErrorCode::InvalidArgument),
             };
@@ -254,7 +241,7 @@ fn write(store: &mut Store<'_>, user: &pb::User, request: Request) -> Result<Res
                 policy as i32,
             )?;
             store.join(&room, member)?;
-            Ok(Response::CreateGroup(pb::CreateGroupResponse {
+            Ok(Response::CreateGroup(rl::CreateGroupResponse {
                 group: Some(room.meta),
             }))
         }
@@ -274,8 +261,8 @@ fn write(store: &mut Store<'_>, user: &pb::User, request: Request) -> Result<Res
             }
             if let Some(policy) = input.join_policy {
                 if !matches!(
-                    pb::JoinPolicy::try_from(policy),
-                    Ok(pb::JoinPolicy::Open | pb::JoinPolicy::Approval)
+                    rl::JoinPolicy::try_from(policy),
+                    Ok(rl::JoinPolicy::Open | rl::JoinPolicy::Approval)
                 ) {
                     return Err(ErrorCode::InvalidArgument);
                 }
@@ -290,12 +277,12 @@ fn write(store: &mut Store<'_>, user: &pb::User, request: Request) -> Result<Res
                 }
                 store.set_avatar(&mut room, image)?;
             }
-            if room.meta.join_policy() == pb::JoinPolicy::Open {
+            if room.meta.join_policy() == rl::JoinPolicy::Open {
                 // Opening a room never admits people who haven't explicitly joined it.
                 store.close_requests(input.group_id, None)?;
             }
             store.save(room)?;
-            Ok(Response::UpdateGroup(pb::UpdateGroupResponse {
+            Ok(Response::UpdateGroup(rl::UpdateGroupResponse {
                 group: Some(store.get(input.group_id, false)?.meta),
             }))
         }
@@ -312,7 +299,7 @@ fn write(store: &mut Store<'_>, user: &pb::User, request: Request) -> Result<Res
             if room.meta.owner_id != uid {
                 return Err(ErrorCode::PermissionDenied);
             }
-            if room.meta.join_policy() != pb::JoinPolicy::Approval {
+            if room.meta.join_policy() != rl::JoinPolicy::Approval {
                 return Err(ErrorCode::Conflict);
             }
             let mut app = store
@@ -342,12 +329,12 @@ fn write(store: &mut Store<'_>, user: &pb::User, request: Request) -> Result<Res
             store.close_requests(id, Some(input.application_id))?;
             store.save(room)?;
             app.state = if accept {
-                pb::JoinState::Accepted
+                rl::JoinState::Accepted
             } else {
-                pb::JoinState::Rejected
+                rl::JoinState::Rejected
             } as i32;
             app.updated_at = now;
-            Ok(Response::DecideJoin(pb::DecideJoinResponse {
+            Ok(Response::DecideJoin(rl::DecideJoinResponse {
                 application: Some(app),
             }))
         }
@@ -361,21 +348,21 @@ fn write(store: &mut Store<'_>, user: &pb::User, request: Request) -> Result<Res
             {
                 return Err(ErrorCode::Conflict);
             }
-            if room.meta.join_policy() == pb::JoinPolicy::Approval {
+            if room.meta.join_policy() == rl::JoinPolicy::Approval {
                 let application = store.apply(id, member)?;
                 store.save(room)?;
-                return Ok(Response::JoinGroup(pb::JoinGroupResponse {
+                return Ok(Response::JoinGroup(rl::JoinGroupResponse {
                     application: Some(application),
                 }));
             }
             let application_id = store.join(&room, member)?;
             store.save(room)?;
-            Ok(Response::JoinGroup(pb::JoinGroupResponse {
-                application: Some(pb::JoinApplication {
+            Ok(Response::JoinGroup(rl::JoinGroupResponse {
+                application: Some(rl::JoinApplication {
                     application_id,
                     group_id: id,
                     applicant: Some(user.clone()),
-                    state: pb::JoinState::Accepted as i32,
+                    state: rl::JoinState::Accepted as i32,
                     updated_at: now,
                 }),
             }))
@@ -387,7 +374,7 @@ fn write(store: &mut Store<'_>, user: &pb::User, request: Request) -> Result<Res
             }
             store.leave(&room, Some(uid))?;
             store.save(room)?;
-            Ok(Response::LeaveGroup(pb::LeaveGroupResponse {}))
+            Ok(Response::LeaveGroup(rl::LeaveGroupResponse {}))
         }
         Request::DissolveGroup(input) => {
             let mut room = check(store, input.group_id, uid, true)?;
@@ -398,14 +385,14 @@ fn write(store: &mut Store<'_>, user: &pb::User, request: Request) -> Result<Res
             store.leave(&room, None)?;
             room.meta.dissolved = true;
             store.save(room)?;
-            Ok(Response::DissolveGroup(pb::DissolveGroupResponse {}))
+            Ok(Response::DissolveGroup(rl::DissolveGroupResponse {}))
         }
         Request::SetMute(input) => {
             let id = group_id(input.conversation_id)?;
             let value = input.muted.ok_or(ErrorCode::InvalidArgument)?;
             check(store, id, uid, true)?;
             store.mute(id, uid, value)?;
-            Ok(Response::SetMute(pb::SetMuteResponse {
+            Ok(Response::SetMute(rl::SetMuteResponse {
                 conversation: Some(conversation(id, value)),
             }))
         }
@@ -413,14 +400,14 @@ fn write(store: &mut Store<'_>, user: &pb::User, request: Request) -> Result<Res
             let id = group_id(input.conversation_id)?;
             let mut room = check(store, id, uid, true)?;
             room.last = room.last.checked_add(1).ok_or(ErrorCode::Unavailable)?;
-            let key = Some(pb::MessageKey {
+            let key = Some(rl::MessageKey {
                 conversation_id: input.conversation_id,
                 message_id: room.last,
             });
             store.append(
                 id,
                 room.last,
-                pb::ChatMessage {
+                rl::ChatMessage {
                     key,
                     sender_id: uid,
                     created_at: now,
@@ -430,7 +417,7 @@ fn write(store: &mut Store<'_>, user: &pb::User, request: Request) -> Result<Res
                 },
             )?;
             store.save(room)?;
-            Ok(Response::SendMessage(pb::SendMessageResponse {
+            Ok(Response::SendMessage(rl::SendMessageResponse {
                 key,
                 created_at: now,
             }))
@@ -439,11 +426,11 @@ fn write(store: &mut Store<'_>, user: &pb::User, request: Request) -> Result<Res
     }
 }
 
-fn conversation(id: i32, muted: bool) -> pb::Conversation {
-    pb::Conversation {
+fn conversation(id: i32, muted: bool) -> rl::Conversation {
+    rl::Conversation {
         conversation_id: id.into(),
-        r#type: pb::ConversationType::Group as i32,
-        peer: Some(pb::conversation::Peer::GroupId(id)),
+        r#type: rl::ConversationType::Group as i32,
+        peer: Some(rl::conversation::Peer::GroupId(id)),
         muted,
         ..Default::default()
     }
@@ -460,7 +447,7 @@ fn cursor(uid: i32, id: i32, position: i64) -> Vec<u8> {
 }
 
 fn bounds(
-    page: Option<pb::PageRequest>,
+    page: Option<rl::PageRequest>,
     uid: i32,
     id: i32,
     maximum: usize,
@@ -490,11 +477,11 @@ fn bounds(
 
 fn batch<T>(
     mut records: Vec<T>,
-    page: Option<pb::PageRequest>,
+    page: Option<rl::PageRequest>,
     uid: i32,
     id: i32,
     max: usize,
-) -> Result<(Vec<T>, Option<pb::PageInfo>)> {
+) -> Result<(Vec<T>, Option<rl::PageInfo>)> {
     let (limit, offset) = bounds(page, uid, id, max, 0)?;
     let start = usize::try_from(offset).map_err(|_| ErrorCode::InvalidArgument)?;
     if start > records.len() {
@@ -510,14 +497,14 @@ fn batch<T>(
     };
     Ok((
         records,
-        Some(pb::PageInfo {
+        Some(rl::PageInfo {
             has_more,
             next_cursor,
         }),
     ))
 }
 
-fn live(pagination: Option<pb::SnapshotPage>) -> Result<Option<pb::PageRequest>> {
+fn live(pagination: Option<rl::SnapshotPage>) -> Result<Option<rl::PageRequest>> {
     let value = pagination.unwrap_or_default();
     if !value.snapshot_id.is_empty() {
         return Err(ErrorCode::CursorExpired);
@@ -543,7 +530,7 @@ fn read(store: &mut Store<'_>, uid: i32, request: Request) -> Result<Response> {
             if !groups.is_empty() {
                 store.counts(uid, &mut groups)?;
             }
-            Ok(Response::ListGroups(pb::ListGroupsResponse {
+            Ok(Response::ListGroups(rl::ListGroupsResponse {
                 groups,
                 page,
                 muted_group_ids,
@@ -552,7 +539,7 @@ fn read(store: &mut Store<'_>, uid: i32, request: Request) -> Result<Response> {
         }
         Request::GetGroup(input) => {
             let room = check(store, input.group_id, uid, false)?;
-            Ok(Response::GetGroup(pb::GetGroupResponse {
+            Ok(Response::GetGroup(rl::GetGroupResponse {
                 my_role: role(&room, uid),
                 avatar_jpeg: if input.include_avatar {
                     store.avatar(&room)?
@@ -571,7 +558,7 @@ fn read(store: &mut Store<'_>, uid: i32, request: Request) -> Result<Response> {
             let (applications, page) =
                 batch(store.requests(id)?, live(input.pagination)?, uid, id, 128)?;
             Ok(Response::ListJoinApplications(
-                pb::ListJoinApplicationsResponse { applications, page },
+                rl::ListJoinApplicationsResponse { applications, page },
             ))
         }
         Request::ListMembers(input) => {
@@ -580,13 +567,13 @@ fn read(store: &mut Store<'_>, uid: i32, request: Request) -> Result<Response> {
             let (rows, page) = batch(store.roster(id)?, input.page, uid, -id - 1, MAX_MEMBERS)?;
             let members = rows
                 .into_iter()
-                .map(|(user, joined_at)| pb::GroupMember {
+                .map(|(user, joined_at)| rl::GroupMember {
                     role: role(&room, user.user_id),
                     user: Some(user),
                     joined_at,
                 })
                 .collect();
-            Ok(Response::ListMembers(pb::ListMembersResponse {
+            Ok(Response::ListMembers(rl::ListMembersResponse {
                 members,
                 page,
             }))
@@ -617,10 +604,10 @@ fn read(store: &mut Store<'_>, uid: i32, request: Request) -> Result<Response> {
             } else {
                 vec![]
             };
-            Ok(Response::GetHistory(pb::GetHistoryResponse {
+            Ok(Response::GetHistory(rl::GetHistoryResponse {
                 has_newer,
                 messages,
-                page: Some(pb::PageInfo {
+                page: Some(rl::PageInfo {
                     next_cursor,
                     has_more,
                 }),

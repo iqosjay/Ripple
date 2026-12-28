@@ -2,8 +2,8 @@
 use std::io;
 
 use mysql::{prelude::Queryable, Pool, TxOpts};
-use prost::Message;
-use ripple_wire::pb::{self, request::Payload as Request, ErrorCode};
+use ripple_wire::rl::{self, request::Payload as Request, ErrorCode};
+use rl_runtime::Wire;
 use subtle::ConstantTimeEq;
 
 use super::{protection::Protection, Identity, Session, SessionKey};
@@ -12,12 +12,12 @@ use crate::{
     repository::database::{connection, unavailable},
 };
 
-#[derive(Message)]
-struct Record {
-    #[prost(message, required, tag = "1")]
-    current: pb::Session,
-    #[prost(message, optional, tag = "2")]
-    previous: Option<pb::RefreshSessionRequest>,
+rl_runtime::record! {
+    #[derive(Default, Debug)]
+    struct Record {
+        current: rl::Session,
+        previous: Option<rl::RefreshSessionRequest>,
+    }
 }
 
 pub(crate) struct DurableSessions {
@@ -74,7 +74,7 @@ impl DurableSessions {
         (!bytes.is_empty()).then(|| self.keys.tag(purpose, &[bytes]))
     }
 
-    fn context(&self, device: &pb::Device, id: &[u8]) -> Vec<u8> {
+    fn context(&self, device: &rl::Device, id: &[u8]) -> Vec<u8> {
         self.keys.tag(
             b"session-v1",
             &[id, &device.device_id, &device.platform.to_be_bytes(), &[0]],
@@ -93,7 +93,10 @@ impl DurableSessions {
             previous: session.previous_refresh.clone(),
         };
         let context = self.context(&session.device, &identity.session_id);
-        let sealed = self.keys.seal(&context, &record.encode_to_vec())?;
+        let sealed = self.keys.seal(
+            &context,
+            &record.encode_to_vec().map_err(|_| ErrorCode::Internal)?,
+        )?;
         let access = self.token(b"access", &current.access_token);
         let refresh = self.token(b"refresh", &current.refresh_token);
         let previous = session
@@ -117,7 +120,7 @@ impl DurableSessions {
     pub(crate) fn load(
         &self,
         tx: &mut impl Queryable,
-        device: &pb::Device,
+        device: &rl::Device,
         id: &[u8],
     ) -> Result<Session, ErrorCode> {
         let (user_id, bytes): (i32, Vec<u8>) = tx
@@ -146,7 +149,7 @@ impl DurableSessions {
 
     pub(crate) fn recover(
         &self,
-        device: &pb::Device,
+        device: &rl::Device,
         bound: Option<&Identity>,
         request: &Request,
     ) -> Result<Session, ErrorCode> {

@@ -6,7 +6,7 @@ use std::{
 use crate::connection_error;
 use ripple_client_core::{
     operation,
-    pb::{self, request::Payload as Request, response::Payload as Response},
+    rl::{self, request::Payload as Request, response::Payload as Response},
     AsyncClient, Status,
 };
 use tokio::{
@@ -180,7 +180,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
             {
                 Ok(()) => return Ok(Some(password)),
                 Err(Status::InvalidCode) => eprintln!("Invalid or expired registration code."),
-                Err(_) if self.core.error_code() == Some(pb::ErrorCode::Conflict) => {
+                Err(_) if self.core.error_code() == Some(rl::ErrorCode::Conflict) => {
                     eprintln!("This account already exists. Sign in with its password.");
                     return Ok(None);
                 }
@@ -334,7 +334,7 @@ fn valid_password(password: &str) -> bool {
         && !password.chars().any(char::is_control)
 }
 
-fn account_id(account: &pb::Account) -> io::Result<i32> {
+fn account_id(account: &rl::Account) -> io::Result<i32> {
     account
         .profile
         .as_ref()
@@ -342,11 +342,11 @@ fn account_id(account: &pb::Account) -> io::Result<i32> {
         .filter(|&uid| uid >= 10_000)
         .ok_or_else(unexpected)
 }
-fn revoked(error: &pb::Error) -> bool {
+fn revoked(error: &rl::Error) -> bool {
     !error.retryable
         && matches!(
             error.code(),
-            pb::ErrorCode::Unauthenticated | pb::ErrorCode::SessionReplaced
+            rl::ErrorCode::Unauthenticated | rl::ErrorCode::SessionReplaced
         )
 }
 

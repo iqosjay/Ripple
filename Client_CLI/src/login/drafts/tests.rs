@@ -1,13 +1,13 @@
 use super::*;
 use crate::console::{display_input, Editor};
-use ripple_wire::{pb::frame::Packet, write_frame};
+use ripple_wire::{rl::frame::Packet, write_frame};
 
 const UID: i32 = 12000;
 const PEER: i32 = 10001;
 
-fn page(room: i32, revision: i64, text: &str) -> pb::SyncDialogsResponse {
-    pb::SyncDialogsResponse {
-        dialogs: vec![pb::DialogState {
+fn page(room: i32, revision: i64, text: &str) -> rl::SyncDialogsResponse {
+    rl::SyncDialogsResponse {
+        dialogs: vec![rl::DialogState {
             conversation_id: conversation(UID, room),
             revision,
             draft: text.to_owned(),
@@ -100,14 +100,14 @@ async fn group_edit_conflict_and_send_use_text_only_patches_on_the_authenticated
     let mut vault = Vault::at(&dir, "127.0.0.1:7444".parse().unwrap(), b"ca").unwrap();
     let (stream, mut server) = tokio::io::duplex(4096);
     let (core, ()) = tokio::join!(
-        AsyncClient::open_test_stream(stream, vault.device.as_bytes(), pb::Platform::WindowsCli),
+        AsyncClient::open_test_stream(stream, vault.device.as_bytes(), rl::Platform::WindowsCli),
         crate::connection_tests::handshake(&mut server, false)
     );
     let mut core = core.unwrap();
     let mut client = Client::new(&mut core);
     client.watching = true;
     let mut home = Home::new(UID);
-    home.groups.push(pb::Group {
+    home.groups.push(rl::Group {
         group_id: 23,
         ..Default::default()
     });
@@ -125,12 +125,12 @@ async fn group_edit_conflict_and_send_use_text_only_patches_on_the_authenticated
     let peer = async {
         for index in 0..6 {
             let frame = ripple_wire::read_frame(&mut server).await.unwrap().unwrap();
-            let Some(Packet::Request(pb::Request { payload: Some(req) })) = frame.packet else {
+            let Packet::Request(req) = frame.packet else {
                 panic!("expected a request")
             };
             let payload = match (index, req) {
                 (0, Request::SyncDialogs(q)) => {
-                    assert_eq!(q, pb::SyncDialogsRequest::default());
+                    assert_eq!(q, rl::SyncDialogsRequest::default());
                     Response::SyncDialogs(page(-23, 9, "remote"))
                 }
                 (1 | 2 | 4, Request::SyncDialogs(q)) => {
@@ -141,7 +141,7 @@ async fn group_edit_conflict_and_send_use_text_only_patches_on_the_authenticated
                     };
                     assert_eq!(
                         q.patch.unwrap(),
-                        pb::DialogPatch {
+                        rl::DialogPatch {
                             conversation_id: 23,
                             expected_revision: revision,
                             draft: Some(text.into()),
@@ -155,8 +155,8 @@ async fn group_edit_conflict_and_send_use_text_only_patches_on_the_authenticated
                 }
                 (3, Request::SendMessage(q)) => {
                     assert_eq!(q.conversation_id, 23);
-                    Response::SendMessage(pb::SendMessageResponse {
-                        key: Some(pb::MessageKey {
+                    Response::SendMessage(rl::SendMessageResponse {
+                        key: Some(rl::MessageKey {
                             conversation_id: 23,
                             message_id: 1,
                         }),
@@ -171,11 +171,8 @@ async fn group_edit_conflict_and_send_use_text_only_patches_on_the_authenticated
             };
             write_frame(
                 &mut server,
-                &pb::Frame {
-                    r#type: pb::PacketType::Response as i32,
-                    packet: Some(Packet::Response(pb::Response {
-                        payload: Some(payload),
-                    })),
+                &rl::Frame {
+                    packet: Packet::Response(payload),
                     ..frame
                 },
             )

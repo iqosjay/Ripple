@@ -5,11 +5,44 @@ use jni::{
     JNIEnv,
 };
 use ripple_client_core::{
-    pb::{download_chunk_request::Source, MessageKey},
+    rl::{download_chunk_request::Source, MessageKey},
     room_conversation, Status,
 };
 
 const MEDIA_LIMIT: i32 = 16 * 1024 * 1024;
+
+// Java action numbers are local UI commands. Wire IDs follow the RL declaration.
+fn action(value: i32) -> Result<i32> {
+    use ripple_client_core::rl::Method;
+    let method = match value {
+        30 => Method::ListContacts,
+        31 => Method::RequestContact,
+        32 => Method::DecideContact,
+        33 => Method::RemoveContact,
+        34 => Method::SetContactRemark,
+        40 => Method::CreateGroup,
+        41 => Method::GetGroup,
+        42 => Method::ListGroups,
+        43 => Method::ListMembers,
+        44 => Method::JoinGroup,
+        45 => Method::ListJoinApplications,
+        46 => Method::DecideJoin,
+        47 => Method::LeaveGroup,
+        48 => Method::DissolveGroup,
+        49 => Method::UpdateGroup,
+        50 => Method::ListConversations,
+        51 => Method::SetMute,
+        52 => Method::SyncDialogs,
+        60 => Method::SendMessage,
+        61 => Method::GetHistory,
+        62 => Method::DeleteMessages,
+        63 => Method::ClearPrivateHistory,
+        70 => Method::ReportDelivered,
+        71 => Method::ReportRead,
+        _ => return Err(Status::Invalid.into()),
+    };
+    Ok(method as i32)
+}
 
 fn ids(env: &JNIEnv, input: JLongArray) -> Result<Vec<i64>> {
     if input.is_null() {
@@ -54,7 +87,7 @@ pub extern "system" fn ripple_direct(
             return Err(Status::Invalid.into());
         }
         let reply = s.client.direct(
-            method,
+            action(method)?,
             peer,
             &operation(&env, key)?,
             &utf8(&env, text, 4096)?,
@@ -97,14 +130,14 @@ pub extern "system" fn ripple_group(
         let options = ripple_client_core::GroupOptions {
             policy: match policy {
                 0 => None,
-                value => Some(crate::pb::JoinPolicy::try_from(value).map_err(|_| Status::Invalid)?),
+                value => Some(crate::rl::JoinPolicy::try_from(value).map_err(|_| Status::Invalid)?),
             },
             change_avatar: change_avatar != 0,
             decision: (application > 0).then_some((application, accept != 0)),
             read_ids: &read_ids,
         };
         let reply = s.client.group_with(
-            method,
+            action(method)?,
             id,
             &operation(&env, key)?,
             &utf8(&env, text, 4096)?,
@@ -150,7 +183,7 @@ pub extern "system" fn ripple_contacts(
         }
         let reply = s
             .client
-            .contacts(method, id, &operation(&env, key)?, accept != 0)?;
+            .contacts(action(method)?, id, &operation(&env, key)?, accept != 0)?;
         projection::contacts(&mut env, &output, s.client.user_id(), reply)
     })
 }

@@ -1,6 +1,6 @@
 package com.roy.android.ripple.modules.call
 
-// Numeric values follow Protocol/ripple/v1/call.proto.
+// Numeric values follow Protocol/ripple/v1/call.rl.
 internal object CallWire {
   const val VOICE = 1
   const val VIDEO = 2

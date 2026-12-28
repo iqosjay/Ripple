@@ -1,46 +1,39 @@
 use super::*;
 use ripple_wire::{
-    pb::{request::Payload as Request, ErrorCode},
-    MAX_FRAME_BYTES,
+    rl::{request::Payload as Request, ErrorCode},
+    LAYER, MAX_FRAME_BYTES,
 };
 
-fn hello() -> pb::HelloRequest {
+fn hello() -> rl::HelloRequest {
     let mut id = vec![0; 16];
     id[6] = 0x40;
     id[8] = 0x80;
-    pb::HelloRequest {
-        supported_versions: vec![VERSION + 1, VERSION],
-        device: Some(pb::Device {
+    rl::HelloRequest {
+        device: Some(rl::Device {
             device_id: id,
-            platform: pb::Platform::WindowsCli as i32,
+            platform: rl::Platform::WindowsCli as i32,
         }),
         client_version: "1.0".into(),
         supports_message_events: true,
     }
 }
 
-fn request(id: u64, method: i32, payload: Option<Request>) -> pb::Frame {
-    pb::Frame {
-        version: VERSION,
+fn invoke(id: u64, layer: u32, query: rl::HelloRequest) -> rl::Frame {
+    rl::Frame {
         request_id: id,
-        r#type: PacketType::Request as i32,
-        method,
-        packet: Some(Packet::Request(pb::Request { payload })),
+        packet: Packet::InvokeWithLayer(rl::RlInvokeWithLayer { layer, query }),
     }
 }
 
-fn negotiate(state: &mut RequestContext, hello: pb::HelloRequest) -> Reply {
+fn negotiate(state: &mut RequestContext, hello: rl::HelloRequest) -> Reply {
     Gateway::default()
-        .dispatch(
-            state,
-            request(3, pb::Method::Hello as i32, Some(Request::Hello(hello))),
-        )
+        .dispatch(state, invoke(3, LAYER, hello))
         .unwrap()
 }
 
 fn payload(reply: Reply) -> Response {
-    match reply.frame.packet.unwrap() {
-        Packet::Response(response) => response.payload.unwrap(),
+    match reply.frame.packet {
+        Packet::Response(response) => response,
         _ => panic!("Expected an RPC response"),
     }
 }
@@ -61,7 +54,7 @@ fn hello_negotiates_v1_and_ping_preserves_the_request_id() {
     assert_eq!(first.frame.request_id, 3);
     match payload(first) {
         Response::Hello(result) => {
-            assert_eq!(result.selected_version, VERSION);
+            assert_eq!(result.layer, LAYER);
             assert_eq!(result.max_frame_bytes, MAX_FRAME_BYTES as u32);
             assert_eq!(result.heartbeat_interval_ms, 30_000);
             assert!(!result.supports_message_events);
@@ -69,34 +62,30 @@ fn hello_negotiates_v1_and_ping_preserves_the_request_id() {
         }
         _ => panic!("Expected Hello"),
     }
-    let ping = pb::Frame {
-        version: VERSION,
+    let ping = rl::Frame {
         request_id: 1,
-        r#type: PacketType::Ping as i32,
-        method: 0,
-        packet: Some(Packet::Ping(pb::Ping {})),
+        packet: Packet::Ping(rl::Ping {}),
     };
     let gateway = Gateway::default();
     let reply = gateway.dispatch(&mut state, ping.clone()).unwrap();
     assert_eq!(reply.frame.request_id, 1);
-    assert!(matches!(reply.frame.packet, Some(Packet::Pong(_))));
+    assert!(matches!(reply.frame.packet, Packet::Pong(_)));
     assert!(gateway.dispatch(&mut state, ping).is_err());
 }
 
 #[test]
 fn bad_hello_closes_connection() {
-    let mut invalid = hello();
-    invalid.supported_versions = vec![VERSION + 1];
-    expect_error(
-        negotiate(&mut RequestContext::default(), invalid),
-        ErrorCode::UnsupportedVersion,
-        true,
-    );
-    let wrong_id = pb::Device {
-        platform: pb::Platform::Android as i32,
+    for layer in [0, LAYER + 1] {
+        let bad = Gateway::default()
+            .dispatch(&mut RequestContext::default(), invoke(1, layer, hello()))
+            .unwrap();
+        expect_error(bad, ErrorCode::UnsupportedVersion, true);
+    }
+    let wrong_id = rl::Device {
+        platform: rl::Platform::Android as i32,
         device_id: vec![0; 16],
     };
-    for bad_device in [None, Some(pb::Device::default()), Some(wrong_id)] {
+    for bad_device in [None, Some(rl::Device::default()), Some(wrong_id)] {
         let mut invalid = hello();
         invalid.device = bad_device;
         expect_error(
@@ -108,32 +97,35 @@ fn bad_hello_closes_connection() {
 }
 
 #[test]
-fn android_hello_requires_the_supported_frame_version() {
+fn layer_is_bound_to_one_connection_and_cannot_change_midstream() {
+    let mut a = RequestContext::default();
+    let mut b = RequestContext::default();
     let mut android = hello();
-    android.device.as_mut().unwrap().platform = pb::Platform::Android as i32;
-    let mut mismatch = request(
-        1,
-        pb::Method::Hello as i32,
-        Some(Request::Hello(android.clone())),
+    android.device.as_mut().unwrap().platform = rl::Platform::Android as i32;
+    let gateway = Gateway::default();
+    let first = gateway.dispatch(&mut a, invoke(1, 1, android)).unwrap();
+    assert!(matches!(
+        payload(first),
+        Response::Hello(rl::HelloResponse { layer: 1, .. })
+    ));
+    negotiate(&mut b, hello());
+    assert_eq!((a.layer(), b.layer()), (1, LAYER));
+    expect_error(
+        gateway.dispatch(&mut a, invoke(2, LAYER, hello())).unwrap(),
+        ErrorCode::Protocol,
+        true,
     );
-    mismatch.version = VERSION + 1;
-    let failed = Gateway::default()
-        .dispatch(&mut RequestContext::default(), mismatch)
-        .unwrap();
-    expect_error(failed, ErrorCode::UnsupportedVersion, true);
-    let accepted = negotiate(&mut RequestContext::default(), android);
-    assert!(matches!(payload(accepted), Response::Hello(_)));
+    assert_eq!(a.layer(), 1);
 }
 
 #[test]
 fn hello_is_required_once_and_grants_no_business_access() {
     let gateway = Gateway::default();
     let mut state = RequestContext::default();
-    let profile = request(
-        1,
-        pb::Method::GetProfile as i32,
-        Some(Request::GetProfile(pb::GetProfileRequest {})),
-    );
+    let profile = rl::Frame {
+        request_id: 1,
+        packet: Packet::Request(Request::GetProfile(rl::GetProfileRequest {})),
+    };
     expect_error(
         gateway.dispatch(&mut state, profile.clone()).unwrap(),
         ErrorCode::Protocol,
@@ -147,10 +139,10 @@ fn hello_is_required_once_and_grants_no_business_access() {
         ErrorCode::UnsupportedMethod,
         false,
     );
-    let unknown = gateway.dispatch(&mut state, request(4, 999, None)).unwrap();
-    assert_eq!(unknown.frame.method, 999);
-    expect_error(unknown, ErrorCode::UnsupportedMethod, false);
-    let repeated = request(5, pb::Method::Hello as i32, Some(Request::Hello(hello())));
+    let repeated = rl::Frame {
+        request_id: 5,
+        packet: Packet::Request(Request::Hello(hello())),
+    };
     expect_error(
         gateway.dispatch(&mut state, repeated).unwrap(),
         ErrorCode::Protocol,
@@ -160,10 +152,10 @@ fn hello_is_required_once_and_grants_no_business_access() {
 
 #[test]
 fn desktop_negotiates_independently_of_cli() {
-    assert_eq!(pb::Platform::WindowsCli as i32, 2);
-    assert_eq!(pb::Platform::WindowsDesktop as i32, 3);
+    assert_eq!(rl::Platform::WindowsCli as i32, 2);
+    assert_eq!(rl::Platform::WindowsDesktop as i32, 3);
     let mut request = hello();
-    request.device.as_mut().unwrap().platform = pb::Platform::WindowsDesktop as i32;
+    request.device.as_mut().unwrap().platform = rl::Platform::WindowsDesktop as i32;
     let reply = negotiate(&mut RequestContext::default(), request);
     assert!(matches!(payload(reply), Response::Hello(_)));
 }

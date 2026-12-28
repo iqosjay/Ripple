@@ -4,7 +4,7 @@ use jni::{
     sys::{jboolean, jbyteArray},
     JNIEnv,
 };
-use ripple_client_core::{pb, Client, Signal, Status};
+use ripple_client_core::{rl, Client, Signal, Status};
 use std::{
     collections::HashMap,
     panic::{catch_unwind, AssertUnwindSafe},
@@ -28,8 +28,8 @@ mod session;
 
 struct State {
     client: Client,
-    challenge: pb::SendEmailCodeResponse,
-    profile: Option<pb::User>,
+    challenge: rl::RegistrationCodeResponse,
+    profile: Option<rl::User>,
 }
 
 // Signals must stay usable while the worker blocks in await_updates or a transfer.
@@ -122,7 +122,7 @@ fn open(env: &JNIEnv, ip: &str, port: i32, pem: JByteArray, device: JByteArray) 
     }
     let ca = bytes(env, pem, 64 * 1024)?;
     let device = bytes(env, device, 16)?;
-    Ok(Client::open(ip, port, &ca, &device, pb::Platform::Android)?)
+    Ok(Client::open(ip, port, &ca, &device, rl::Platform::Android)?)
 }
 
 #[export_name = "Java_com_roy_android_ripple_core_RippleCore_probe"]

@@ -6,7 +6,7 @@ use crate::{
 };
 use ripple_client_core::{
     operation,
-    pb::{
+    rl::{
         self, download_chunk_request::Source, request::Payload as Q, response::Payload as R, Method,
     },
     Client, Signal, Status,
@@ -159,8 +159,8 @@ impl DraftSchedule {
 
 struct ThumbnailJob {
     token: usize,
-    key: pb::MessageKey,
-    file: pb::FileInfo,
+    key: rl::MessageKey,
+    file: rl::FileInfo,
     transfer: ripple_client_core::Download,
 }
 
@@ -171,7 +171,7 @@ struct Worker {
     room: Room,
     challenge: Option<(String, Vec<u8>, Vec<u8>)>,
     avatars: HashMap<Room, Vec<u8>>,
-    jobs: VecDeque<(Room, pb::FileInfo)>,
+    jobs: VecDeque<(Room, rl::FileInfo)>,
     room_jobs: VecDeque<(Room, bool)>,
     thumbnail: Option<ThumbnailJob>,
     originals: media::Originals,
@@ -208,7 +208,7 @@ impl Worker {
             .flatten()
             .filter(|s| s.uid() == uid)
             .unwrap_or_else(|| Snapshot {
-                me: Some(pb::User {
+                me: Some(rl::User {
                     user_id: uid,
                     ..Default::default()
                 }),
@@ -257,7 +257,7 @@ impl Worker {
             port.parse().map_err(|_| Status::Invalid)?,
             &ca,
             &self.db.id.device,
-            pb::Platform::WindowsDesktop,
+            rl::Platform::WindowsDesktop,
         )?;
         let id = &self.db.id;
         if id.uid > 0 {
@@ -386,7 +386,7 @@ impl Worker {
                         continue;
                     }
                     if let Ok(Some(page)) =
-                        self.db.get::<pb::GetHistoryResponse>(&self.history_key(*r))
+                        self.db.get::<rl::GetHistoryResponse>(&self.history_key(*r))
                     {
                         self.notify.send(Event::History(*r, page, false))
                     }
@@ -685,7 +685,7 @@ impl Worker {
         self.synced = Instant::now();
         Ok(())
     }
-    fn avatar(&mut self, c: &mut Client, r: Room, f: pb::FileInfo) -> Rpc {
+    fn avatar(&mut self, c: &mut Client, r: Room, f: rl::FileInfo) -> Rpc {
         let k = format!("{}.avatar.{}", self.db.id.uid, r);
         let cached = self.db.get::<Vec<u8>>(&k).ok().flatten().filter(|v| {
             aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, v).as_ref() == f.sha256
@@ -774,7 +774,7 @@ impl Worker {
         self.notify
             .send(Event::History(r, page, !cursor.is_empty()));
         for ids in delivered.chunks(32) {
-            c.call(Q::ReportDelivered(pb::ReportDeliveredRequest {
+            c.call(Q::ReportDelivered(rl::ReportDeliveredRequest {
                 conversation_id: self.home.id(r),
                 message_ids: ids.to_vec(),
             }))?;
@@ -919,7 +919,7 @@ impl Worker {
                 };
                 if join
                     .application
-                    .is_some_and(|a| a.state() == pb::JoinState::Pending)
+                    .is_some_and(|a| a.state() == rl::JoinState::Pending)
                 {
                     self.notify.send(Event::Info("申请已提交，等待群主审批。"));
                     return Ok(());

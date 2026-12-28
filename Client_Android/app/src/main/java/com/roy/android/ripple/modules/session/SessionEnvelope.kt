@@ -12,14 +12,13 @@ internal class Credentials(
   val access: ByteArray,
   val refresh: ByteArray,
   val operation: ByteArray,
-  val historyKey: SecretKey,
-  val upgrade: ByteArray?
+  val historyKey: SecretKey
 )
 
 internal class SessionEnvelope(key: SecretKey, account: Int, endpoint: Endpoint) {
   companion object {
-    // Existing email sessions use this exact Keystore alias and authenticated binding.
-    const val ALIAS = "ripple.demo.session.v1"
+    // All RL layers share a namespace separate from pre-RL credentials.
+    const val ALIAS = "ripple.rl.session"
     private const val TOKEN_SIZE = 32
     private const val SESSION_SIZE = 2 * TOKEN_SIZE + 16
     private const val KEY_SIZE = 32
@@ -45,25 +44,13 @@ internal class SessionEnvelope(key: SecretKey, account: Int, endpoint: Endpoint)
     val plain = cipher.open(bytes)
     val key = ByteArray(KEY_SIZE)
     try {
-      require(SESSION_SIZE == plain.size || SESSION_SIZE + KEY_SIZE == plain.size)
+      require(SESSION_SIZE + KEY_SIZE == plain.size)
       val buffer = ByteBuffer.wrap(plain)
       val access = ByteArray(TOKEN_SIZE).also { buffer.get(it) }
       val refresh = ByteArray(TOKEN_SIZE).also { buffer.get(it) }
       val operation = ByteArray(16).also { buffer.get(it) }
-      val upgrade = if (buffer.hasRemaining()) {
-        buffer.get(key)
-        null
-      } else {
-        // A refresh may already have reached the server. Preserve its operation ID during migration.
-        SecureRandom().nextBytes(key)
-        val updated = plain + key
-        try {
-          cipher.seal(updated)
-        } finally {
-          updated.fill(0)
-        }
-      }
-      return Credentials(access, refresh, operation, SecretKeySpec(key, "AES"), upgrade)
+      buffer.get(key)
+      return Credentials(access, refresh, operation, SecretKeySpec(key, "AES"))
     } finally {
       plain.fill(0)
       key.fill(0)

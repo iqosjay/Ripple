@@ -1,7 +1,7 @@
 //! Email accounts can participate in many simultaneous conversations.
 use super::*;
 use mysql::TxOpts;
-use pb::response::Payload as Response;
+use rl::response::Payload as Response;
 type Result<T> = std::result::Result<T, ErrorCode>;
 type Record = (StateRow, Vec<u8>, i64, Vec<u8>);
 type Fields = (
@@ -21,7 +21,7 @@ fn unpack((id, sender, a, r, delivered, read, operation, time, body): Fields) ->
 }
 
 fn pagination(
-    input: Option<&pb::SnapshotPage>,
+    input: Option<&rl::SnapshotPage>,
     viewer: i32,
     chat: i64,
     max: usize,
@@ -55,8 +55,8 @@ fn pagination(
     Ok((limit, pos))
 }
 
-fn page(viewer: i32, chat: i64, pos: Option<i64>) -> pb::PageInfo {
-    pb::PageInfo {
+fn page(viewer: i32, chat: i64, pos: Option<i64>) -> rl::PageInfo {
+    rl::PageInfo {
         has_more: pos.is_some(),
         next_cursor: pos
             .map(|id| {
@@ -72,8 +72,8 @@ fn page(viewer: i32, chat: i64, pos: Option<i64>) -> pb::PageInfo {
 }
 
 // Preview-only clients receive a stable representation without a file handle.
-fn display_body(bytes: &[u8], include_media: bool) -> Result<pb::MessageBody> {
-    let body = pb::MessageBody::decode(bytes).map_err(|_| ErrorCode::Internal)?;
+fn display_body(bytes: &[u8], include_media: bool) -> Result<rl::MessageBody> {
+    let body = rl::MessageBody::decode(bytes).map_err(|_| ErrorCode::Internal)?;
     crate::repository::history::display(body, include_media)
 }
 
@@ -88,7 +88,7 @@ impl MysqlMessages {
             "SELECT state FROM ripple_contacts WHERE low_user=? AND high_user=? AND active_pair=1 FOR SHARE",
             (low, high)
         ).map_err(unavailable)?;
-        if state != Some(pb::ContactState::Accepted as i32) {
+        if state != Some(rl::ContactState::Accepted as i32) {
             return Err(ErrorCode::PermissionDenied);
         }
         Ok(())
@@ -122,12 +122,12 @@ impl MysqlMessages {
         uid: i32,
         (row, client_message_id, created_at, body): Record,
         include_media: bool,
-    ) -> Result<pb::ChatMessage> {
+    ) -> Result<rl::ChatMessage> {
         let state = self.state(row)?;
         if !state.visible(uid) {
             return Err(ErrorCode::Internal);
         }
-        Ok(pb::ChatMessage {
+        Ok(rl::ChatMessage {
             key: Some(state.key),
             sender_id: state.author,
             client_message_id,
@@ -138,7 +138,7 @@ impl MysqlMessages {
         })
     }
 
-    pub(crate) fn history(&self, uid: i32, input: pb::GetHistoryRequest) -> Result<Response> {
+    pub(crate) fn history(&self, uid: i32, input: rl::GetHistoryRequest) -> Result<Response> {
         let (limit, before) = pagination(input.pagination.as_ref(), uid, self.chat.id, 64)?;
         let mut conn = connection(&self.pool)?;
         let mut tx = conn
@@ -171,7 +171,7 @@ impl MysqlMessages {
         } else {
             None
         };
-        Ok(Response::GetHistory(pb::GetHistoryResponse {
+        Ok(Response::GetHistory(rl::GetHistoryResponse {
             has_newer,
             messages,
             page: Some(page(uid, self.chat.id, pos)),
@@ -181,7 +181,7 @@ impl MysqlMessages {
     pub(crate) fn inbox(
         pool: &Pool,
         uid: i32,
-        input: &pb::ListConversationsRequest,
+        input: &rl::ListConversationsRequest,
     ) -> Result<Response> {
         let (limit, after) = pagination(input.pagination.as_ref(), uid, 0, 129)?;
         // Project only the latest visible copy. No message bodies from other conversations enter the response.
@@ -227,10 +227,10 @@ impl MysqlMessages {
                 field!(8),
             );
             let message = Self::friends(pool.clone(), chat).project(uid, unpack(fields), false)?;
-            conversations.push(pb::Conversation {
+            conversations.push(rl::Conversation {
                 conversation_id: chat.id,
-                r#type: pb::ConversationType::Private as i32,
-                peer: Some(pb::conversation::Peer::UserId(peer)),
+                r#type: rl::ConversationType::Private as i32,
+                peer: Some(rl::conversation::Peer::UserId(peer)),
                 unread_count: field!(12),
                 last_visible_message_id: message.key.ok_or(ErrorCode::Internal)?.message_id,
                 updated_at: message.created_at,
@@ -244,7 +244,7 @@ impl MysqlMessages {
         } else {
             None
         };
-        Ok(Response::ListConversations(pb::ListConversationsResponse {
+        Ok(Response::ListConversations(rl::ListConversationsResponse {
             conversations,
             page: Some(page(uid, 0, pos)),
         }))

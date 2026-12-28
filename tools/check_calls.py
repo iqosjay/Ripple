@@ -9,6 +9,7 @@ import socket
 import subprocess
 import tempfile
 import time
+from unittest.mock import patch
 
 from check_email import register, run
 from check_mysql import ROOT, expect_error
@@ -71,13 +72,11 @@ def temporary_database(bin_dir, folder):
 
 
 def call_suite(server, connect, listener, *, binaries, folder, tls):
-    from ripple.v1 import error_pb2 as error
-
     with server() as port:
         env = dict(os.environ, RIPPLE_TEST_CA=str(tls / "ca.pem"), RIPPLE_TEST_PORT=str(port))
         for role in ("CALLER", "CALLEE", "STRANGER"):
             with connect(port) as client:
-                expect_error(client, "watch_calls", error.ERROR_CODE_UNAUTHENTICATED, enabled=True)
+                expect_error(client, "watch_calls", client.frames.errors.ERROR_CODE_UNAUTHENTICATED, enabled=True)
                 _, address, password = register(client, listener)
                 env[f"RIPPLE_TEST_{role}_EMAIL"] = address.decode("ascii")
                 env[f"RIPPLE_TEST_{role}_PASSWORD"] = password.decode("ascii")
@@ -86,29 +85,41 @@ def call_suite(server, connect, listener, *, binaries, folder, tls):
                         "--", "--ignored", "--exact", "android_desktop_call_flow"], cwd=ROOT, env=env, check=True, timeout=240)
 
 
-def main(suite=call_suite, description=__doc__):
-    parser = argparse.ArgumentParser(description=description)
-    parser.add_argument("--mysql-bin", type=Path, required=True, help="MySQL 8.4 bin directory")
-    parser.add_argument("--binaries", type=Path, default=ROOT / "target/debug", help="Folder containing ripple-server.exe")
-    args = parser.parse_args()
-    if not __debug__:
-        parser.error("Run without Python optimization so integration checks remain enabled")
-    os.environ.pop("RIPPLE_MYSQL_URL", None)
-    binaries = args.binaries.resolve(strict=True)
-    if not (binaries / "ripple-server.exe").is_file():
-        parser.error("Build ripple-server first")
+@patch.dict(os.environ)
+def run_isolated(mysql_bin, binaries, suite=None, *, replacement=False, social_only=False):
+    # Each suite owns its database, mail sink and optional TURN fixture.
+    for key in ("RIPPLE_MYSQL_URL", "RIPPLE_TURN_SECRET_FILE", "RIPPLE_TURN_URLS"):
+        os.environ.pop(key, None)
     with tempfile.TemporaryDirectory(prefix="ripple-loopback-") as temp, socket.socket() as listener:
         folder = Path(temp)
         listener.bind(("127.0.0.1", 0))
         listener.listen()
-        listener.settimeout(12)
+        listener.settimeout(15)
         if suite is call_suite:
             secret_file = folder / "turn.secret"
             secret_file.write_text(secrets.token_hex(32), encoding="ascii")
             os.environ.update(RIPPLE_TURN_SECRET_FILE=str(secret_file),
                               RIPPLE_TURN_URLS="turn:example.test:3478?transport=udp,turn:example.test:3478?transport=tcp")
-        with temporary_database(args.mysql_bin.resolve(strict=True), folder) as url:
-            run(folder, binaries, url, listener, False, suite=suite)
+        with temporary_database(mysql_bin, folder) as url:
+            run(folder, binaries, url, listener, replacement, social_only=social_only, suite=suite)
+
+
+def arguments(description):
+    parser = argparse.ArgumentParser(description=description)
+    parser.add_argument("--mysql-bin", type=Path, required=True, help="MySQL 8.4 bin directory")
+    parser.add_argument("--binaries", type=Path, default=ROOT / "target/debug", help="Folder containing Ripple binaries")
+    args = parser.parse_args()
+    if not __debug__:
+        parser.error("Run without Python optimization so integration checks remain enabled")
+    binaries = args.binaries.resolve(strict=True)
+    for name in ("ripple-server.exe", "rlc.exe"):
+        if not (binaries / name).is_file():
+            parser.error(f"Build {name} first")
+    return args.mysql_bin.resolve(strict=True), binaries
+
+
+def main(suite=call_suite, description=__doc__):
+    run_isolated(*arguments(description), suite=suite)
 
 
 if __name__ == "__main__":

@@ -10,7 +10,7 @@ use std::{
 use crate::model::{Attachment, Photo};
 use image::{codecs::jpeg::JpegEncoder, imageops::FilterType, DynamicImage, ImageReader, Limits};
 use lofty::{file::AudioFile, probe::Probe};
-use ripple_client_core::{pb, Client, Status};
+use ripple_client_core::{rl, Client, Status};
 const MAX: u64 = 16 * 1024 * 1024;
 type Prepared = Result<Upload, &'static str>;
 
@@ -244,8 +244,8 @@ pub enum Preview {
 pub const THUMB_EDGE: u32 = 448;
 
 struct Original {
-    key: pb::MessageKey,
-    file: pb::FileInfo,
+    key: rl::MessageKey,
+    file: rl::FileInfo,
     bytes: Arc<Vec<u8>>,
 }
 
@@ -254,7 +254,7 @@ struct Original {
 pub struct Originals(VecDeque<Original>);
 
 impl Originals {
-    pub fn get(&mut self, key: pb::MessageKey, file: &pb::FileInfo) -> Option<Arc<Vec<u8>>> {
+    pub fn get(&mut self, key: rl::MessageKey, file: &rl::FileInfo) -> Option<Arc<Vec<u8>>> {
         let index = self
             .0
             .iter()
@@ -267,8 +267,8 @@ impl Originals {
 
     pub fn insert(
         &mut self,
-        key: pb::MessageKey,
-        file: pb::FileInfo,
+        key: rl::MessageKey,
+        file: rl::FileInfo,
         data: Vec<u8>,
     ) -> Arc<Vec<u8>> {
         let bytes = Arc::new(data);
@@ -381,11 +381,11 @@ mod tests {
     #[test]
     fn preview_cache_matches_the_entire_message_and_descriptor() {
         let mut cache = Originals::default();
-        let key = pb::MessageKey {
+        let key = rl::MessageKey {
             conversation_id: 41,
             message_id: 7,
         };
-        let file = pb::FileInfo {
+        let file = rl::FileInfo {
             mime_type: "video/mp4".into(),
             ..Default::default()
         };
@@ -393,7 +393,7 @@ mod tests {
         assert!(Arc::ptr_eq(&bytes, &cache.get(key, &file).unwrap()));
         assert!(cache
             .get(
-                pb::MessageKey {
+                rl::MessageKey {
                     conversation_id: 42,
                     ..key
                 },
@@ -412,7 +412,7 @@ mod tests {
         assert!(cache.get(key, &file).is_none());
         for message_id in 0..30 {
             cache.insert(
-                pb::MessageKey { message_id, ..key },
+                rl::MessageKey { message_id, ..key },
                 file.clone(),
                 vec![1; 1024],
             );

@@ -100,7 +100,7 @@ def suite(server, connect, listener, *, binaries, folder, tls):
             wanted = [(str(key), text.replace("\n", "↵")) for key, text in expected]
             assert actual == wanted, "Unexpected draft output"
             if expect_notice:
-                assert phone.read_packet().event.HasField("inbox_changed")
+                assert phone.read_packet().event.has("inbox_changed")
             rows = snapshot(phone)
             assert flags(rows[private]) == flags(private_row) and flags(rows[group]) == flags(group_row)
             assert snapshot(peer) == peer_original, "Changed another account's private state"

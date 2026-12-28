@@ -7,7 +7,7 @@ use crate::{
 };
 use ripple_client_core::{
     operation,
-    pb::{self, call_event::Update, signal::Content, CallKind, CallState as State},
+    rl::{self, call_event::Update, signal::Content, CallKind, CallState as State},
     Client, Status,
 };
 use std::{
@@ -96,7 +96,7 @@ impl Session {
         true
     }
 
-    fn receive(&mut self, signal: pb::Signal) -> bool {
+    fn receive(&mut self, signal: rl::Signal) -> bool {
         let Some(content) = signal.content else {
             return false;
         };
@@ -254,7 +254,7 @@ impl Calls {
         Ok(())
     }
 
-    fn event(&mut self, c: &mut Client, notify: &Notifier, event: pb::CallEvent) -> Rpc {
+    fn event(&mut self, c: &mut Client, notify: &Notifier, event: rl::CallEvent) -> Rpc {
         let video = event.kind() == CallKind::Video;
         let id: [u8; 16] = event.call_id.try_into().map_err(|_| Status::Protocol)?;
         let peer = event.peer_id;
@@ -323,7 +323,7 @@ impl Calls {
                 Err(TryRecvError::Empty) => return Ok(()),
             };
             active.sent += 1;
-            let signal = pb::Signal {
+            let signal = rl::Signal {
                 call_id: active.info.id.to_vec(),
                 sequence: active.sent,
                 content: Some(content),

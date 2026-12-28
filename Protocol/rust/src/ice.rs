@@ -1,5 +1,5 @@
 //! Use a single bounded subset of WebRTC ICE URLs on all platforms.
-use crate::pb::CallIce;
+use crate::rl::CallIce;
 use std::net::{Ipv4Addr, Ipv6Addr};
 
 fn valid_host(host: &str) -> bool {

@@ -1,7 +1,7 @@
 //! A dedicated STA owns the system WebRTC engine and the call surface.
 //! Signaling always stays on the authenticated Rust connection.
 use crate::web_surface::{create_surface, environment_with_options, Apartment};
-use ripple_client_core::pb::{signal::Content, CallIce, IceCandidate};
+use ripple_client_core::rl::{signal::Content, CallIce, IceCandidate};
 use serde_json::{json, Value};
 use std::{
     cell::Cell,

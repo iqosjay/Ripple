@@ -2,8 +2,8 @@
 use super::database::{connection, unavailable};
 use aws_lc_rs::digest;
 use mysql::{prelude::Queryable, Pool, TxOpts};
-use prost::Message;
-use ripple_wire::pb::{ErrorCode, UpdateProfileRequest, User};
+use ripple_wire::rl::{ErrorCode, UpdateProfileRequest, User};
+use rl_runtime::Wire;
 
 type Result<T> = std::result::Result<T, ErrorCode>;
 
@@ -45,9 +45,12 @@ pub(crate) fn save(
     pool: &Pool,
     id: i32,
     input: &UpdateProfileRequest,
-    image: Option<ripple_wire::pb::FileInfo>,
+    image: Option<ripple_wire::rl::FileInfo>,
 ) -> Result<Change> {
-    let hash = digest::digest(&digest::SHA256, &input.encode_to_vec());
+    let hash = digest::digest(
+        &digest::SHA256,
+        &input.encode_to_vec().map_err(|_| ErrorCode::Internal)?,
+    );
     let mut conn = connection(pool)?;
     let mut tx = conn
         .start_transaction(TxOpts::default())
@@ -65,7 +68,11 @@ pub(crate) fn save(
     tx.exec_drop(
         "INSERT INTO ripple_profiles(user_id,nickname,profile) VALUES(?,?,?)
          ON DUPLICATE KEY UPDATE user_id=user_id",
-        (id, &initial.nickname, initial.encode_to_vec()),
+        (
+            id,
+            &initial.nickname,
+            initial.encode_to_vec().map_err(|_| ErrorCode::Internal)?,
+        ),
     )
     .map_err(unavailable)?;
     let mut profile = get(&mut tx, id)?;
@@ -98,7 +105,11 @@ pub(crate) fn save(
     profile.revision = profile.revision.checked_add(1).ok_or(ErrorCode::Internal)?;
     tx.exec_drop(
         "UPDATE ripple_profiles SET nickname=?,profile=? WHERE user_id=?",
-        (&profile.nickname, profile.encode_to_vec(), id),
+        (
+            &profile.nickname,
+            profile.encode_to_vec().map_err(|_| ErrorCode::Internal)?,
+            id,
+        ),
     )
     .map_err(unavailable)?;
     tx.exec_drop(

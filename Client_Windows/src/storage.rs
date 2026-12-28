@@ -4,8 +4,8 @@ use aws_lc_rs::{
     digest::{digest, SHA256},
     rand::fill,
 };
-use prost::Message;
 use ripple_client_core::{operation, Client};
+use rl_runtime::Wire;
 use rusqlite::{Connection, OptionalExtension};
 use std::{io, path::PathBuf, ptr};
 use windows_sys::Win32::{Foundation::LocalFree, Security::Cryptography::*};
@@ -29,18 +29,15 @@ pub fn endpoint() -> Stored<(String, Vec<u8>, PathBuf)> {
     ))
 }
 
-#[derive(Message)]
-pub struct Identity {
-    #[prost(bytes, tag = "1")]
-    pub device: Vec<u8>,
-    #[prost(int32, tag = "2")]
-    pub uid: i32,
-    #[prost(bytes, tag = "3")]
-    pub access: Vec<u8>,
-    #[prost(bytes, tag = "4")]
-    pub refresh: Vec<u8>,
-    #[prost(bytes, tag = "5")]
-    pub op: Vec<u8>,
+rl_runtime::record! {
+    #[derive(Default, Debug)]
+    pub struct Identity {
+        pub device: Vec<u8>,
+        pub uid: i32,
+        pub access: Vec<u8>,
+        pub refresh: Vec<u8>,
+        pub op: Vec<u8>,
+    }
 }
 impl Drop for Identity {
     fn drop(&mut self) {
@@ -48,16 +45,14 @@ impl Drop for Identity {
         self.refresh.zeroize();
     }
 }
-#[derive(Message, Clone, Copy)]
-pub struct Settings {
-    #[prost(bool, tag = "1")]
-    pub silent: bool,
-    #[prost(bool, tag = "2")]
-    pub close_exits: bool,
-    #[prost(uint32, tag = "3")]
-    pub theme: u32,
-    #[prost(bool, tag = "4")]
-    pub preview: bool,
+rl_runtime::record! {
+    #[derive(Default, Debug, Clone, Copy)]
+    pub struct Settings {
+        pub silent: bool,
+        pub close_exits: bool,
+        pub theme: u32,
+        pub preview: bool,
+    }
 }
 
 pub struct Storage {
@@ -101,7 +96,7 @@ impl Storage {
         std::fs::create_dir_all(&path)?;
         let binding = digest(
             &SHA256,
-            &[b"Ripple.Desktop.v1/", server.as_bytes(), ca.as_slice()].concat(),
+            &[b"Ripple.Desktop.rl/", server.as_bytes(), ca.as_slice()].concat(),
         );
         let name: String = binding
             .as_ref()
@@ -162,7 +157,7 @@ impl Storage {
         self.db.execute_batch("VACUUM;")?;
         Ok(())
     }
-    pub fn get<M: Message + Default>(&self, k: &str) -> Stored<Option<M>> {
+    pub fn get<M: Wire + Default>(&self, k: &str) -> Stored<Option<M>> {
         let bytes: Option<Vec<u8>> = self
             .db
             .query_row("SELECT v FROM store WHERE k=?1", [k], |r| r.get(0))
@@ -171,8 +166,8 @@ impl Storage {
         let plaintext = decrypt(&self.key, k, bytes)?;
         Ok(Some(M::decode(plaintext.as_slice())?))
     }
-    pub fn put<M: Message>(&self, k: &str, obj: &M) -> Stored<()> {
-        let cipher = encrypt(&self.key, k, &Zeroizing::new(obj.encode_to_vec()))?;
+    pub fn put<M: Wire>(&self, k: &str, obj: &M) -> Stored<()> {
+        let cipher = encrypt(&self.key, k, &Zeroizing::new(obj.encode_to_vec()?))?;
         self.db.execute(
             "INSERT OR REPLACE INTO store(k,v) VALUES(?1,?2)",
             rusqlite::params![k, cipher],

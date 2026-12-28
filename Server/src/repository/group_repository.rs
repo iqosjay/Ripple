@@ -1,8 +1,8 @@
 //! Group reads and writes use the same authorization path for memory and MySQL.
 use super::database::{connection, unavailable};
 use mysql::{prelude::Queryable, IsolationLevel, Pool, Transaction, TxOpts};
-use prost::Message;
-use ripple_wire::pb::{self, ErrorCode};
+use ripple_wire::rl::{self, ErrorCode};
+use rl_runtime::Wire;
 use std::{
     collections::{BTreeMap, HashMap},
     sync::Mutex,
@@ -14,7 +14,7 @@ type MessageRow = (i64, i32, Vec<u8>, i64, Vec<u8>);
 
 #[derive(Clone)]
 pub(crate) struct Room {
-    pub meta: pb::Group,
+    pub meta: rl::Group,
     pub last: i64,
 }
 
@@ -37,8 +37,8 @@ pub(crate) struct Memory {
     rooms: BTreeMap<i32, Room>,
     avatars: HashMap<i32, Vec<u8>>,
     periods: HashMap<i32, Vec<Period>>,
-    messages: BTreeMap<(i32, i64), pb::ChatMessage>,
-    requests: BTreeMap<i64, pb::JoinApplication>,
+    messages: BTreeMap<(i32, i64), rl::ChatMessage>,
+    requests: BTreeMap<i64, rl::JoinApplication>,
     next_request: i64,
     reads: BTreeMap<(i32, i64, i32), i64>,
     operations: HashMap<(i32, Vec<u8>), Replay>,
@@ -104,7 +104,7 @@ fn room(
     (group_id, owner_id, name, revision, last, description, avatar_id, join_policy): RoomRow,
 ) -> Room {
     Room {
-        meta: pb::Group {
+        meta: rl::Group {
             group_id,
             owner_id,
             name,
@@ -145,9 +145,9 @@ impl Store<'_> {
         uid: i32,
         key: Vec<u8>,
         hash: Vec<u8>,
-        response: pb::Response,
+        response: rl::Response,
     ) -> Result<()> {
-        let bytes = response.encode_to_vec();
+        let bytes = response.encode_to_vec().map_err(|_| ErrorCode::Internal)?;
         match self {
             Self::Memory(data) => {
                 data.operations.insert((uid, key), (hash, bytes));
@@ -221,7 +221,7 @@ impl Store<'_> {
         }.ok_or(ErrorCode::Internal)
     }
 
-    pub(crate) fn list(&mut self, uid: i32) -> Result<Vec<(pb::Group, bool)>> {
+    pub(crate) fn list(&mut self, uid: i32) -> Result<Vec<(rl::Group, bool)>> {
         match self {
             Self::Memory(data) => Ok(data
                 .rooms
@@ -321,7 +321,7 @@ impl Store<'_> {
 
     // Fetch public metadata once per roster, without resolving each visible message through user search.
     // Notifications and authorization paths still use the lightweight member rows.
-    pub(crate) fn roster(&mut self, id: i32) -> Result<Vec<(pb::User, i64)>> {
+    pub(crate) fn roster(&mut self, id: i32) -> Result<Vec<(rl::User, i64)>> {
         if let Self::Mysql(tx, _) = self {
             let rows: Vec<(i32, String, i64, Option<Vec<u8>>)> = tx
                 .exec(
@@ -337,7 +337,7 @@ impl Store<'_> {
                     let card = if let Some(profile) = profile {
                         super::profile_repository::decode(user, Some(profile))?
                     } else {
-                        pb::User {
+                        rl::User {
                             user_id: user,
                             nickname,
                             revision: 1,
@@ -352,7 +352,7 @@ impl Store<'_> {
             .members(id)?
             .into_iter()
             .map(|member| {
-                let card = pb::User {
+                let card = rl::User {
                     user_id: member.user,
                     nickname: member.nickname,
                     revision: 1,
@@ -461,7 +461,7 @@ impl Store<'_> {
         }
     }
 
-    pub(crate) fn append(&mut self, id: i32, number: i64, message: pb::ChatMessage) -> Result<()> {
+    pub(crate) fn append(&mut self, id: i32, number: i64, message: rl::ChatMessage) -> Result<()> {
         match self {
             Self::Memory(data) => {
                 data.messages.insert((id, number), message);
@@ -477,7 +477,11 @@ impl Store<'_> {
                         message.sender_id,
                         message.client_message_id,
                         message.created_at,
-                        message.body.ok_or(ErrorCode::Internal)?.encode_to_vec(),
+                        message
+                            .body
+                            .ok_or(ErrorCode::Internal)?
+                            .encode_to_vec()
+                            .map_err(|_| ErrorCode::Internal)?,
                     ),
                 )
                 .map_err(unavailable),
@@ -491,7 +495,7 @@ impl Store<'_> {
         before: i64,
         newer: bool,
         limit: usize,
-    ) -> Result<Vec<pb::ChatMessage>> {
+    ) -> Result<Vec<rl::ChatMessage>> {
         match self {
             Self::Memory(data) => {
                 let periods = data.periods.get(&id).ok_or(ErrorCode::NotMember)?;
@@ -529,8 +533,8 @@ impl Store<'_> {
                      ORDER BY message_id {order} LIMIT ?"),(id,before,uid,limit as u64)).map_err(unavailable)?;
                 rows.into_iter()
                     .map(|(number, sender_id, client_message_id, created_at, body)| {
-                        Ok(pb::ChatMessage {
-                            key: Some(pb::MessageKey {
+                        Ok(rl::ChatMessage {
+                            key: Some(rl::MessageKey {
                                 conversation_id: id.into(),
                                 message_id: number,
                             }),
@@ -538,7 +542,7 @@ impl Store<'_> {
                             client_message_id,
                             created_at,
                             body: Some(
-                                pb::MessageBody::decode(&*body).map_err(|_| ErrorCode::Internal)?,
+                                rl::MessageBody::decode(&*body).map_err(|_| ErrorCode::Internal)?,
                             ),
                             ..Default::default()
                         })

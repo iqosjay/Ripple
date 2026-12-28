@@ -1,16 +1,16 @@
 use super::*;
 use crate::chat::{check, nickname, sent};
-use pb::{conversation::Peer, message_body::Content};
+use rl::{conversation::Peer, message_body::Content};
 use std::collections::HashSet;
 
-fn group(g: &pb::Group) -> bool {
+fn group(g: &rl::Group) -> bool {
     g.group_id > 0
         && g.owner_id > 0
         && g.revision > 0
         && !g.dissolved
         && matches!(
             g.join_policy(),
-            pb::JoinPolicy::Open | pb::JoinPolicy::Approval
+            rl::JoinPolicy::Open | rl::JoinPolicy::Approval
         )
         && g.pending_count <= 128
         && g.unread_count <= i32::MAX as u32
@@ -19,7 +19,7 @@ fn group(g: &pb::Group) -> bool {
         && (g.avatar_file_id.is_empty() || valid_uuid(&g.avatar_file_id))
 }
 
-fn message(m: &pb::ChatMessage, viewer: i32, id: i64, private: bool) -> bool {
+fn message(m: &rl::ChatMessage, viewer: i32, id: i64, private: bool) -> bool {
     let Some(k) = m.key else { return false };
     if k.conversation_id != id
         || k.message_id <= 0
@@ -80,7 +80,7 @@ impl Client {
                             && seen.insert(peer)
                             && r.revision > 0
                             && r.unread_count <= i32::MAX as u64
-                            && r.r#type() == pb::ConversationType::Private
+                            && r.r#type() == rl::ConversationType::Private
                             && r.last_message.as_ref().is_some_and(|m| {
                                 message(m, self.user_id(), room, true)
                                     && m.key
@@ -141,7 +141,7 @@ impl Client {
                     && v.applications.iter().all(|a| {
                         a.application_id > 0
                             && i64::from(a.group_id) == id
-                            && a.state() == pb::JoinState::Pending
+                            && a.state() == rl::JoinState::Pending
                             && a.applicant.as_ref().is_some_and(|u| {
                                 u.user_id > 0 && nickname(&u.nickname) && seen.insert(u.user_id)
                             })
@@ -153,7 +153,7 @@ impl Client {
                 .is_some_and(|a| i64::from(a.group_id) == id),
             Output::JoinGroup(v) => v.application.as_ref().is_some_and(|a| {
                 i64::from(a.group_id) == id
-                    && matches!(a.state(), pb::JoinState::Accepted | pb::JoinState::Pending)
+                    && matches!(a.state(), rl::JoinState::Accepted | rl::JoinState::Pending)
                     && a.applicant
                         .as_ref()
                         .is_some_and(|u| u.user_id == self.user_id())

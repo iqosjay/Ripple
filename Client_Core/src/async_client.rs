@@ -1,5 +1,5 @@
 use crate::{
-    classify, ensure, pb, transport::Link, valid_uuid, Input, Output, Result, Signal, Status,
+    classify, ensure, rl, transport::Link, valid_uuid, Input, Output, Result, Signal, Status,
 };
 use std::time::{Duration, Instant};
 use tokio::{
@@ -14,13 +14,13 @@ pub struct AsyncClient<S = TlsStream<TcpStream>> {
     pub(super) link: Link<S>,
     connect_time: Duration,
     ping_time: Duration,
-    hello: pb::HelloResponse,
+    hello: rl::HelloResponse,
     pub(super) id: i32,
     pub(super) email: Zeroizing<String>,
     pub(super) access: Zeroizing<Vec<u8>>,
     pub(super) refresh: Zeroizing<Vec<u8>>,
     pub(super) retry: u32,
-    pub(super) error: Option<pb::ErrorCode>,
+    pub(super) error: Option<rl::ErrorCode>,
 }
 
 impl AsyncClient {
@@ -29,7 +29,7 @@ impl AsyncClient {
         port: u16,
         ca: &[u8],
         device: &[u8],
-        platform: pb::Platform,
+        platform: rl::Platform,
     ) -> Result<Self> {
         ensure(port > 0 && !ca.is_empty() && ca.len() <= 65536)?;
         validate_device(device, platform)?;
@@ -39,12 +39,12 @@ impl AsyncClient {
     }
 }
 
-fn validate_device(device: &[u8], platform: pb::Platform) -> Result<()> {
+fn validate_device(device: &[u8], platform: rl::Platform) -> Result<()> {
     ensure(
         valid_uuid(device)
             && matches!(
                 platform,
-                pb::Platform::Android | pb::Platform::WindowsCli | pb::Platform::WindowsDesktop
+                rl::Platform::Android | rl::Platform::WindowsCli | rl::Platform::WindowsDesktop
             ),
     )
 }
@@ -54,7 +54,7 @@ impl AsyncClient<tokio::io::DuplexStream> {
     pub async fn open_test_stream(
         stream: tokio::io::DuplexStream,
         device: &[u8],
-        platform: pb::Platform,
+        platform: rl::Platform,
     ) -> Result<Self> {
         validate_device(device, platform)?;
         Self::negotiate(Link::new(stream), Duration::ZERO, device, platform).await
@@ -66,7 +66,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncClient<S> {
         link: Link<S>,
         connect_time: Duration,
         device: &[u8],
-        platform: pb::Platform,
+        platform: rl::Platform,
     ) -> Result<Self> {
         let mut client = Self {
             link,
@@ -80,25 +80,21 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncClient<S> {
             retry: 0,
             error: None,
         };
-        let Output::Hello(hello) = client
-            .call(Input::Hello(pb::HelloRequest {
-                supported_versions: vec![ripple_wire::VERSION],
-                device: Some(pb::Device {
+        let hello = client
+            .invoke::<rl::rpc::Hello>(rl::HelloRequest {
+                device: Some(rl::Device {
                     device_id: device.to_vec(),
                     platform: platform as i32,
                 }),
                 client_version: match platform {
-                    pb::Platform::WindowsCli => "0.1.1",
+                    rl::Platform::WindowsCli => "0.1.1",
                     _ => env!("CARGO_PKG_VERSION"),
                 }
                 .into(),
                 supports_message_events: true,
-            }))
-            .await?
-        else {
-            return Err(Status::Protocol);
-        };
-        if hello.selected_version != ripple_wire::VERSION
+            })
+            .await?;
+        if hello.layer != ripple_wire::LAYER
             || hello.server_time <= 0
             || hello.heartbeat_interval_ms == 0
             || !(1..=ripple_wire::MAX_FRAME_BYTES).contains(&(hello.max_frame_bytes as usize))
@@ -111,7 +107,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncClient<S> {
         Ok(client)
     }
 
-    pub fn hello(&self) -> &pb::HelloResponse {
+    pub fn hello(&self) -> &rl::HelloResponse {
         &self.hello
     }
 
@@ -137,7 +133,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncClient<S> {
         self.link.shutdown().await;
     }
 
-    pub fn error_code(&self) -> Option<pb::ErrorCode> {
+    pub fn error_code(&self) -> Option<rl::ErrorCode> {
         self.error
     }
 
@@ -148,11 +144,17 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncClient<S> {
         let output = self.link.call(input).await?;
         if let Output::Error(error) = &output {
             self.retry = error.retry_after_ms;
-            self.error = pb::ErrorCode::try_from(error.code).ok();
+            self.error = rl::ErrorCode::try_from(error.code).ok();
         } else if matches!(output, Output::Logout(_)) {
             self.clear_session();
         }
         Ok(output)
+    }
+
+    /// The RL declaration determines both the request and the only valid success type.
+    pub async fn invoke<R: rl::Rpc>(&mut self, input: R::Input) -> Result<R::Output> {
+        let output = self.call(R::request(input)).await?;
+        R::response(output).ok_or(Status::Protocol)
     }
 
     pub async fn call(&mut self, input: Input) -> Result<Output> {

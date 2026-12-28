@@ -30,7 +30,7 @@ impl Entry {
         }
     }
 
-    fn merge(&mut self, state: pb::DialogState) {
+    fn merge(&mut self, state: rl::DialogState) {
         if state.revision <= self.revision {
             return;
         }
@@ -81,9 +81,9 @@ impl Drafts {
             .collect()
     }
 
-    fn patch(&self, uid: i32, room: i32) -> Option<pb::DialogPatch> {
+    fn patch(&self, uid: i32, room: i32) -> Option<rl::DialogPatch> {
         let entry = self.rooms.get(&room)?;
-        Some(pb::DialogPatch {
+        Some(rl::DialogPatch {
             conversation_id: conversation(uid, room),
             expected_revision: entry.revision,
             draft: Some(entry.local.clone()?),
@@ -94,7 +94,7 @@ impl Drafts {
     fn apply(
         &mut self,
         uid: i32,
-        page: pb::SyncDialogsResponse,
+        page: rl::SyncDialogsResponse,
         writing: Option<i32>,
     ) -> io::Result<bool> {
         let valid = match writing {
@@ -167,7 +167,7 @@ impl Home {
         vault: &mut Vault,
     ) -> io::Result<()> {
         loop {
-            let request = Request::SyncDialogs(pb::SyncDialogsRequest {
+            let request = Request::SyncDialogs(rl::SyncDialogsRequest {
                 after_revision: self.drafts.cursor,
                 patch: None,
             });
@@ -198,7 +198,7 @@ impl Home {
                 return Ok(());
             };
             let clearing = patch.draft.as_deref() == Some("");
-            let request = Request::SyncDialogs(pb::SyncDialogsRequest {
+            let request = Request::SyncDialogs(rl::SyncDialogsRequest {
                 after_revision: 0,
                 patch: Some(patch),
             });

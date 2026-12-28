@@ -10,7 +10,7 @@ use base64::{
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
     Engine,
 };
-use ripple_wire::pb::CallIce;
+use ripple_wire::rl::CallIce;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
