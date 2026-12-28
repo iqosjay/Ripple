@@ -2,10 +2,12 @@ module receipt;
 import common;
 import user;
 
+// Only ChatMessage.my_receipt inherits the parent key in layer 3. Standalone receipts carry their key.
 // Count each user once. A missing timestamp indicates an unconfirmed state.
 receipt flags:# key:flags.0?MessageKey user_id:int delivered_at:flags.1?long read_at:flags.2?long = Receipt;
 
 receiptSummary recipients:uint delivered:uint read:uint = ReceiptSummary;
+@recode(3) receiptSummary recipients:varuint delivered:varuint read:varuint = ReceiptSummary;
 
 reportDeliveredResponse receipts:Vector<Receipt> = ReportDeliveredResponse;
 

@@ -30,6 +30,25 @@ async fn matches_the_published_ping() {
 }
 
 #[tokio::test]
+async fn a_non_aligned_frame_leaves_the_next_prefix_intact() {
+    let frame = rl::Frame {
+        request_id: 2,
+        packet: Packet::Request(rl::Request::GetUpdates(rl::GetUpdatesRequest {
+            after_seq: 0,
+            limit: 64,
+        })),
+    };
+    let mut bytes = Vec::new();
+    write_frame(&mut bytes, &frame).await.unwrap();
+    assert_eq!(bytes.len(), 33);
+    bytes.extend_from_slice(PING);
+    let mut reader = bytes.as_slice();
+    assert_eq!(read_frame(&mut reader).await.unwrap(), Some(frame));
+    assert_eq!(read_frame(&mut reader).await.unwrap(), Some(ping()));
+    assert!(reader.is_empty());
+}
+
+#[tokio::test]
 async fn one_byte_buffer_splits_both_header_and_body() {
     let (mut sender, mut receiver) = duplex(1);
     let writer = tokio::spawn(async move {

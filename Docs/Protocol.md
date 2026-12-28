@@ -1,6 +1,6 @@
 # Ripple v1 通信协议
 
-契约入口是 [frame.rl](../Protocol/ripple/v1/frame.rl)，编译器和二进制格式详见 [Ripple Language](../Language/README.md)。目录 `v1` 表示协议家族，连接当前使用 RL 第 2 层。Android、Windows 桌面、Windows CLI 和服务端共用 Rust 协议定义和编解码器。
+契约入口是 [frame.rl](../Protocol/ripple/v1/frame.rl)，编译器和二进制格式详见 [Ripple Language](../Language/README.md)。目录 `v1` 表示协议家族，当前源码默认请求 RL 第 3 层。Android、Windows 桌面、Windows CLI 和服务端共用 Rust 协议定义和编解码器。
 
 ## 公开资料与查找
 
@@ -33,7 +33,8 @@ Ping 的请求号为 1 时，依次写入大端长度 20、`frame` ID、8 字节
 
 ## 分派规则
 
-- 首帧的 packet 必须为 `invokeWithLayer`，携带客户端层号和 `hello`。握手校验设备 ID、平台及客户端版本。层号超出 1–2 时返回 UNSUPPORTED_VERSION 并关闭连接。每条连接只初始化一次，重新连接时再次声明。`helloResponse.layer` 确认所用层。协商值不能提高本地帧上限。
+- 首帧的 packet 必须为 `invokeWithLayer`，携带客户端层号和 `hello`。握手校验设备 ID、平台及客户端版本。层号超出 1–3 时返回 UNSUPPORTED_VERSION 并关闭连接。每条连接只初始化一次，重新连接时再次声明。`helloResponse.layer` 确认所用层。协商值不能提高本地帧上限。
+- 第 3 层的[紧凑编码](RLEncoding.md)用于回执汇总、分页、同步、群计数、会话与握手能力。帧长可以是任意合法字节数，不补齐整帧。会话状态位直接表示开关，补丁仍用存在位和显式 Bool。
 - `frame` 由请求号和具体数据包组成。服务端事件使用请求号 0，其余都使用非零请求号。客户端一次请求使用唯一编号。业务重试使用新请求号，保留同一操作 ID。响应及 Pong 必须匹配请求号。
 - `packet.request` 中直接读取函数构造器。`packet.response` 读取函数返回类型的构造器或统一的 `Error`。调用方在分派前验证响应是否属于当前函数。未知构造器、非法 flags、截断、尾随数据和方向不符都会被拒绝。已知但服务未开放的请求返回 UNSUPPORTED_METHOD。
 - `packet.event` 载荷由 `Event` 的构造器确定。可补发的账号事件走 SyncEvent，设备会话失效与通话信令独立推送。
@@ -46,6 +47,7 @@ Ping 的请求号为 1 时，依次写入大端长度 20、`frame` ID、8 字节
 
 ### 邮箱私聊
 
+- 第 3 层的 `ChatMessage.my_receipt` 省略 `key`，只使用所属消息的 `key`。服务端发送前核对两个标识一致，客户端校验父消息、会话、收件人和回执类型。私聊和群聊的历史、会话预览、同步与推送遵循同一规则。第 1、2 层仍携带嵌套标识。独立的 `ReportRead`、`ReportDelivered` 与回执事件始终携带完整标识。
 - [ListContactsRequest.watch_changes](../Protocol/ripple/v1/contact.rl) 订阅联系人和好友私聊变动。重新绑定会话后重新订阅。`event.inboxChanged` 是不含业务数据的合并通知。收到后刷新联系人和会话，需要时再取历史。
 - [Conversation](../Protocol/ripple/v1/conversation.rl) 的 `revision` 表示本人视角的最新变更序号。`last_message` 是最近可见消息的预览，媒体按类型给出图标。会话列表最多 129 项，包含机器人。已读按实际可见消息 ID 单独上报。
 - [SyncDialogs](Dialogs.md#syncdialogs) 按账号读写文字草稿、置顶、免打扰、归档和列表删除位置。变更由本人收件箱事件唤醒，修订号与消息进度独立。

@@ -4,7 +4,9 @@
 
 [涟音官网与下载](https://www.stupidxp.icu/ripple) · [Roy 空间](https://www.stupidxp.icu/)
 
-> 正式服务、[官网下载](https://www.stupidxp.icu/ripple/#downloads)和 `Builds/` 已切换到 Ripple Language（RL）。旧版用户请在任一新版客户端用邮箱重新注册一次，再用新账号登录其他设备。原账号和聊天记录未迁移。自建服务请使用配套的 RL 客户端、全新业务库与独立附件目录。
+> 正式服务、[官网下载](https://www.stupidxp.icu/ripple/#downloads)和 `Builds/` 已更新至 Ripple Language 第 3 层。已有 RL 账号可直接更新。一个服务进程同时支持第 1、2、3 层，详见[传输字节对比](Docs/RLBytes.md)。自建服务请先更新服务端，再发布客户端。
+>
+> 从早期 Protobuf 版首次切换到 RL 的用户需用邮箱重新注册一次，原账号和聊天记录未迁移。自建服务从 Protobuf 切换时需使用全新业务库与独立附件目录。
 
 ## 开始使用
 

@@ -43,6 +43,7 @@ chatMessage flags:#
   created_at:long
   body:flags.1?MessageBody
   // Project these fields for the viewer. Only the author may see aggregate receipts.
+  // Since layer 3 an embedded receipt must omit its key and use this message's key.
   my_receipt:flags.2?Receipt
   author_summary:flags.3?ReceiptSummary
 = ChatMessage;

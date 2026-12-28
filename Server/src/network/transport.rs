@@ -39,9 +39,10 @@ pub(super) async fn read(
 
 pub(super) async fn write(
     writer: &mut (impl AsyncWrite + Unpin),
-    frame: &Frame,
+    frame: &mut Frame,
     layer: u32,
 ) -> io::Result<()> {
+    super::receipts::project(frame, layer)?;
     timeout(WRITE_TIMEOUT, write_frame_at(writer, frame, layer))
         .await
         .map_err(|_| io::ErrorKind::TimedOut)?

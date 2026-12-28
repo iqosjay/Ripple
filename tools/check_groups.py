@@ -86,11 +86,13 @@ def exercise(server, connect, listener, **_):
         expect_error(b, "report_read", 103, conversation_id=gid, message_ids=[4])
         assert unread() == 2
         read = b.call("report_read", conversation_id=gid, message_ids=[3])
+        assert read.receipts[0].key.message_id == 3 and read.receipts[0].key.conversation_id == gid
         assert b.call("report_read", conversation_id=gid, message_ids=[3]) == read
         assert unread() == 1
         history = a.call("get_history", conversation_id=gid).messages
         assert [m.author_summary.read for m in history[:3]] == [0, 0, 1]
         assert [m.author_summary.recipients for m in history[:3]] == [0, 1, 1]
+        assert history[3].my_receipt.key is None and history[3].my_receipt.user_id == a.user_id
         b.call("leave_group", group_id=gid, operation_id=operation())
         assert apply().state == 1 and edit(join_policy="JOIN_POLICY_OPEN").join_policy == 1
         assert not pending() and apply().state == 2

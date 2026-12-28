@@ -10,6 +10,34 @@ from types import SimpleNamespace
 
 SOURCE = Path(__file__).resolve().parents[1] / "ripple/v1"
 NUMBERS = {"i32": "<i", "i64": "<q", "u32": "<I", "u64": "<Q", "bool": "<B"}
+VARINT_BITS = {"varuint": 32, "varulong": 64}
+
+
+def varint(value, bits):
+    if not 0 <= value < 1 << bits:
+        raise ValueError("Out-of-range unsigned integer")
+    result = bytearray()
+    while value >= 128:
+        result.append((value & 127) | 128)
+        value >>= 7
+    result.append(value)
+    return bytes(result)
+
+
+def read_varint(take, bits):
+    value = 0
+    for shift in range(0, bits, 7):
+        byte = take(1)[0]
+        value |= (byte & 127) << shift
+        if byte < 128:
+            if value >= 1 << bits or (shift and byte == 0):
+                raise ValueError("Invalid unsigned integer")
+            return value
+    raise ValueError("Oversized unsigned integer")
+
+
+def flag_mask(members):
+    return sum(1 << m["tag"] for m in members if m["optional"] or m["encoding"] == "flag")
 
 
 def bindings(binaries):
@@ -48,6 +76,8 @@ class Schema:
             return struct.pack("<I", n)
 
         def field(m, data):
+            if m["encoding"] in VARINT_BITS:
+                return varint(data or 0, VARINT_BITS[m["encoding"]])
             if not m["list"]:
                 return write(m["type"], data)
             values = data or []
@@ -76,7 +106,7 @@ class Schema:
                 return prefix + field(m, fields[m["name"]])
 
             layout = next(l for l in reversed(decl["layouts"]) if l["since"] <= layer)
-            members = decl["members"][:layout["fields"]]
+            members = layout["members"]
             flags = 0
             parts = []
             for m in members:
@@ -86,6 +116,10 @@ class Schema:
                     data = data or None
                 else:
                     data = fields.pop(m["name"], None)
+                if m["encoding"] == "flag":
+                    if data:
+                        flags |= 1 << m["tag"]
+                    continue
                 if m["optional"]:
                     if data is None:
                         continue
@@ -93,7 +127,7 @@ class Schema:
                 parts.append(field(m, data))
             if fields:
                 raise ValueError(f"Unknown fields of {ty}: {sorted(fields)}")
-            mask = word(flags) if any(m["optional"] for m in members) else b""
+            mask = word(flags) if flag_mask(members) else b""
             return word(layout["id"]) + mask + b"".join(parts)
 
         return write(name, value)
@@ -109,6 +143,8 @@ class Schema:
             return data
 
         def field(m):
+            if m["encoding"] in VARINT_BITS:
+                return read_varint(take, VARINT_BITS[m["encoding"]])
             if m["list"]:
                 if read("u32") != 0x1cb5c415:
                     raise ValueError("Unknown vector constructor")
@@ -154,13 +190,16 @@ class Schema:
             layout = next((l for l in decl["layouts"] if l["id"] == tag and l["since"] <= layer), None)
             if not layout:
                 raise ValueError(f"Invalid {ty} constructor {tag:08x} for layer {layer}")
-            members = decl["members"][:layout["fields"]]
-            mask = sum(1 << m["tag"] for m in members if m["optional"])
+            members = layout["members"]
+            mask = flag_mask(members)
             flags = read("u32") if mask else 0
             if flags & ~mask:
                 raise ValueError("Unknown flags")
             result = Record()
             for m in members:
+                if m["encoding"] == "flag":
+                    setattr(result, m["name"], bool(flags & (1 << m["tag"])))
+                    continue
                 item = None if m["optional"] and not flags & (1 << m["tag"]) else field(m)
                 if self.types.get(m["type"], {}).get("kind") == "choice":
                     if item is not None:

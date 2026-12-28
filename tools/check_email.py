@@ -107,7 +107,7 @@ def social(first, second, listener, binaries, folder, port, tls, connect):
     update = dict(operation_id=uuid.uuid4().bytes, bio="🌊" * 140)
     public = first.call("update_profile", **update).profile
     assert public.bio == update["bio"] and public.nickname == edited.nickname
-    with connect(port) as current:
+    with connect(port, layer=2) as current:
         viewer, _, _ = register(current, listener)
         current.call("update_profile", operation_id=uuid.uuid4().bytes, bio="visible in layer 2")
     with connect(port, current.device, layer=1) as base:
@@ -121,7 +121,7 @@ def social(first, second, listener, binaries, folder, port, tls, connect):
         assert legacy.nickname == public.nickname and "bio" not in vars(legacy)
         assert first.call("get_profile").account.profile.bio == public.bio
         assert base.call("find_user", user_id=owner).user == legacy
-    print("Concurrent layer 1 and layer 2 connections received distinct profile constructors.")
+    print("Profile constructors, omission and edits passed across layers 1, 2 and 3.")
     assert first.call("update_profile", **update).profile == public
     expect_error(first, "update_profile", error.ERROR_CODE_IDEMPOTENCY_MISMATCH, **dict(update, bio=""))
     assert second.call("find_user", email=f" {left[1].decode().upper()} ").user == public
@@ -216,12 +216,14 @@ def social(first, second, listener, binaries, folder, port, tls, connect):
                  **dict(message, body={"text": {"text": "different"}}))
     item, = second.call("list_conversations").conversations
     assert item.user_id == owner and item.last_message.key == sent.key and item.unread_count == 1
+    assert item.last_message.my_receipt.key is None and item.last_message.my_receipt.user_id == member
     private = dict(conversation_id=direct)
     anchor = sent.key.message_id
-    assert second.call("get_history", **private, around_message_id=anchor).messages[0].key == sent.key
+    received = second.call("get_history", **private, around_message_id=anchor).messages[0]
+    assert received.key == sent.key and received.my_receipt.key is None
     assert not second.call("get_history", **private, after_message_id=anchor).messages
     keys = dict(**private, message_ids=[anchor])
-    second.call("report_read", **keys)
+    assert second.call("report_read", **keys).receipts[0].key == sent.key
     assert second.call("list_conversations").conversations[0].unread_count == 0
     assert first.call("get_history", **private).messages[0].author_summary.read == 1
     expect_error(second, "delete_messages", error.ERROR_CODE_PERMISSION_DENIED,

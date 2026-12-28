@@ -16,6 +16,7 @@ mod transport;
 mod validation;
 pub use async_client::AsyncClient;
 pub use transport::Signal;
+pub use validation::{valid_chat_message, valid_read_receipts};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(i32)]

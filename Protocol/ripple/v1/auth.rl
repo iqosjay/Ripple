@@ -12,6 +12,16 @@ helloResponse
   supports_group_profiles:Bool
 = HelloResponse;
 
+@recode(3) helloResponse flags:#
+  layer:uint
+  server_time:long
+  max_frame_bytes:uint
+  heartbeat_interval_ms:uint
+  supports_message_events:flags.0?true
+  supports_profiles:flags.1?true
+  supports_group_profiles:flags.2?true
+= HelloResponse;
+
 registrationCodeResponse challenge_id:bytes expires_at:long resend_after_ms:uint = RegistrationCodeResponse;
 
 session flags:#

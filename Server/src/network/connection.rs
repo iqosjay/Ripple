@@ -51,15 +51,18 @@ where
             tokio::select! {
                 _ = stop.changed() => return Ok(()),
                 result = &mut incoming => break result?,
-                event = context.next_event() => transport::write(&mut writer, &event?,layer).await?,
+                event = context.next_event() => {
+                    let mut frame = event?;
+                    transport::write(&mut writer, &mut frame, layer).await?;
+                }
             }
         };
         let Some(frame) = frame else {
             return Ok(());
         };
-        let (updated, reply) = gateway.handle(context, frame).await?;
+        let (updated, mut reply) = gateway.handle(context, frame).await?;
         context = updated;
-        transport::write(&mut writer, &reply.frame, context.layer()).await?;
+        transport::write(&mut writer, &mut reply.frame, context.layer()).await?;
         if reply.close {
             return Ok(());
         }

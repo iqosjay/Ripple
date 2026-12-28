@@ -17,6 +17,18 @@ conversation flags:#
   last_message:flags.1?ChatMessage
 = Conversation;
 
+@recode(3) conversation flags:#
+  conversation_id:long
+  type:ConversationType
+  peer:flags.0?ConversationPeer
+  muted:flags.2?true
+  unread_count:varulong
+  last_visible_message_id:long
+  updated_at:long
+  revision:long
+  last_message:flags.1?ChatMessage
+= Conversation;
+
 conversationPeer.userId int = ConversationPeer;
 conversationPeer.groupId int = ConversationPeer;
 
@@ -41,6 +53,17 @@ dialogState
   hidden_through:long
 = DialogState;
 
+@recode(3) dialogState flags:#
+  conversation_id:long
+  revision:long
+  draft:string
+  pinned:flags.0?true
+  muted:flags.1?true
+  archived:flags.2?true
+  hidden_through:long
+= DialogState;
+
+// Unlike state bits, absent and explicit false have distinct meanings in a patch.
 dialogPatch flags:#
   conversation_id:long
   expected_revision:long
@@ -52,6 +75,7 @@ dialogPatch flags:#
 = DialogPatch;
 
 syncDialogsResponse dialogs:Vector<DialogState> more:Bool conflict:Bool = SyncDialogsResponse;
+@recode(3) syncDialogsResponse flags:# dialogs:Vector<DialogState> more:flags.0?true conflict:flags.1?true = SyncDialogsResponse;
 
 ---functions---
 

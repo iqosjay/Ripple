@@ -59,28 +59,54 @@ fn identifier(name: &Token, is_type: bool) -> Result<()> {
     Ok(())
 }
 
-fn same_field(a: &Member, b: &Member) -> bool {
+fn same_value(a: &Member, b: &Member) -> bool {
     a.name.text == b.name.text
-        && a.tag == b.tag
         && a.ty.name.text == b.ty.name.text
         && a.ty.optional == b.ty.optional
         && a.ty.list == b.ty.list
         && a.ty.boxed == b.ty.boxed
+        && (!a.ty.flagged() || !b.ty.flagged() || a.tag == b.tag)
+}
+
+fn same_field(a: &Member, b: &Member) -> bool {
+    same_value(a, b) && a.ty.encoding == b.ty.encoding
 }
 
 fn layouts(group: &mut [Declaration]) -> Result<Vec<Layout>> {
     group.sort_by_key(|d| d.layout.since);
+    if group[0].layout.recode {
+        return Err(group[0]
+            .layout
+            .name
+            .error(16, "recode requires an earlier layout"));
+    }
+    for d in group.iter() {
+        let mut bits = HashMap::new();
+        for field in d.layout.fields.iter().filter(|m| m.ty.flagged()) {
+            unique(&mut bits, field.tag, &field.name, "flag bit")?;
+        }
+    }
     for pair in group.windows(2) {
-        let (old, next) = (&pair[0], &pair[1]);
-        if old.layout.since == next.layout.since
-            || old.params.len() >= next.params.len()
-            || !old
-                .params
-                .iter()
-                .zip(&next.params)
-                .all(|(a, b)| same_field(a, b))
-        {
-            return Err(next.layout.name.error(16,"a later layout may only append fields; use a distinct constructor for other changes"));
+        let (old, next) = (&pair[0].layout, &pair[1].layout);
+        if old.since == next.since {
+            return Err(next.name.error(16, "duplicate layout layer"));
+        }
+        let mut pairs = old.fields.iter().zip(&next.fields);
+        if next.recode {
+            // Re-encoding must leave the entire application-facing value unchanged.
+            if old.fields.len() != next.fields.len()
+                || !pairs.clone().all(|(a, b)| same_value(a, b))
+                || !pairs.any(|(a, b)| a.ty.encoding != b.ty.encoding)
+            {
+                return Err(next
+                    .name
+                    .error(16, "recode must only change field encodings"));
+            }
+        } else if old.fields.len() >= next.fields.len() || !pairs.all(|(a, b)| same_field(a, b)) {
+            return Err(next.name.error(
+                16,
+                "since may only append fields; use recode for encoding changes",
+            ));
         }
     }
     Ok(group.iter().map(|d| d.layout.clone()).collect())
@@ -150,7 +176,7 @@ fn lower(schema: &mut Schema) -> Result<()> {
         schema.definitions.push(Definition {
             name: input,
             kind: Kind::Struct,
-            members: decl.params,
+            members: decl.layout.fields,
             layouts,
         });
     }
@@ -172,12 +198,12 @@ fn lower(schema: &mut Schema) -> Result<()> {
             let variant = at.renamed(key.rsplit('.').next().unwrap().to_snake_case());
             if multi
                 && layouts.len() == 1
-                && d.params.len() == 1
-                && d.params[0].name.text == "arg0"
+                && d.layout.fields.len() == 1
+                && d.layout.fields[0].name.text == "arg0"
                 && d.layout.since == 1
             {
-                let param = d.params.pop().unwrap();
-                if param.ty.optional {
+                let param = d.layout.fields.pop().unwrap();
+                if param.ty.flagged() {
                     return Err(at.error(17, "optional variant fields require a name"));
                 }
                 members.push(Member {
@@ -203,7 +229,7 @@ fn lower(schema: &mut Schema) -> Result<()> {
                 schema.definitions.push(Definition {
                     name: record,
                     kind: Kind::Struct,
-                    members: d.params,
+                    members: d.layout.fields,
                     layouts,
                 });
             }
@@ -331,7 +357,7 @@ pub fn check(schema: &mut Schema) -> Result<()> {
                 n.to_upper_camel_case()
             };
             unique(&mut names, key, &member.name, "member")?;
-            if def.kind != Kind::Struct || member.ty.optional {
+            if def.kind != Kind::Struct {
                 unique(&mut ids, member.tag, &member.name, "discriminant")?;
             }
             let ty = &member.ty.name;

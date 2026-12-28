@@ -7,9 +7,18 @@ pub enum Kind {
     Choice,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Encoding {
+    Standard,
+    VarUint,
+    VarUlong,
+    Flag,
+}
+
 #[derive(Clone, Debug)]
 pub struct Ty {
     pub name: Token,
+    pub encoding: Encoding,
     pub optional: bool,
     pub list: bool,
     pub boxed: bool,
@@ -19,14 +28,19 @@ impl Ty {
     pub fn simple(name: Token) -> Self {
         Self {
             name,
+            encoding: Encoding::Standard,
             optional: false,
             list: false,
             boxed: false,
         }
     }
+
+    pub fn flagged(&self) -> bool {
+        self.optional || self.encoding == Encoding::Flag
+    }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Member {
     pub name: Token,
     pub ty: Ty,
@@ -48,13 +62,13 @@ pub struct Layout {
     pub id: u32,
     pub signature: String,
     pub since: u32,
-    pub fields: usize,
+    pub recode: bool,
+    pub fields: Vec<Member>,
 }
 
 #[derive(Debug)]
 pub struct Declaration {
     pub layout: Layout,
-    pub params: Vec<Member>,
     pub output: Token,
     pub function: bool,
 }

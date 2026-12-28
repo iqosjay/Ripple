@@ -6,6 +6,25 @@ use std::{
     fmt::Write,
 };
 
+fn describe(m: &Member) -> Value {
+    let encoding = match m.ty.encoding {
+        Encoding::Standard => "standard",
+        Encoding::VarUint => "varuint",
+        Encoding::VarUlong => "varulong",
+        Encoding::Flag => "flag",
+    };
+    json!({
+        "name": m.name.text,
+        "type": m.ty.name.text,
+        "encoding": encoding,
+        "optional": m.ty.optional,
+        "list": m.ty.list,
+        "boxed": m.ty.boxed,
+        "constructor": m.boxed,
+        "tag": m.tag
+    })
+}
+
 pub fn schema(model: &Schema) -> String {
     let modules: Vec<_> = model
         .modules
@@ -23,27 +42,21 @@ pub fn schema(model: &Schema) -> String {
         .collect();
     let mut result = json!({"format": "RL", "layer": layer, "modules": modules, "constructors":ids, "types": {}});
     for def in &model.definitions {
-        let members: Vec<Value> = def
-            .members
-            .iter()
-            .map(|m| {
-                json!({
-                    "name": m.name.text,
-                    "type": m.ty.name.text,
-                    "optional": m.ty.optional,
-                    "list": m.ty.list,
-                    "boxed": m.ty.boxed,
-                "constructor": m.boxed,
-                    "tag": m.tag
-                })
-            })
-            .collect();
+        let members: Vec<_> = def.members.iter().map(describe).collect();
         let kind = match def.kind {
             Kind::Struct => "struct",
             Kind::Enum => "enum",
             Kind::Choice => "choice",
         };
-        let layouts:Vec<_>=def.layouts.iter().map(|l|json!({"name":l.name.text,"signature":l.signature,"id":l.id,"since":l.since,"fields":l.fields})).collect();
+        let layouts: Vec<_> = def
+            .layouts
+            .iter()
+            .map(|l| {
+                let fields: Vec<_> = l.fields.iter().map(describe).collect();
+                json!({"name":l.name.text, "signature":l.signature, "id":l.id,
+                "since":l.since, "fields":fields.len(), "members":fields})
+            })
+            .collect();
         result["types"][&def.name.text] = json!({"kind":kind,"members":members,"layouts":layouts});
     }
     format!("{result}\n")
@@ -184,6 +197,26 @@ fn wire_reader(out: &mut String) {
     );
 }
 
+// A choice payload and an optional field are borrowed, while a required scalar is a place.
+fn write_value(ty: &Ty, value: &str, borrowed: bool) -> String {
+    let deref = if borrowed { "*" } else { "" };
+    match ty.encoding {
+        Encoding::Standard => format!("{value}.write(w)"),
+        Encoding::VarUint => format!("w.varuint({deref}{value})"),
+        Encoding::VarUlong => format!("w.varulong({deref}{value})"),
+        Encoding::Flag => unreachable!("a state bit has no payload"),
+    }
+}
+
+fn read_value(ty: &Ty) -> &'static str {
+    match ty.encoding {
+        Encoding::Standard => "Wire::read(r)?",
+        Encoding::VarUint => "r.varuint()?",
+        Encoding::VarUlong => "r.varulong()?",
+        Encoding::Flag => unreachable!("a state bit has no payload"),
+    }
+}
+
 fn record(out: &mut String, d: &Definition, types: &Types, copy: &str) {
     let name = &d.name.text;
     writeln!(
@@ -232,12 +265,13 @@ fn record(out: &mut String, d: &Definition, types: &Types, copy: &str) {
             writeln!(out, "if w.layer() >= {} {{", layout.since).unwrap();
         }
         writeln!(out, "    {:#010x}u32.write(w)?;", layout.id).unwrap();
-        let fields = &d.members[..layout.fields];
+        let fields = &layout.fields;
         let flags = fields
             .iter()
-            .filter(|m| m.ty.optional)
+            .filter(|m| m.ty.flagged())
             .map(|m| {
-                let bit = format!("u32::from(self.r#{}.is_some())", m.name.text);
+                let present = if m.ty.optional { ".is_some()" } else { "" };
+                let bit = format!("u32::from(self.r#{}{present})", m.name.text);
                 if m.tag == 0 {
                     bit
                 } else {
@@ -253,12 +287,14 @@ fn record(out: &mut String, d: &Definition, types: &Types, copy: &str) {
             };
             writeln!(out, "    {bits}.write(w)?;").unwrap();
         }
-        for m in fields {
+        for m in fields.iter().filter(|m| m.ty.encoding != Encoding::Flag) {
             let f = &m.name.text;
             if m.ty.optional {
-                writeln!(out, "    if let Some(v) = &self.r#{f} {{ v.write(w)?; }}").unwrap();
+                let write = write_value(&m.ty, "v", true);
+                writeln!(out, "    if let Some(v) = &self.r#{f} {{ {write}?; }}").unwrap();
             } else {
-                writeln!(out, "    self.r#{f}.write(w)?;").unwrap();
+                let write = write_value(&m.ty, &format!("self.r#{f}"), false);
+                writeln!(out, "    {write}?;").unwrap();
             }
         }
         if layout.since > 1 {
@@ -284,9 +320,10 @@ fn record(out: &mut String, d: &Definition, types: &Types, copy: &str) {
         if layout.since > 1 {
             writeln!(out,"    if r.layer() < {} {{ return Err(rl_runtime::invalid(\"unexpected layer\")); }}",layout.since).unwrap();
         }
-        let mask = d.members[..layout.fields]
+        let mask = layout
+            .fields
             .iter()
-            .filter(|m| m.ty.optional)
+            .filter(|m| m.ty.flagged())
             .fold(0u32, |v, m| v | (1u32 << m.tag));
         if mask != 0 {
             out.push_str("    let flags = u32::read(r)?;\n");
@@ -294,20 +331,22 @@ fn record(out: &mut String, d: &Definition, types: &Types, copy: &str) {
                 writeln!(out,"    if flags & !{mask}u32 != 0 {{return Err(rl_runtime::invalid(\"unknown flags\"));}}").unwrap();
             }
         }
-        if layout.fields == 0 {
+        if layout.fields.is_empty() {
             out.push_str("    let _ = r;\n");
         }
         out.push_str("    Ok(Self {\n");
         for (i, m) in d.members.iter().enumerate() {
-            let value = if i >= layout.fields {
-                "Default::default()".into()
-            } else if m.ty.optional {
-                format!(
-                    "if flags & {} != 0 {{Some(Wire::read(r)?)}} else {{None}}",
-                    1u32 << m.tag
-                )
-            } else {
-                "Wire::read(r)?".into()
+            let value = match layout.fields.get(i) {
+                None => "Default::default()".into(),
+                Some(f) if f.ty.encoding == Encoding::Flag => {
+                    format!("flags & {}u32 != 0", 1u32 << f.tag)
+                }
+                Some(f) if f.ty.optional => format!(
+                    "if flags & {}u32 != 0 {{Some({})}} else {{None}}",
+                    1u32 << f.tag,
+                    read_value(&f.ty)
+                ),
+                Some(f) => read_value(&f.ty).into(),
             };
             writeln!(out, "        r#{}: {value},", m.name.text).unwrap();
         }
@@ -350,8 +389,9 @@ fn choice(out: &mut String, d: &Definition, types: &Types, copy: &str) {
         } else {
             writeln!(
                 out,
-                "    Self::{variant}(v) => {{ {:#010x}u32.write(w)?; v.write(w) }},",
-                m.tag
+                "    Self::{variant}(v) => {{ {:#010x}u32.write(w)?; {} }},",
+                m.tag,
+                write_value(&m.ty, "v", true)
             )
             .unwrap();
         }
@@ -383,8 +423,9 @@ fn choice(out: &mut String, d: &Definition, types: &Types, copy: &str) {
         } else {
             writeln!(
                 out,
-                "    {:#010x} => Ok(Self::{variant}(Wire::read(r)?)),",
-                m.tag
+                "    {:#010x} => Ok(Self::{variant}({})),",
+                m.tag,
+                read_value(&m.ty)
             )
             .unwrap();
         }

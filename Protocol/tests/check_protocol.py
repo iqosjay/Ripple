@@ -4,6 +4,7 @@ import argparse
 import zlib
 from pathlib import Path
 from rl_codec import bindings
+from check_compact import check_compact
 
 
 def main():
@@ -11,8 +12,10 @@ def main():
     parser.add_argument("--binaries", type=Path, default=Path(__file__).resolve().parents[2] / "target/debug")
     if not __debug__:
         parser.error("Run without -O")
-    schema = bindings(parser.parse_args().binaries)
+    check_schema(bindings(parser.parse_args().binaries))
 
+
+def check_schema(schema):
     def fields(name):
         return {m["name"]: ("[" + m["type"] + "]" if m["list"] else m["type"]) +
                 ("?" if m["optional"] else "") for m in schema.types[name]["members"]}
@@ -78,14 +81,16 @@ def main():
     ping = schema.encode("Frame", dict(request_id=1, ping={}))
     assert ping == bytes.fromhex("6075c699 0100000000000000 875c7e30 0570e3e4")
     assert schema.encode("Frame", schema.decode("Frame", ping)) == ping
-    for name in requests:
-        for kind in ("request", "response"):
-            frame = dict(request_id=7, **{kind: {name: {}}})
-            encoded = schema.encode("Frame", frame)
-            parsed = schema.decode("Frame", encoded)
-            assert getattr(parsed, kind).has(name)
-            assert schema.encode("Frame", parsed) == encoded
-    print(f"Verified {len(requests)} RL RPC pairs, business contracts and Ping.")
+    for layer in range(1, schema.layer + 1):
+        for name in requests:
+            for kind in ("request", "response"):
+                frame = dict(request_id=7, **{kind: {name: {}}})
+                encoded = schema.encode("Frame", frame, layer)
+                parsed = schema.decode("Frame", encoded, layer)
+                assert getattr(parsed, kind).has(name)
+                assert schema.encode("Frame", parsed, layer) == encoded
+    check_compact(schema)
+    print(f"Verified {len(requests)} RL RPC pairs across {schema.layer} layers, business contracts and Ping.")
 
 
 if __name__ == "__main__":

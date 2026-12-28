@@ -53,6 +53,33 @@ fn syntax_and_reference_errors_are_diagnostics() {
         ("a x:flags.0?string = A;", "RL0017"),
         ("a flags:# x:flags.32?int = A;", "RL0017"),
         ("a flags:# x:flags.1?int y:flags.1?long = A;", "RL0021"),
+        ("a x:true = A;", "RL0017"),
+        ("a flags:# x:flags.32?true = A;", "RL0017"),
+        ("a flags:# x:flags.0?true y:flags.0?Bool = A;", "RL0021"),
+        ("a x:Vector<varuint> = A;", "RL0011"),
+        ("a x:box<varulong> = A;", "RL0011"),
+        ("a flags:# x:flags.0?box<true> = A;", "RL0011"),
+        ("layer 3; @recode(3) a n:varuint = A;", "RL0016"),
+        (
+            "layer 3; a n:uint = A; @since(3) a n:varuint s:int = A;",
+            "RL0016",
+        ),
+        (
+            "layer 3; a n:uint = A; @recode(3) a n:varulong = A;",
+            "RL0016",
+        ),
+        (
+            "layer 3; a n:uint = A; @recode(3) a n:varuint s:int = A;",
+            "RL0016",
+        ),
+        (
+            "layer 3; a flags:# p:flags.0?Bool = A; @recode(3) a flags:# p:flags.0?true = A;",
+            "RL0016",
+        ),
+        (
+            "layer 3; a flags:# n:flags.2?uint = A; @recode(3) a flags:# n:flags.1?varuint = A;",
+            "RL0016",
+        ),
         ("module a; import a;", "RL0015"),
         ("module a; import missing;", "RL0015"),
         ("a = A; @since(2) a id:int = A;", "RL0016"),
@@ -66,6 +93,31 @@ fn syntax_and_reference_errors_are_diagnostics() {
             "{src}: {error}"
         );
     }
+}
+
+#[test]
+fn compact_layouts_retain_value_types_and_distinct_wire_metadata() {
+    let source = "layer 3;
+        receiptSummary recipients:uint delivered:uint read:uint = ReceiptSummary;
+        @recode(3) receiptSummary recipients:varuint delivered:varuint read:varuint = ReceiptSummary;
+        sample flags:# on:flags.31?true off:flags.0?Bool count:flags.1?varulong = Sample;
+        item.count varuint = Item; item.name string = Item;";
+    let program = Program::compile(&[("compact.rl", source)]).unwrap();
+    let ids = program.ids();
+    assert!(ids.contains("receiptSummary#1992c8b5"));
+    assert!(ids.contains("receiptSummary#87ad964e"));
+    let rust = program.rust();
+    assert!(rust.contains("pub r#on: bool,"));
+    assert!(rust.contains("pub r#off: Option<bool>,"));
+    assert!(rust.contains("pub r#count: Option<u64>,"));
+    assert!(rust.contains("w.varulong(*v)"));
+    assert!(rust.contains("w.varuint(*v)"));
+    assert!(rust.contains("Self::Count(r.varuint()?)"));
+    let schema: serde_json::Value = serde_json::from_str(&program.schema()).unwrap();
+    let layouts = &schema["types"]["ReceiptSummary"]["layouts"];
+    assert_eq!(layouts[0]["members"][1]["encoding"], "standard");
+    assert_eq!(layouts[1]["members"][1]["encoding"], "varuint");
+    assert_eq!(layouts[1]["members"][1]["type"], "u32");
 }
 
 #[test]

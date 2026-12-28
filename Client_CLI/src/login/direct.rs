@@ -4,6 +4,7 @@ use super::{
     *,
 };
 use crate::attachment;
+use ripple_client_core::{valid_chat_message, valid_read_receipts};
 use rl::message_body::Content;
 
 #[derive(Default)]
@@ -121,6 +122,9 @@ impl Home {
             Response::GetHistory(history) => {
                 let mut rows = Vec::new();
                 for m in history.messages {
+                    if !valid_chat_message(&m, self.uid, id, peer > 0) {
+                        return Err(unexpected());
+                    }
                     let key = m.key.ok_or_else(unexpected)?;
                     let (text, file) =
                         match m.body.and_then(|b| b.content).ok_or_else(unexpected)? {
@@ -146,11 +150,7 @@ impl Home {
                                 )
                             }
                         };
-                    if key.conversation_id != id
-                        || key.message_id <= rows.last().map_or(0, |line: &Line| line.id)
-                        || m.sender_id <= 0
-                        || (peer > 0 && m.sender_id != peer && m.sender_id != self.uid)
-                    {
+                    if key.message_id <= rows.last().map_or(0, |line: &Line| line.id) {
                         return Err(unexpected());
                     }
                     let read = if m.sender_id != self.uid {
@@ -343,7 +343,9 @@ impl Home {
             message_ids: ids.clone(),
         });
         match client.authorized(vault, request).await? {
-            Response::ReportRead(reply) if reply.receipts.len() == ids.len() => {
+            Response::ReportRead(reply)
+                if valid_read_receipts(&reply.receipts, self.uid, id, &ids) =>
+            {
                 for line in &mut self.direct.rows {
                     if ids.contains(&line.id) {
                         line.read = true

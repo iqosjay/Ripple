@@ -118,8 +118,12 @@ impl Parser<'_> {
         })
     }
     fn declaration(&mut self, function: bool) -> Result<Declaration> {
+        let mut recode = false;
         let since = if self.eat("@") {
-            self.expect("since")?;
+            recode = self.eat("recode");
+            if !recode {
+                self.expect("since")?;
+            }
             self.expect("(")?;
             let n = self.number()?;
             self.expect(")")?;
@@ -198,12 +202,22 @@ impl Parser<'_> {
             if list {
                 self.expect(">")?;
             }
+            let encoding = match raw.text.as_str() {
+                "varuint" => Encoding::VarUint,
+                "varulong" => Encoding::VarUlong,
+                "true" if optional && named => Encoding::Flag,
+                "true" => return Err(raw.error(17, "true requires a named flags.n?true field")),
+                _ => Encoding::Standard,
+            };
+            if encoding != Encoding::Standard && (list || boxed) {
+                return Err(raw.error(11, "compact encodings require scalar fields"));
+            }
             let ty = match raw.text.as_str() {
                 "int" => "i32",
                 "long" => "i64",
-                "uint" => "u32",
-                "ulong" => "u64",
-                "Bool" => "bool",
+                "uint" | "varuint" => "u32",
+                "ulong" | "varulong" => "u64",
+                "Bool" | "true" => "bool",
                 "i32" | "i64" | "u32" | "u64" | "bool" => {
                     return Err(raw.error(11, "use int, long, uint, ulong or Bool"))
                 }
@@ -220,15 +234,16 @@ impl Parser<'_> {
                 name: key,
                 ty: Ty {
                     name: raw.renamed(ty),
+                    encoding,
                     list,
                     boxed,
-                    optional,
+                    optional: optional && encoding != Encoding::Flag,
                 },
                 tag,
                 boxed: false,
             });
         }
-        if flags && !params.iter().any(|p| p.ty.optional) {
+        if flags && !params.iter().any(|p| p.ty.flagged()) {
             return Err(name.error(17, "unused flags:#"));
         }
         let output = self.ident()?;
@@ -240,11 +255,11 @@ impl Parser<'_> {
             id,
             signature,
             since,
-            fields: params.len(),
+            recode,
+            fields: params,
         };
         Ok(Declaration {
             layout,
-            params,
             output,
             function,
         })

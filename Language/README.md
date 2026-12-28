@@ -45,6 +45,8 @@ cargo build --locked -p rl-compiler
 - 文件默认从类型区开始。`构造器 参数列表 = 结果类型;` 定义对象。共享结果类型的不同构造器组成 Rust 枚举。单个无名参数可直接作为枚举分支的内容，例如 `conversationPeer.userId int = ConversationPeer;`。
 - `---functions---` 开始函数区，`---types---` 切回类型区。函数也有构造器 ID。编译器为函数生成参数对象、`Rpc` 实现和返回类型检查。多个函数可以共享结果类型。`fault Error;` 声明通用错误。事件与不同消息内容都使用普通构造器。
 - `flags:#` 必须放在第一个位置。`bio:flags.2?string` 表示只在第 2 位为 1 时读写个签。位号从 0 到 31，同一条声明内独立使用。未传、传空串、传 false 各有明确语义。
+- `muted:flags.1?true` 是两态布尔值，直接读写第 1 位，生成 Rust `bool`。`muted:flags.1?Bool` 是三态补丁，生成 `Option<bool>`，置位时仍有一个 Bool 值。两种位共享编号空间。
+- `varuint` 和 `varulong` 分别生成 Rust `u32` 和 `u64`，允许必填或可选标量。数组和装箱不接受紧凑标量。普通 `uint`、`ulong` 和本地 `Wire` 整数继续使用定长格式。
 - `enum` 表示具名整数常量，首项为 0。`int`、`long`、`uint`、`ulong` 为 32 或 64 位定长整数。`Vector<T>` 是列表，`box<T>` 只控制 Rust 堆分配。类型图必须无环，最深 32 层。
 
 ## 二进制布局
@@ -55,15 +57,16 @@ cargo build --locked -p rl-compiler
 | --- | --- |
 | 对象或函数 | 小端 u32 构造器 ID，随后是按声明顺序出现的字段。嵌套对象也带自己的 ID |
 | 整数、枚举、flags | 小端，枚举和 flags 各占 4 字节 |
+| varuint、varulong | 无符号 Base 128，低 7 位优先，1–5 或 1–10 字节，必须最短，无补齐 |
 | Bool | true 为 `997275b5`，false 为 `bc799737` |
-| bytes、UTF-8 string | 长度 0 到 253 用一字节。更长时用 `fe` 和三字节小端长度。随后写内容并补零到 4 字节边界 |
+| bytes、UTF-8 string | 长度 0 到 253 用一字节。更长时用 `fe` 和三字节小端长度。仅将该字段自身的长度头和内容补零到 4 字节的倍数 |
 | Vector | `1cb5c415`，小端 u32 元素个数，逐个写入元素 |
 
 单条网络正文最多 1 MiB，通用记录最多 64 MiB，单个字节串最多 16,777,215 字节，列表最多 262,144 项。读端在分配前检查剩余预算，拒绝未知构造器、未声明的 flags 位、无效 UTF-8、非规范长度、非零填充和尾随字节。网络接收端按帧处理错误，不在流中猜测下一个 ID。
 
 ## 分层与存储
 
-[Telegram 的分层机制](https://core.telegram.org/api/invoking)将客户端支持的层与初始化关联。Ripple 将层号绑定到当前 TLS 连接。每次连接或重连只在首个 `invokeWithLayer` 中发送层号和 `hello`。服务端成功后固定该连接的层，后续 RPC 和推送复用它。不同连接可以同时使用不同层。新连接必须重新初始化。当前支持 1 和 2。
+[Telegram 的分层机制](https://core.telegram.org/api/invoking)将客户端支持的层与初始化关联。Ripple 将层号绑定到当前 TLS 连接。每次连接或重连只在首个 `invokeWithLayer` 中发送层号和 `hello`。服务端成功后固定该连接的层，后续 RPC 和推送复用它。不同连接可以同时使用不同层。新连接必须重新初始化。当前源码支持第 1 至 3 层。
 
 [common.rl](../Protocol/ripple/v1/common.rl) 声明当前层。[user.rl](../Protocol/ripple/v1/user.rl) 同时保留两套真实签名。`@since(2)` 为 `user` 增加个签，也为 `updateProfile` 增加可选个签。新读端可解码旧构造器，缺少的字段使用 Rust 默认值。旧客户端更新昵称时不传个签，服务端保留原值。写入数据库始终使用当前布局，按连接分层仅影响网络。
 
@@ -72,7 +75,9 @@ cargo build --locked -p rl-compiler
 | user | `691d074d` | `b9ea4cbe` |
 | updateProfile | `cf20f0f2` | `e26bb486` |
 
-同名声明的自动升级目前只支持尾部追加字段。重排、改类型或移除字段需要新构造器和明确的业务处理。新增分支要确保旧层不会收到它。完整的历史版本自动转换超出当前实现范围。分层只覆盖 RL。此前 Protobuf 版本的客户端、缓存、会话和数据库记录需要一起更换，见[存储边界](../Docs/Database.md)。
+`@since(n)` 仍只允许在已有布局尾部追加字段。`@recode(n)` 专用于重编码，要求已有低层布局，字段数量、顺序、名称、值类型和可选性不变，已占用并沿用的标志位不得改号。它会按新签名生成独立 ID，写入时按层选择布局，读取时按 ID 分派并校验最低层。JSON 的 `types.*.members` 描述当前字段，每个 `layouts[].members` 单独描述对应层的 `encoding`、位号和类型。示例见[紧凑编码](../Docs/RLEncoding.md)。
+
+重排、改值类型或移除字段需要新构造器和明确的业务处理。新增分支要确保旧层不会收到它。分层只覆盖 RL。此前 Protobuf 版本的客户端、缓存、会话和数据库记录需要一起更换，见[存储边界](../Docs/Database.md)。
 
 ## 验证
 

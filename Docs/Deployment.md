@@ -1,5 +1,23 @@
 # 正式服务部署记录
 
+## 2026-12-28 · RL 第 3 层紧凑编码
+
+- **服务**　20:12:47 直接重启 `ripple-email.service`，沿用单实例 TCP 7444。运行进程和磁盘上的 Linux x86_64 musl 二进制 SHA-256 均为 `73b527ceedf00478f289b8c341e6c527d89fbdea3272a871899077431ea4fe63`。保持手动启动，主机重启后执行 `sudo systemctl start ripple-email`。TURN、Nginx、魔塔和工资服务均在运行。
+- **数据**　沿用 `ripple_auth_rl` 的 23 张表与原附件目录，未重建表、清除账号或迁移数据。按本次要求未创建备份，之前的备份保持原样。新写入的 RL 构造器可能无法由旧服务读取，故障恢复优先使用支持第 3 层的服务程序，见[存储边界](Database.md)。
+- **验证**　切换前在回环端口、切换后在公网 7444 分别检查 Android、CLI、Windows 桌面标识与第 1、2、3 层的九种组合，均通过 TLS 1.3、层号确认、Ping 及未登录资料请求拒绝检查。临时服务已停止，17444 与 7443 未监听。Linux 服务器上另跑 33 项服务端 Release 测试，全部通过。没有代用户登录或发信。
+- **设备**　20:13:07 在 PJX110 保留数据覆盖安装 ARM64 Release，回读的 APK 摘要与下表一致。20:13:12 启动桌面 Release 并确认主窗口响应。未验证真实账号之间的消息收发或通话。
+- **官网**　20:14:38 在 [Roy 空间下载区](https://www.stupidxp.icu/ripple/#downloads)完成原地更新。先原子替换七个发布包，再替换下载页。保留 `releases/1798426418773324740` 指向和站内两个符号链接。公网 HTTPS 完整回读七个下载文件与十个静态文件，共 169,675,687 字节，大小和 SHA-256 逐一相符。`/ripple` 返回 301 至 `/ripple/`，`/salary/` 返回 200。已清理远端上传及测试暂存文件。
+
+| 下载文件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| `Ripple.apk` | 68,709,260 | `11addf0fc3c168cd91340892b0c729e70a66d739170ce4a13de8d26a7efda3da` |
+| `Ripple-arm64-v8a.apk` | 22,226,859 | `5e06a3db8dad27e46e7f000cc3cc65d1c516b900da62d94b64834f77a94c744c` |
+| `Ripple-armeabi-v7a.apk` | 15,835,671 | `c6292d6727fd7424d4810896a024ab5dec9b759987928f4adb16abbf94b4d6e6` |
+| `Ripple-x86_64.apk` | 26,437,551 | `8d8b33979903005ef8da61d57408457fc1b6e1a086eca0e2f657feaf3634dabb` |
+| `Ripple-x86.apk` | 23,061,335 | `1a88c009df4433ab7fdbc0f4ef51cc332ade13e2f905d58ce853f90b1d93579b` |
+| `RippleDesktop.zip` | 7,263,024 | `27f804defe423eddcdd51df09d28bc5720103bfb266a12f653e09afa48a972b3` |
+| `ripple-email.exe` | 6,081,536 | `68467533c696ae6fc784918ecf050154afd6b15081a0f619246e9686ad32fcbd` |
+
 ## 2026-12-28 · Ripple Language 上线
 
 - **服务**　17:50:44 切换 `ripple-email.service`，沿用公网 7444。Linux x86_64 服务端 SHA-256 为 `f64dc9ad92779f32a16ed7c6e6192c7c072245e0ab867f60f5ef5071e54901c3`。运行程序、环境与磁盘文件已核对。7443 和临时回环端口均未监听。保留原手动启动设置，主机重启后执行 `sudo systemctl start ripple-email`。TURN、Nginx 与魔塔服务均在运行。

@@ -30,6 +30,27 @@ impl Encoder {
         Ok(())
     }
 
+    #[inline]
+    pub fn varuint(&mut self, value: u32) -> io::Result<()> {
+        self.varulong(u64::from(value))
+    }
+
+    pub fn varulong(&mut self, mut value: u64) -> io::Result<()> {
+        if value < 128 {
+            return self.append(&[value as u8]);
+        }
+        // Check the entire field against the record budget before committing any bytes.
+        let mut bytes = [0u8; 10];
+        let mut used = 0;
+        while value >= 128 {
+            bytes[used] = value as u8 | 0x80;
+            value >>= 7;
+            used += 1;
+        }
+        bytes[used] = value as u8;
+        self.append(&bytes[..=used])
+    }
+
     pub(crate) fn count(&mut self, length: usize) -> io::Result<()> {
         if length > super::MAX_LIST {
             return Err(io::Error::new(

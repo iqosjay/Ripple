@@ -38,6 +38,36 @@ impl<'a> Decoder<'a> {
         Ok(value)
     }
 
+    #[inline]
+    pub fn varuint(&mut self) -> io::Result<u32> {
+        self.unsigned::<32>().map(|value| value as u32)
+    }
+
+    #[inline]
+    pub fn varulong(&mut self) -> io::Result<u64> {
+        self.unsigned::<64>()
+    }
+
+    fn unsigned<const BITS: u32>(&mut self) -> io::Result<u64> {
+        let mut value = 0u64;
+        let mut shift = 0;
+        loop {
+            let byte = u8::read(self)?;
+            // At the last group even a continuation bit is an overflow. Never read past it.
+            if shift + 7 >= BITS && byte >= 1u8 << (BITS - shift) {
+                return Err(invalid("RL varint overflow"));
+            }
+            value |= u64::from(byte & 0x7f) << shift;
+            if byte < 128 {
+                if shift != 0 && byte == 0 {
+                    return Err(invalid("noncanonical RL varint"));
+                }
+                return Ok(value);
+            }
+            shift += 7;
+        }
+    }
+
     pub(crate) fn charge(&mut self, size: usize) -> io::Result<()> {
         self.budget = self
             .budget

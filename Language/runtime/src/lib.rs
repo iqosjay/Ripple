@@ -2,6 +2,8 @@
 mod decoder;
 mod encoder;
 mod values;
+#[cfg(test)]
+mod varint_tests;
 
 pub use decoder::Decoder;
 pub use encoder::Encoder;

@@ -19,7 +19,7 @@ fn group(g: &rl::Group) -> bool {
         && (g.avatar_file_id.is_empty() || valid_uuid(&g.avatar_file_id))
 }
 
-fn message(m: &rl::ChatMessage, viewer: i32, id: i64, private: bool) -> bool {
+pub fn valid_chat_message(m: &rl::ChatMessage, viewer: i32, id: i64, private: bool) -> bool {
     let Some(k) = m.key else { return false };
     if k.conversation_id != id
         || k.message_id <= 0
@@ -51,9 +51,24 @@ fn message(m: &rl::ChatMessage, viewer: i32, id: i64, private: bool) -> bool {
     } else {
         (!private || conversation(viewer, m.sender_id) == id)
             && m.author_summary.is_none()
+            // The validated parent key is the only identity on a layer 3 embedded receipt.
             && m.my_receipt
-                .is_some_and(|r| r.user_id == viewer && r.key == Some(k))
+                .is_some_and(|r| r.user_id == viewer && r.key.is_none())
     }
+}
+
+pub fn valid_read_receipts(receipts: &[rl::Receipt], viewer: i32, id: i64, ids: &[i64]) -> bool {
+    if receipts.len() != ids.len() || ids.is_empty() {
+        return false;
+    }
+    let mut expected: HashSet<_> = ids.iter().copied().collect();
+    receipts.iter().all(|r| {
+        r.user_id == viewer
+            && r.read_at.is_some()
+            && r.key.is_some_and(|k| {
+                k.conversation_id == id && k.message_id > 0 && expected.remove(&k.message_id)
+            })
+    })
 }
 
 impl Client {
@@ -65,7 +80,6 @@ impl Client {
         private: bool,
     ) -> Result<()> {
         let mut seen = HashSet::new();
-        let mut expected: HashSet<i64> = ids.iter().copied().collect();
         check(match out {
             Output::ListConversations(v) => {
                 v.conversations.len() <= 129
@@ -82,7 +96,7 @@ impl Client {
                             && r.unread_count <= i32::MAX as u64
                             && r.r#type() == rl::ConversationType::Private
                             && r.last_message.as_ref().is_some_and(|m| {
-                                message(m, self.user_id(), room, true)
+                                valid_chat_message(m, self.user_id(), room, true)
                                     && m.key
                                         .is_some_and(|k| k.message_id == r.last_visible_message_id)
                             })
@@ -103,7 +117,7 @@ impl Client {
                     && v.messages.iter().all(|m| {
                         let current = m.key.map_or(0, |k| k.message_id);
                         current > std::mem::replace(&mut last, current)
-                            && message(m, self.user_id(), id, private)
+                            && valid_chat_message(m, self.user_id(), id, private)
                     })
             }
             Output::ListGroups(v) => {
@@ -164,22 +178,66 @@ impl Client {
                 .is_some_and(|r| r.peer == Some(Peer::GroupId(id as i32))),
             Output::LeaveGroup(_) | Output::DissolveGroup(_) => !private,
             Output::SendMessage(v) => sent(v, id),
-            Output::ReportRead(v) => {
-                v.receipts.iter().all(|r| {
-                    r.user_id == self.user_id()
-                        && r.read_at.is_some()
-                        && r.key.is_some_and(|k| {
-                            k.conversation_id == id && expected.remove(&k.message_id)
-                        })
-                }) && expected.is_empty()
-            }
+            Output::ReportRead(v) => valid_read_receipts(&v.receipts, self.user_id(), id, ids),
             Output::ClearPrivateHistory(v) => {
                 v.conversation_id == id && ids == [v.through_message_id]
             }
             Output::DeleteMessages(v) => {
+                let mut expected: HashSet<i64> = ids.iter().copied().collect();
                 v.deleted_message_ids.iter().all(|k| expected.remove(k)) && expected.is_empty()
             }
             _ => false,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nested_and_standalone_receipts_require_different_keys() {
+        let id = conversation(7, 42);
+        let key = Some(rl::MessageKey {
+            conversation_id: id,
+            message_id: 9,
+        });
+        let receipt = rl::Receipt {
+            key: None,
+            user_id: 7,
+            delivered_at: Some(10),
+            read_at: Some(11),
+        };
+        let mut m = rl::ChatMessage {
+            key,
+            sender_id: 42,
+            created_at: 1,
+            client_message_id: operation(),
+            body: Some(rl::MessageBody {
+                content: Some(Content::Text(rl::TextContent {
+                    text: "sample".into(),
+                    mentions: vec![],
+                })),
+            }),
+            my_receipt: Some(receipt),
+            author_summary: None,
+        };
+        assert!(valid_chat_message(&m, 7, id, true));
+        assert!(!valid_chat_message(&m, 7, id + 1, true));
+        assert!(!valid_read_receipts(&[receipt], 7, id, &[9]));
+        m.my_receipt.as_mut().unwrap().user_id = 8;
+        assert!(!valid_chat_message(&m, 7, id, true));
+        let standalone = rl::Receipt { key, ..receipt };
+        m.my_receipt = Some(standalone);
+        assert!(!valid_chat_message(&m, 7, id, true));
+        assert!(valid_read_receipts(&[standalone], 7, id, &[9]));
+        assert!(!valid_read_receipts(&[standalone], 8, id, &[9]));
+        assert!(!valid_read_receipts(&[standalone], 7, id, &[10]));
+        assert!(!valid_read_receipts(
+            &[standalone, standalone],
+            7,
+            id,
+            &[9, 10]
+        ));
     }
 }
