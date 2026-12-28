@@ -4,6 +4,10 @@
   <string name="inbox_on">オン · タップしてバックグラウンド接続を停止</string>
   <string name="inbox_off">オフ · タップして通知と接続を有効にする</string>
   <string name="inbox_connection">バックグラウンド接続</string>
+  <string name="connection_notice_title">バックグラウンド接続の通知</string>
+  <string name="connection_notice_manage">タップしてシステム設定で「バックグラウンド接続」だけをオフにすると常駐通知を非表示にできます</string>
+  <string name="connection_notice_hidden">非表示 · タップして常駐通知を再表示</string>
+  <string name="connection_notice_help">Ripple の通知設定で「バックグラウンド接続」だけを変更してください。</string>
   <string name="inbox_listening">着信とメッセージを待機中</string>
   <string name="inbox_calls">着信</string>
   <string name="inbox_messages">メッセージと申請</string>

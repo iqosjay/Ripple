@@ -1,5 +1,19 @@
 # 正式服务部署记录
 
+## 2026-12-28 · Android 独立架构包和后台连接通知设置
+
+- 15:57:21 在 PJX110 覆盖安装 ARM64 Release，设备回读 SHA-256 与同架构分发包一致。首次安装时间、系统通知权限及电池豁免未变。没有操作系统通知渠道开关。
+- 15:58:47 在 `releases/1798426418773324740` 原地发布[下载区](https://www.stupidxp.icu/ripple/#downloads)。保留兼容包原地址，增加四个独立 APK。先安装文件，再更新样式和网页，逐个原子替换。其余 13 个文件和链接保持不变。上传临时目录已清理，未保留本次更新前的站点副本或旧包，未修改 Windows 客户端、Nginx、IM 服务及数据库。
+- HTTPS 完整回读七个下载包和十个静态文件，与对应的本地实体逐字节相同。`/ripple` 返回 301 至 `/ripple/`，`/salary/` 返回 200。Chrome 在 320 至 1440 像素间的 17 种宽度检查下载链接、尺寸、点击区域和布局。修正指定设备时的 Debug 构建后复核五个 Release 摘要，均未变化。
+
+| 文件 | 字节数 | SHA-256 |
+| --- | ---: | --- |
+| `Ripple.apk` | 69,446,564 | `7f86779f0af456f9de8405c2fd02b0da6049860f33dacd3e558ba4846f76a81f` |
+| `Ripple-arm64-v8a.apk` | 22,456,259 | `1f1a7f06997b7eb9f2ff66b6b6ef283c3998f2030f28689212139e7c6cb454ac` |
+| `Ripple-armeabi-v7a.apk` | 15,966,767 | `239516df2ad74efcc044686f6a6d2a9fb35e6996b7b3e2d936bae3c6939faea7` |
+| `Ripple-x86_64.apk` | 26,634,183 | `ab2cb2e53906d00992511e81f6e2e34aa04831db87102d9cb448463c2193c90c` |
+| `Ripple-x86.apk` | 23,241,583 | `33adaf613fd2c9ec63ad1ae04718586abd9607903884824e5e0e07ae68a2f924` |
+
 ## 2026-12-28 · Android 后台通知版
 
 - 14:59:50 在 PJX110 保留数据覆盖安装四架构 Release。15:03:02 在当前站点 `releases/1798426418773324740` 内原子替换 [Ripple.apk](https://www.stupidxp.icu/ripple/downloads/Ripple.apk)，未切换 `current`，未复制站点或保留本次更新的旧 APK。已清理上传临时文件。此次未修改 Windows 下载、网页、Nginx、IM 服务或数据库。

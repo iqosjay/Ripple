@@ -34,21 +34,23 @@ Set-Location -LiteralPath Client_Android
 .\gradlew.bat --console=plain --max-workers=4 :app:assembleRelease
 ```
 
-[gradle.properties](../Client_Android/gradle.properties) 为 app 和 lib_core 统一指定 `armeabi-v7a,arm64-v8a,x86,x86_64`，默认合成一个兼容包。命令行只调试单架构时可指定 `-PrippleAbi=arm64-v8a`，正式归档时使用默认值。默认 Release 产物位于 `Client_Android/app/build/outputs/apk/release/app-release.apk`。Debug 和 Release 在 [app/build.gradle.kts](../Client_Android/app/build.gradle.kts) 中共用 `publicSigning`，指向 [Reader 的公开测试签名](https://github.com/iqosjay/Reader/blob/0bd63052d9a71c695546ddfce57eac286648c827/signing/roy_pub.jks) 文件 `Client_Android/signing/roy_pub.jks`。两个构建类型的应用 ID 相同。更改签名配置后需重新生成 APK，旧的默认 Debug 签名包不会自动更新。该身份可以由任何人复用，不能单独证明安装包来源。切勿用它签发私有版本或服务端证书。
+[gradle.properties](../Client_Android/gradle.properties) 为 app 和 lib_core 统一指定 `armeabi-v7a,arm64-v8a,x86,x86_64`。默认 Release 在 `Client_Android/app/build/outputs/apk/release/` 生成兼容包 `app-release.apk` 和四个独立的 `app-<ABI>-release.apk`。每个 APK 都包含完整应用，分架构包只保留所选架构的原生库。无需组合安装，所有原生库仍未压缩。默认命令行 Debug 只生成 `app-debug.apk`，Android Studio 指定设备时允许选择对应 ABI。显式指定 `-PrippleAbi=arm64-v8a` 可单独构建 ARM64，正式归档应使用默认值。
+
+Debug 和 Release 在 [app/build.gradle.kts](../Client_Android/app/build.gradle.kts) 中共用 `publicSigning`，指向 [Reader 的公开测试签名](https://github.com/iqosjay/Reader/blob/0bd63052d9a71c695546ddfce57eac286648c827/signing/roy_pub.jks) 文件 `Client_Android/signing/roy_pub.jks`。两个构建类型的应用 ID 相同。更改签名配置后需重新生成 APK，旧的默认 Debug 签名包不会自动更新。该身份可以由任何人复用，不能单独证明安装包来源。切勿用它签发私有版本或服务端证书。
 
 Release 启用 R8 混淆、代码优化和资源压缩。应用 [proguard-rules.pro](../Client_Android/app/proguard-rules.pro) 保留堆栈位置，[lib_core 的消费规则](../Client_Android/lib_core/consumer-rules.pro) 保留 JNI 导出名、[Rust 应答转换](../Client_Android/lib_core/rust/src/projection.rs) 查找的构造函数与回调，以及 SQLite 异常构造函数。虚拟 Activity 通过代码创建，允许混淆。每次构建后将 `app/build/outputs/mapping/release/mapping.txt` 与对应 APK 摘要配对保管，后续堆栈还原必须使用同一构建的映射。不要将映射打入分发包。
 
 在 `Client_Android` 目录运行 `py -3 -I -B tools/check_release.py --sources-only`，可单独核对 Java 与 Rust 源码的 JNI 导出名称及参数和返回类型，无需构建 APK。
 
-完整的 [Release 检查脚本](../Client_Android/tools/check_release.py) 同时读取 APK 和映射，核对四种 ELF 架构、64 位 ELF 加载段的 16 KiB 对齐、各 ABI 的 JNI 导出与 DEX 是否一致，以及 R8 混淆、构造函数、回调、内置邮箱服务公开 CA 和表情包的存储方式。脚本检查私聊、会话列表、联系人和群聊的 JNI 回调。Ripple 自研原生代码只能随 `libripple.so` 分发，另允许 CameraX 自带的两项 JNI 库。单架构 Release 包可给检查脚本加 `--abi arm64-v8a`。在 `Client_Android` 目录执行下列检查，示例使用 SDK Build Tools 37.0.0，需先设置 `ANDROID_HOME`。
+完整的 [Release 检查脚本](../Client_Android/tools/check_release.py) 根据 `output-metadata.json` 核对五个 APK 的架构、包名、版本、签名证书、ZIP 和 64 位 ELF 加载段的 16 KiB 对齐、JNI 导出与 DEX、R8 混淆、构造函数和回调、内置邮箱服务公开 CA、表情包与原生库的存储方式。原生库包括 Ripple 自研的 `libripple.so`、WebRTC 和 CameraX。分架构包中的 DEX、资源和对应原生库须与兼容包一致。使用同一目录下的 SDK Build Tools，示例要求先设置 `ANDROID_HOME`。在 `Client_Android` 目录执行以下命令。
 
 ```powershell
 $buildTools = Join-Path $env:ANDROID_HOME 'build-tools/37.0.0'
 $nm = Join-Path $env:ANDROID_HOME 'ndk/28.2.13676358/toolchains/llvm/prebuilt/windows-x86_64/bin/llvm-nm.exe'
-py -3 -I -B tools/check_release.py --dexdump "$buildTools/dexdump.exe" --nm $nm
-& "$buildTools/apksigner.bat" verify --verbose app/build/outputs/apk/release/app-release.apk
-& "$buildTools/zipalign.exe" -c -P 16 4 app/build/outputs/apk/release/app-release.apk
+py -3 -I -B tools/check_release.py --dexdump "$buildTools/dexdump.exe" --nm $nm --stage
 ```
+
+省略 `--stage` 时只检查。加上该参数会在所有检查通过后，将兼容包复制为 `Builds/Android/Ripple.apk`，其余四包复制为 `Builds/Android/Ripple-<ABI>.apk`。发布时同步[官网的下载大小与链接](Website.md)。显式指定单架构构建时仅用 `--abi arm64-v8a` 等参数检查，不可用于归档。
 
 ### 宿主数据库测试
 
@@ -141,7 +143,7 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 - 输入为空时轻点右侧按钮切换语音和视频，按住开始录制。语音需要麦克风权限，视频还需要相机权限。首次授权后要重新按住。录制不足半秒会丢弃。在线时松手即发送，离线时保留待确认的附件。
 - [录制手势](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/recording/HoldToRecord.kt) 支持左滑取消、上滑锁定。锁定后松手继续录制，可直接发送、取消或点停止后预览。返回、窗口失焦或离开页面均取消正在进行的录制。计时从录制就绪开始。
 - 列表里的语音气泡使用上下 2 dp 内边距和 48 dp 触控区，仅展示向上取整的录音时长秒数，不显示文件大小。[语音图标](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/media/VoicePlaybackDrawable.kt) 在播放和停止之间以 180° 旋转同步变形。播放时将波形原位换成可拖动的进度条，显示已播放秒数。两者共用 48 dp 触控区，时间标签尺寸固定，避免输入法打开时播放引起列表跳动和顶栏阴影变化。按住暂停并预览时间，松开后从目标位置继续播放。播完、停止、切换消息、失去音频焦点或列表项被回收时收起进度条。录音草稿继续使用输入区原来的预览控件。
-- 语音使用单声道 AAC，封装为 M4A，最长 5 分钟。[视频](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/recording/RoundVideoRecorder.kt) 使用 CameraX，最长 60 秒，优先前置镜头，按硬件能力提供切换镜头和补光。预览和播放采用圆形裁剪，保存的标准 MP4 可能包含圆外画面。应用与 `lib_core` 使用相同的 `rippleAbi`，默认将 armeabi-v7a、arm64-v8a、x86、x86_64 打入同一个 APK。
+- 语音使用单声道 AAC，封装为 M4A，最长 5 分钟。[视频](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/recording/RoundVideoRecorder.kt) 使用 CameraX，最长 60 秒，优先前置镜头，按硬件能力提供切换镜头和补光。预览和播放采用圆形裁剪，保存的标准 MP4 可能包含圆外画面。
 - 点按图片或圆形视频时，[ChatMediaPreview](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/media/ChatMediaPreview.kt) 从气泡内的缩略图或视频封面展开，过渡时长 280 毫秒。大图按比例完整显示，支持双指放大至 4 倍及拖动。视频封面在首帧开始渲染时让位给圆形播放器。语音点按播放或停止。
 - 点按预览或返回时按消息 ID 重新查找气泡，目标仍可见时收回原处。消息被删除、页面退出或目标已离屏时直接清理预览。预览期间暂停可见已读判定和新消息自动跟随，列表项解绑会取消缩略图加载。
 

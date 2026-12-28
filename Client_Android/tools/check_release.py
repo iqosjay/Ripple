@@ -1,8 +1,12 @@
-"""Check all four ABIs in the universal Release APK against the JNI lookup contract after R8, without rebuilding."""
+"""Verify the universal and four standalone Release APKs without rebuilding, optionally staging them for distribution."""
 
 from argparse import ArgumentParser
+import hashlib
+import json
+import os
 from pathlib import Path
 import re
+import shutil
 import struct
 import subprocess
 import tempfile
@@ -11,6 +15,8 @@ from zipfile import ZIP_STORED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "app/build/outputs"
+RELEASE = OUTPUT / "apk/release"
+SIGNER = "bbb3ccb79e71ad1754d78de7340df80a79fd095924c59f1ffcdd8ff68a8a31e0"
 CORE = "com/roy/android/ripple/core/"
 JAVA = ROOT / "lib_core/src/main/java"
 JAVA_TYPES = {
@@ -134,19 +140,75 @@ def check_elf(stream, abi, name):
         check(loads, f"Missing ELF load segments: {label}")
 
 
+def release_outputs(metadata, subset):
+    check(metadata["applicationId"] == "com.roy.android.ripple" and metadata["variantName"] == "release", "Wrong application or build type")
+    outputs = {}
+    versions = set()
+    for item in metadata["elements"]:
+        filters = item["filters"]
+        check(not filters or (len(filters) == 1 and filters[0]["filterType"] == "ABI"), f"Unexpected filters: {filters}")
+        abi = filters[0]["value"] if filters else None
+        check(abi not in outputs, f"Duplicate APK for {abi or 'universal'}")
+        filename = item["outputFile"]
+        check(Path(filename).name == filename and filename.endswith(".apk"), f"Invalid APK filename: {filename}")
+        outputs[abi] = RELEASE / filename
+        versions.add((item["versionCode"], item["versionName"]))
+    expected = {None} if subset else {None, *ABI_HEADERS}
+    check(outputs.keys() == expected, f"Missing or unexpected APKs: {outputs.keys() ^ expected}")
+    check(len(set(outputs.values())) == len(outputs), "Duplicate output filename")
+    check(len(versions) == 1, "Different APK versions")
+    return outputs, versions.pop()
+
+
+def check_installable(apk, dexdump, version):
+    directory = Path(shutil.which(dexdump) or dexdump).parent
+    signer = directory / ("apksigner.bat" if os.name == "nt" else "apksigner")
+    certs = subprocess.check_output([signer, "verify", "--print-certs", apk]).decode("utf-8", "replace")
+    check(set(re.findall(r"certificate SHA-256 digest: ([0-9a-f]{64})", certs)) == {SIGNER}, f"Unexpected signing certificate: {apk}")
+    subprocess.run([directory / "zipalign", "-c", "-P", "16", "4", apk], check=True)
+    manifest = subprocess.check_output([directory / "aapt2", "dump", "badging", apk]).decode("utf-8", "replace").splitlines()[0]
+    identity = f"package: name='com.roy.android.ripple' versionCode='{version[0]}' versionName='{version[1]}'"
+    check(manifest.startswith(identity) and " split=" not in manifest, f"Expected standalone Ripple APK: {manifest}")
+
+
+def payload(apk, abis):
+    # Signature files are per-APK. Compare code, resources and native libraries with the universal build.
+    with ZipFile(apk) as archive:
+        return {
+            name: hashlib.sha256(archive.read(name)).digest()
+            for name in archive.namelist()
+            if (name.startswith(("assets/", "res/")) or name == "resources.arsc" or name.endswith(".dex")
+                or (name.startswith("lib/") and name.split("/")[1] in abis))
+        }
+
+
+def stage_installers(installers):
+    destination = ROOT.parent / "Builds/Android"
+    destination.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=destination) as temp:
+        for filename, apk in installers.items():
+            shutil.copyfile(apk, Path(temp) / filename)
+        for filename in installers:
+            (Path(temp) / filename).replace(destination / filename)
+            print(f"Staged {filename}")
+
+
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--dexdump", default="dexdump")
     parser.add_argument("--nm", default="llvm-nm")
     parser.add_argument("--sources-only", action="store_true", help="Check only Java and Rust JNI declarations without an APK")
     parser.add_argument("--abi", choices=ABI_HEADERS, action="append", help="Only for an explicit single-ABI or subset build")
+    parser.add_argument("--stage", action="store_true", help="Copy all five verified APKs to Builds/Android")
     args = parser.parse_args()
+    if args.stage and (args.abi or args.sources_only):
+        parser.error("--stage requires a complete release check")
     declarations = java_natives()
     check_rust(declarations)
     print(f"Verified {len(declarations)} Java / Rust JNI declarations")
     if args.sources_only:
         return
-    expected = set(args.abi or ABI_HEADERS)
+    outputs, version = release_outputs(json.loads((RELEASE / "output-metadata.json").read_text("utf-8")), args.abi)
     mapping = (OUTPUT / "mapping/release/mapping.txt").read_text("utf-8")
     check("# compiler: R8" in mapping, "No R8 mapping")
     changed = sum(
@@ -154,13 +216,27 @@ def main():
         for name, renamed in re.findall(r"^(com\.roy\.android\.ripple\.\S+) -> ([^:]+):$", mapping, re.M)
     )
     check(changed, "No obfuscated application classes")
+    installers = {}
+    for abi, path in outputs.items():
+        expected = {abi} if abi else set(args.abi or ABI_HEADERS)
+        print(f"Checking {path.name} ({path.stat().st_size / 1048576:.2f} MiB)")
+        check_installable(path, args.dexdump, version)
+        check_apk(path, expected, args, declarations, changed)
+        if abi:
+            check(payload(path, expected) == payload(outputs[None], expected), f"{abi} content differs from universal APK")
+        installers[f"Ripple-{abi}.apk" if abi else "Ripple.apk"] = path
+    if args.stage:
+        stage_installers(installers)
+
+
+def check_apk(filename, expected, args, declarations, changed):
     natives, constructors, callbacks = {}, set(), set()
     webrtc_init = False
     direct_callbacks = set()
     direct_signatures = {"add": "(IJILcom/roy/android/ripple/core/RippleClient$Message;)V", "next": "([BZ)V"}
     dialog_callback = False
     contact_callback = False
-    with ZipFile(OUTPUT / "apk/release/app-release.apk") as apk, tempfile.TemporaryDirectory() as temp:
+    with ZipFile(filename) as apk, tempfile.TemporaryDirectory() as temp:
         check(apk.getinfo("assets/emoji/emoji.pack").compress_type == ZIP_STORED, "Compressed emoji pack")
         for certificate in ("email_ca.crt",):
             ca = (ROOT / "app/src/main/res/raw" / certificate).read_bytes()
@@ -170,6 +246,7 @@ def main():
             match = re.fullmatch(r"lib/([^/]+)/([^/]+\.so)", path)
             if match:
                 abi, name = match.groups()
+                check(apk.getinfo(path).compress_type == ZIP_STORED, f"Compressed native library: {path}")
                 abis = libraries.setdefault(name, set())
                 check(abi not in abis, f"Duplicate native library: {path}")
                 abis.add(abi)

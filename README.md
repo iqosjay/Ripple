@@ -8,7 +8,7 @@
 
 | 平台 | 安装与启动 |
 | --- | --- |
-| Android 7.0 及以上 | 安装 [Ripple.apk](Builds/Android/Ripple.apk)。同一安装包支持四种 CPU 架构。 |
+| Android 7.0 及以上 | 不确定设备架构时，下载[兼容包](Builds/Android/Ripple.apk)。也可单独安装 [arm64-v8a](Builds/Android/Ripple-arm64-v8a.apk)、[armeabi-v7a](Builds/Android/Ripple-armeabi-v7a.apk)、[x86_64](Builds/Android/Ripple-x86_64.apk) 或 [x86](Builds/Android/Ripple-x86.apk)。 |
 | Windows x64 桌面 | 解压 [RippleDesktop.zip](Builds/Windows/RippleDesktop.zip)，运行 `RippleDesktop.exe`。可与手机、CLI 同时登录。详见[桌面说明](Client_Windows/README.md)。 |
 | Windows x64 命令行 | 直接运行 [ripple-email.exe](Builds/Windows/ripple-email.exe)。按 R 注册，F3 选择联系人，Enter 开始聊天，F1 查看快捷键。 |
 | 自建服务 | 按[连接与运行](Docs/Connection.md)配置 MySQL、TLS 和发信服务，再启动 [Rust 服务端](Server/README.md)。已有部署升级前请核对[数据库迁移](Docs/Database.md)。 |

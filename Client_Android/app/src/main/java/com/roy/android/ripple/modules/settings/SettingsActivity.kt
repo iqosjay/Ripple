@@ -1,6 +1,7 @@
 package com.roy.android.ripple.modules.settings
 
 import android.content.res.Configuration
+import android.os.Build
 import android.os.LocaleList
 import androidx.core.app.LocaleManagerCompat
 import com.roy.android.ripple.App
@@ -29,10 +30,14 @@ internal class SettingsActivity : BaseSettingsActivity<SettingsPresenter>() {
     }
     val inbox = (context.applicationContext as App).inbox
     val label = if (inbox.enabled && inbox.permitted) { R.string.inbox_on } else { R.string.inbox_off }
-    return listOf(
-      SettingsRow(R.string.inbox_title, label) { (context.themeHost() as LauncherActivity).toggleNotifications() },
-      BatterySettings.row(context.themeHost())
-    )
+    val host = context.themeHost() as LauncherActivity
+    return buildList {
+      add(SettingsRow(R.string.inbox_title, label) { host.toggleNotifications() })
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        add(ConnectionSettings.row(host))
+      }
+      add(BatterySettings.row(host))
+    }
   }
 
   override fun rows() = presenter.entries(language, storage, help, background = backgroundSettings())

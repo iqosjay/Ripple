@@ -8,7 +8,7 @@
   <title>涟音 Ripple · 每句话，都有回响</title>
   <link rel="canonical" href="https://www.stupidxp.icu/ripple/">
   <link rel="icon" type="image/svg+xml" href="./ripple.svg">
-  <link rel="stylesheet" href="./ripple.css">
+  <link rel="stylesheet" href="./ripple.css?v=20261228">
 </head>
 <body id="top">
   <svg width="0" height="0" style="position:absolute" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -91,12 +91,34 @@
     <div class="wrap">
       <div class="deck"><div><p class="overline">DOWNLOAD</p><h2 id="download-title">下载涟音</h2></div><p>用邮箱验证码注册，之后用密码登录。</p></div>
       <div class="cards">
-        <article>
+        <article class="android">
           <svg class="icon" aria-hidden="true"><use href="#i-android"/></svg>
           <h3>Android</h3>
           <p class="version">Android 7.0 及以上</p>
-          <p>一个安装包支持 ARM 和 x86 的 32 位、64 位设备。</p>
-          <a class="button primary" href="./downloads/Ripple.apk" download aria-label="下载 APK，适用于 Android 7.0 及以上"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg> 下载 APK</a>
+          <p>兼容包支持四种 CPU 架构。<br>不确定设备架构时，建议下载兼容包。</p>
+          <a class="button primary" href="./downloads/Ripple.apk" download><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg>下载兼容包 <small>66.23 MiB</small></a>
+          <div class="architectures">
+            <h4>按 CPU 架构下载</h4>
+            <p>按架构下载更省流量，选择与设备匹配的一个安装包即可。</p>
+            <ul>
+              <li><a href="./downloads/Ripple-arm64-v8a.apk" download>
+                <strong>arm64-v8a</strong><small>21.42 MiB</small>
+                <span>主流 64 位 ARM 手机</span><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg>
+              </a></li>
+              <li><a href="./downloads/Ripple-armeabi-v7a.apk" download>
+                <strong>armeabi-v7a</strong><small>15.23 MiB</small>
+                <span>32 位 ARM 设备</span><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg>
+              </a></li>
+              <li><a href="./downloads/Ripple-x86_64.apk" download>
+                <strong>x86_64</strong><small>25.40 MiB</small>
+                <span>64 位 x86 设备或模拟器</span><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg>
+              </a></li>
+              <li><a href="./downloads/Ripple-x86.apk" download>
+                <strong>x86</strong><small>22.16 MiB</small>
+                <span>32 位 x86 设备或模拟器</span><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg>
+              </a></li>
+            </ul>
+          </div>
         </article>
         <article>
           <svg class="icon" aria-hidden="true"><use href="#i-windows"/></svg>

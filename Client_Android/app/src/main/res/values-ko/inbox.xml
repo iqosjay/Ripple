@@ -4,6 +4,10 @@
   <string name="inbox_on">켜짐 · 눌러서 백그라운드 연결 중지</string>
   <string name="inbox_off">꺼짐 · 눌러서 알림과 백그라운드 연결 켜기</string>
   <string name="inbox_connection">백그라운드 연결</string>
+  <string name="connection_notice_title">백그라운드 연결 알림</string>
+  <string name="connection_notice_manage">탭하여 시스템 설정에서 ‘백그라운드 연결’만 끄면 상시 알림이 숨겨집니다</string>
+  <string name="connection_notice_hidden">숨김 · 탭하여 상시 알림 다시 표시</string>
+  <string name="connection_notice_help">Ripple 알림 설정에서 ‘백그라운드 연결’만 변경하세요.</string>
   <string name="inbox_listening">통화와 메시지 수신 대기 중</string>
   <string name="inbox_calls">수신 전화</string>
   <string name="inbox_messages">메시지 및 요청</string>

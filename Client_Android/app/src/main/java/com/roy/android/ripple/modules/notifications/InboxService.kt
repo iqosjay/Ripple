@@ -23,7 +23,6 @@ import java.util.UUID
 // Notifications never contain message bodies, credentials or call signaling data.
 internal class InboxService : Service(), ChatPresenter.Background {
   private companion object {
-    const val CONNECTION = "connection"
     const val CALLS = "calls"
     const val MESSAGES = "messages"
     const val STATUS = 1
@@ -55,7 +54,7 @@ internal class InboxService : Service(), ChatPresenter.Background {
         )
       }
       manager.createNotificationChannels(listOf(
-        NotificationChannel(CONNECTION, getString(R.string.inbox_connection), NotificationManager.IMPORTANCE_LOW),
+        ConnectionChannel.create(this),
         NotificationChannel(MESSAGES, getString(R.string.inbox_messages), NotificationManager.IMPORTANCE_DEFAULT),
         calls
       ))
@@ -102,10 +101,11 @@ internal class InboxService : Service(), ChatPresenter.Background {
     if (presenter.resumed || !presenter.signedIn || null != invitation || STATUS == foregroundId || !inbox.enabled || !inbox.permitted) {
       return
     }
-    val status = builder(CONNECTION)
+    // Android still requires a foreground notification when the user hides this channel.
+    val status = builder(ConnectionChannel.ID)
       .setContentTitle(getString(R.string.app_name))
       .setContentText(getString(R.string.inbox_listening))
-      .setContentIntent(activity(CONNECTION))
+      .setContentIntent(activity(ConnectionChannel.ID))
       .setOngoing(true)
       .setSilent(true)
       .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)

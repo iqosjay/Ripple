@@ -4,6 +4,10 @@
   <string name="inbox_on">On · Tap to stop the background connection</string>
   <string name="inbox_off">Off · Tap to enable notifications and stay connected</string>
   <string name="inbox_connection">Background connection</string>
+  <string name="connection_notice_title">Connection status notification</string>
+  <string name="connection_notice_manage">Tap to hide the status in system settings. Calls and messages use separate channels.</string>
+  <string name="connection_notice_hidden">Hidden · Tap to show the status again</string>
+  <string name="connection_notice_help">In Ripple’s notification settings, change only “Background connection”.</string>
   <string name="inbox_listening">Listening for calls and messages</string>
   <string name="inbox_calls">Incoming calls</string>
   <string name="inbox_messages">Messages and requests</string>

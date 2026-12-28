@@ -3,6 +3,7 @@ plugins {
 }
 
 val rippleAbis = providers.gradleProperty("rippleAbi").get().split(',').map { it.trim() }.toSet()
+val distributeAllAbis = 4 == rippleAbis.size
 
 // The optional host bridge must invalidate cached JVM test results when it changes.
 val sqliteBridge = providers.environmentVariable("RIPPLE_TEST_SQLITE_LIBRARY")
@@ -31,8 +32,21 @@ android {
     targetSdk = 37
     versionCode = 1
     versionName = "0.1.0"
-    ndk {
-      abiFilters += rippleAbis
+    if (!distributeAllAbis) {
+      ndk {
+        abiFilters += rippleAbis
+      }
+    }
+  }
+
+  if (distributeAllAbis) {
+    splits {
+      abi {
+        isEnable = true
+        reset()
+        include(*rippleAbis.toTypedArray())
+        isUniversalApk = true
+      }
     }
   }
 
@@ -60,6 +74,22 @@ android {
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_11
     targetCompatibility = JavaVersion.VERSION_11
+  }
+}
+
+androidComponents {
+  onVariants { variant ->
+    // Keep the usual universal APK paths and avoid generating four extra debug installers.
+    if (distributeAllAbis) {
+      val universal = variant.outputs.singleOrNull { it.filters.isEmpty() }
+      if (null != universal) {
+        universal.outputFileName.set("app-${variant.name}.apk")
+        // Android Studio can select only the connected device's ABI and disable the universal APK.
+        if ("debug" == variant.buildType && universal.enabled.get()) {
+          variant.outputs.filter { it != universal }.forEach { it.enabled.set(false) }
+        }
+      }
+    }
   }
 }
 
