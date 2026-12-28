@@ -297,13 +297,14 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, MediaP
 
   override fun onPause() {
     chat.resumed = false
+    inbox.paused()
     super.onPause()
   }
 
   override fun onPostResume() {
     super.onPostResume()
     openCrop()
-    val room = inbox.handle(notificationAction)
+    val room = inbox.resumed(notificationAction)
     notificationAction = null
     if (null != room && chat.signedIn && !chat.calls.active && prepareCall()) {
       val target = if (0 < room) {

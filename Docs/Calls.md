@@ -10,7 +10,9 @@
 ### Android 后台接收
 
 - 登录后默认开启「设置 → 后台来电与消息通知」。Android 13 及以上向用户请求[通知权限](https://developer.android.com/develop/ui/views/notifications/notification-permission)。拒绝权限或关闭后台接收时，前台聊天和应用内来电仍可用。通知栏的常驻连接项也能关闭后台接收。
-- [InboxSession](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/notifications/InboxSession.kt) 管理宿主和服务共用的账号与连接。[InboxService](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/notifications/InboxService.kt) 从可见页面启动，使用 [specialUse 前台服务](https://developer.android.com/develop/background-work/services/fgs/service-types#special-use)。常驻状态、消息与申请、来电分别使用独立渠道。来电期间将前台通知换成 [CallStyle](https://developer.android.com/develop/ui/views/notifications/call-style)，结束后恢复静默状态。
+- [InboxSession](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/notifications/InboxSession.kt) 管理宿主和服务共用的账号与连接。[InboxService](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/notifications/InboxService.kt) 从可见页面以普通服务启动，保持同一份同步记录。宿主暂停时切到 [specialUse 前台服务](https://developer.android.com/develop/background-work/services/fgs/service-types#special-use)，挂出静默的连接通知。常驻状态、消息与申请、来电分别使用独立渠道。后台来电期间使用 [CallStyle](https://developer.android.com/develop/ui/views/notifications/call-style)，来电结束且仍在后台时恢复连接通知。
+- 恢复交互时先按点按的通知打开目标，再[撤下前台服务通知](https://developer.android.com/reference/android/app/Service#stopForeground(int))和现有提醒。应用内保留未读数，仍按原来的可见消息规则上报已读。切换前后台不需要重建账号连接。
+- 后台收不到提醒时可点「设置 → 忽略后台电池优化」。状态来自 [Android 电池优化豁免名单](https://developer.android.com/reference/android/os/PowerManager#isIgnoringBatteryOptimizations(java.lang.String))，与通知权限分开。入口优先打开本应用信息，设备不支持时尝试系统电池优化列表。ColorOS 16 的 PJX110 可在应用信息中打开「耗电管理」（Battery usage），选「允许后台活动」（Allow background activity）并确认。可能增加耗电。实测「智能模式」可在亮屏时冻结进程并关闭连接，其他厂商的后台策略可能不同。
 - 后台语音或视频来电可从通知接听或拒绝。接听先进入应用，按需请求麦克风和摄像头权限。后台只接收信令，不采集音视频。主叫取消、超时、断线、其他端接听和退出登录都会撤下来电提醒。操作只对应本次邀请。
 - 新私聊、群消息、好友申请和入群申请仅在后台提醒，不在系统通知展示聊天正文。点击消息进入对应聊天，点击好友申请进入陌生人列表。免打扰会抑制提醒，未读数继续统计。首次同步建立基线，重连、头像变化和同一条消息的回执不重复提醒。
 - 依赖存活的进程、联网和系统允许的通知渠道。强制停止、系统回收、网络不可用或厂商后台限制期间无法保证实时送达，重新打开后补同步。正式上架需按分发渠道要求申报前台服务用途。

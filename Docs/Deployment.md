@@ -1,5 +1,11 @@
 # 正式服务部署记录
 
+## 2026-12-28 · Android 后台通知版
+
+- 14:59:50 在 PJX110 保留数据覆盖安装四架构 Release。15:03:02 在当前站点 `releases/1798426418773324740` 内原子替换 [Ripple.apk](https://www.stupidxp.icu/ripple/downloads/Ripple.apk)，未切换 `current`，未复制站点或保留本次更新的旧 APK。已清理上传临时文件。此次未修改 Windows 下载、网页、Nginx、IM 服务或数据库。
+- 手机实装 APK、官网回读文件与 `Builds/Android/Ripple.apk` 一致，大小为 69,444,640 字节，SHA-256 为 `ac076e1db477a4670f63669c2fca3e5ae944c7200630732ce368eff1200b5a27`。服务器端核对其余文件和符号链接未变。
+- 公网 HTTPS 完整回读三个下载包和十个静态文件，均与本机逐字节相同。`/ripple` 返回 301 并指向 `/ripple/`，`/salary/` 返回 200。Chrome 验证 360 和 1440 像素宽度下主页、下载按钮、二维码显示、源码与备案入口。
+
 ## 2026-12-28 · Roy 空间三端共享通信核心发布
 
 - 10:53:39 将 `/var/www/roy-space/current` 原子切换到 `releases/1798426418773324740`。仅替换[三个下载文件](https://www.stupidxp.icu/ripple/#downloads)，保留上版 `releases/1798376069712674300` 供[回退](Website.md)。原有十个静态文件、两个符号链接和下载地址不变。此次没有修改 Nginx、通信服务或数据库。

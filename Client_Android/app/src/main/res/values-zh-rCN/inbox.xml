@@ -11,4 +11,9 @@
   <string name="inbox_friend">收到新的好友申请</string>
   <string name="inbox_request">收到新的入群申请</string>
   <string name="inbox_message">收到新消息</string>
+  <string name="battery_title">忽略后台电池优化</string>
+  <string name="battery_exempt">已开启 · 系统已允许后台活动</string>
+  <string name="battery_optimized">未开启 · 请在「耗电管理」中允许后台活动，可能增加耗电</string>
+  <string name="battery_check">请在应用信息中检查电池设置</string>
+  <string name="battery_unavailable">请在系统设置 → 应用 → Ripple → 耗电管理中允许后台活动。</string>
 </resources>

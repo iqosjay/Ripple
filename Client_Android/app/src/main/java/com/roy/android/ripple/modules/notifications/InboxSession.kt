@@ -4,7 +4,6 @@ import android.app.Application
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
-import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import com.roy.android.ripple.modules.chat.ChatPresenter
 import com.roy.android.ripple.modules.connection.ServerStore
@@ -62,11 +61,14 @@ internal class InboxSession(private val app: Application) {
     if (running) {
       return
     }
-    starting = true
-    try {
-      ContextCompat.startForegroundService(app, Intent(app, InboxService::class.java))
+    starting = try {
+      // A visible host can start a regular service without briefly posting a foreground notification.
+      // Keep the same listener attached so the first push after Home has a baseline.
+      null != app.startService(Intent(app, InboxService::class.java))
     } catch (x: Throwable) {
-      starting = false
+      false
+    }
+    if (!starting) {
       releaseUnused()
     }
   }
@@ -98,9 +100,14 @@ internal class InboxSession(private val app: Application) {
     }
   }
 
-  fun handle(action: String?): Int? {
-    val room = service?.handle(action)
-    service?.cancelIncoming()
-    return room
+  fun paused() {
+    // Promote while the activity is still visible. Waiting for onStop risks a background-start denial.
+    if (!running) {
+      // Home can precede the posted permission check on a cold launch.
+      refresh()
+    }
+    service?.showConnection()
   }
+
+  fun resumed(action: String?) = service?.resumed(action)
 }

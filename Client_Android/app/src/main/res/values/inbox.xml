@@ -11,4 +11,9 @@
   <string name="inbox_friend">New contact request</string>
   <string name="inbox_request">New group join request</string>
   <string name="inbox_message">New message</string>
+  <string name="battery_title">Ignore battery optimization</string>
+  <string name="battery_exempt">On · Background activity is allowed</string>
+  <string name="battery_optimized">Off · Open Battery usage and allow background activity. This may increase battery use.</string>
+  <string name="battery_check">Check background activity under Battery usage</string>
+  <string name="battery_unavailable">Open Settings → Apps → Ripple → Battery usage to manage background activity.</string>
 </resources>

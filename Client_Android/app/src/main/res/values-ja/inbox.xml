@@ -11,4 +11,9 @@
   <string name="inbox_friend">新しい連絡先リクエスト</string>
   <string name="inbox_request">新しいグループ参加申請</string>
   <string name="inbox_message">新着メッセージ</string>
+  <string name="battery_title">バッテリーの最適化を無視</string>
+  <string name="battery_exempt">オン · バックグラウンドでの動作が許可されています</string>
+  <string name="battery_optimized">オフ · 「バッテリー使用量」でバックグラウンドでの動作を許可してください。電池の消費が増える場合があります。</string>
+  <string name="battery_check">アプリ情報でバッテリー設定を確認してください</string>
+  <string name="battery_unavailable">設定 → アプリ → Ripple → バッテリー使用量でバックグラウンドでの動作を許可してください。</string>
 </resources>

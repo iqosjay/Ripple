@@ -11,4 +11,9 @@
   <string name="inbox_friend">새 친구 요청</string>
   <string name="inbox_request">새 그룹 가입 요청</string>
   <string name="inbox_message">새 메시지</string>
+  <string name="battery_title">배터리 최적화 제외</string>
+  <string name="battery_exempt">켜짐 · 백그라운드 활동이 허용되어 있습니다</string>
+  <string name="battery_optimized">꺼짐 · 배터리 사용량에서 백그라운드 활동을 허용하세요. 배터리 사용량이 늘어날 수 있습니다.</string>
+  <string name="battery_check">앱 정보에서 배터리 설정을 확인하세요</string>
+  <string name="battery_unavailable">설정 → 앱 → Ripple → 배터리 사용량에서 백그라운드 활동을 허용하세요.</string>
 </resources>

@@ -37,7 +37,7 @@ internal class InboxService : Service(), ChatPresenter.Background {
   private val events = InboxEvents()
   private val taps = mutableMapOf<Int, String>()
   private var chat: ChatPresenter? = null
-  private var listening: Notification? = null
+  private var foregroundId = 0
   private var invitation: CallSession? = null
   private var answer: String? = null
   private var reject: String? = null
@@ -87,25 +87,43 @@ internal class InboxService : Service(), ChatPresenter.Background {
       }
       return START_NOT_STICKY
     }
+    chat = inbox.started(this)
+    if (null == chat) {
+      stopSelf(startId)
+    } else {
+      // Service creation can finish after the host has already paused.
+      showConnection()
+    }
+    return START_NOT_STICKY
+  }
+
+  internal fun showConnection() {
+    val presenter = chat ?: return
+    if (presenter.resumed || !presenter.signedIn || null != invitation || STATUS == foregroundId || !inbox.enabled || !inbox.permitted) {
+      return
+    }
     val status = builder(CONNECTION)
       .setContentTitle(getString(R.string.app_name))
       .setContentText(getString(R.string.inbox_listening))
       .setContentIntent(activity(CONNECTION))
       .setOngoing(true)
       .setSilent(true)
+      .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
       .addAction(0, getString(R.string.inbox_disable), command(DISABLE))
       .build()
     try {
-      listening = status
       startForeground(STATUS, status)
-      chat = inbox.started(this)
+      foregroundId = STATUS
     } catch (x: Throwable) {
-      chat = null
+      stopSelf()
     }
-    if (null == chat) {
-      stopSelf(startId)
+  }
+
+  private fun hideForeground() {
+    if (0 != foregroundId) {
+      stopForeground(STOP_FOREGROUND_REMOVE)
+      foregroundId = 0
     }
-    return START_NOT_STICKY
   }
 
   @SuppressLint("MissingPermission")
@@ -146,6 +164,7 @@ internal class InboxService : Service(), ChatPresenter.Background {
       // Android associates a CallStyle alert with the foreground service by notification ID.
       // Give the invitation its own high-importance channel, then restore the silent status.
       startForeground(CALL, notice.build())
+      foregroundId = CALL
     } catch (x: Throwable) {
       return false
     }
@@ -159,21 +178,30 @@ internal class InboxService : Service(), ChatPresenter.Background {
     if (null == invitation) {
       return
     }
-    if (null != listening) {
-      try {
-        startForeground(STATUS, checkNotNull(listening))
-      } catch (x: Throwable) {
-        stopSelf()
-      }
+    clearInvitation()
+    if (true == chat?.resumed) {
+      hideForeground()
+    } else {
+      showConnection()
     }
     manager.cancel(CALL)
+  }
+
+  private fun clearInvitation() {
     invitation = null
     answer = null
     reject = null
   }
 
+  internal fun resumed(action: String?): Int? {
+    // Resolve the one-use tap before removing alerts. Dismissal never changes unread state.
+    val room = handle(action)
+    clearAlerts()
+    return room
+  }
+
   // LauncherActivity is exported. Accept only one-use, unpredictable actions issued by this instance.
-  internal fun handle(action: String?): Int? {
+  private fun handle(action: String?): Int? {
     if (null == action) {
       return null
     }
@@ -183,9 +211,7 @@ internal class InboxService : Service(), ChatPresenter.Background {
       chat?.calls?.notificationAction(call, true)
       return null
     }
-    val room = taps.entries.firstOrNull { it.value == action }?.key ?: return null
-    cancelMessage(room)
-    return room
+    return taps.entries.firstOrNull { it.value == action }?.key
   }
 
   private fun cancelMessage(room: Int) {
@@ -238,8 +264,8 @@ internal class InboxService : Service(), ChatPresenter.Background {
   }
 
   private fun clearAlerts() {
-    listening = null
-    cancelIncoming()
+    clearInvitation()
+    hideForeground()
     taps.keys.toList().forEach(::cancelMessage)
   }
 

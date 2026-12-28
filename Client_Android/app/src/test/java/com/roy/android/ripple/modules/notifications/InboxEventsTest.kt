@@ -39,6 +39,25 @@ class InboxEventsTest {
   }
 
   @Test
+  fun foregroundSyncPreservesUnreadBaselineAcrossRepeatedHomeTransitions() {
+    update(mapOf(7 to incoming), foreground = true)
+    update(mapOf(7 to incoming))
+    val next = incoming.copy(message = 6, unread = 2)
+    update(mapOf(7 to next))
+    update(mapOf(7 to next), foreground = true)
+    update(mapOf(7 to next))
+    assertEquals(listOf(7 to false), notices)
+    assertTrue(cancelled.isEmpty())
+
+    val visible = next.copy(message = 7, unread = 3)
+    update(mapOf(7 to visible), foreground = true)
+    update(mapOf(7 to visible))
+    update(mapOf(7 to visible.copy(message = 8, unread = 4)))
+    assertEquals(listOf(7 to false, 7 to false), notices)
+    assertTrue(cancelled.isEmpty())
+  }
+
+  @Test
   fun applicationsContactsAndPrivateMessagesHaveIndependentIdentities() {
     update(emptyMap())
     val request = InboxTip(0, 0, incoming = false, muted = false, requests = 1)

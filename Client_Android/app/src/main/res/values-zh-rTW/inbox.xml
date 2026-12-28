@@ -11,4 +11,9 @@
   <string name="inbox_friend">收到新的好友申請</string>
   <string name="inbox_request">收到新的入群申請</string>
   <string name="inbox_message">收到新訊息</string>
+  <string name="battery_title">忽略背景電池最佳化</string>
+  <string name="battery_exempt">已開啟 · 系統已允許背景活動</string>
+  <string name="battery_optimized">未開啟 · 請在「電池用量」中允許背景活動，可能會增加耗電量</string>
+  <string name="battery_check">請在應用程式資訊中檢查電池設定</string>
+  <string name="battery_unavailable">請在系統設定 → 應用程式 → Ripple → 電池用量中允許背景活動。</string>
 </resources>
