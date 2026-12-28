@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="group_edit">編輯群組資料</string>
+  <string name="group_edit_hint">群組頭像、名稱和入群審核</string>
+  <string name="group_require_approval">入群需要群主審核</string>
+  <string name="group_approval_hint">群主同意後才能加入。新成員只能看到入群後的訊息。</string>
+  <string name="group_open_hint">知道群號即可加入。關閉審核會清空待處理申請，申請人需重新加入。</string>
+  <string name="group_save">儲存</string>
+  <string name="group_waiting">申請已提交，等待群主審核。</string>
+  <string name="group_read_count">%1$s · %2$d/%3$d 已讀</string>
+</resources>

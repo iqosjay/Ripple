@@ -670,7 +670,12 @@ impl App {
                 } else {
                     ""
                 };
-                let label = format!("{}{status}", stamp(m.created_at));
+                let label = match m.author_summary {
+                    Some(s) if mine && r < 0 => {
+                        format!("{} · {}/{} 已读", stamp(m.created_at), s.read, s.recipients)
+                    }
+                    _ => format!("{}{status}", stamp(m.created_at)),
+                };
                 let meta = if mine {
                     Rect(x + w - 160., y + bh + 3., 134., 21.)
                 } else {
@@ -787,6 +792,7 @@ impl App {
         let title = match self.pane {
             Pane::Detail => "聊天详情",
             Pane::Remark => "设置备注",
+            Pane::Manage => "群管理",
             Pane::Settings => "设置",
             Pane::Add => "添加联系人",
             Pane::Create => "创建群聊",
@@ -870,6 +876,32 @@ impl App {
                     )
                 }
             }
+            Pane::Manage => {
+                if let Some(g) = self.home.group(r).filter(|g| g.owner_id == self.home.uid()) {
+                    let review = g.join_policy() == pb::JoinPolicy::Approval;
+                    let count = g.pending_count;
+                    self.avatar(c, r, Rect(x + w / 2. - 36., 80., 72., 72.));
+                    self.item(c, full(164.), "修改群头像", "", GroupPhoto);
+                    self.field(c, full(250.), FIRST, "群名称");
+                    self.button(c, full(304.), "保存群名称", RenameGroup, true);
+                    self.item(
+                        c,
+                        full(366.),
+                        "入群审批",
+                        if review { "已开启" } else { "已关闭" },
+                        ToggleApproval,
+                    );
+                    if review {
+                        self.item(
+                            c,
+                            full(414.),
+                            "待审批申请",
+                            &format!("{count} 条"),
+                            ReviewGroup,
+                        )
+                    }
+                }
+            }
             Pane::Remark => {
                 let avatar = Rect(x + w / 2. - 36., 80., 72., 72.);
                 self.avatar(c, r, avatar);
@@ -928,7 +960,21 @@ impl App {
                         c.center(full(255.), "等待对方通过申请", 14, p.dim)
                     }
                 } else {
-                    let offset = if self.home.friend(r).is_some() {
+                    let offset = if self
+                        .home
+                        .group(r)
+                        .is_some_and(|g| g.owner_id == self.home.uid())
+                    {
+                        let total = self.home.group(r).map_or(0, |g| g.pending_count);
+                        self.item(
+                            c,
+                            full(241.),
+                            "群管理",
+                            &format!("{total} 条待审批"),
+                            Panel(Pane::Manage),
+                        );
+                        46.
+                    } else if self.home.friend(r).is_some() {
                         let remark = self.home.remark(r).to_owned();
                         self.item(c, full(241.), "设置备注", &remark, Panel(Pane::Remark));
                         46.
@@ -964,7 +1010,7 @@ impl App {
                     if r < 0 {
                         self.item(
                             c,
-                            full(425.),
+                            full(425. + offset),
                             if self
                                 .home
                                 .group(r)
@@ -989,7 +1035,7 @@ impl App {
                             .map(|g| g.description.as_str())
                             .unwrap_or("");
                         c.body(
-                            Rect(left, 488., bw, self.h - 500.),
+                            Rect(left, 488. + offset, bw, self.h - 500. - offset),
                             &format!("{desc}\n群成员  ·  {names}"),
                             14,
                             p.dim,

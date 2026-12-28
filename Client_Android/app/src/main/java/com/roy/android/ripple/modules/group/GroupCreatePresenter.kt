@@ -27,6 +27,26 @@ internal fun validGroupDescription(value: String): Boolean {
 
 // The account owns the draft and outstanding operation. A recreated view must not send it again.
 internal class GroupCreatePresenter(private val enqueue: (GroupCall) -> Unit) {
+  var editing = 0
+    private set
+  var approval = true
+  var removeAvatar = false
+  var submitted = false
+  private var originalName = ""
+  private var originalApproval = true
+
+  fun edit(room: GroupThread) {
+    if (editing == room.id || busy) {
+      return
+    }
+    reset()
+    editing = room.id
+    name = room.name
+    originalName = name
+    approval = GroupJoinPolicy.APPROVAL == room.policy
+    originalApproval = approval
+  }
+
   var name = ""
   var description = ""
   var number = ""
@@ -38,10 +58,23 @@ internal class GroupCreatePresenter(private val enqueue: (GroupCall) -> Unit) {
     private set
   val busy get() = null != pending || 0 < destination
 
+  // Leaving the form does not cancel a write that may already have reached the server.
+  // A late response still refreshes the room, but must never navigate a different form.
+  fun leave() {
+    pending = null
+    reset()
+  }
+
+  fun preview(call: GroupCall) = if (pending === call) { avatar?.preview } else { null }
+
   fun reset() {
     if (null != pending) {
       return
     }
+    editing = 0
+    approval = true
+    submitted = false
+    removeAvatar = false
     name = ""
     description = ""
     number = ""
@@ -72,11 +105,23 @@ internal class GroupCreatePresenter(private val enqueue: (GroupCall) -> Unit) {
       destination = id
       return
     }
-    val call = if (joining) {
+    val policy = if (approval) { GroupReply.APPROVAL } else { GroupReply.OPEN }
+    val call = if (0 < editing) {
+      val changePhoto = null != avatar || removeAvatar
+      if (!changePhoto && originalName == name.trim() && approval == originalApproval) {
+        destination = editing
+        return
+      }
+      GroupCall(
+        GroupReply.UPDATE, editing, name.trim().takeUnless { originalName == it }.orEmpty(), newOperationId(),
+        avatar = avatar?.data ?: byteArrayOf(), changeAvatar = changePhoto, policy = if (approval == originalApproval) { 0 } else { policy }
+      )
+    } else if (joining) {
       GroupCall(GroupReply.JOIN, id, operation = newOperationId())
     } else {
-      GroupCall(GroupReply.CREATE, text = name.trim(), operation = newOperationId(), description = details, avatar = avatar?.data ?: byteArrayOf())
+      GroupCall(GroupReply.CREATE, text = name.trim(), operation = newOperationId(), description = details, avatar = avatar?.data ?: byteArrayOf(), policy = policy)
     }
+    submitted = false
     pending = call
     enqueue(call)
   }
@@ -87,6 +132,10 @@ internal class GroupCreatePresenter(private val enqueue: (GroupCall) -> Unit) {
     }
     pending = null
     if (RippleClient.OK == result.status && 0 < result.groupId) {
+      if (result.pending) {
+        submitted = true
+        return
+      }
       destination = result.groupId
       return
     }
@@ -97,7 +146,7 @@ internal class GroupCreatePresenter(private val enqueue: (GroupCall) -> Unit) {
       } else {
         R.string.group_unsupported
       }
-      else                   -> R.string.group_action_failed
+      else                     -> R.string.group_action_failed
     }
   }
 

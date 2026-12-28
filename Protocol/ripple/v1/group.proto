@@ -33,6 +33,8 @@ message Group {
   bool dissolved = 6;
   int64 revision = 7;
   string description = 8;
+  uint32 pending_count = 9; // Owner only.
+  uint32 unread_count = 10; // Caller only.
 }
 
 message GroupMember {
@@ -52,6 +54,7 @@ message JoinApplication {
 message CreateGroupRequest {
   bytes operation_id = 1;
   string name = 2;
+  // An omitted policy requires approval. Owners may explicitly choose open admission.
   JoinPolicy join_policy = 3;
   bytes avatar_file_id = 4;
   string description = 5;
@@ -101,7 +104,20 @@ message ListMembersResponse {
   PageInfo page = 2;
 }
 
-// Open groups admit applicants immediately. Replays return the original decision.
+// Only owners may modify supplied fields. Empty avatar bytes remove the image.
+message UpdateGroupRequest {
+  bytes operation_id = 1;
+  int32 group_id = 2;
+  optional string name = 3;
+  optional bytes avatar_jpeg = 4;
+  optional JoinPolicy join_policy = 5;
+}
+
+message UpdateGroupResponse {
+  Group group = 1;
+}
+
+// An approval group only admits the applicant after an owner decision.
 message JoinGroupRequest {
   bytes operation_id = 1;
   int32 group_id = 2;
@@ -125,6 +141,7 @@ message DecideJoinRequest {
   bytes operation_id = 1;
   int64 application_id = 2;
   optional bool accept = 3;
+  int32 group_id = 4;
 }
 
 message DecideJoinResponse {

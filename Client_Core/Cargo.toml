@@ -5,6 +5,10 @@ edition = "2021"
 license = "GPL-3.0-only"
 publish = false
 
+[features]
+# In-memory peers for protocol tests. Production connections always use TLS.
+test-transport = []
+
 [build-dependencies]
 cc = "1"
 

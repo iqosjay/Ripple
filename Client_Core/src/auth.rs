@@ -1,7 +1,8 @@
 use super::*;
-use zeroize::Zeroize;
+use tokio::io::{AsyncRead, AsyncWrite};
+use zeroize::{Zeroize, Zeroizing};
 
-impl Client {
+impl<S: AsyncRead + AsyncWrite + Unpin> AsyncClient<S> {
     pub fn user_id(&self) -> i32 {
         self.id
     }
@@ -19,13 +20,20 @@ impl Client {
         &self.link.session
     }
 
-    pub fn request_code(&mut self, email: &str, op: &[u8]) -> Result<pb::SendEmailCodeResponse> {
+    pub async fn request_code(
+        &mut self,
+        email: &str,
+        op: &[u8],
+    ) -> Result<pb::SendEmailCodeResponse> {
         self.retry = 0;
         ensure(self.id == 0 && valid_email(email) && valid_uuid(op))?;
-        match self.call(Input::RegistrationCode(pb::SendEmailCodeRequest {
-            email: email.into(),
-            operation_id: op.to_vec(),
-        }))? {
+        match self
+            .call(Input::RegistrationCode(pb::SendEmailCodeRequest {
+                email: email.into(),
+                operation_id: op.to_vec(),
+            }))
+            .await?
+        {
             Output::RegistrationCode(code)
                 if valid_uuid(&code.challenge_id) && code.expires_at > 0 =>
             {
@@ -36,7 +44,7 @@ impl Client {
         }
     }
 
-    pub fn register(
+    pub async fn register(
         &mut self,
         email: &str,
         code: &str,
@@ -59,7 +67,8 @@ impl Client {
             code: code.into(),
             challenge_id: challenge.to_vec(),
             password: password.to_vec(),
-        }))?;
+        }))
+        .await?;
         Ok(())
     }
 
@@ -76,6 +85,7 @@ impl Client {
             || !valid_email(&account.email)
             || expected.is_some_and(|email| email != account.email)
             || !valid_uuid(&session)
+            || (!self.link.session.is_empty() && self.link.session != session)
         {
             return Err(Status::Protocol);
         }
@@ -98,51 +108,101 @@ impl Client {
         Ok(())
     }
 
-    pub fn login(&mut self, email: &str, password: &[u8]) -> Result<()> {
+    pub async fn login(&mut self, email: &str, password: &[u8]) -> Result<()> {
         ensure(self.id == 0 && valid_email(email) && !password.is_empty())?;
-        let Output::PasswordLogin(v) =
-            self.call(Input::PasswordLogin(pb::PasswordLoginRequest {
+        let Output::PasswordLogin(v) = self
+            .call(Input::PasswordLogin(pb::PasswordLoginRequest {
                 email: email.into(),
                 password: password.to_vec(),
-            }))?
+            }))
+            .await?
         else {
             return Err(Status::Protocol);
         };
         self.accept(v.session, Some(email))
     }
 
-    pub fn resume(&mut self, access: &[u8]) -> Result<()> {
+    pub async fn resume(&mut self, access: &[u8]) -> Result<()> {
         ensure(self.id == 0 && access.len() == 32)?;
-        let Output::ResumeSession(v) =
-            self.call(Input::ResumeSession(pb::ResumeSessionRequest {
+        let Output::ResumeSession(v) = self
+            .call(Input::ResumeSession(pb::ResumeSessionRequest {
                 access_token: access.to_vec(),
-            }))?
+            }))
+            .await?
         else {
             return Err(Status::Protocol);
         };
         self.identify(v.account, v.session_id, None)
     }
 
-    pub fn refresh(&mut self, refresh: &[u8], op: &[u8]) -> Result<()> {
+    pub async fn refresh(&mut self, refresh: &[u8], op: &[u8]) -> Result<()> {
         ensure(refresh.len() == 32 && valid_uuid(op))?;
-        let Output::RefreshSession(v) =
-            self.call(Input::RefreshSession(pb::RefreshSessionRequest {
+        let Output::RefreshSession(v) = self
+            .call(Input::RefreshSession(pb::RefreshSessionRequest {
                 operation_id: op.to_vec(),
                 refresh_token: refresh.to_vec(),
-            }))?
+            }))
+            .await?
         else {
             return Err(Status::Protocol);
         };
         self.accept(v.session, None)
     }
 
-    pub fn logout(&mut self) -> Result<()> {
-        self.call(Input::Logout(pb::LogoutRequest {}))?;
+    pub(super) fn clear_session(&mut self) {
         self.access.zeroize();
         self.refresh.zeroize();
         self.link.session.clear();
         self.id = 0;
         self.email.zeroize();
+        self.link.inbox = false;
+        self.link.groups = false;
+        self.link.calls = Default::default();
+    }
+
+    pub async fn logout(&mut self) -> Result<()> {
+        self.call(Input::Logout(pb::LogoutRequest {})).await?;
         Ok(())
+    }
+}
+
+impl Client {
+    pub fn user_id(&self) -> i32 {
+        self.inner.user_id()
+    }
+    pub fn account_email(&self) -> &str {
+        self.inner.account_email()
+    }
+    pub fn token(&self, refresh: bool) -> &[u8] {
+        self.inner.token(refresh)
+    }
+    pub fn session_id(&self) -> &[u8] {
+        self.inner.session_id()
+    }
+    pub fn request_code(&mut self, email: &str, op: &[u8]) -> Result<pb::SendEmailCodeResponse> {
+        self.runtime.block_on(self.inner.request_code(email, op))
+    }
+    pub fn register(
+        &mut self,
+        email: &str,
+        code: &str,
+        challenge: &[u8],
+        op: &[u8],
+        password: &[u8],
+    ) -> Result<()> {
+        self.runtime
+            .block_on(self.inner.register(email, code, challenge, op, password))
+    }
+    pub fn login(&mut self, email: &str, password: &[u8]) -> Result<()> {
+        self.runtime.block_on(self.inner.login(email, password))
+    }
+    pub fn resume(&mut self, access: &[u8]) -> Result<()> {
+        self.runtime.block_on(self.inner.resume(access))
+    }
+    pub fn refresh(&mut self, refresh: &[u8], op: &[u8]) -> Result<()> {
+        self.runtime.block_on(self.inner.refresh(refresh, op))
+    }
+    pub fn logout(&mut self) -> Result<()> {
+        self.runtime.block_on(self.inner.logout())
     }
 }

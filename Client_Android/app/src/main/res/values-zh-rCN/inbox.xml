@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="inbox_title">后台来电与消息通知</string>
+  <string name="inbox_on">已开启 · 点击关闭后台连接</string>
+  <string name="inbox_off">已关闭 · 点击开启通知并保持后台连接</string>
+  <string name="inbox_connection">后台连接</string>
+  <string name="inbox_listening">正在后台接收来电和消息</string>
+  <string name="inbox_calls">来电</string>
+  <string name="inbox_messages">消息与申请</string>
+  <string name="inbox_disable">关闭后台接收</string>
+  <string name="inbox_friend">收到新的好友申请</string>
+  <string name="inbox_request">收到新的入群申请</string>
+  <string name="inbox_message">收到新消息</string>
+</resources>

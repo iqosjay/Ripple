@@ -1,5 +1,24 @@
 # 正式服务部署记录
 
+## 2026-12-28 · Roy 空间三端共享通信核心发布
+
+- 10:53:39 将 `/var/www/roy-space/current` 原子切换到 `releases/1798426418773324740`。仅替换[三个下载文件](https://www.stupidxp.icu/ripple/#downloads)，保留上版 `releases/1798376069712674300` 供[回退](Website.md)。原有十个静态文件、两个符号链接和下载地址不变。此次没有修改 Nginx、通信服务或数据库。
+- 切换前后分别核对版本和 SHA-256。三个安装文件经公网 HTTPS 完整回读，与本机逐字节相同。CLI 首次并行下载时连接提前关闭，单独重试成功。另逐一回读十个静态文件，`/ripple` 返回 301 并指向 `/ripple/`，`/salary/` 返回 200。Chrome 在 360 和 1440 像素宽度检查主页、下载入口、备案与源码链接。二维码解码指向下载区。
+- 本版 APK 含 CLI 接入后重构的共享代码，签名与之前一致。10:57:45 在 PJX110 保留数据覆盖安装，回读 APK 摘要与官网一致。首次安装时间未变，系统通知权限已授予。Windows 桌面 ZIP 包含 x64 程序、README、LICENSE 和第三方声明。对外的命令行下载仍为独立邮箱版，仓库内同步更新 `Builds/Windows/ripple-cli.exe` 与 `Builds/Windows/ripple-server.exe`，这两个文件不在官网下载区。
+
+| 下载文件 | SHA-256 |
+| --- | --- |
+| `Ripple.apk` | `7cba9b1d8f96ab3c93e15b8e4dfd0968b482294c6e4e3590e5183f8960fb3dc1` |
+| `RippleDesktop.zip` | `232b7cdce534a7833e4f3b45f14e662669e16c35594c11a8ef2c9098bcf05691` |
+| `ripple-email.exe` | `c85850441a098f4e9d6a5aa0a56b54dacc669d328a1f979438c035090dcceb16` |
+
+## 2026-12-28 · 群管理、逐条已读与 Android 后台来电
+
+- 10:30:27 原子替换 `ripple-email.service` 程序并重启。已核对运行文件 SHA-256 为 `e77144861be445d7f0c3456aca66a5aa383921ce4353be792fb1d955f6f8e511`。保留手动启动方式。7444 正常监听，7443 关闭，`ripple-turn` 运行中，3478 的 TCP 和 UDP 监听正常。
+- 升级前在主机 `/var/backups/ripple/before-group-management-20261228-102808/` 保存旧程序、正式库逻辑备份、附件归档、升级脚本与摘要。已核对归档、全部原表和附件逐文件摘要。应用 [0015](../Server/migrations/mysql/0015_group_management.sql)，运行账号对申请表仅有 SELECT、INSERT、DELETE，对已读表仅有 SELECT、INSERT。原 21 张表行数未变，已有群仍开放。切换后已核对附件目录锁及已发布对象的存在和大小。
+- Linux 服务端 29 项、协议 8 项与分帧 7 项通过。临时实例使用回环端口 17445，未占用正式附件目录。Android、Windows CLI 和桌面三种平台标识在回环和公网均通过 TLS 1.3、Hello、Ping 及 15 项未登录拒绝检查。临时服务和上传暂存已清理。未使用线上账号收发消息、发信或进行通话。
+- 10:30:50 覆盖安装四架构 Release 到 PJX110，签名与原安装包一致，首次安装时间未变。手机回读的 APK SHA-256 与本机一致，为 `c590b98b2121c4a5032984ba8efe74216db45c8a149ddce39fe5b43ea3f3ba59`。未变更通知权限、官网或下载区。
+
 ## 2026-12-27 · Roy 空间下载更新
 
 - 20:54:39 将 `/var/www/roy-space/current` 原子切换到 `releases/1798376069712674300`，保留上一版 `releases/1798367901925736000` 供回退。仅替换[下载区](https://www.stupidxp.icu/ripple/#downloads)的三个文件，保留原有链接和 Nginx 配置。回退步骤见[网站说明](Website.md)。

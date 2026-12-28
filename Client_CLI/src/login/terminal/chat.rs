@@ -71,7 +71,7 @@ fn draw(
             } else {
                 name.as_str()
             };
-            let tick = match (own, peer > 0 && row.read) {
+            let tick = match (own, row.read) {
                 (true, true) => "已读",
                 (true, false) => "已发送",
                 _ => "",
@@ -91,7 +91,7 @@ fn draw(
                     clock(row.time, zone)
                 ),
             ));
-            let mark = (peer > 0 && !own && !row.read).then_some(row.id);
+            let mark = (!own && !row.read).then_some(row.id);
             for part in wrap(&row.text, usize::from(p.width - 6)) {
                 lines.push((mark, INK, format!("  {part}")));
             }
@@ -110,9 +110,10 @@ fn draw(
         let end = lines.len() - *skip;
         let start = end.saturating_sub(count);
         top = start == 0;
+        let receipt_limit = if peer < 0 { 64 } else { 256 };
         for (i, (id, color, line)) in lines[start..end].iter().enumerate() {
             if let Some(id) = *id {
-                if ids.last() != Some(&id) && ids.len() < 256 {
+                if ids.last() != Some(&id) && ids.len() < receipt_limit {
                     ids.push(id)
                 }
             }
@@ -200,9 +201,9 @@ pub(super) async fn run<S: AsyncRead + AsyncWrite + Unpin>(
                 home.save_draft(client, vault, peer).await?;
                 deadline = home.drafts.dirty(peer).then(|| Instant::now() + Duration::from_secs(30));
             }
-            ready = client.stream.fill_buf() => {
-                ready?;
-                if timeout(RPC_TIMEOUT,client.receive()).await??.is_some() {return Err(unexpected());}
+            result = client.receive_event() => {
+                result?;
+                continue;
             }
             _=timer.tick()=>{client.ping().await?;client.inbox_dirty=true;}
             event=input.recv()=> match event.ok_or(io::ErrorKind::UnexpectedEof)?? {

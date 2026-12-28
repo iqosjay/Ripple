@@ -22,13 +22,7 @@ pub(super) struct Line {
     pub read: bool,
 }
 
-pub(super) fn conversation(uid: i32, room: i32) -> i64 {
-    if room > 0 {
-        (i64::from(uid.max(room)) << 32) | i64::from(uid.min(room))
-    } else {
-        -i64::from(room)
-    }
-}
+pub(super) use ripple_client_core::room_conversation as conversation;
 
 impl Home {
     fn can_chat(&self, room: i32) -> bool {
@@ -53,11 +47,7 @@ impl Home {
         vault: &mut Vault,
     ) -> io::Result<()> {
         let response = client
-            .authorized(
-                vault,
-                Method::ListConversations,
-                Request::ListConversations(Default::default()),
-            )
+            .authorized(vault, Request::ListConversations(Default::default()))
             .await?;
         match response {
             Response::ListConversations(list) => {
@@ -127,10 +117,7 @@ impl Home {
                 ..Default::default()
             }),
         });
-        match client
-            .authorized(vault, Method::GetHistory, request)
-            .await?
-        {
+        match client.authorized(vault, request).await? {
             Response::GetHistory(history) => {
                 let mut rows = Vec::new();
                 for m in history.messages {
@@ -166,10 +153,10 @@ impl Home {
                     {
                         return Err(unexpected());
                     }
-                    let read = if m.sender_id == peer {
+                    let read = if m.sender_id != self.uid {
                         m.my_receipt.is_some_and(|r| r.read_at.is_some())
                     } else {
-                        m.author_summary.is_some_and(|s| s.read == 1)
+                        m.author_summary.is_some_and(|s| s.read > 0)
                     };
                     rows.push(Line {
                         id: key.message_id,
@@ -207,7 +194,10 @@ impl Home {
             return Ok(());
         }
         let text = text.replace("\r\n", "\n");
-        if !ripple_wire::message_text::valid(&text, ripple_wire::message_text::MAX_TEXT_BYTES) {
+        if !ripple_client_core::message_text::valid(
+            &text,
+            ripple_client_core::message_text::MAX_TEXT_BYTES,
+        ) {
             self.notice = "请输入有效消息，最多 4096 个 UTF-8 字节".into();
             return Ok(());
         }
@@ -239,8 +229,8 @@ impl Home {
                 return Ok(());
             }
         };
-        match attachment::publish(item, async |method, payload| {
-            client.authorized(vault, method, payload).await
+        match attachment::publish(item, async |payload| {
+            client.authorized(vault, payload).await
         })
         .await?
         {
@@ -277,8 +267,8 @@ impl Home {
             conversation_id: conversation(self.uid, self.direct.peer),
             message_id: id,
         });
-        match attachment::download(&file, source, async |method, payload| {
-            client.authorized(vault, method, payload).await
+        match attachment::download(&file, source, async |payload| {
+            client.authorized(vault, payload).await
         })
         .await?
         {
@@ -320,10 +310,7 @@ impl Home {
                 content: Some(content),
             }),
         });
-        match client
-            .authorized(vault, Method::SendMessage, request)
-            .await?
-        {
+        match client.authorized(vault, request).await? {
             Response::SendMessage(sent)
                 if sent
                     .key
@@ -347,7 +334,7 @@ impl Home {
         vault: &mut Vault,
         ids: Vec<i64>,
     ) -> io::Result<()> {
-        if ids.is_empty() || self.direct.peer <= 0 {
+        if ids.is_empty() || self.direct.peer == 0 {
             return Ok(());
         }
         let id = conversation(self.uid, self.direct.peer);
@@ -355,10 +342,7 @@ impl Home {
             conversation_id: id,
             message_ids: ids.clone(),
         });
-        match client
-            .authorized(vault, Method::ReportRead, request)
-            .await?
-        {
+        match client.authorized(vault, request).await? {
             Response::ReportRead(reply) if reply.receipts.len() == ids.len() => {
                 for line in &mut self.direct.rows {
                     if ids.contains(&line.id) {

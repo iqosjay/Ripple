@@ -55,6 +55,8 @@ def exercise(server, connect, listener, *, binaries, folder, tls):
         def check(wanted, keys=None, timeout=7):
             if keys:
                 cli.write(keys)
+            elif wanted in "".join(line.rstrip() for line in screen.display):
+                return
             until = time.monotonic() + timeout
             while time.monotonic() < until:
                 try:
@@ -74,12 +76,19 @@ def exercise(server, connect, listener, *, binaries, folder, tls):
         check("我的群聊", secret.decode() + "\r")
         del secret
         check("1 未读", "\t")
-        check("from peer", "\r")
+        # EchoBot can precede the human contact. Open the row carrying the unread message.
+        friends = [line for line in screen.display if "已是好友" in line]
+        unread = next(i for i, line in enumerate(friends) if "1 未读" in line)
+        check("from peer", "\x1b[B" * unread + "\r")
+        check(f"#{member}")
+        peer.call("send_message", conversation_id=direct, client_message_id=uuid.uuid4().bytes,
+                  body={"text": {"text": "while reading"}})
+        check("while reading")
         check("from terminal", "from terminal\r")
         check("已发送")
         history = peer.call("get_history", conversation_id=direct).messages
-        assert len(history) == 2 and history[0].author_summary.read == 1
-        assert history[1].body.text.text == "from terminal"
+        assert len(history) == 3 and all(row.author_summary.read == 1 for row in history[:2])
+        assert history[2].body.text.text == "from terminal"
         check("联系人与好友申请", "\x1b")
         check("邮箱", "\t")
         check("退出登录并移除", "l")

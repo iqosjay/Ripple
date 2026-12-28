@@ -67,6 +67,7 @@ enum Method {
   METHOD_DECIDE_JOIN = 46;
   METHOD_LEAVE_GROUP = 47;
   METHOD_DISSOLVE_GROUP = 48;
+  METHOD_UPDATE_GROUP = 49;
   METHOD_LIST_CONVERSATIONS = 50;
   METHOD_SET_MUTE = 51;
   METHOD_SYNC_DIALOGS = 52;
@@ -119,6 +120,7 @@ message Request {
     DecideJoinRequest decide_join = 46;
     LeaveGroupRequest leave_group = 47;
     DissolveGroupRequest dissolve_group = 48;
+    UpdateGroupRequest update_group = 49;
     ListConversationsRequest list_conversations = 50;
     SetMuteRequest set_mute = 51;
     SyncDialogsRequest sync_dialogs = 52;
@@ -174,6 +176,7 @@ message Response {
     DecideJoinResponse decide_join = 46;
     LeaveGroupResponse leave_group = 47;
     DissolveGroupResponse dissolve_group = 48;
+    UpdateGroupResponse update_group = 49;
     ListConversationsResponse list_conversations = 50;
     SetMuteResponse set_mute = 51;
     SyncDialogsResponse sync_dialogs = 52;

@@ -23,14 +23,15 @@
     private void add(long, com.roy.android.ripple.core.RippleClient$Profile, boolean, boolean, java.lang.String);
 }
 -keep class com.roy.android.ripple.core.GroupReply {
-    private void addGroup(int, int, byte[], long, byte[], byte[], byte[]);
-    private void addMember(int, byte[]);
+    private void addGroup(int, int, byte[], long, byte[], byte[], byte[], int, int, int);
+    private void application(long, int, byte[], boolean);
+    private void addMember(com.roy.android.ripple.core.RippleClient$Profile);
     private void settings(boolean, int[]);
     private void addMessage(com.roy.android.ripple.core.RippleClient$Message);
     private void next(byte[], boolean);
 }
 -keep class com.roy.android.ripple.core.RippleClient$Message {
-    public <init>(long, long, int, byte[], byte[], int, int, long, long, byte[], byte[], boolean, boolean, byte[]);
+    public <init>(long, long, int, byte[], byte[], int, int, long, long, byte[], byte[], boolean, boolean, byte[], int, int);
 }
 -keep class com.roy.android.ripple.core.RippleClient$Profile {
     public <init>(int, byte[], long, byte[], byte[], int, byte[]);

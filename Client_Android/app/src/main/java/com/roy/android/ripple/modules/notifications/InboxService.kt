@@ -1,0 +1,257 @@
+package com.roy.android.ripple.modules.notifications
+
+import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Intent
+import android.media.AudioAttributes
+import android.media.RingtoneManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.Person
+import com.roy.android.ripple.App
+import com.roy.android.ripple.R
+import com.roy.android.ripple.core.DialogReply
+import com.roy.android.ripple.modules.call.CallSession
+import com.roy.android.ripple.modules.chat.ChatPresenter
+import com.roy.android.ripple.modules.main.LauncherActivity
+import java.util.UUID
+
+// Notifications never contain message bodies, credentials or call signaling data.
+internal class InboxService : Service(), ChatPresenter.Background {
+  private companion object {
+    const val CONNECTION = "connection"
+    const val CALLS = "calls"
+    const val MESSAGES = "messages"
+    const val STATUS = 1
+    const val CALL = 2
+    const val MESSAGE = 3
+    const val DISABLE = "disable"
+  }
+
+  private val inbox get() = (application as App).inbox
+  private val manager by lazy { getSystemService(NotificationManager::class.java) }
+  private val events = InboxEvents()
+  private val taps = mutableMapOf<Int, String>()
+  private var chat: ChatPresenter? = null
+  private var listening: Notification? = null
+  private var invitation: CallSession? = null
+  private var answer: String? = null
+  private var reject: String? = null
+
+  override fun onBind(intent: Intent?) = null
+
+  override fun onCreate() {
+    super.onCreate()
+    if (Build.VERSION_CODES.O <= Build.VERSION.SDK_INT) {
+      val calls = NotificationChannel(CALLS, getString(R.string.inbox_calls), NotificationManager.IMPORTANCE_HIGH).apply {
+        this.enableVibration(true)
+        this.setSound(
+          RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
+          AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build()
+        )
+      }
+      manager.createNotificationChannels(listOf(
+        NotificationChannel(CONNECTION, getString(R.string.inbox_connection), NotificationManager.IMPORTANCE_LOW),
+        NotificationChannel(MESSAGES, getString(R.string.inbox_messages), NotificationManager.IMPORTANCE_DEFAULT),
+        calls
+      ))
+    }
+  }
+
+  private fun activity(action: String) = PendingIntent.getActivity(
+    this, 0, Intent(this, LauncherActivity::class.java).setAction(action)
+      .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP), PendingIntent.FLAG_IMMUTABLE
+  )
+
+  private fun command(action: String) = PendingIntent.getService(
+    this, 0, Intent(this, InboxService::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE
+  )
+
+  private fun builder(channel: String) = NotificationCompat.Builder(this, channel)
+    .setSmallIcon(R.drawable.ic_inbox_notification)
+    .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+
+  override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    val action = intent?.action
+    if (null != action) {
+      when (action) {
+        DISABLE -> inbox.enable(false)
+        reject  -> invitation?.let { chat?.calls?.notificationAction(it, false) }
+      }
+      if (null == chat) {
+        stopSelf(startId)
+      }
+      return START_NOT_STICKY
+    }
+    val status = builder(CONNECTION)
+      .setContentTitle(getString(R.string.app_name))
+      .setContentText(getString(R.string.inbox_listening))
+      .setContentIntent(activity(CONNECTION))
+      .setOngoing(true)
+      .setSilent(true)
+      .addAction(0, getString(R.string.inbox_disable), command(DISABLE))
+      .build()
+    try {
+      listening = status
+      startForeground(STATUS, status)
+      chat = inbox.started(this)
+    } catch (x: Throwable) {
+      chat = null
+    }
+    if (null == chat) {
+      stopSelf(startId)
+    }
+    return START_NOT_STICKY
+  }
+
+  @SuppressLint("MissingPermission")
+  private fun post(channel: String, tag: String?, id: Int, notification: Notification): Boolean {
+    if (!inbox.permitted || (Build.VERSION_CODES.O <= Build.VERSION.SDK_INT &&
+        NotificationManager.IMPORTANCE_NONE == manager.getNotificationChannel(channel)?.importance)) {
+      return false
+    }
+    return try {
+      manager.notify(tag, id, notification)
+      true
+    } catch (x: Throwable) {
+      false
+    }
+  }
+
+  override fun incoming(call: CallSession, label: String?): Boolean {
+    val peer = Person.Builder().setName(label?.takeIf { it.isNotBlank() } ?: getString(R.string.profile_default_name, call.peer.toString())).build()
+    val accept = UUID.randomUUID().toString()
+    val decline = UUID.randomUUID().toString()
+    val notice = builder(CALLS)
+      .setCategory(NotificationCompat.CATEGORY_CALL)
+      .setPriority(NotificationCompat.PRIORITY_MAX)
+      .setContentText(getString(if (call.video) { R.string.call_incoming_video } else { R.string.call_incoming_voice }))
+      .setOngoing(true)
+      .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+      .setTimeoutAfter(47_000L)
+      .setContentIntent(activity(CALLS))
+      .setStyle(NotificationCompat.CallStyle.forIncomingCall(peer, command(decline), activity(accept)).setIsVideo(call.video))
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+      notice.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE))
+    }
+    if (!inbox.permitted || (Build.VERSION_CODES.O <= Build.VERSION.SDK_INT &&
+        NotificationManager.IMPORTANCE_NONE == manager.getNotificationChannel(CALLS)?.importance)) {
+      return false
+    }
+    try {
+      // Android associates a CallStyle alert with the foreground service by notification ID.
+      // Give the invitation its own high-importance channel, then restore the silent status.
+      startForeground(CALL, notice.build())
+    } catch (x: Throwable) {
+      return false
+    }
+    invitation = call
+    answer = accept
+    reject = decline
+    return true
+  }
+
+  override fun cancelIncoming() {
+    if (null == invitation) {
+      return
+    }
+    if (null != listening) {
+      try {
+        startForeground(STATUS, checkNotNull(listening))
+      } catch (x: Throwable) {
+        stopSelf()
+      }
+    }
+    manager.cancel(CALL)
+    invitation = null
+    answer = null
+    reject = null
+  }
+
+  // LauncherActivity is exported. Accept only one-use, unpredictable actions issued by this instance.
+  internal fun handle(action: String?): Int? {
+    if (null == action) {
+      return null
+    }
+    if (action == answer) {
+      val call = invitation ?: return null
+      answer = null
+      chat?.calls?.notificationAction(call, true)
+      return null
+    }
+    val room = taps.entries.firstOrNull { it.value == action }?.key ?: return null
+    cancelMessage(room)
+    return room
+  }
+
+  private fun cancelMessage(room: Int) {
+    if (null != taps.remove(room)) {
+      manager.cancel(room.toString(), MESSAGE)
+    }
+  }
+
+  override fun synced(chat: ChatPresenter, foreground: Boolean) {
+    if (!inbox.permitted || !chat.signedIn) {
+      stopSelf()
+      return
+    }
+    val settings = chat.history.drafts.dialogs
+    val tips = mutableMapOf<Int, InboxTip>()
+    for ((id, dialog) in chat.direct.dialogs) {
+      val last = dialog.last ?: continue
+      tips[id] = InboxTip(last.id, dialog.unread, last.sender != chat.userId, settings[id].muted || !settings[id].visible(last.id))
+    }
+    for ((id, room) in chat.groups.threads) {
+      val last = room.recent ?: room.messages.lastOrNull()
+      val policy = settings[-id]
+      val muted = if (0 == policy.dirty and DialogReply.MUTED) { room.muted } else { policy.muted }
+      tips[-id] = InboxTip(last?.id ?: 0L, room.unread, null != last && last.sender != chat.userId, muted, room.requestCount)
+    }
+    tips[0] = InboxTip(0L, 0, false, false, chat.contacts.unseen)
+    events.update(tips, foreground, ::cancelMessage) { room, request ->
+      val title = when {
+        0 == room -> getString(R.string.app_name)
+        0 > room  -> chat.groups.threads[-room]?.name
+        else      -> chat.contacts.friend(room)?.nickname
+      }
+      val body = when {
+        0 == room -> R.string.inbox_friend
+        request   -> R.string.inbox_request
+        else      -> R.string.inbox_message
+      }
+      val token = UUID.randomUUID().toString()
+      val notice = builder(MESSAGES)
+        .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+        .setContentTitle(title ?: getString(R.string.app_name))
+        .setContentText(getString(body))
+        .setContentIntent(activity(token))
+        .setAutoCancel(true)
+        .build()
+      if (post(MESSAGES, room.toString(), MESSAGE, notice)) {
+        taps[room] = token
+      }
+    }
+  }
+
+  private fun clearAlerts() {
+    listening = null
+    cancelIncoming()
+    taps.keys.toList().forEach(::cancelMessage)
+  }
+
+  override fun signedOut() {
+    clearAlerts()
+    stopSelf()
+  }
+
+  override fun onDestroy() {
+    clearAlerts()
+    inbox.stopped(this)
+    chat = null
+    super.onDestroy()
+  }
+}

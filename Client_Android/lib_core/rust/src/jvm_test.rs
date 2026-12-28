@@ -164,6 +164,9 @@ fn fixtures(env: &mut JNIEnv, test: &JObject) -> Result<()> {
     )?;
     let room = pb::Group {
         group_id: 3,
+        join_policy: pb::JoinPolicy::Approval as i32,
+        pending_count: 1,
+        unread_count: 8,
         description: text.into(),
         ..Default::default()
     };
@@ -186,6 +189,28 @@ fn fixtures(env: &mut JNIEnv, test: &JObject) -> Result<()> {
             ..Default::default()
         }),
     )?;
+    let application = pb::JoinApplication {
+        application_id: i64::from(i32::MAX) + 1,
+        group_id: 3,
+        applicant: Some(user.clone()),
+        state: pb::JoinState::Pending as i32,
+        ..Default::default()
+    };
+    projection::group(
+        env,
+        &group,
+        Payload::ListJoinApplications(pb::ListJoinApplicationsResponse {
+            applications: vec![application.clone()],
+            ..Default::default()
+        }),
+    )?;
+    projection::group(
+        env,
+        &group,
+        Payload::JoinGroup(pb::JoinGroupResponse {
+            application: Some(application),
+        }),
+    )?;
     projection::group(
         env,
         &group,
@@ -197,6 +222,12 @@ fn fixtures(env: &mut JNIEnv, test: &JObject) -> Result<()> {
             ..Default::default()
         }),
     )?;
+    let mut message = message;
+    message.author_summary = Some(pb::ReceiptSummary {
+        recipients: 11,
+        delivered: 4,
+        read: 4,
+    });
     projection::group(env, &group, history(vec![message]))?;
     projection::dialogs(
         env,

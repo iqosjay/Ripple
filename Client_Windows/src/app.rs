@@ -36,6 +36,7 @@ enum Pane {
     Create,
     Join,
     Detail,
+    Manage,
     Remark,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -78,6 +79,10 @@ enum Action {
     Photo,
     Nickname,
     SaveRemark,
+    RenameGroup,
+    GroupPhoto,
+    ToggleApproval,
+    ReviewGroup,
     Theme,
     Silent,
     Previews,
@@ -477,6 +482,43 @@ impl App {
                     self.older = false
                 }
                 Event::Info(msg) => self.notice(msg),
+                Event::Applications(r, items) if r == self.room && self.pane == Pane::Manage => {
+                    if items.is_empty() {
+                        self.notice("暂无待审批的入群申请。");
+                    } else {
+                        let lines: Vec<_> = items
+                            .iter()
+                            .filter_map(|a| {
+                                a.applicant.as_ref().map(|u| {
+                                    (
+                                        a.application_id,
+                                        format!(
+                                            "{}  @{}",
+                                            u.nickname.replace('&', "&&"),
+                                            u.user_id
+                                        ),
+                                    )
+                                })
+                            })
+                            .collect();
+                        let options: Vec<_> = lines
+                            .iter()
+                            .enumerate()
+                            .map(|(i, (_, name))| ((i + 1) as i32, name.as_str()))
+                            .collect();
+                        let index = menu(self.hwnd, &options);
+                        if index > 0 {
+                            if let Some((id, name)) = lines.get(index as usize - 1) {
+                                let label = format!("同意 {name} 加入");
+                                let decision = menu(self.hwnd, &[(1, &label), (2, "拒绝申请")]);
+                                if matches!(decision, 1 | 2) {
+                                    self.bridge
+                                        .send(UserAction::DecideGroup(r, *id, decision == 1))
+                                }
+                            }
+                        }
+                    }
+                }
                 Event::Online(value) => {
                     // A read report queued while offline may not have reached the server.
                     if value && !self.online {
@@ -713,6 +755,13 @@ impl App {
         self.input.set(FIRST, "");
         self.input.set(SECOND, "");
         match pane {
+            Pane::Manage => {
+                if let Some(g) = self.home.group(self.room) {
+                    self.input.set(FIRST, &g.name);
+                    self.input.cue(FIRST, "群名称");
+                    self.input.focus(FIRST)
+                }
+            }
             Pane::Remark => {
                 self.input.set(FIRST, self.home.remark(self.room));
                 self.input.cue(FIRST, "输入备注，留空可清除");
@@ -756,7 +805,7 @@ impl App {
             if self.picker.variants.take().is_none() {
                 self.emoji = false;
             }
-        } else if self.pane == Pane::Remark {
+        } else if matches!(self.pane, Pane::Remark | Pane::Manage) {
             self.panel(Pane::Detail)
         } else if self.pane != Pane::None {
             if self.home.contact(self.room).is_some_and(|c| c.state == 1) {
@@ -1111,6 +1160,47 @@ impl App {
             Archive => self.manage(r, 4),
             Hide => self.manage(r, 5),
             Clear => self.manage(r, 6),
+            RenameGroup | GroupPhoto | ToggleApproval | ReviewGroup => {
+                let Some(group) = self.home.group(r).filter(|g| g.owner_id == self.home.uid())
+                else {
+                    return;
+                };
+                match a {
+                    RenameGroup => {
+                        let name = self.input.text(FIRST).trim().to_owned();
+                        if name.is_empty()
+                            || name.chars().count() > 32
+                            || name.chars().any(char::is_control)
+                        {
+                            self.notice("群名称应为 1 至 32 个字符。");
+                        } else {
+                            self.bridge.send(UserAction::GroupEdit(r, name, None, None))
+                        }
+                    }
+                    GroupPhoto => {
+                        if let Some(path) = file_dialog(self.hwnd, true, None) {
+                            self.bridge.send(UserAction::GroupEdit(
+                                r,
+                                String::new(),
+                                Some(path),
+                                None,
+                            ))
+                        }
+                    }
+                    ToggleApproval => {
+                        let next = if group.join_policy() == pb::JoinPolicy::Approval {
+                            if !ask(self.hwnd,"关闭审批后，知道群号的用户可以直接加入。待处理申请会清空，申请人需重新加入。确定关闭？"){return}
+                            pb::JoinPolicy::Open
+                        } else {
+                            pb::JoinPolicy::Approval
+                        };
+                        self.bridge
+                            .send(UserAction::GroupEdit(r, String::new(), None, Some(next)))
+                    }
+                    ReviewGroup => self.bridge.send(UserAction::Applications(r)),
+                    _ => {}
+                }
+            }
             Leave => {
                 if let Some(g) = self.home.group(r) {
                     let owner = g.owner_id == self.home.uid();
@@ -1300,6 +1390,7 @@ impl App {
                 Some(FIRST | SECOND) => match self.pane {
                     Pane::Profile => self.action(Action::Nickname),
                     Pane::Remark => self.action(Action::SaveRemark),
+                    Pane::Manage => self.action(Action::RenameGroup),
                     Pane::Create => self.action(Action::Create),
                     Pane::Join => self.action(Action::Join),
                     Pane::Add => self.action(Action::Find),

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="group_edit">グループを編集</string>
+  <string name="group_edit_hint">画像、名前、参加承認</string>
+  <string name="group_require_approval">参加には承認が必要</string>
+  <string name="group_approval_hint">オーナーの承認後に参加できます。参加後のメッセージのみ閲覧できます。</string>
+  <string name="group_open_hint">グループ ID で参加できます。保留中の申請は終了し、再参加が必要です。</string>
+  <string name="group_save">保存</string>
+  <string name="group_waiting">リクエストを送信しました。承認待ちです。</string>
+  <string name="group_read_count">%1$s · 既読 %2$d/%3$d</string>
+</resources>

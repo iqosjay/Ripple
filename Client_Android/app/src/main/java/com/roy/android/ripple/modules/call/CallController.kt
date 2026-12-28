@@ -17,6 +17,7 @@ import com.roy.android.ripple.modules.theme.RippleTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -32,6 +33,12 @@ internal class CallController(
   private enum class Action { DIAL, ACCEPT, FINISH, SIGNAL }
   private class Command(val call: CallSession, val action: Action, val rpc: (RippleClient) -> Int)
 
+  interface Notifications {
+    fun incoming(call: CallSession, label: String?): Boolean
+    fun cancelIncoming()
+  }
+
+  private var background: Notifications? = null
   private var host: Host? = null
   private var application: Context? = null
   private var window: CallWindow? = null
@@ -52,15 +59,45 @@ internal class CallController(
     current?.let(::show)
   }
 
+  fun background(notifications: Notifications?) {
+    background?.cancelIncoming()
+    background = notifications
+    if (null != notifications) {
+      subscription.attach()
+    } else if (null == host) {
+      subscription.detach(false)
+      current?.let { finish(it) }
+    }
+    wake()
+  }
+
+  fun notificationAction(call: CallSession, answer: Boolean) {
+    if (call !== current || CallPhase.INCOMING != call.phase) {
+      return
+    }
+    if (!answer) {
+      hangUp()
+    } else if (true == host?.prepare?.invoke()) {
+      accept()
+    }
+  }
+
   fun detach(rotating: Boolean) {
-    subscription.detach(rotating)
+    subscription.detach(rotating || null != background)
     host = null
     if (rotating) {
       media?.detach()
       dismiss()
     } else {
       application = null
-      current?.let { finish(it) }
+      current?.let { call ->
+        // A pending invitation has no capture resources. Never start media behind the lock screen.
+        stopAlert()
+        dismiss()
+        if (CallPhase.INCOMING != call.phase || true != background?.incoming(call, name(call.peer))) {
+          finish(call)
+        }
+      }
     }
   }
 
@@ -100,6 +137,7 @@ internal class CallController(
   }
 
   private fun stopAlert() {
+    background?.cancelIncoming()
     alert?.stop()
     alert = null
   }
@@ -186,7 +224,7 @@ internal class CallController(
   private fun timeout(call: CallSession, millis: Long, @StringRes error: Int) {
     deadline?.cancel()
     deadline = scope.launch {
-      delay(millis)
+      delay(millis.milliseconds)
       if (current === call) {
         finish(call, error)
       }
@@ -198,6 +236,7 @@ internal class CallController(
       return
     }
     current = null
+    // Keep the outstanding permission slot reserved until its activity result arrives.
     stopAlert()
     deadline?.cancel()
     deadline = null
@@ -332,11 +371,15 @@ internal class CallController(
       if (CallWire.RINGING == event.state && 16 == event.id.size && 1 < event.peer && event.kind in CallWire.VOICE..CallWire.VIDEO) {
         val incoming = CallSession(event.id, event.peer, CallWire.VIDEO == event.kind, caller = false)
         val owner = host
-        if (active || null != permission || null == owner || !owner.prepare()) {
+        if (active || null != permission || false == owner?.prepare?.invoke()) {
           end(incoming)
           return
         }
         current = incoming
+        if (null == owner && true != background?.incoming(incoming, name(incoming.peer))) {
+          finish(incoming)
+          return
+        }
         show(incoming)
         timeout(incoming, 47_000, R.string.call_missed)
       }

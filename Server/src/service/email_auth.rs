@@ -108,6 +108,8 @@ impl EmailAuth {
             .map_err(|_| io::Error::other("Apply dialog migration 0012"))?;
         conn.query_drop("SELECT applicant_remark,target_remark FROM ripple_contacts LIMIT 0")
             .map_err(|_| io::Error::other("Apply contact remarks migration 0014"))?;
+        conn.query_drop("SELECT g.join_policy,r.read_ms,a.requested_ms FROM ripple_groups g, ripple_group_reads r, ripple_group_requests a LIMIT 0")
+            .map_err(|_| io::Error::other("Apply group management migration 0015"))?;
         let groups = super::Groups::mysql(store.pool.clone(), true);
         let files = std::env::var_os("RIPPLE_EMAIL_MEDIA_DIR")
             .map(|path| {

@@ -719,6 +719,26 @@ impl Worker {
     fn history_key(&self, r: Room) -> String {
         format!("{}.history.{}", self.db.id.uid, r)
     }
+    fn refresh_members(&mut self, c: &mut Client, r: Room) -> Result<(), Status> {
+        if r < 0 {
+            if let R::ListMembers(m) =
+                c.group(Method::ListMembers as i32, -r, &[], "", &[], "", &[], 0, 0)?
+            {
+                self.notify.send(Event::Members(r, m.members))
+            }
+            if let R::GetGroup(g) =
+                c.group(Method::GetGroup as i32, -r, &[], "", &[], "", &[], 0, 0)?
+            {
+                if let (Some(meta), Some(photo)) =
+                    (g.group, media::pixels(&g.avatar_jpeg, 192, true))
+                {
+                    self.notify
+                        .send(Event::Avatar(r, meta.avatar_file_id, photo))
+                }
+            }
+        }
+        Ok(())
+    }
     fn history(&mut self, c: &mut Client, r: Room, cursor: &[u8]) -> Rpc {
         let method = Method::GetHistory as i32;
         let R::GetHistory(page) = (if r > 0 {
@@ -883,7 +903,7 @@ impl Worker {
                 return Ok(());
             }
             Join(id) => {
-                c.group(
+                let R::JoinGroup(join) = c.group(
                     Method::JoinGroup as i32,
                     id,
                     &operation(),
@@ -893,9 +913,87 @@ impl Worker {
                     &[],
                     0,
                     0,
-                )?;
+                )?
+                else {
+                    return Err(Status::Protocol);
+                };
+                if join
+                    .application
+                    .is_some_and(|a| a.state() == pb::JoinState::Pending)
+                {
+                    self.notify.send(Event::Info("申请已提交，等待群主审批。"));
+                    return Ok(());
+                }
                 self.sync(c, true, false)?;
                 self.notify.send(Event::Open(-id));
+                return Ok(());
+            }
+            Applications(r) => {
+                let R::ListJoinApplications(page) = c.group(
+                    Method::ListJoinApplications as i32,
+                    -r,
+                    &[],
+                    "",
+                    &[],
+                    "",
+                    &[],
+                    0,
+                    0,
+                )?
+                else {
+                    return Err(Status::Protocol);
+                };
+                self.notify.send(Event::Applications(r, page.applications));
+                return Ok(());
+            }
+            DecideGroup(r, application, accept) => {
+                c.group_with(
+                    Method::DecideJoin as i32,
+                    -r,
+                    &operation(),
+                    "",
+                    &[],
+                    "",
+                    &[],
+                    0,
+                    0,
+                    ripple_client_core::GroupOptions {
+                        decision: Some((application, accept)),
+                        ..Default::default()
+                    },
+                )?;
+                self.notify.send(Event::Info(if accept {
+                    "已同意入群申请。"
+                } else {
+                    "已拒绝入群申请。"
+                }));
+                self.refresh_members(c, r)?;
+            }
+            GroupEdit(r, name, path, policy) => {
+                let change_avatar = path.is_some();
+                let data = path
+                    .map(|p| media::avatar(&p).ok_or(Status::Invalid))
+                    .transpose()?
+                    .unwrap_or_default();
+                c.group_with(
+                    Method::UpdateGroup as i32,
+                    -r,
+                    &operation(),
+                    &name,
+                    &[],
+                    "",
+                    &data,
+                    0,
+                    0,
+                    ripple_client_core::GroupOptions {
+                        change_avatar,
+                        policy,
+                        ..Default::default()
+                    },
+                )?;
+                self.notify.send(Event::Info("群资料已更新。"));
+                self.sync(c, true, true)?;
+                self.refresh_members(c, r)?;
                 return Ok(());
             }
             Leave(r, dissolve) => {
@@ -913,32 +1011,28 @@ impl Worker {
                     return Ok(());
                 }
                 self.history(c, r, &[])?;
-                if r < 0 {
-                    if let R::ListMembers(m) =
-                        c.group(Method::ListMembers as i32, -r, &[], "", &[], "", &[], 0, 0)?
-                    {
-                        self.notify.send(Event::Members(r, m.members))
-                    }
-                    if let R::GetGroup(g) =
-                        c.group(Method::GetGroup as i32, -r, &[], "", &[], "", &[], 0, 0)?
-                    {
-                        if let (Some(meta), Some(photo)) =
-                            (g.group, media::pixels(&g.avatar_jpeg, 192, true))
-                        {
-                            self.notify
-                                .send(Event::Avatar(r, meta.avatar_file_id, photo))
-                        }
-                    }
-                }
+                self.refresh_members(c, r)?;
                 return Ok(());
             }
             Older(r, cursor) => return self.history(c, r, &cursor),
             Read(r, ids) => {
                 if r < 0 {
-                    if let Some(&last) = ids.iter().max() {
-                        let prev = self.home.group_read.entry(r).or_default();
-                        *prev = last.max(*prev);
-                        self.publish()
+                    for row in ids.chunks(64) {
+                        c.group_with(
+                            Method::ReportRead as i32,
+                            -r,
+                            &[],
+                            "",
+                            &[],
+                            "",
+                            &[],
+                            0,
+                            0,
+                            ripple_client_core::GroupOptions {
+                                read_ids: row,
+                                ..Default::default()
+                            },
+                        )?;
                     }
                     return Ok(());
                 }

@@ -64,11 +64,11 @@ import com.roy.android.ripple.modules.scan.QRCodeActivity
 import com.roy.android.ripple.modules.scan.QRPermission
 import com.roy.android.ripple.modules.scan.ScanActivity
 import com.roy.android.ripple.modules.scan.ScanPermission
-import com.roy.android.ripple.modules.session.SessionVault
+import com.roy.android.ripple.App
 import com.roy.android.ripple.modules.settings.HelpActivity
 import com.roy.android.ripple.modules.settings.LanguageActivity
 import com.roy.android.ripple.modules.settings.SettingsActivity
-import com.roy.android.ripple.modules.storage.ChatHistory
+import com.roy.android.ripple.modules.chat.ChatTarget
 import com.roy.android.ripple.modules.theme.PaletteHost
 import com.roy.android.ripple.modules.theme.RippleTheme
 import com.roy.android.ripple.modules.theme.ThemeActivity
@@ -234,6 +234,95 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, MediaP
     }
   }
 
+  private val inbox get() = (application as App).inbox
+  private var notificationAction: String? = null
+  private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+    if (granted && chat.signedIn) {
+      inbox.enable(true)
+    }
+    (activityLayout.currentActivity as? SettingsActivity)?.refreshRows()
+  }
+
+  private fun requestNotifications() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      inbox.markAsked()
+      notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+  }
+
+  fun toggleNotifications() {
+    if (!chat.signedIn) {
+      return
+    }
+    val canPrompt = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+      (!inbox.asked || shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS))
+    when {
+      inbox.permitted -> inbox.enable(!inbox.enabled)
+      canPrompt       -> requestNotifications()
+      else            -> {
+        inbox.enable(true)
+        val settings = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+          android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName)
+        } else {
+          android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:$packageName"))
+        }
+        startActivity(settings)
+      }
+    }
+    (activityLayout.currentActivity as? SettingsActivity)?.refreshRows()
+  }
+
+  override fun onNewIntent(intent: android.content.Intent) {
+    super.onNewIntent(intent)
+    notificationAction = intent.action
+  }
+
+  private fun checkNotifications() {
+    if (!chat.signedIn || isFinishing || isDestroyed || !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+      return
+    }
+    if (inbox.enabled && !inbox.permitted && !inbox.asked && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      requestNotifications()
+    } else {
+      inbox.refresh()
+    }
+    (activityLayout.currentActivity as? SettingsActivity)?.refreshRows()
+  }
+
+  override fun onResume() {
+    super.onResume()
+    chat.resumed = true
+  }
+
+  override fun onPause() {
+    chat.resumed = false
+    super.onPause()
+  }
+
+  override fun onPostResume() {
+    super.onPostResume()
+    openCrop()
+    val room = inbox.handle(notificationAction)
+    notificationAction = null
+    if (null != room && chat.signedIn && !chat.calls.active && prepareCall()) {
+      val target = if (0 < room) {
+        chat.friendChat(room)
+      } else {
+        chat.groups.threads[-room]?.let { ChatTarget.Group(it.id, it.name, chat.groups) }
+      }
+      if ((0 == room || null != target) && target?.route != activityLayout.currentActivity?.route) {
+        showRoot()
+        if (null != target) {
+          currentList()?.openChat(target)
+        } else {
+          currentList()?.openContacts(strangers = true)
+        }
+      }
+    }
+    stage.post { checkNotifications() }
+  }
+
   private val debugAccess = DebugAccess(this)
 
   @Suppress("DEPRECATION")
@@ -243,11 +332,8 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, MediaP
     avatarRoute = savedInstanceState?.getString("avatar_route")
     capture = savedInstanceState?.getString("avatar_capture")?.takeIf { File(it).name == it }
     enableEdgeToEdge()
-    presenters = lastCustomNonConfigurationInstance as? Presenters ?: applicationContext.let { app ->
-      val servers = ServerStore(app)
-      val history = ChatHistory { app.noBackupFilesDir }
-      Presenters(servers, ChatPresenter(servers, SessionVault(app), history))
-    }
+    presenters = lastCustomNonConfigurationInstance as? Presenters ?: Presenters(inbox.servers, inbox.acquire())
+    notificationAction = intent?.action
     stage = FrameLayout(this)
     reveal = ThemeReveal(stage)
     setContentView(stage)
@@ -525,9 +611,9 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, MediaP
         return@request
       }
       when {
-        source is LoginActivity && !chat.signedIn     -> source.openDebug(newDebugActivity())
-        null != currentList() && chat.signedIn       -> currentList()?.openDebug(newDebugActivity())
-        else                                          -> return@request
+        source is LoginActivity && !chat.signedIn -> source.openDebug(newDebugActivity())
+        null != currentList() && chat.signedIn    -> currentList()?.openDebug(newDebugActivity())
+        else                                      -> return@request
       }
     }
   }
@@ -614,13 +700,16 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, MediaP
     }
     RippleRoutes.profileId(route)?.let { id ->
       val origin = when (previous) {
-        is ChatActivity        -> ProfileOrigin.CHAT
+        is ChatActivity        -> previous.profileOrigin
         is GroupDetailActivity -> ProfileOrigin.GROUP
         is ContactsActivity    -> ProfileOrigin.CONTACTS
         is DialogListActivity  -> ProfileOrigin.DRAWER
         else                   -> return null
       }
       return ProfileActivity(id, chat, origin)
+    }
+    RippleRoutes.groupEditId(route)?.let {
+      return (previous as? GroupDetailActivity)?.takeIf { details -> details.route == RippleRoutes.groupDetails(it) }?.editor()
     }
     RippleRoutes.groupDetailsId(route)?.let { return (previous as? ChatActivity)?.groupDetails(it) }
     val id = RippleRoutes.groupChatId(route) ?: return null
@@ -629,6 +718,9 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, MediaP
   }
 
   private fun showRoot() {
+    if (chat.signedIn) {
+      stage.post { checkNotifications() }
+    }
     imageActivity = null
     reveal.cancel()
     WindowCompat.getInsetsController(window, activityLayout).hide(WindowInsetsCompat.Type.ime())
@@ -653,11 +745,6 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, MediaP
     if (androidx.lifecycle.Lifecycle.State.RESUMED == lifecycle.currentState) {
       openCrop()
     }
-  }
-
-  override fun onPostResume() {
-    super.onPostResume()
-    openCrop()
   }
 
   private fun openCrop() {
@@ -694,9 +781,9 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, MediaP
       .setItems(arrayOf(getString(R.string.photo_camera), getString(R.string.photo_gallery))) { _, index ->
         if (avatarTarget()) {
           when {
-            1 == index                                                                      -> galleryAvatar()
+            1 == index                                                                           -> galleryAvatar()
             PackageManager.PERMISSION_GRANTED == checkSelfPermission(Manifest.permission.CAMERA) -> takeAvatar()
-            else                                                                            -> cameraPermission.launch(Manifest.permission.CAMERA)
+            else                                                                                 -> cameraPermission.launch(Manifest.permission.CAMERA)
           }
         }
       }.show()
@@ -857,7 +944,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, MediaP
       presenters.draft?.clear()
       presenters.clearDebug()
       presenters.clearCrop()
-      chat.close()
+      inbox.release()
     }
     super.onDestroy()
   }

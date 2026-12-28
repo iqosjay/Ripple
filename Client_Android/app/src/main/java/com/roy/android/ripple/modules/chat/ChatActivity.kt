@@ -26,6 +26,7 @@ import com.roy.android.ripple.modules.chat.message.ChatMessage
 import com.roy.android.ripple.modules.chat.message.ChatMessageAdapter
 import com.roy.android.ripple.modules.chat.message.ChatViewport
 import com.roy.android.ripple.modules.chat.message.MessageMenu
+import com.roy.android.ripple.modules.chat.message.SenderAnchor
 import com.roy.android.ripple.modules.chat.message.VisibleMessages
 import com.roy.android.ripple.modules.chat.message.arrivalStart
 import com.roy.android.ripple.modules.chat.message.atMessagePageEnd
@@ -41,6 +42,7 @@ import com.roy.android.ripple.modules.theme.rippleDialog
 import com.roy.android.ripple.utils.dpf
 import com.roy.android.ripple.utils.dpi
 import com.roy.android.ripple.widgets.ActionbarState
+import com.roy.android.ripple.widgets.AvatarView
 import com.roy.android.ripple.widgets.MenuDrawable
 import com.roy.android.ripple.widgets.RecyclerListView
 import kotlinx.coroutines.Job
@@ -87,6 +89,8 @@ internal class ChatActivity(
   private val animator = ChatItemAnimator()
   private var emptyConversation = false
   private var displayed = emptyList<ChatMessage>()
+  private var senderAnchor: SenderAnchor? = null
+  val profileOrigin get() = if (null == groupId) { ProfileOrigin.CHAT } else { ProfileOrigin.GROUP }
   private val groupId = target.groupId
   private val friendId = target.friendId
   private var earlier: MaterialButton? = null
@@ -137,7 +141,19 @@ internal class ChatActivity(
     return true
   }
 
+  private fun openSender(anchor: SenderAnchor, avatar: AvatarView) {
+    if (!started || leaving || null == groupId || previewing || composer.recording || !presenter.signedIn) {
+      return
+    }
+    list.stopScroll()
+    val profile = ProfileActivity(anchor.user, presenter, ProfileOrigin.GROUP)
+    profile.actionbar.avatarOrigin = avatar.origin(anchor.user)
+    senderAnchor = anchor.takeIf { null != profile.actionbar.avatarOrigin }
+    presentActivity(profile)
+  }
+
   private fun openDetails() {
+    senderAnchor = null
     val details = when (target) {
       is ChatTarget.Private -> ProfileActivity(target.id, presenter, ProfileOrigin.CHAT)
       is ChatTarget.Group   -> groupDetails(target.id) ?: return
@@ -167,10 +183,16 @@ internal class ChatActivity(
     notice = ChatNotice(context, presenter::retry, cache)
     playback = ChatPlayback(context)
     messages = ChatMessageAdapter(context, presenter, playback, target, cache).apply {
+      this.onSender = ::openSender
       this.onPreview = ::showMedia
       this.onMenu = ::showMenu
     }
     val history = historyView()
+    if (null != groupId) {
+      actionbar.findReturnAvatar = { user ->
+        senderAnchor?.takeIf { it.user == user }?.let { messages.senderAvatar(list, it) }
+      }
+    }
     composer = ChatComposer(context, presenter, playback, target, cache).apply {
       this.onScrollToLatest = ::scrollToLatest
       this.onPreviewDraft = { draft, source ->
@@ -179,9 +201,11 @@ internal class ChatActivity(
         mediaPreview().openDraft(draft, source)
       }
     }
-    visible = VisibleMessages(list, target.id, ::uncovered) {
+    visible = VisibleMessages(list, { sender -> sender != presenter.userId && (null != groupId || sender == friendId) }, ::uncovered) { ids ->
       if (null != friendId) {
-        presenter.direct.visible(friendId, it)
+        presenter.direct.visible(friendId, ids)
+      } else if (null != groupId) {
+        presenter.groups.visible(groupId, ids)
       }
     }
     val chat = LinearLayout(context).apply {
@@ -210,18 +234,16 @@ internal class ChatActivity(
     stage = FrameLayout(context).apply {
       this.addView(chat, MATCH_PARENT, MATCH_PARENT)
       this.addView(composer.layers, MATCH_PARENT, MATCH_PARENT)
-      if (null == groupId) {
-        actionbar.privateChatBody = this
-      }
+      actionbar.chatBody = this
     }
     return stage
   }
 
-  private fun uncovered() = null == viewport.restoring && !awaitingLayout && started && !leaving && 0 < unread && null == selected && 1f <= (actionbar.privateChatBody?.alpha ?: 0f) &&
+  private fun uncovered() = null == viewport.restoring && !awaitingLayout && started && !leaving && 0 < unread && null == selected && 1f <= (actionbar.chatBody?.alpha ?: 0f) &&
     !previewing && !composer.covered
 
   fun backGesture(active: Boolean) {
-    if (null == groupId && started && leaving != active) {
+    if (started && leaving != active) {
       leaving = active
       visible.reset()
     }
@@ -414,9 +436,7 @@ internal class ChatActivity(
     }
     presenter.attach(this)
     messages.resume(list)
-    if (null == groupId) {
-      visible.start()
-    }
+    visible.start()
   }
 
   override fun onStop() {
@@ -424,9 +444,7 @@ internal class ChatActivity(
     started = false
     browseHistory()
     leaving = false
-    if (null == groupId) {
-      visible.stop()
-    }
+    visible.stop()
     callPicker?.dismiss()
     callPicker = null
     menu?.cancel()
@@ -442,7 +460,9 @@ internal class ChatActivity(
   }
 
   override fun onDestroy() {
-    actionbar.privateChatBody = null
+    actionbar.chatBody = null
+    actionbar.findReturnAvatar = null
+    senderAnchor = null
     scope.cancel()
     composer.close()
     list.adapter = null
@@ -490,6 +510,7 @@ internal class ChatActivity(
     if (null != groupId) {
       val groups = presenter.groups
       val thread = groups.threads[groupId]
+      unread = thread?.unread ?: 0
       if (null != thread && (nickname != thread.name || actionbar.avatar?.photo !== thread.photo)) {
         nickname = thread.name
         actionbar.let {
@@ -512,7 +533,7 @@ internal class ChatActivity(
         preparing = state.preparing, attachment = state.attachment
       )
       notice.render(group)
-      messages.members(thread?.members.orEmpty())
+      messages.members(thread?.members.orEmpty(), thread?.memberProfiles.orEmpty(), state.profiles.entries)
       composer.render(group)
       val anchor = viewport.restoring?.message
       if (!groups.loading(groupId) || (null == anchor && !newer) || (null != anchor && null != group.messages.message(anchor))) {

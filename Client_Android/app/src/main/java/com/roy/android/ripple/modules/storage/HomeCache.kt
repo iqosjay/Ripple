@@ -60,6 +60,8 @@ internal class HomeSnapshot(
         out.writeUTF(room.name)
         out.writeBoolean(room.muted)
         out.writeUTF(room.description)
+        out.writeInt(room.unread)
+        out.writeInt(room.policy.ordinal)
         out.binary(room.avatarId)
         out.message(room.recent ?: room.messages.lastOrNull())
       }
@@ -69,7 +71,7 @@ internal class HomeSnapshot(
 
   companion object {
     // Old display snapshots are disposable. Reject the old record layout before reading any rows.
-    const val FORMAT = 3
+    const val FORMAT = 4
 
     fun decode(bytes: ByteArray): HomeSnapshot = DataInputStream(ByteArrayInputStream(bytes)).use { input ->
       require(FORMAT == input.readUnsignedByte())
@@ -89,6 +91,7 @@ internal class HomeSnapshot(
         require(0 < id)
         groups[id] = GroupThread(
           id, input.readInt(), input.readUTF(), muted = input.readBoolean(), description = input.readUTF(),
+          unread = input.readInt(), policy = com.roy.android.ripple.modules.group.GroupJoinPolicy.entries[input.readInt()],
           avatarId = input.binary(), recent = input.message()
         )
       }
@@ -131,6 +134,8 @@ internal fun DataOutputStream.message(value: ChatMessage?, complete: Boolean = f
     binary(value.idFile)
     binary(value.sha256)
     writeBoolean(value.isRead)
+    writeInt(value.readCount)
+    writeInt(value.recipients)
     if (complete) {
       writeBoolean(value.delivered)
       val id = value.clientId
@@ -145,10 +150,23 @@ internal fun DataInputStream.message(complete: Boolean = false): ChatMessage? {
   if (!readBoolean()) {
     return null
   }
+  val id = readLong()
+  val time = readLong()
+  val sender = readInt()
+  val text = readUTF().toByteArray()
+  val mime = readUTF().toByteArray()
+  val width = readInt()
+  val height = readInt()
+  val duration = readLong()
+  val size = readLong()
+  val file = binary()
+  val digest = binary()
+  val read = readBoolean()
+  val count = readInt()
+  val recipients = readInt()
   return ChatMessage(
-    readLong(), readLong(), readInt(), readUTF().toByteArray(), readUTF().toByteArray(), readInt(), readInt(),
-    readLong(), readLong(), binary(), binary(), readBoolean(),
-    complete && readBoolean(), if (complete) { binary().takeIf { it.isNotEmpty() } } else { null }
+    id, time, sender, text, mime, width, height, duration, size, file, digest, read,
+    complete && readBoolean(), if (complete) { binary().takeIf { it.isNotEmpty() } } else { null }, count, recipients
   )
 }
 

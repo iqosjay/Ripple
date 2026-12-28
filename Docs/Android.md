@@ -108,7 +108,7 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 点击侧栏头像查看和编辑本人资料，点击私聊顶部栏头像查看对方资料。两处都把用户 ID 传给 [ProfileActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/profile/ProfileActivity.kt)。页面沿用 VirtualActivity 栈和全局 Actionbar，重建时从 `profile/<用户 ID>` 恢复。
 
-- 侧栏头像进入本人资料使用共享元素动画。移动时隐藏相机按钮，等侧栏完全收起、真实头像恢复后，再以 36 dp 图标中心为轴从 0 缩放到 1，时长 160 ms。按钮仍有 48 dp 点击区域。返回时普通渐隐并水平滑出，侧栏保持关闭。会话列表进入聊天双向均使用普通转场。
+- 侧栏头像进入本人资料使用共享元素动画。移动时隐藏相机按钮，等侧栏完全收起、真实头像恢复后，再以 36 dp 图标中心为轴从 0 缩放到 1，时长 160 ms。按钮仍有 48 dp 点击区域。返回时普通渐隐并水平滑出，侧栏保持关闭。会话列表进入聊天双向均使用普通转场。群消息昵称前的头像与成员资料页双向共享。仅在原消息仍有对应的昵称行、当前绑定和可见区域均有效时才返回原头像。转场使用独立头像视图，保留顶栏群头像。群聊天顶栏与群详情之间仅群头像双向共享。返回时使用离开群详情前记录的头像位置，群已解散或头像不可见时回退为普通转场。
 - 在本人或他人资料页点头像可放大。共用 [ChatMediaPreview](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/media/ChatMediaPreview.kt)，从圆形头像展开到完整图片。双指缩放（1–4 倍），拖动查看，单击图片、顶部返回箭头或系统返回键收起。缩略图先参与过渡，按用户和头像文件标识异步读取本机加密原图。头像变更或离开资料页会关闭预览。Ripple Bot 放大应用图标，只有姓名首字的占位图不响应。右下角相机是更换头像的唯一入口。公开用户编号显示为 `@数字`，复制、查找和二维码仍使用原始编号。
 - 验收时分别使用照片和默认头像，观察移动途中有无相机图标提前出现。头像移动中、按钮放大中分别快速返回再进入，确认按钮不会消失或停在半大状态。查看对方资料时不显示相机按钮。
 - 从私聊进入时，[ProfileTransition](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/ProfileTransition.kt) 以用户 ID 匹配聊天顶部栏和资料页的头像，保留 280 毫秒双向共享元素动画，昵称留在各自界面。资料头像已滚出视口时跳过共享动画。
@@ -122,7 +122,7 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 ## 会话资料入口
 
-聊天页点击顶部栏头像进入详情。私聊按对方 ID 打开 ProfileActivity。群聊通过 [ChatTarget.Group](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/ChatTarget.kt) 传递群 ID、名称及当前账号的 [GroupRepository](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/group/GroupRepository.kt)，打开 [GroupDetailActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/group/GroupDetailActivity.kt)。[GroupSync](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/group/GroupSync.kt) 按登录账号管理群与群内草稿。点击群头像查看群介绍、群号和成员，成员可设置个人免打扰或退出，群主可解散群，退出和解散需弹窗确认。首版仅支持自由加入。成员列表使用自适应列数的 `GridLayoutManager`，头像下方优先显示本人备注，否则显示昵称，群主使用 MD3 `primary` 和加粗文字。群消息复用私聊的输入栏、表情、选图、录制、播放与失败重试，保留群聊自己的权限和历史分页。群聊暂不显示回执与单条删除。详见[群聊](Groups.md)。
+聊天页点击顶部栏头像进入详情。私聊按对方 ID 打开 ProfileActivity。群聊通过 [ChatTarget.Group](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/ChatTarget.kt) 传递群 ID、名称及当前账号的 [GroupRepository](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/group/GroupRepository.kt)，打开 [GroupDetailActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/group/GroupDetailActivity.kt)。[GroupSync](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/group/GroupSync.kt) 按登录账号管理群与群内草稿。点击群头像查看群介绍、群号和成员，成员可设置个人免打扰或退出，群主可解散群，退出和解散需弹窗确认。默认建群需要审批。群主可在群详情中处理申请，通过「编辑群资料」修改群名、头像和审批开关。成员列表使用自适应列数的 `GridLayoutManager`，头像下方优先显示本人备注，否则显示昵称，群主使用 MD3 `primary` 和加粗文字。群消息复用私聊的输入栏、表情、选图、录制、播放与失败重试，保留群聊自己的权限和历史分页。群聊按实际可见的消息上报已读，作者查看已读人数。群消息暂不支持单条删除。详见[群聊](Groups.md)。
 
 ## 聊天输入与附件
 
@@ -240,12 +240,16 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 聊天背景使用 `surfaceContainerLow`。输入栏采用 `surfaceContainerHighest` 和 12 dp 圆角。发送气泡使用 `primaryContainer` 与 `onPrimaryContainer`，接收气泡使用 `surfaceContainerLowest` 与 `onSurface`。气泡圆角半径 16 dp，尾部一角 4 dp。发送侧重试容器允许阴影绘制到边界外，时间按连续消息分组显示在气泡下方。跟随列表底部时，[ChatItemAnimator](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/message/ChatItemAnimator.kt) 把从适配器位置 0 开始的新增消息移到可视区下方，与原有行一起向上移动。首次加载、向前翻页与回执替换不重播入场动画。语音条的波形图标用作媒体类型标识，不代表实际振幅。
 
-下列为完整产品的交互目标。入群审批和群已读回执仍待实现。
+下列为完整产品的交互目标。群聊已支持入群审批和逐条已读人数，已读名单仍待实现。
 
 - **主界面**　`DialogListActivity` 仅显示会话列表。点击右上角搜索图标，沿用 Reader 搜索框的揭露动画，按聊天正文检索并跳至消息。加号展开「扫一扫」「联系人」和「群聊」。扫码页参照 [MFA 扫描器](https://github.com/iqosjay/MFA/tree/8e48c547196de81aa92f824a37d73eab41006615/app/src/main/java/com/roy/android/mfa/scanner)，用 CameraX 和 ZXing 识别个人码和群码，沿用涟音的虚拟页面和 Kotlin 布局。
 - **侧栏与主题**　全高模态侧栏顶部资料区最小高度 176 dp，显示头像、昵称和 ID，右上角提供日夜切换。底部分组列出应用主题、联系人、系统设置、关于、开源许可。日夜切换与主题设置共用同一揭露效果。关于页面中 [开发者邮箱](mailto:iqosjay@gmail.com) 和 [项目地址](https://github.com/iqosjay/Ripple) 均显示完整地址，点击分别打开邮件应用和浏览器。
 - **会话**　通过好友申请后才能私聊或发起一对一音视频通话。`ChatActivity` 的聊天交互参考 Telegram。支持文本、Unicode 表情、图片、语音、文件、系统事件、通话记录和 @ 提及。Android 文本选择位置按 UTF-16 计，发送和显示提及时分别转换为协议的 UTF-8 字节范围和界面的 UTF-16 范围。
 - **群聊**　支持直接加入或申请加入、同意或拒绝申请、退出及解散。仅展示本人在群期间的消息，重新加入不补齐离群期间的消息。个人静音不改变未读数。群聊中只有消息作者能查看该条消息的已读人数和名单。
+
+## 后台来电与系统通知
+
+在设置中开启「后台来电与消息通知」并允许系统通知。应用和服务共享当前账号与连接，退出时清理服务和提醒。以宿主恢复交互和暂停为通知分界，避免回到桌面期间延迟的 `onStop` 吞掉消息。后台不自动标记已读。来电接听、消息提醒、关闭方式和系统限制见[后台接收](Calls.md#android-后台接收)。
 
 ## 邮箱登录与缓存
 

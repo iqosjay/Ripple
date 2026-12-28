@@ -8,7 +8,12 @@ fn group(g: &pb::Group) -> bool {
         && g.owner_id > 0
         && g.revision > 0
         && !g.dissolved
-        && g.join_policy() == pb::JoinPolicy::Open
+        && matches!(
+            g.join_policy(),
+            pb::JoinPolicy::Open | pb::JoinPolicy::Approval
+        )
+        && g.pending_count <= 128
+        && g.unread_count <= i32::MAX as u32
         && nickname(&g.name)
         && crate::chat::valid_description(&g.description)
         && (g.avatar_file_id.is_empty() || valid_uuid(&g.avatar_file_id))
@@ -33,15 +38,18 @@ fn message(m: &pb::ChatMessage, viewer: i32, id: i64, private: bool) -> bool {
         other if crate::media::valid_content(other) => {}
         _ => return false,
     }
-    if !private {
-        return true;
-    }
     if m.sender_id == viewer {
         m.my_receipt.is_none()
-            && m.author_summary
-                .is_some_and(|s| s.recipients == 1 && s.delivered <= 1 && s.read <= s.delivered)
+            && m.author_summary.is_some_and(|s| {
+                (if private {
+                    s.recipients == 1
+                } else {
+                    s.recipients < 128
+                }) && s.delivered <= s.recipients
+                    && s.read <= s.delivered
+            })
     } else {
-        conversation(viewer, m.sender_id) == id
+        (!private || conversation(viewer, m.sender_id) == id)
             && m.author_summary.is_none()
             && m.my_receipt
                 .is_some_and(|r| r.user_id == viewer && r.key == Some(k))
@@ -66,7 +74,7 @@ impl Client {
                         let Some(Peer::UserId(peer)) = r.peer else {
                             return false;
                         };
-                        let room = conversation(self.id, peer);
+                        let room = conversation(self.user_id(), peer);
                         room > 0
                             && room == r.conversation_id
                             && seen.insert(peer)
@@ -74,7 +82,7 @@ impl Client {
                             && r.unread_count <= i32::MAX as u64
                             && r.r#type() == pb::ConversationType::Private
                             && r.last_message.as_ref().is_some_and(|m| {
-                                message(m, self.id, room, true)
+                                message(m, self.user_id(), room, true)
                                     && m.key
                                         .is_some_and(|k| k.message_id == r.last_visible_message_id)
                             })
@@ -95,7 +103,7 @@ impl Client {
                     && v.messages.iter().all(|m| {
                         let current = m.key.map_or(0, |k| k.message_id);
                         current > std::mem::replace(&mut last, current)
-                            && message(m, self.id, id, private)
+                            && message(m, self.user_id(), id, private)
                     })
             }
             Output::ListGroups(v) => {
@@ -115,19 +123,40 @@ impl Client {
                     && !v.page.as_ref().is_some_and(|p| p.has_more)
                     && v.members.iter().all(|x| {
                         x.user.as_ref().is_some_and(|u| {
-                            u.user_id > 0 && nickname(&u.nickname) && seen.insert(u.user_id)
+                            u.user_id > 0 && crate::media::valid_card(u) && seen.insert(u.user_id)
                         })
                     })
-                    && seen.contains(&self.id)
+                    && seen.contains(&self.user_id())
             }
             Output::CreateGroup(v) => v
                 .group
                 .as_ref()
-                .is_some_and(|g| group(g) && g.owner_id == self.id),
+                .is_some_and(|g| group(g) && g.owner_id == self.user_id()),
+            Output::UpdateGroup(v) => v.group.as_ref().is_some_and(|g| {
+                group(g) && i64::from(g.group_id) == id && g.owner_id == self.user_id()
+            }),
+            Output::ListJoinApplications(v) => {
+                v.applications.len() <= 128
+                    && !v.page.as_ref().is_some_and(|p| p.has_more)
+                    && v.applications.iter().all(|a| {
+                        a.application_id > 0
+                            && i64::from(a.group_id) == id
+                            && a.state() == pb::JoinState::Pending
+                            && a.applicant.as_ref().is_some_and(|u| {
+                                u.user_id > 0 && nickname(&u.nickname) && seen.insert(u.user_id)
+                            })
+                    })
+            }
+            Output::DecideJoin(v) => v
+                .application
+                .as_ref()
+                .is_some_and(|a| i64::from(a.group_id) == id),
             Output::JoinGroup(v) => v.application.as_ref().is_some_and(|a| {
                 i64::from(a.group_id) == id
-                    && a.state() == pb::JoinState::Accepted
-                    && a.applicant.as_ref().is_some_and(|u| u.user_id == self.id)
+                    && matches!(a.state(), pb::JoinState::Accepted | pb::JoinState::Pending)
+                    && a.applicant
+                        .as_ref()
+                        .is_some_and(|u| u.user_id == self.user_id())
             }),
             Output::SetMute(v) => v
                 .conversation
@@ -137,7 +166,7 @@ impl Client {
             Output::SendMessage(v) => sent(v, id),
             Output::ReportRead(v) => {
                 v.receipts.iter().all(|r| {
-                    r.user_id == self.id
+                    r.user_id == self.user_id()
                         && r.read_at.is_some()
                         && r.key.is_some_and(|k| {
                             k.conversation_id == id && expected.remove(&k.message_id)

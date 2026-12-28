@@ -28,11 +28,12 @@ internal class SettingsPresenter {
     }
   }
 
-  fun entries(language: () -> Unit, cache: (() -> Unit)?, help: () -> Unit, tag: String = currentTag()): List<SettingsRow> {
+  fun entries(language: () -> Unit, cache: (() -> Unit)?, help: () -> Unit, tag: String = currentTag(), notifications: SettingsRow? = null): List<SettingsRow> {
     val label = options.find { tag == it.first }?.second ?: R.string.language_system
     return buildList {
       add(SettingsRow(R.string.section_general, heading = true))
       add(SettingsRow(R.string.language_title, label, action = language))
+      notifications?.let { add(it) }
       if (null != cache) {
         add(SettingsRow(R.string.cache_title, R.string.cache_summary, action = cache))
       }

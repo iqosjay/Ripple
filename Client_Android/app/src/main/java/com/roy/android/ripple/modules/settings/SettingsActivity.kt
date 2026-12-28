@@ -3,7 +3,10 @@ package com.roy.android.ripple.modules.settings
 import android.content.res.Configuration
 import android.os.LocaleList
 import androidx.core.app.LocaleManagerCompat
+import com.roy.android.ripple.App
 import com.roy.android.ripple.R
+import com.roy.android.ripple.modules.main.LauncherActivity
+import com.roy.android.ripple.modules.theme.themeHost
 import com.roy.android.ripple.RippleRoutes
 import com.roy.android.ripple.modules.settings.cache.CacheActivity
 import com.roy.android.ripple.modules.storage.CacheSource
@@ -20,7 +23,16 @@ internal class SettingsActivity : BaseSettingsActivity<SettingsPresenter>() {
   private val storage get() = cache?.let { source -> { presentActivity(CacheActivity(source)) } }
   private val help = { presentActivity(HelpActivity()) }
 
-  override fun rows() = presenter.entries(language, storage, help)
+  private fun notifications(): SettingsRow? {
+    if (null == cache) {
+      return null
+    }
+    val inbox = (context.applicationContext as App).inbox
+    val label = if (inbox.enabled && inbox.permitted) { R.string.inbox_on } else { R.string.inbox_off }
+    return SettingsRow(R.string.inbox_title, label) { (context.themeHost() as LauncherActivity).toggleNotifications() }
+  }
+
+  override fun rows() = presenter.entries(language, storage, help, notifications = notifications())
 
   fun languageActivity() = LanguageActivity().apply {
     this.onLanguageChanged = ::prepareLanguage
@@ -31,6 +43,6 @@ internal class SettingsActivity : BaseSettingsActivity<SettingsPresenter>() {
     val targetTags = tag.ifEmpty { LocaleManagerCompat.getSystemLocales(context).toLanguageTags() }
     val locales = LocaleList.forLanguageTags(targetTags)
     val target = context.createConfigurationContext(Configuration().apply { this.setLocales(locales) })
-    prepareReturn(target.resources, presenter.entries(language, storage, help, tag))
+    prepareReturn(target.resources, presenter.entries(language, storage, help, tag, notifications()))
   }
 }

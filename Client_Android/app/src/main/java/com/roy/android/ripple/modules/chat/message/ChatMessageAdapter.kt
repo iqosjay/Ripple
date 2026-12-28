@@ -22,6 +22,7 @@ import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
 import com.roy.android.ripple.R
 import com.roy.android.ripple.common.BaseListAdapter
+import com.roy.android.ripple.core.RippleClient
 import com.roy.android.ripple.modules.chat.ChatPresenter
 import com.roy.android.ripple.modules.chat.ChatTarget
 import com.roy.android.ripple.modules.chat.ChatViewCache
@@ -29,9 +30,11 @@ import com.roy.android.ripple.modules.chat.emoji.EmojiText
 import com.roy.android.ripple.modules.media.ChatAttachment
 import com.roy.android.ripple.modules.media.ChatPlayback
 import com.roy.android.ripple.modules.media.audioTime
+import com.roy.android.ripple.modules.profile.UserProfile
 import com.roy.android.ripple.modules.theme.palette
 import com.roy.android.ripple.utils.dpf
 import com.roy.android.ripple.utils.dpi
+import com.roy.android.ripple.widgets.AvatarView
 import java.util.Date
 import java.util.TimeZone
 import kotlinx.coroutines.Dispatchers
@@ -61,6 +64,7 @@ internal class ChatMessageAdapter(
   target: ChatTarget,
   private val cache: ChatViewCache
 ) : BaseListAdapter<ChatMessage, ChatMessageAdapter.Holder>({ it.rowKey }) {
+  var onSender: ((SenderAnchor, AvatarView) -> Unit)? = null
   var onPreview: ((ChatMessage) -> Unit)? = null
   var onMenu: ((View, ChatMessage, Boolean) -> Unit)? = null
 
@@ -89,6 +93,7 @@ internal class ChatMessageAdapter(
     val receipt: ImageView?
   ) : RecyclerView.ViewHolder(root) {
     var row: ChatMessage? = null
+    var sender: GroupSenderStamp? = null
     var retry: AppCompatImageButton? = null
     var loading: Job? = null
   }
@@ -97,6 +102,9 @@ internal class ChatMessageAdapter(
 
   override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
     val holder = cache.row(parent, 1 == viewType)
+    if (null != groupId && 0 == viewType) {
+      holder.sender = GroupSenderStamp(holder.time)
+    }
     val bubble = holder.bubble
     val message = holder.message
     val photo = holder.photo
@@ -203,11 +211,29 @@ internal class ChatMessageAdapter(
     return null
   }
 
-  private var roster = emptyMap<Int, String>()
+  fun senderAvatar(list: RecyclerView, anchor: SenderAnchor): AvatarView? {
+    val room = presenter.groups.threads[groupId] ?: return null
+    // The previous layout can still be attached while the new diff is pending.
+    // Validate against the live timeline before taking coordinates from the old holder.
+    val rows = presenter.outbox.rows(peer, room.messages)
+    val position = anchor.position(rows, zone) ?: return null
+    val holder = list.findViewHolderForAdapterPosition(position) as? Holder ?: return null
+    if (position != holder.bindingAdapterPosition || holder.row?.id != anchor.message || holder.row?.sender != anchor.user) {
+      return null
+    }
+    return holder.sender?.find(anchor)
+  }
 
-  fun members(names: Map<Int, String>) {
-    if (names != roster) {
+  private var roster = emptyMap<Int, String>()
+  private var cards = emptyMap<Int, RippleClient.Profile>()
+  private var profiles = emptyMap<Int, UserProfile>()
+
+  fun members(names: Map<Int, String>, members: Map<Int, RippleClient.Profile>, entries: Map<Int, UserProfile>) {
+    val revised = cards !== members && (cards.size != members.size || members.any { (id, user) -> cards[id]?.revision != user.revision })
+    cards = members
+    if (names != roster || profiles !== entries || revised) {
       roster = names
+      profiles = entries
       if (0 < itemCount) {
         notifyItemRangeChanged(0, itemCount)
       }
@@ -215,9 +241,9 @@ internal class ChatMessageAdapter(
   }
 
   private fun senderName(context: Context, id: Int): String {
-    presenter.contacts.friend(id)?.let { return it.nickname }
+    presenter.contacts.friend(id)?.let { return it.remark.ifBlank { it.nickname } }
     if (null != groupId) {
-      return roster[id]?.takeIf { it.isNotBlank() } ?: id.toString()
+      return roster[id]?.takeIf { it.isNotBlank() } ?: presenter.profile(id)?.name ?: id.toString()
     }
     return presenter.profile(id)?.name ?: context.getString(R.string.profile_name_unavailable)
   }
@@ -232,9 +258,31 @@ internal class ChatMessageAdapter(
     }
     val show = showMessageTime(row, currentList.getOrNull(position - 1), zone)
     val stamp = if (show || null != holder.receipt) { timeFormat.format(instant) } else { "" }
+    holder.sender?.let { sender ->
+      if (show && null != groupId) {
+        val senderId = row.sender
+        val card = cards[senderId]
+        if (null != card) {
+          presenter.previewProfile(card)
+        }
+        val cached = profiles[senderId]
+        val photo = cached?.takeIf { null == card || it.data.revision >= card.revision }?.photo
+        sender.bind(SenderAnchor(row.id, senderId), senderName(holder.itemView.context, senderId), photo) { anchor, avatar ->
+          if (active && RecyclerView.NO_POSITION != holder.bindingAdapterPosition && holder.row?.id == anchor.message && holder.row?.sender == anchor.user) {
+            finishSelection()
+            onSender?.invoke(anchor, avatar)
+          }
+        }
+      } else {
+        sender.hide()
+      }
+    }
     holder.time.run {
-      isVisible = show
-      if (show) {
+      val summary = null != groupId && userId == row.sender && 0 < row.recipients
+      isVisible = show || summary
+      if (summary) {
+        text = context.getString(R.string.group_read_count, stamp, row.readCount, row.recipients)
+      } else if (show) {
         text = if (null != groupId && userId != row.sender) {
           context.getString(R.string.group_sender_stamp, senderName(context, row.sender), stamp)
         } else {
@@ -259,7 +307,7 @@ internal class ChatMessageAdapter(
         (holder.bubble.parent as LinearLayout).addView(button, 0, LinearLayout.LayoutParams(48.dpi, 48.dpi))
       }
       holder.retry?.isVisible = failed
-      isVisible = !failed && (null == groupId || 0L > row.id)
+      isVisible = !failed
       if (isVisible) {
         if (row.isImage) {
           if (null == background) {
@@ -567,10 +615,12 @@ internal class ChatMessageAdapter(
     holder.message.text = null
     holder.message.contentDescription = null
     holder.photo.contentDescription = null
+    holder.sender?.hide()
     clear(holder)
   }
 
   fun close() {
+    onSender = null
     finishSelection()
     scope.cancel()
   }

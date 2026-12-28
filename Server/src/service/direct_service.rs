@@ -21,6 +21,7 @@ type Result<T> = std::result::Result<T, ErrorCode>;
 pub(super) fn handles(request: &Request) -> bool {
     match request {
         Request::SendMessage(r) => r.conversation_id > i64::from(i32::MAX),
+        Request::ReportRead(r) => r.conversation_id > i64::from(i32::MAX),
         Request::GetHistory(r) => r.conversation_id > i64::from(i32::MAX),
         Request::BeginUpload(_)
         | Request::UploadChunk(_)
@@ -29,7 +30,6 @@ pub(super) fn handles(request: &Request) -> bool {
         | Request::CancelUpload(_)
         | Request::DownloadChunk(_)
         | Request::ListConversations(_)
-        | Request::ReportRead(_)
         | Request::ReportDelivered(_)
         | Request::ClearPrivateHistory(_)
         | Request::DeleteMessages(_) => true,

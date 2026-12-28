@@ -29,7 +29,8 @@ internal class ActionbarHost(context: Context) {
     }
     val profile = ProfileTransition.create(bar, previous, state, forward, origin)
     val shared = null != profile
-    bar.prepare(state, forward, shared)
+    val movingBarAvatar = true == profile?.usesBarAvatar
+    bar.prepare(state, forward, movingBarAvatar)
     profile?.prepare()
     val motion = ValueAnimator.ofFloat(0f, 1f)
     animation = motion
@@ -38,7 +39,7 @@ internal class ActionbarHost(context: Context) {
       interpolator = FastOutSlowInInterpolator()
       addUpdateListener {
         val progress = it.animatedFraction
-        bar.progress(progress, shared)
+        bar.progress(progress, movingBarAvatar)
         profile?.progress(progress)
       }
       doOnEnd {

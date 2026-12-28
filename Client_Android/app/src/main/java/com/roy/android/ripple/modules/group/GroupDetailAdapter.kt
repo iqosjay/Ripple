@@ -42,6 +42,7 @@ internal class GroupDetailAdapter :
 
   override fun getItemViewType(position: Int) = when (getItem(position)) {
     is GroupRow.Header    -> Kind.HEADER.ordinal
+    GroupRow.Edit         -> Kind.STATUS.ordinal
     is GroupRow.Status    -> Kind.STATUS.ordinal
     is GroupRow.Mute      -> Kind.MUTE.ordinal
     is GroupRow.Section   -> Kind.SECTION.ordinal
@@ -183,7 +184,12 @@ internal class GroupDetailAdapter :
             GroupJoinPolicy.APPROVAL -> context.getString(R.string.group_policy_approval, id)
             GroupJoinPolicy.UNKNOWN  -> id
           }
-          GroupJoinPolicy.OPEN == row.policy
+          GroupJoinPolicy.UNKNOWN != row.policy
+        }
+        GroupRow.Edit         -> {
+          title.setText(R.string.group_edit)
+          subtitle?.setText(R.string.group_edit_hint)
+          true
         }
         is GroupRow.Status    -> {
           title.setText(row.message)

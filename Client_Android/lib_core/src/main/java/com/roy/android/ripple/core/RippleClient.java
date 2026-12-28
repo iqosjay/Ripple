@@ -120,6 +120,8 @@ public final class RippleClient implements AutoCloseable {
     private final byte[] idFile;
     private final byte[] sha256;
     private final boolean read;
+    public final int readCount;
+    public final int recipients;
     public final boolean delivered;
     public final UUID clientId;
 
@@ -156,6 +158,29 @@ public final class RippleClient implements AutoCloseable {
       final boolean delivered,
       final byte[] operation
     ) {
+      this(id, time, sender, text, mimeType, width, height, durationMs, sizeBytes, idFile, sha256, read, delivered, operation, 0, 0);
+    }
+
+    public Message(
+      final long id,
+      final long time,
+      final int sender,
+      final byte[] text,
+      final byte[] mimeType,
+      final int width,
+      final int height,
+      final long durationMs,
+      final long sizeBytes,
+      final byte[] idFile,
+      final byte[] sha256,
+      final boolean read,
+      final boolean delivered,
+      final byte[] operation,
+      final int readCount,
+      final int recipients
+    ) {
+      this.readCount = readCount;
+      this.recipients = recipients;
       if (null != operation && 16 == operation.length) {
         final ByteBuffer buffer = ByteBuffer.wrap(operation);
         this.clientId = new UUID(buffer.getLong(), buffer.getLong());
@@ -190,6 +215,8 @@ public final class RippleClient implements AutoCloseable {
       idFile = source.idFile;
       sha256 = source.sha256;
       read = true;
+      readCount = source.readCount;
+      recipients = source.recipients;
       delivered = true;
       clientId = source.clientId;
     }
@@ -205,7 +232,7 @@ public final class RippleClient implements AutoCloseable {
 
     public boolean sameContent(final Message other) {
       return null != other && id == other.id && time == other.time && sender == other.sender && read == other.read &&
-        delivered == other.delivered && java.util.Objects.equals(clientId, other.clientId) &&
+        delivered == other.delivered && readCount == other.readCount && recipients == other.recipients && java.util.Objects.equals(clientId, other.clientId) &&
         width == other.width && height == other.height && durationMs == other.durationMs && sizeBytes == other.sizeBytes &&
         text.equals(other.text) && mimeType.equals(other.mimeType) &&
         java.util.Arrays.equals(idFile, other.idFile) && java.util.Arrays.equals(sha256, other.sha256);
@@ -352,10 +379,30 @@ public final class RippleClient implements AutoCloseable {
     final String description,
     final byte[] avatar, final long around, final long after
   ) {
+    return group(method, id, operation, text, cursor, description, avatar, around, after, 0, false, 0, false, null);
+  }
+
+  public synchronized GroupReply group(
+    final int method,
+    final int id,
+    final byte[] operation,
+    final String text,
+    final byte[] cursor,
+    final String description,
+    final byte[] avatar,
+    final long around,
+    final long after,
+    final int policy,
+    final boolean changeAvatar,
+    final long application,
+    final boolean accept,
+    final long[] readIds
+  ) {
     final GroupReply reply = new GroupReply();
     reply.groupId = id;
     reply.status = check(nativeGroup(
-      handle, method, id, operation, text.getBytes(StandardCharsets.UTF_8), cursor, description.getBytes(StandardCharsets.UTF_8), avatar, around, after, reply
+      handle, method, id, operation, text.getBytes(StandardCharsets.UTF_8), cursor, description.getBytes(StandardCharsets.UTF_8), avatar, around, after,
+      policy, changeAvatar, application, accept, readIds, reply
     ));
     return reply;
   }
@@ -561,6 +608,11 @@ public final class RippleClient implements AutoCloseable {
     final byte[] avatar,
     final long around,
     final long after,
+    final int policy,
+    final boolean changeAvatar,
+    final long application,
+    final boolean accept,
+    final long[] readIds,
     final GroupReply reply
   );
   private static native int nativeRequestCode(final long handle, final byte[] address, final byte[] idOperation);

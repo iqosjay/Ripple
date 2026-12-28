@@ -497,7 +497,7 @@ internal class DialogListActivity(
       }
     }
     for (group in presenter.groups.threads.values) {
-      items.add(DialogSummary(state.userId, group.id, group.recent ?: group.messages.lastOrNull(), draftPreview(-group.id), 0, null, group.name,
+      items.add(DialogSummary(state.userId, group.id, group.recent ?: group.messages.lastOrNull(), draftPreview(-group.id), group.unread + group.requestCount, null, group.name,
         groupPhoto = group.photo, photoDraft = "image/jpeg" == presenter.history.drafts.mime(-group.id)))
     }
     val visible = items.mapNotNull { row ->

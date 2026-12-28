@@ -24,6 +24,7 @@ internal sealed class GroupRow(val key: String) {
     val description: String = "",
     val photo: Bitmap? = null
   ) : GroupRow("header")
+  data object Edit : GroupRow("edit")
   data class Status(val message: Int, val retry: Boolean = false) : GroupRow("status")
   data class Mute(val muted: Boolean, val busy: Boolean) : GroupRow("mute")
   data class Section(val title: Int, val count: Int) : GroupRow("section/$title")
@@ -127,6 +128,9 @@ internal class GroupDetailPresenter(
   private fun render(view: View, details: GroupDetails) {
     val rows = mutableListOf<GroupRow>()
     rows.add(GroupRow.Header(groupId, details.name.ifBlank { groupName }, details.joinPolicy, details.description, details.photo))
+    if (GroupRole.OWNER == details.myRole) {
+      rows.add(GroupRow.Edit)
+    }
     rows.add(GroupRow.Mute(details.muted, busy))
     if (details.canReview()) {
       val requests = details.reviewable()

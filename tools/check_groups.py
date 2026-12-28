@@ -34,13 +34,68 @@ def exercise(server, connect, listener, **_):
                     operation_id=operation(), challenge_id=challenge.challenge_id)
         session = client.call("password_login", email=email, password=password).session
         client.user_id = session.account.profile.user_id
-        return session.access_token
+        client.access = session.access_token
+        return client.access
 
     with server() as port, connect(port) as a, connect(port) as b:
         register(a)
         token, device = register(b), b.device
         assert a.call("list_groups", watch_changes=True).watching
         jpeg = single_pixel_jpeg()
+        secure = a.call("create_group", operation_id=operation(), name="Review").group
+        assert secure.join_policy == 2
+        gid = secure.group_id
+        def edit(**fields):
+            return a.call("update_group", operation_id=operation(), group_id=gid, **fields).group
+        def apply():
+            return b.call("join_group", operation_id=operation(), group_id=gid).application
+        def pending():
+            return a.call("list_join_applications", group_id=gid).applications
+        def decide(request, accept):
+            fields = dict(operation_id=operation(), group_id=gid, application_id=request.application_id, accept=accept)
+            decision = a.call("decide_join", **fields)
+            assert a.call("decide_join", **fields) == decision
+            return decision.application
+        assert send(a, gid, "before review") == 1
+        first = apply()
+        assert first.state == 1 and apply().application_id == first.application_id
+        assert len(pending()) == 1 and pending()[0].applicant.user_id == b.user_id
+        assert next(g for g in a.call("list_groups").groups if g.group_id == gid).pending_count == 1
+        expect_error(b, "get_history", 201, conversation_id=gid)
+        expect_error(b, "list_join_applications", 201, group_id=gid)
+        assert decide(first, False).state == 3 and not pending()
+        second = apply()
+        assert second.application_id != first.application_id
+        assert decide(second, True).state == 2 and not pending()
+        expect_error(b, "decide_join", 103, group_id=gid, application_id=first.application_id, accept=True, operation_id=operation())
+        expect_error(b, "update_group", 103, group_id=gid, name="Spoofed", operation_id=operation())
+        expect_error(b, "list_join_applications", 103, group_id=gid)
+        avatar = b.upload("avatar.jpg", "image/jpeg", jpeg, "FILE_PURPOSE_USER_AVATAR")
+        profile = b.call("update_profile", operation_id=operation(), avatar_file_id=avatar.file_id).profile
+        roster = a.call("list_members", group_id=gid).members
+        assert next(m.user for m in roster if m.user.user_id == b.user_id) == profile
+        assert edit(name=" Renamed ", avatar_jpeg=jpeg).name == "Renamed"
+        assert b.call("get_group", group_id=gid, include_avatar=True).avatar_jpeg == jpeg
+        assert not edit(avatar_jpeg=b"").avatar_file_id
+        assert send(a, gid, "one") == 2 and send(a, gid, "two") == 3
+        assert send(b, gid, "three") == 4
+        def unread():
+            return next(g for g in b.call("list_groups").groups if g.group_id == gid).unread_count
+        assert unread() == 2
+        expect_error(b, "report_read", 103, conversation_id=gid, message_ids=[2, 1])
+        expect_error(b, "report_read", 103, conversation_id=gid, message_ids=[4])
+        assert unread() == 2
+        read = b.call("report_read", conversation_id=gid, message_ids=[3])
+        assert b.call("report_read", conversation_id=gid, message_ids=[3]) == read
+        assert unread() == 1
+        history = a.call("get_history", conversation_id=gid).messages
+        assert [m.author_summary.read for m in history[:3]] == [0, 0, 1]
+        assert [m.author_summary.recipients for m in history[:3]] == [0, 1, 1]
+        b.call("leave_group", group_id=gid, operation_id=operation())
+        assert apply().state == 1 and edit(join_policy="JOIN_POLICY_OPEN").join_policy == 1
+        assert not pending() and apply().state == 2
+        assert unread() == 1
+        print("Owner profile, admission, membership boundaries and explicit group read receipts passed.")
         description = "Local 🌊\nDescription"
         created = a.call("create_group", operation_id=operation(), name="Local 🌊", join_policy="JOIN_POLICY_OPEN",
                          description=description, avatar_jpeg=jpeg)
@@ -72,6 +127,8 @@ def exercise(server, connect, listener, **_):
     with server() as port, connect(port, device) as b:
         b.call("resume_session", access_token=token)
         rows = b.call("list_groups", watch_changes=True).groups
+        assert next(g for g in rows if g.group_id == gid).unread_count == 1
+        assert b.call("get_group", group_id=gid).group.name == "Renamed"
         room = next(row for row in rows if row.group_id == group_id)
         assert room.avatar_file_id == created.group.avatar_file_id and room.description == description
         assert not b.call("get_group", group_id=group_id).avatar_jpeg

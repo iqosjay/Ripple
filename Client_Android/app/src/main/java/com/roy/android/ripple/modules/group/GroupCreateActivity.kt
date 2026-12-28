@@ -16,6 +16,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
+import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.google.android.material.textfield.TextInputLayout
@@ -37,9 +38,11 @@ import com.roy.android.ripple.widgets.MenuDrawable
 
 internal class GroupCreateActivity(private val chat: ChatPresenter) : BaseActivity<GroupCreatePresenter>(), ChatPresenter.View {
   var onEntered: ((Int) -> Unit)? = null
-  override val route = RippleRoutes.GROUP_CREATE
-  override val titleRes = R.string.group_create
   override val presenter = chat.groups.creation
+  private val editId = presenter.editing
+  override val route = if (0 < editId) { RippleRoutes.groupEdit(editId) } else { RippleRoutes.GROUP_CREATE }
+  override val titleRes = if (0 < editId) { R.string.group_edit } else { R.string.group_create }
+  private lateinit var approval: MaterialSwitch
 
   private lateinit var form: LinearLayout
   private lateinit var portrait: FrameLayout
@@ -76,7 +79,7 @@ internal class GroupCreateActivity(private val chat: ChatPresenter) : BaseActivi
     if (presenter.joining && !presenter.busy) {
       switchMode()
     } else if (finish()) {
-      presenter.reset()
+      presenter.leave()
     }
   }
 
@@ -115,6 +118,7 @@ internal class GroupCreateActivity(private val chat: ChatPresenter) : BaseActivi
     }
     remove = textButton(R.string.profile_remove_photo) {
       presenter.avatar = null
+      presenter.removeAvatar = true
       clearError()
       showAvatar()
     }
@@ -128,11 +132,23 @@ internal class GroupCreateActivity(private val chat: ChatPresenter) : BaseActivi
     number = field(R.string.group_number, presenter.number, InputType.TYPE_CLASS_NUMBER, 0) {
       presenter.number = it
     }
+    approval = MaterialSwitch(context).apply {
+      this.minHeight = 52.dpi
+      this.setText(R.string.group_require_approval)
+      this.isChecked = presenter.approval
+      this.setOnCheckedChangeListener { _, checked ->
+        presenter.approval = checked
+        showMode()
+      }
+    }
     form.run {
       addView(portrait, WRAP_CONTENT, WRAP_CONTENT)
       addView(remove, WRAP_CONTENT, WRAP_CONTENT)
       addView(name, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { this.topMargin = 14.dpi })
-      addView(description, MATCH_PARENT, WRAP_CONTENT)
+      if (0 == editId) {
+        addView(description, MATCH_PARENT, WRAP_CONTENT)
+      }
+      addView(approval, MATCH_PARENT, WRAP_CONTENT)
     }
     hint = TextView(context).apply {
       this.setTextColor(colors.muted)
@@ -224,7 +240,8 @@ internal class GroupCreateActivity(private val chat: ChatPresenter) : BaseActivi
   }
 
   private fun clearError() {
-    if (0 != presenter.error) {
+    if (0 != presenter.error || presenter.submitted) {
+      presenter.submitted = false
       presenter.error = 0
       refresh()
     }
@@ -232,8 +249,9 @@ internal class GroupCreateActivity(private val chat: ChatPresenter) : BaseActivi
 
   private fun showAvatar() {
     val fallback = context.getString(R.string.group_avatar)
-    avatar.bind(-1, presenter.name.trim().ifEmpty { fallback }, presenter.avatar?.preview)
-    remove.isVisible = null != presenter.avatar
+    val original = chat.groups.threads[editId]?.takeUnless { presenter.removeAvatar }
+    avatar.bind(-1, presenter.name.trim().ifEmpty { fallback }, presenter.avatar?.preview ?: original?.photo)
+    remove.isVisible = null != presenter.avatar || true == original?.avatarId?.isNotEmpty()
   }
 
   private fun switchMode() {
@@ -241,6 +259,7 @@ internal class GroupCreateActivity(private val chat: ChatPresenter) : BaseActivi
       return
     }
     hideKeyboard()
+    presenter.submitted = false
     presenter.joining = !presenter.joining
     presenter.error = 0
     showMode()
@@ -250,10 +269,16 @@ internal class GroupCreateActivity(private val chat: ChatPresenter) : BaseActivi
     val join = presenter.joining
     form.isVisible = !join
     number.isVisible = join
-    val title = if (join) { R.string.group_join } else { R.string.group_create }
+    val title = if (join) { R.string.group_join } else { titleRes }
     actionbar.title = context.getString(title)
-    hint.setText(if (join) { R.string.group_join_hint } else { R.string.group_create_hint })
-    submit.setText(title)
+    hint.setText(when {
+      join               -> R.string.group_join_hint
+      presenter.approval -> R.string.group_approval_hint
+      0 < editId         -> R.string.group_open_hint
+      else               -> R.string.group_create_hint
+    })
+    mode.isVisible = 0 == editId
+    submit.setText(if (0 < editId) { R.string.group_save } else { title })
     mode.setText(if (join) { R.string.group_create } else { R.string.group_join })
     refresh()
   }
@@ -283,6 +308,7 @@ internal class GroupCreateActivity(private val chat: ChatPresenter) : BaseActivi
 
   private fun refresh() {
     val idle = !presenter.busy
+    approval.isEnabled = idle
     listOf(portrait, remove, name, description, number, submit, mode).forEach { it.isEnabled = idle }
     progress.isVisible = !idle
     val error = presenter.error
@@ -290,7 +316,9 @@ internal class GroupCreateActivity(private val chat: ChatPresenter) : BaseActivi
     description.error = if (R.string.group_description_error == error) { context.getString(error) } else { null }
     number.error = if (R.string.group_number_hint == error) { context.getString(error) } else { null }
     val message = when {
+      presenter.submitted            -> R.string.group_waiting
       presenter.busy && !online      -> R.string.server_network_error
+      presenter.busy && 0 < editId   -> R.string.profile_saving
       presenter.busy                 -> if (presenter.joining) { R.string.group_joining } else { R.string.group_creating }
       null != name.error             -> 0
       null != number.error           -> 0

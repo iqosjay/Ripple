@@ -1,7 +1,6 @@
 //! One private Windows session per server address and CA. No email or password is persisted.
 use aws_lc_rs::digest::{digest, SHA256};
 use prost::Message;
-use ripple_wire::pb;
 use std::{
     env,
     fs::{self, File, OpenOptions},
@@ -156,13 +155,19 @@ impl Vault {
         Ok(vault)
     }
 
-    pub(super) fn save(&mut self, session: pb::Session, user_id: i32) -> io::Result<()> {
+    pub(super) fn save(
+        &mut self,
+        user_id: i32,
+        id: &[u8],
+        access: &[u8],
+        refresh: &[u8],
+    ) -> io::Result<()> {
         let saved = Saved {
             device: self.device.as_bytes().to_vec(),
             user_id,
-            id: session.session_id,
-            access: session.access_token,
-            refresh: session.refresh_token,
+            id: id.to_vec(),
+            access: access.to_vec(),
+            refresh: refresh.to_vec(),
             operation: Uuid::new_v4().as_bytes().to_vec(),
         };
         if saved.access.len() != 32

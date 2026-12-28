@@ -76,7 +76,7 @@ internal class ChatHistory(private val directory: () -> File) {
         null
       }
       messages = try {
-        MessageStore(db, StorageCipher(key, "messages.v1", account, endpoint))
+        MessageStore(db, StorageCipher(key, "messages.v2", account, endpoint))
       } catch (x: Throwable) {
         null
       }

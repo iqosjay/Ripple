@@ -28,12 +28,15 @@ internal object RippleRoutes {
   private const val LOOKUP = "contacts/find/"  // Only an explicitly submitted public ID is retained.
   private const val PROFILE = "profile/"        // Suffix identifies the user whose profile is open.
   private const val GROUP_CHAT = "chat/group/"  // Suffix identifies the active group conversation.
+  private const val GROUP_EDIT = "group/edit/"  // Editing belongs to the current group owner.
   private const val GROUP_DETAILS = "group/"    // Suffix must match the group ID in the parent chat.
 
   fun direct(userId: Int) = build(DIRECT, userId)
   fun lookup(userId: Int) = build(LOOKUP, userId)
   fun profile(userId: Int) = build(PROFILE, userId)
   fun groupChat(groupId: Int) = build(GROUP_CHAT, groupId)
+  fun groupEdit(groupId: Int) = build(GROUP_EDIT, groupId)
+  fun groupEditId(route: String) = parse(GROUP_EDIT, route)
   fun groupDetails(groupId: Int) = build(GROUP_DETAILS, groupId)
 
   fun directId(route: String) = parse(DIRECT, route)

@@ -55,6 +55,47 @@ class GroupSyncTest {
   }
 
   @Test
+  fun receiptOnlyRevisionsReplaceOverlappingMessagesAndPreserveHistory() {
+    val room = GroupThread(7, 1, "Room").latest(listOf(message(1), message(3)), byteArrayOf(1), 1)
+    val updated = room.latest(listOf(message(3).asRead()), byteArrayOf(3), 2)
+    assertEquals(listOf(1L, 3L), updated.messages.map { it.id })
+    assertFalse(updated.messages.first().isRead)
+    assertTrue(updated.messages.last().isRead)
+    assertArrayEquals(byteArrayOf(1), updated.earlier)
+  }
+
+  @Test
+  fun onlyVisibleUnreadMessagesOfOtherMembersInTheActiveRoomAreReportedOnce() = runBlocking {
+    val sync = GroupSync({}, { 100L }) {}
+    val sent = mutableListOf<GroupCall>()
+    suspend fun refresh() {
+      sync.synchronize(1, true) { call ->
+        when (call.method) {
+          GroupReply.LIST    -> result().apply { this.groups.add(GroupReply.Group(7, 1, "Room", 1)) }
+          GroupReply.HISTORY -> result().apply {
+            this.messages.add(ChatMessage(1, 11, 1, "own".toByteArray(), null, 0, 0, 0, 0, null, null, false))
+            this.messages.add(message(2).asRead())
+            this.messages.add(message(3))
+            this.messages.add(message(5))
+          }
+          GroupReply.READ    -> result().also { sent.add(call) }
+          else               -> result()
+        }
+      }
+    }
+    refresh()
+    sync.visible(7, listOf(5L))
+    sync.select(7)
+    repeat(2) { sync.visible(7, listOf(-1L, 1L, 2L, 3L, 3L, 4L)) }
+    refresh()
+    assertArrayEquals(longArrayOf(3L), sent.single().readIds)
+    assertFalse(sync.hasWork)
+    val rows = sync.threads.getValue(7).messages
+    assertTrue(rows[2].isRead)
+    assertFalse(rows[3].isRead)
+  }
+
+  @Test
   fun reopeningAGroupAtLatestSupersedesAnOlderWindowAndInFlightPagination() = runBlocking {
     val sync = GroupSync({}, { 100L }) {}
     val rooms = result().apply { this.groups.add(GroupReply.Group(7, 1, "Room", 1)) }

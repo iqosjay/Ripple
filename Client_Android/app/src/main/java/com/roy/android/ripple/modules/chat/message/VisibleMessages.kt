@@ -12,7 +12,7 @@ internal fun readableArea(shown: Int, bubble: Int, viewport: Int): Boolean =
 // Prefetched rows and a date header peeking into view must not trigger receipts.
 internal class VisibleMessages(
   private val list: RecyclerView,
-  private val peer: Int,
+  private val incoming: (Int) -> Boolean,
   private val uncovered: () -> Boolean,
   private val report: (Collection<Long>) -> Unit
 ) : ViewTreeObserver.OnPreDrawListener, ViewTreeObserver.OnWindowFocusChangeListener {
@@ -83,7 +83,7 @@ internal class VisibleMessages(
     for (index in 0 until list.childCount) {
       val holder = list.getChildViewHolder(list.getChildAt(index)) as? ChatMessageAdapter.Holder ?: continue
       val row = holder.row ?: continue
-      if (peer != row.sender || row.isRead || RecyclerView.NO_POSITION == holder.bindingAdapterPosition ||
+      if (!incoming(row.sender) || 0L >= row.id || row.isRead || RecyclerView.NO_POSITION == holder.bindingAdapterPosition ||
         ((row.isImage || row.isVideo) && null == holder.photo.drawable)) {
         continue
       }

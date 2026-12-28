@@ -28,8 +28,9 @@ RUST_TYPES = {
 ABI_HEADERS = {"armeabi-v7a": (1, 40), "arm64-v8a": (2, 183), "x86": (1, 3), "x86_64": (2, 62)}
 DEX_METHOD = re.compile(r"name\s*:\s*'([^']+)'\s+type\s*:\s*'([^']+)'\s+access\s*:\s*[^(\n]+\(([^)]*)\)")
 GROUP_CALLBACKS = {
-    "addGroup": "(II[BJ[B[B[B)V",
-    "addMember": "(I[B)V",
+    "addGroup": "(II[BJ[B[B[BIII)V",
+    "application": "(JI[BZ)V",
+    "addMember": "(Lcom/roy/android/ripple/core/RippleClient$Profile;)V",
     "settings": "(Z[I)V",
     "addMessage": "(Lcom/roy/android/ripple/core/RippleClient$Message;)V",
     "next": "([BZ)V",
@@ -38,7 +39,7 @@ CONSTRUCTORS = {
     "RippleClient$CallIce": "([Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
     "RippleClient$CallEvent": "([BIIIJI[B[BI)V",
     "RippleClient$Profile": "(I[BJ[B[BI[B)V",
-    "RippleClient$Message": "(JJI[B[BIIJJ[B[BZZ[B)V",
+    "RippleClient$Message": "(JJI[B[BIIJJ[B[BZZ[BII)V",
     "sqlite/SQLiteException": "(I)V",
 }
 

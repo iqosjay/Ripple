@@ -179,7 +179,7 @@ fn message<'local>(env: &mut JNIEnv<'local>, item: &pb::ChatMessage) -> Result<J
     let operation = env.byte_array_from_slice(&item.client_message_id)?;
     Ok(env.new_object(
         "com/roy/android/ripple/core/RippleClient$Message",
-        "(JJI[B[BIIJJ[B[BZZ[B)V",
+        "(JJI[B[BIIJJ[B[BZZ[BII)V",
         &[
             Long(message_id(item)?),
             Long(item.created_at),
@@ -195,6 +195,8 @@ fn message<'local>(env: &mut JNIEnv<'local>, item: &pb::ChatMessage) -> Result<J
             Bool(read.into()),
             Bool(delivered.into()),
             Object(&operation),
+            Int(item.author_summary.map_or(0, |s| s.read as i32)),
+            Int(item.author_summary.map_or(0, |s| s.recipients as i32)),
         ],
     )?)
 }
@@ -261,7 +263,7 @@ fn add_group(env: &mut JNIEnv, output: &JObject, group: &pb::Group, avatar: &[u8
         env.call_method(
             output,
             "addGroup",
-            "(II[BJ[B[B[B)V",
+            "(II[BJ[B[B[BIII)V",
             &[
                 Int(group.group_id),
                 Int(group.owner_id),
@@ -270,6 +272,33 @@ fn add_group(env: &mut JNIEnv, output: &JObject, group: &pb::Group, avatar: &[u8
                 Object(&description),
                 Object(&id),
                 Object(&avatar),
+                Int(group.join_policy),
+                Int(group.pending_count as i32),
+                Int(group.unread_count as i32),
+            ],
+        )?;
+        Ok(())
+    })
+}
+
+fn application(
+    env: &mut JNIEnv,
+    output: &JObject,
+    app: pb::JoinApplication,
+    joining: bool,
+) -> Result<()> {
+    let user = app.applicant.ok_or(Status::Protocol)?;
+    env.with_local_frame(4, |env| -> Result<()> {
+        let nickname = env.byte_array_from_slice(user.nickname.as_bytes())?;
+        env.call_method(
+            output,
+            "application",
+            "(JI[BZ)V",
+            &[
+                Long(app.application_id),
+                Int(user.user_id),
+                Object(&nickname),
+                Bool(joining.into()),
             ],
         )?;
         Ok(())
@@ -307,14 +336,14 @@ pub fn group(env: &mut JNIEnv, output: &JObject, reply: Payload) -> Result<()> {
         }
         Payload::ListMembers(page) => {
             for row in page.members {
-                env.with_local_frame(4, |env| -> Result<()> {
+                env.with_local_frame(8, |env| -> Result<()> {
                     let user = row.user.ok_or(Status::Protocol)?;
-                    let name = env.byte_array_from_slice(user.nickname.as_bytes())?;
+                    let card = profile(env, &user)?;
                     env.call_method(
                         output,
                         "addMember",
-                        "(I[B)V",
-                        &[Int(user.user_id), Object(&name)],
+                        "(Lcom/roy/android/ripple/core/RippleClient$Profile;)V",
+                        &[Object(&card)],
                     )?;
                     Ok(())
                 })?;
@@ -335,8 +364,26 @@ pub fn group(env: &mut JNIEnv, output: &JObject, reply: Payload) -> Result<()> {
             }
             next(env, output, &page)?;
         }
+        Payload::ListJoinApplications(page) => {
+            for app in page.applications {
+                application(env, output, app, false)?;
+            }
+        }
+        Payload::JoinGroup(reply) => {
+            let app = reply.application.ok_or(Status::Protocol)?;
+            if app.state() == pb::JoinState::Pending {
+                application(env, output, app, true)?;
+            }
+        }
+        Payload::UpdateGroup(row) => add_group(
+            env,
+            output,
+            row.group.as_ref().ok_or(Status::Protocol)?,
+            &[],
+        )?,
         Payload::SetMute(_)
-        | Payload::JoinGroup(_)
+        | Payload::ReportRead(_)
+        | Payload::DecideJoin(_)
         | Payload::LeaveGroup(_)
         | Payload::DissolveGroup(_)
         | Payload::SendMessage(_) => {}

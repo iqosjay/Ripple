@@ -39,6 +39,7 @@ class GroupCreatePresenterTest {
     repeat(3) { form.submit(true, emptySet()) }
     val request = sent.single()
     assertEquals(GroupReply.CREATE, request.method)
+    assertEquals(GroupReply.APPROVAL, request.policy)
     assertEquals("Ripple", request.text)
     assertEquals("first\nsecond", request.description)
     assertEquals(16, request.operation.size)
@@ -75,6 +76,61 @@ class GroupCreatePresenterTest {
     form.reset()
     assertFalse(form.busy)
     assertTrue(form.description.isEmpty())
+  }
+
+  @Test
+  fun pendingAdmissionDoesNotOpenAnUnauthorizedChat() {
+    val sent = mutableListOf<GroupCall>()
+    val form = GroupCreatePresenter { sent.add(it) }
+    form.joining = true
+    form.number = "7"
+    form.submit(true, emptySet())
+    form.complete(sent.single(), GroupReply().apply {
+      this.status = RippleClient.OK
+      this.groupId = 7
+      this.pending = true
+    })
+    assertTrue(form.submitted)
+    assertFalse(form.busy)
+    assertEquals(0, form.destination)
+  }
+
+  @Test
+  fun renamePreservesOpenAdmissionAndTheCurrentPhoto() {
+    val sent = mutableListOf<GroupCall>()
+    val form = GroupCreatePresenter { sent.add(it) }
+    form.edit(GroupThread(7, 1, "First", policy = GroupJoinPolicy.OPEN))
+    assertFalse(form.approval)
+    form.name = "Second"
+    form.submit(true, setOf(7))
+    val update = sent.single()
+    assertEquals(GroupReply.UPDATE, update.method)
+    assertEquals("Second", update.text)
+    assertEquals(0, update.policy)
+    assertFalse(update.changeAvatar)
+    form.leave()
+    form.complete(update, GroupReply().apply {
+      this.status = RippleClient.OK
+      this.groupId = 7
+    })
+    assertEquals(0, form.destination)
+    assertFalse(form.busy)
+    assertTrue(form.approval)
+  }
+
+  @Test
+  fun approvalAndPhotoRemovalCanBeSavedWithoutResendingTheName() {
+    val sent = mutableListOf<GroupCall>()
+    val form = GroupCreatePresenter { sent.add(it) }
+    form.edit(GroupThread(7, 1, "Room", policy = GroupJoinPolicy.OPEN))
+    form.approval = true
+    form.removeAvatar = true
+    form.submit(true, setOf(7))
+    val update = sent.single()
+    assertEquals(GroupReply.APPROVAL, update.policy)
+    assertTrue(update.changeAvatar)
+    assertTrue(update.avatar.isEmpty())
+    assertTrue(update.text.isEmpty())
   }
 
   @Test

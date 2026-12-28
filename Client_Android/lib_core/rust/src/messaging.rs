@@ -82,13 +82,28 @@ pub extern "system" fn ripple_group(
     avatar: JByteArray,
     around: i64,
     after: i64,
+    policy: i32,
+    change_avatar: jboolean,
+    application: i64,
+    accept: jboolean,
+    read_ids: JLongArray,
     output: JObject,
 ) -> i32 {
     request(handle, |s| {
         if output.is_null() {
             return Err(Status::Invalid.into());
         }
-        let reply = s.client.group(
+        let read_ids = ids(&env, read_ids)?;
+        let options = ripple_client_core::GroupOptions {
+            policy: match policy {
+                0 => None,
+                value => Some(crate::pb::JoinPolicy::try_from(value).map_err(|_| Status::Invalid)?),
+            },
+            change_avatar: change_avatar != 0,
+            decision: (application > 0).then_some((application, accept != 0)),
+            read_ids: &read_ids,
+        };
+        let reply = s.client.group_with(
             method,
             id,
             &operation(&env, key)?,
@@ -98,6 +113,7 @@ pub extern "system" fn ripple_group(
             &bytes(&env, avatar, 256 * 1024)?,
             around,
             after,
+            options,
         )?;
         projection::group(&mut env, &output, reply)
     })

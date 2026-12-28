@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="group_edit">Edit group</string>
+  <string name="group_edit_hint">Photo, name and join approval</string>
+  <string name="group_require_approval">Require approval to join</string>
+  <string name="group_approval_hint">Only the owner can approve requests. New members see messages from the time they join.</string>
+  <string name="group_open_hint">Anyone with the group ID can join. Pending requests will close and applicants must join again.</string>
+  <string name="group_save">Save</string>
+  <string name="group_waiting">Request sent. Waiting for the owner to approve.</string>
+  <string name="group_read_count">%1$s · %2$d/%3$d read</string>
+</resources>

@@ -7,9 +7,9 @@ Rust 和 Tokio 实现 TCP、TLS 1.3 和 [Protobuf RPC](../Docs/Protocol.md)。�
 - [邮件验证码](../Docs/Email.md)只用于注册。登录使用邮箱和密码。首次部署按说明初始化发信计数，当前累计上限为 100 次尝试，跨日和重启均不重置。
 - 支持会话恢复、刷新、退出、公开资料、联系人申请、好友私聊及逐条已读、删除、撤回、图片、音频和 MP4。头像仅可由本人更新，允许登录用户查看当前头像。
 - [SyncDialogs 与 Ripple Bot](../Docs/Dialogs.md) 支持私有文字草稿、会话管理和内置机器人。回复逻辑由 `ReplyProvider` 提供，当前仅启用 `Echo`。
-- [群聊](../Docs/Groups.md)按成员期过滤消息。支持群资料、文字、图片、语音和圆形视频。每个下载分块重新验证成员身份、消息可见性及文件引用。群已读及申请审批仍待开发。
+- [群聊](../Docs/Groups.md)按成员期过滤消息。支持群资料、文字、图片、语音和圆形视频。每个下载分块重新验证成员身份、消息可见性及文件引用。支持群主修改群名和头像、切换入群审批、处理申请，以及按成员期计算逐条已读和未读数。
 - 支持联系人私有备注及[一对一通话信令](../Docs/Calls.md)，媒体使用 WebRTC，支持直连和[可选的 TURN 中继](../Docs/Calls.md#部署-turn)。
-- [数据库](../Docs/Database.md)需应用至 [0014](migrations/mysql/0014_contact_remarks.sql)。附件目录由 `RIPPLE_EMAIL_MEDIA_DIR` 指定，当前附件总容量上限 128 MiB。详见[部署记录](../Docs/Deployment.md)。
+- [数据库](../Docs/Database.md)需应用至 [0015](migrations/mysql/0015_group_management.sql)。附件目录由 `RIPPLE_EMAIL_MEDIA_DIR` 指定，当前附件总容量上限 128 MiB。详见[部署记录](../Docs/Deployment.md)。
 
 ## 代码入口
 

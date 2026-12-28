@@ -78,11 +78,11 @@ impl PendingCalls {
 
 impl Client {
     pub fn watch_calls(&mut self, enabled: bool) -> Result<()> {
-        ensure(self.id > 0)?;
+        ensure(self.user_id() > 0)?;
         match self.call(Input::WatchCalls(pb::WatchCallsRequest { enabled }))? {
             Output::WatchCalls(_) => {
                 if !enabled {
-                    self.link.calls = PendingCalls::default();
+                    self.inner.link.calls = PendingCalls::default();
                 }
                 Ok(())
             }
@@ -92,9 +92,9 @@ impl Client {
 
     pub fn start_call(&mut self, id: &[u8], peer: i32, kind: CallKind) -> Result<CallState> {
         ensure(
-            self.id > 0
+            self.user_id() > 0
                 && peer > 0
-                && self.id != peer
+                && self.user_id() != peer
                 && valid_uuid(id)
                 && kind != CallKind::Unspecified,
         )?;
@@ -117,7 +117,7 @@ impl Client {
         state: CallState,
     ) -> Result<CallState> {
         ensure(
-            self.id > 0
+            self.user_id() > 0
                 && valid_uuid(id)
                 && valid_uuid(operation)
                 && matches!(
@@ -135,9 +135,9 @@ impl Client {
         }))? {
             Output::ChangeCall(reply) if reply.state() == state => {
                 if state == CallState::Accepted {
-                    self.link.calls.remember(id, reply.ice);
+                    self.inner.link.calls.remember(id, reply.ice);
                 } else {
-                    self.link.calls.take_ice(id);
+                    self.inner.link.calls.take_ice(id);
                 }
                 Ok(state)
             }
@@ -146,7 +146,7 @@ impl Client {
     }
 
     pub fn send_signal(&mut self, signal: pb::Signal) -> Result<()> {
-        ensure(self.id > 0 && valid_uuid(&signal.call_id) && valid_signal(&signal))?;
+        ensure(self.user_id() > 0 && valid_uuid(&signal.call_id) && valid_signal(&signal))?;
         match self.call(Input::SendSignal(pb::SendSignalRequest {
             signal: Some(signal),
         }))? {
@@ -156,12 +156,12 @@ impl Client {
     }
 
     pub fn take_call_event(&mut self) -> Option<CallEvent> {
-        self.link.calls.pop()
+        self.inner.link.calls.pop()
     }
 
     /// Consume the relay configuration once, only for the matching accepted call.
     pub fn take_call_ice(&mut self, id: &[u8]) -> Option<pb::CallIce> {
-        self.link.calls.take_ice(id)
+        self.inner.link.calls.take_ice(id)
     }
 }
 

@@ -1,6 +1,6 @@
 # 连接与联调
 
-Android、Windows 桌面和 Windows CLI 通过 TCP、TLS 1.3 和 Protobuf RPC 连接同一个服务。[正式部署](Deployment.md)使用 7444。Android 和 Windows 桌面使用[共享 Rust 核心](../Client_Core/)，CLI 沿用独立实现。三端的自研 RPC 直接走 TLS 连接，同一账号在三个平台可独立登录。未来 Web 客户端的[握手约定](#websocket-握手约定)仅适用于浏览器。服务端调用云邮件服务的流程见[邮箱](Email.md)。
+Android、Windows 桌面和 Windows CLI 通过 TCP、TLS 1.3 和 Protobuf RPC 连接同一个服务。[正式部署](Deployment.md)使用 7444。三端使用[共享 Rust 核心](../Client_Core/)，CLI 直接使用异步接口，Android 和桌面端在工作线程调用阻塞接口。三端的自研 RPC 直接走 TLS 连接，同一账号在三个平台可独立登录。未来 Web 客户端的[握手约定](#websocket-握手约定)仅适用于浏览器。服务端调用云邮件服务的流程见[邮箱](Email.md)。
 
 ## 使用内置服务
 

@@ -25,8 +25,6 @@ pub struct Snapshot {
     pub unsynced: std::collections::HashMap<i32, String>,
     #[prost(message, repeated, tag = "8")]
     pub group_tips: Vec<pb::ChatMessage>,
-    #[prost(map = "int32,int64", tag = "9")]
-    pub group_read: std::collections::HashMap<i32, i64>,
 }
 pub type Room = i32;
 pub const BOT: i32 = 1;
@@ -214,9 +212,9 @@ impl Snapshot {
     }
     pub fn unread(&self, r: Room) -> u64 {
         if r < 0 {
-            u64::from(self.last(r).is_some_and(|m| {
-                m.sender_id != self.uid() && message_id(m) > *self.group_read.get(&r).unwrap_or(&0)
-            }))
+            self.group(r).map_or(0, |g| {
+                u64::from(g.unread_count) + u64::from(g.pending_count)
+            })
         } else {
             self.conversations
                 .iter()
@@ -298,6 +296,9 @@ pub enum UserAction {
     },
     Create(String, String),
     Join(i32),
+    GroupEdit(Room, String, Option<PathBuf>, Option<pb::JoinPolicy>),
+    Applications(Room),
+    DecideGroup(Room, i64, bool),
     Leave(Room, bool),
     Open(Room),
     Older(Room, Vec<u8>),
@@ -339,6 +340,7 @@ pub enum Event {
     Open(Room),
     History(Room, pb::GetHistoryResponse, bool),
     Members(Room, Vec<pb::GroupMember>),
+    Applications(Room, Vec<pb::JoinApplication>),
     Avatar(i32, Vec<u8>, Photo),
     Preview(usize, crate::media::Preview),
     PreviewFailed(usize),

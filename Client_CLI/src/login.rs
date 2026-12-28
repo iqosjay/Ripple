@@ -3,18 +3,19 @@ use std::{
     time::Duration,
 };
 
-use ripple_wire::{
-    pb::{self, frame::Packet, request::Payload as Request, response::Payload as Response, Method},
-    write_frame, VERSION,
+use crate::connection_error;
+use ripple_client_core::{
+    operation,
+    pb::{self, request::Payload as Request, response::Payload as Response},
+    AsyncClient, Status,
 };
 use tokio::{
     io::{AsyncRead, AsyncWrite},
     sync::oneshot,
     time::timeout,
 };
+#[cfg(test)]
 use uuid::Uuid;
-
-use tokio::io::BufStream;
 use zeroize::Zeroizing;
 mod direct;
 mod drafts;
@@ -26,7 +27,6 @@ pub(crate) use vault::Vault;
 #[cfg(test)]
 mod tests;
 
-const RPC_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_ATTEMPTS: usize = 5;
 
 fn unexpected() -> io::Error {
@@ -34,10 +34,6 @@ fn unexpected() -> io::Error {
         io::ErrorKind::InvalidData,
         "unexpected email login response",
     )
-}
-
-fn rejected(error: &pb::Error) -> io::Error {
-    io::Error::other(error.code().as_str_name())
 }
 
 fn read_line() -> io::Result<String> {
@@ -57,73 +53,45 @@ fn read_secret() -> io::Result<String> {
 }
 
 struct Client<'a, S> {
-    stream: BufStream<&'a mut S>,
+    core: &'a mut AsyncClient<S>,
     inbox_dirty: bool,
     watching: bool,
     heartbeat: Duration,
-    next_id: u64,
 }
 
 impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
-    async fn ping(&mut self) -> io::Result<Duration> {
-        let id = self.next_id;
-        self.next_id += 1;
-        let started = std::time::Instant::now();
-        timeout(RPC_TIMEOUT, async {
-            let frame = pb::Frame {
-                version: VERSION,
-                request_id: id,
-                r#type: pb::PacketType::Ping as i32,
-                packet: Some(Packet::Ping(pb::Ping {})),
-                ..Default::default()
-            };
-            write_frame(&mut self.stream, &frame).await?;
-            match self.reply(id, Method::Unspecified).await? {
-                Packet::Pong(pong) if pong.server_time > 0 => Ok(started.elapsed()),
-                _ => Err(unexpected()),
-            }
-        })
-        .await?
+    fn new(core: &mut AsyncClient<S>) -> Client<'_, S> {
+        let heartbeat = Duration::from_millis(core.hello().heartbeat_interval_ms.into());
+        Client {
+            core,
+            inbox_dirty: false,
+            watching: false,
+            heartbeat,
+        }
     }
 
-    async fn receive(&mut self) -> io::Result<Option<pb::Frame>> {
-        let frame = ripple_wire::read_frame(&mut self.stream)
-            .await?
-            .ok_or(io::ErrorKind::UnexpectedEof)?;
-        if frame.version != VERSION {
-            return Err(unexpected());
+    fn error(&self, status: Status) -> io::Error {
+        match self.core.error_code() {
+            Some(code) => io::Error::other(code.as_str_name()),
+            None => connection_error(status),
         }
-        if frame.r#type == pb::PacketType::Event as i32 {
-            if !self.watching
-                || frame.request_id != 0
-                || frame.method != 0
-                || !matches!(
-                    frame.packet,
-                    Some(Packet::Event(pb::Event {
-                        payload: Some(
-                            pb::event::Payload::InboxChanged(_)
-                                | pb::event::Payload::GroupListChanged(_)
-                        )
-                    }))
-                )
-            {
-                return Err(unexpected());
-            }
-            self.inbox_dirty = true;
-            return Ok(None);
-        }
-        Ok(Some(frame))
     }
 
-    async fn reply(&mut self, id: u64, method: Method) -> io::Result<Packet> {
-        loop {
-            if let Some(frame) = self.receive().await? {
-                if frame.request_id != id || frame.method != method as i32 {
-                    return Err(unexpected());
-                }
-                return frame.packet.ok_or_else(unexpected);
-            }
-        }
+    fn collect_changes(&mut self) {
+        self.inbox_dirty |= self.core.take_inbox_change();
+        self.inbox_dirty |= self.core.take_group_change();
+    }
+
+    async fn receive_event(&mut self) -> io::Result<()> {
+        self.core.receive_event().await.map_err(connection_error)?;
+        self.collect_changes();
+        Ok(())
+    }
+
+    async fn ping(&mut self) -> io::Result<()> {
+        self.core.ping().await.map_err(connection_error)?;
+        self.collect_changes();
+        Ok(())
     }
 
     // Native Windows dialogs may stay open longer than a heartbeat interval.
@@ -167,34 +135,6 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
         }
     }
 
-    async fn call(&mut self, method: Method, payload: Request) -> io::Result<Response> {
-        let request_id = self.next_id;
-        self.next_id += 1;
-        let frame = pb::Frame {
-            version: VERSION,
-            request_id,
-            r#type: pb::PacketType::Request as i32,
-            method: method as i32,
-            packet: Some(Packet::Request(pb::Request {
-                payload: Some(payload),
-            })),
-        };
-        let deadline = if method == Method::RegistrationCode {
-            Duration::from_secs(45)
-        } else {
-            RPC_TIMEOUT
-        };
-        let packet = timeout(deadline, async {
-            write_frame(&mut self.stream, &frame).await?;
-            self.reply(request_id, method).await
-        })
-        .await??;
-        let Packet::Response(reply) = packet else {
-            return Err(unexpected());
-        };
-        reply.payload.ok_or_else(unexpected)
-    }
-
     async fn register(&mut self, email: &str) -> io::Result<Option<Zeroizing<String>>> {
         println!("\n  Create account   /   Verify your email");
         let password = loop {
@@ -212,18 +152,11 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
             }
             eprintln!("Passwords do not match. No email sent.");
         };
-        let request = pb::SendEmailCodeRequest {
-            operation_id: operation(),
-            email: email.to_owned(),
-        };
-        let challenge = match self
-            .call(Method::RegistrationCode, Request::RegistrationCode(request))
-            .await?
-        {
-            Response::RegistrationCode(reply) if reply.challenge_id.len() == 16 => reply,
-            Response::Error(error) => return Err(rejected(&error)),
-            _ => return Err(unexpected()),
-        };
+        let challenge = self
+            .core
+            .request_code(email, &operation())
+            .await
+            .map_err(|status| self.error(status))?;
         println!("Check your inbox for the registration code.");
         for _ in 0..MAX_ATTEMPTS {
             let code = loop {
@@ -233,27 +166,25 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
                 }
                 eprintln!("Enter exactly six digits.");
             };
-            let input = pb::RegisterRequest {
-                operation_id: operation(),
-                challenge_id: challenge.challenge_id.clone(),
-                email: email.to_owned(),
-                code,
-                password: password.as_bytes().to_vec(),
-            };
+            let code = Zeroizing::new(code);
             match self
-                .call(Method::Register, Request::Register(input))
-                .await?
+                .core
+                .register(
+                    email,
+                    &code,
+                    &challenge.challenge_id,
+                    &operation(),
+                    password.as_bytes(),
+                )
+                .await
             {
-                Response::Register(_) => return Ok(Some(password)),
-                Response::Error(error) if error.code() == pb::ErrorCode::InvalidCode => {
-                    eprintln!("Invalid or expired registration code.")
-                }
-                Response::Error(error) if error.code() == pb::ErrorCode::Conflict => {
+                Ok(()) => return Ok(Some(password)),
+                Err(Status::InvalidCode) => eprintln!("Invalid or expired registration code."),
+                Err(_) if self.core.error_code() == Some(pb::ErrorCode::Conflict) => {
                     eprintln!("This account already exists. Sign in with its password.");
                     return Ok(None);
                 }
-                Response::Error(error) => return Err(rejected(&error)),
-                _ => return Err(unexpected()),
+                Err(status) => return Err(self.error(status)),
             }
         }
         Err(io::Error::other("Verification attempts exhausted"))
@@ -280,10 +211,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
                 .await?
                 .trim()
                 .to_ascii_lowercase();
-            if !email.contains('@')
-                || !email.bytes().all(|c| c.is_ascii_graphic())
-                || email.len() > 254
-            {
+            if !ripple_client_core::valid_email(&email) {
                 eprintln!("Enter a valid email address.");
                 continue;
             }
@@ -304,33 +232,27 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
             } else {
                 Zeroizing::new(self.prompt("Password: ", read_secret).await?)
             };
-            let login = pb::PasswordLoginRequest {
-                email: email.clone(),
-                password: password.as_bytes().to_vec(),
-            };
-            drop(password);
-            match self
-                .call(Method::PasswordLogin, Request::PasswordLogin(login))
-                .await?
-            {
-                Response::PasswordLogin(reply) => {
-                    let session = reply.session.ok_or_else(unexpected)?;
-                    let account = session.account.as_ref().ok_or_else(unexpected)?;
-                    let uid = account_id(account)?;
-                    if account.email != email {
-                        return Err(unexpected());
-                    }
-                    vault.save(session, uid)?;
+            match self.core.login(&email, password.as_bytes()).await {
+                Ok(()) => {
+                    self.save(vault)?;
                     println!("Signed in.");
-                    return Ok(Some(uid));
+                    return Ok(Some(self.core.user_id()));
                 }
-                Response::Error(e) if e.code() == pb::ErrorCode::Unauthenticated => {
+                Err(Status::Rejected) | Err(Status::Invalid) => {
                     eprintln!("Incorrect email or password.")
                 }
-                Response::Error(e) => return Err(rejected(&e)),
-                _ => return Err(unexpected()),
+                Err(status) => return Err(self.error(status)),
             }
         }
+    }
+
+    fn save(&self, vault: &mut Vault) -> io::Result<()> {
+        vault.save(
+            self.core.user_id(),
+            self.core.session_id(),
+            self.core.token(false),
+            self.core.token(true),
+        )
     }
 
     async fn recover(&mut self, vault: &mut Vault, refresh: bool) -> io::Result<Option<i32>> {
@@ -339,68 +261,48 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
         };
         let uid = saved.user_id;
         if !refresh {
-            let req = pb::ResumeSessionRequest {
-                access_token: saved.access.clone(),
-            };
-            match self
-                .call(Method::ResumeSession, Request::ResumeSession(req))
-                .await?
-            {
-                Response::ResumeSession(reply) => {
-                    if reply.session_id != saved.id
-                        || account_id(reply.account.as_ref().ok_or_else(unexpected)?)? != uid
-                    {
+            match self.core.resume(&saved.access).await {
+                Ok(()) => {
+                    if self.core.session_id() != saved.id || self.core.user_id() != uid {
                         return Err(unexpected());
                     }
                     return Ok(Some(uid));
                 }
-                Response::Error(e) if revoked(&e) => {}
-                Response::Error(e) => return Err(rejected(&e)),
-                _ => return Err(unexpected()),
+                Err(Status::Rejected) => {}
+                Err(status) => return Err(self.error(status)),
             }
         }
-        let req = pb::RefreshSessionRequest {
-            refresh_token: saved.refresh.clone(),
-            operation_id: saved.operation.clone(),
-        };
-        match self
-            .call(Method::RefreshSession, Request::RefreshSession(req))
-            .await?
-        {
-            Response::RefreshSession(reply) => {
-                let session = reply.session.ok_or_else(unexpected)?;
-                if session.session_id != saved.id
-                    || account_id(session.account.as_ref().ok_or_else(unexpected)?)? != uid
-                {
+        match self.core.refresh(&saved.refresh, &saved.operation).await {
+            Ok(()) => {
+                if self.core.session_id() != saved.id || self.core.user_id() != uid {
                     return Err(unexpected());
                 }
-                vault.save(session, uid)?;
+                self.save(vault)?;
                 Ok(Some(uid))
             }
-            Response::Error(e) if revoked(&e) => {
+            Err(Status::Rejected) => {
                 vault.clear()?;
                 eprintln!("This session has expired. Please sign in again.");
                 Ok(None)
             }
-            Response::Error(e) => Err(rejected(&e)),
-            _ => Err(unexpected()),
+            Err(status) => Err(self.error(status)),
         }
     }
 
-    async fn authorized(
-        &mut self,
-        vault: &mut Vault,
-        method: Method,
-        payload: Request,
-    ) -> io::Result<Response> {
-        let response = self.call(method, payload.clone()).await?;
+    async fn authorized(&mut self, vault: &mut Vault, payload: Request) -> io::Result<Response> {
+        let mut response = self
+            .core
+            .request(payload.clone())
+            .await
+            .map_err(connection_error)?;
         if matches!(&response, Response::Error(e) if revoked(e)) {
             if self.recover(vault, true).await?.is_none() {
                 return Err(io::Error::other("Session revoked. Please sign in again."));
             }
             // Retry the exact operation, including its idempotency key.
-            return self.call(method, payload).await;
+            response = self.core.request(payload).await.map_err(connection_error)?;
         }
+        self.collect_changes();
         Ok(response)
     }
 
@@ -420,10 +322,6 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
             home.lines(self, vault).await
         }
     }
-}
-
-fn operation() -> Vec<u8> {
-    Uuid::new_v4().as_bytes().to_vec()
 }
 
 fn clean(value: &str) -> String {
@@ -453,17 +351,10 @@ fn revoked(error: &pb::Error) -> bool {
 }
 
 pub(crate) async fn run<S: AsyncRead + AsyncWrite + Unpin>(
-    stream: &mut S,
-    heartbeat_ms: u32,
+    core: &mut AsyncClient<S>,
     vault: &mut Vault,
 ) -> io::Result<()> {
-    let mut client = Client {
-        stream: BufStream::new(stream),
-        inbox_dirty: false,
-        watching: false,
-        heartbeat: Duration::from_millis(heartbeat_ms.into()),
-        next_id: 3,
-    };
+    let mut client = Client::new(core);
     let uid = if let Some(uid) = client.recover(vault, false).await? {
         println!("Session restored.");
         uid

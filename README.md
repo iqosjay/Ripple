@@ -1,6 +1,6 @@
 # 涟音 · Ripple
 
-涟音是一款支持自建服务的即时通信应用。Android、Windows 桌面端和 Windows 命令行客户端使用同一个 Rust 服务端，支持好友申请、私聊、私聊逐条已读和群聊。客户端通过 TLS 保护的 TCP 连接发送 Protobuf RPC。
+涟音是一款支持自建服务的即时通信应用。Android、Windows 桌面端和 Windows 命令行客户端使用同一个 Rust 服务端，支持好友申请、私聊、群聊和逐条已读。客户端通过 TLS 保护的 TCP 连接发送 Protobuf RPC。
 
 [涟音官网与下载](https://www.stupidxp.icu/ripple) · [Roy 空间](https://www.stupidxp.icu/)
 
@@ -13,7 +13,7 @@
 | Windows x64 命令行 | 直接运行 [ripple-email.exe](Builds/Windows/ripple-email.exe)。按 R 注册，F3 选择联系人，Enter 开始聊天，F1 查看快捷键。 |
 | 自建服务 | 按[连接与运行](Docs/Connection.md)配置 MySQL、TLS 和发信服务，再启动 [Rust 服务端](Server/README.md)。已有部署升级前请核对[数据库迁移](Docs/Database.md)。 |
 
-`Builds/` 提供 MD3 版 Android 安装包、Windows 桌面便携包、命令行客户端和[服务端](Builds/Windows/ripple-server.exe)。自建服务需应用[迁移 0013](Server/migrations/mysql/0013_windows_desktop.sql)才能使用独立桌面会话。MD2 版保存在 `dev_m2`。
+`Builds/` 提供 MD3 版 Android 安装包、Windows 桌面便携包、命令行客户端和[服务端](Builds/Windows/ripple-server.exe)。自建服务需按[数据库说明](Docs/Database.md#初始化与启动)将表结构更新至 [0015](Server/migrations/mysql/0015_group_management.sql)。MD2 版保存在 `dev_m2`。
 
 若克隆后拿到的是只有几行文字的指针文件，请安装 [Git LFS](https://git-lfs.com/) 并在仓库根目录执行 `git lfs pull --include="Builds/**"`。
 
@@ -45,7 +45,7 @@
 
 ## 开发与自建
 
-接手开发请先读[开发交接](Docs/Handoff.md)和[工程约定](AGENTS.md)。服务端持久化授权历史，登录新设备可以恢复账号有权查看的消息。传输和本地缓存已加密，服务端可读取消息与同步的文字草稿。后续计划包括 @ 提及、逐条群已读名单和入群审批。
+接手开发请先读[开发交接](Docs/Handoff.md)和[工程约定](AGENTS.md)。服务端持久化授权历史，登录新设备可以恢复账号有权查看的消息。传输和本地缓存已加密，服务端可读取消息与同步的文字草稿。当前源码包含[群主编辑资料、入群审批及群消息已读统计](Docs/Groups.md)，需使用应用了 0015 的服务端。Android 在系统允许时支持[后台来电与消息提醒](Docs/Calls.md#android-后台接收)。公开下载版本以[部署记录](Docs/Deployment.md)为准。后续计划包括 @ 提及和逐条群已读名单。
 
 Windows x64 首次打开 Android 工程前，在仓库根目录运行以下命令恢复 [SQLite 源码和 protoc](Client_Android/lib_core/README.md#原生依赖快速恢复)。Rust 直接导出 JNI，静态链接官方 SQLite C 源码。每个架构仅生成一个自研 `libripple.so`，CameraX 自带库独立保留。默认 APK 包含 armeabi-v7a、arm64-v8a、x86 和 x86_64。
 
@@ -61,7 +61,7 @@ powershell.exe -NoProfile -File .\Client_Android\tools\restore_native_deps.ps1
 | --- | --- |
 | [Protocol](Protocol/) | Protobuf v1 契约、Rust 共享帧编解码、TLS 和静态检查 |
 | [Server](Server/) | Rust/Tokio 服务端、邮箱认证、消息与会话同步、机器人及 MySQL 8.4 存储 |
-| [Client_Core](Client_Core/) | Android 与 Windows 桌面共享的 Rust 通信核心 |
+| [Client_Core](Client_Core/) | Android、Windows 桌面和 Windows CLI 共享的 Rust 通信核心 |
 | [Client_Android](Client_Android/) | Android 7.0 起，标准 Material Design 3、MVP、Kotlin 布局和 Java/JNI 桥接 |
 | [Client_CLI](Client_CLI/) | Rust 命令行客户端，提供 `probe` 连接检查、`login` 邮箱账号和 `ripple-email` 独立分发入口 |
 | [Client_Windows](Client_Windows/) | 原生 Rust 桌面端，Win32、Direct2D、DirectWrite 和系统输入框 |

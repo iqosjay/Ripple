@@ -38,17 +38,20 @@ pub(crate) struct Memory {
     avatars: HashMap<i32, Vec<u8>>,
     periods: HashMap<i32, Vec<Period>>,
     messages: BTreeMap<(i32, i64), pb::ChatMessage>,
+    requests: BTreeMap<i64, pb::JoinApplication>,
+    next_request: i64,
+    reads: BTreeMap<(i32, i64, i32), i64>,
     operations: HashMap<(i32, Vec<u8>), Replay>,
 }
 
 pub(crate) enum Groups {
-    Memory(Mutex<Memory>),
+    Memory(Box<Mutex<Memory>>),
     Mysql(Pool, i32),
 }
 
 impl Default for Groups {
     fn default() -> Self {
-        Self::Memory(Mutex::default())
+        Self::Memory(Box::default())
     }
 }
 
@@ -96,8 +99,10 @@ impl Groups {
     }
 }
 
-type RoomRow = (i32, i32, String, i64, i64, String, Option<Vec<u8>>);
-fn room((group_id, owner_id, name, revision, last, description, avatar_id): RoomRow) -> Room {
+type RoomRow = (i32, i32, String, i64, i64, String, Option<Vec<u8>>, i32);
+fn room(
+    (group_id, owner_id, name, revision, last, description, avatar_id, join_policy): RoomRow,
+) -> Room {
     Room {
         meta: pb::Group {
             group_id,
@@ -106,7 +111,7 @@ fn room((group_id, owner_id, name, revision, last, description, avatar_id): Room
             revision,
             description,
             avatar_file_id: avatar_id.unwrap_or_default(),
-            join_policy: pb::JoinPolicy::Open as i32,
+            join_policy,
             ..Default::default()
         },
         last,
@@ -165,6 +170,7 @@ impl Store<'_> {
         name: String,
         description: String,
         jpeg: Vec<u8>,
+        policy: i32,
     ) -> Result<Room> {
         let image = (!jpeg.is_empty()).then_some(jpeg);
         let avatar_id = image
@@ -178,7 +184,7 @@ impl Store<'_> {
                     .map_or(100000, |(&id, _)| id)
                     .checked_add(1)
                     .ok_or(ErrorCode::Unavailable)?;
-                let entry = room((id, uid, name, 1, 0, description, avatar_id));
+                let entry = room((id, uid, name, 1, 0, description, avatar_id, policy));
                 if let Some(bytes) = image {
                     data.avatars.insert(id, bytes);
                 }
@@ -187,15 +193,15 @@ impl Store<'_> {
             }
             Self::Mysql(tx, realm) => {
                 tx.exec_drop(
-                    "INSERT INTO ripple_groups (realm,owner_id,name,description,avatar_id,avatar_jpeg) VALUES (?,?,?,?,?,?)",
-                    (*realm, uid, &name, &description, avatar_id.as_deref(), image.as_deref()),
+                    "INSERT INTO ripple_groups (realm,owner_id,name,description,avatar_id,avatar_jpeg,join_policy) VALUES (?,?,?,?,?,?,?)",
+                    (*realm, uid, &name, &description, avatar_id.as_deref(), image.as_deref(),policy),
                 )
                 .map_err(unavailable)?;
                 let id = tx
                     .last_insert_id()
                     .and_then(|n| i32::try_from(n).ok())
                     .ok_or(ErrorCode::Internal)?;
-                Ok(room((id, uid, name, 1, 0, description, avatar_id)))
+                Ok(room((id, uid, name, 1, 0, description, avatar_id, policy)))
             }
         }
     }
@@ -234,13 +240,13 @@ impl Store<'_> {
                 .collect()),
             Self::Mysql(tx, realm) => tx
                 .exec_map(
-                    "SELECT g.group_id,g.owner_id,g.name,g.revision,g.last_id,g.description,g.avatar_id,p.muted
+                    "SELECT g.group_id,g.owner_id,g.name,g.revision,g.last_id,g.description,g.avatar_id,g.join_policy,p.muted
                  FROM ripple_groups g JOIN ripple_group_periods p ON p.group_id=g.group_id
                  WHERE g.realm=? AND p.user_id=? AND p.until_id IS NULL AND NOT g.dissolved
                  ORDER BY g.group_id",
                     (*realm, uid),
-                    |(id, owner, name, revision, last, description, avatar_id, muted)| {
-                        (room((id, owner, name, revision, last, description, avatar_id)).meta, muted)
+                    |(id, owner, name, revision, last, description, avatar_id, policy, muted)| {
+                        (room((id, owner, name, revision, last, description, avatar_id,policy)).meta, muted)
                     },
                 )
                 .map_err(unavailable),
@@ -257,7 +263,7 @@ impl Store<'_> {
                 let lock = if write { "FOR UPDATE" } else { "" };
                 tx.exec_first(
                     format!(
-                        "SELECT group_id,owner_id,name,revision,last_id,description,avatar_id FROM ripple_groups
+                        "SELECT group_id,owner_id,name,revision,last_id,description,avatar_id,join_policy FROM ripple_groups
                          WHERE realm=? AND group_id=? AND NOT dissolved {lock}"
                     ),
                     (*realm, id),
@@ -279,9 +285,11 @@ impl Store<'_> {
             }
             Self::Mysql(tx, realm) => tx
                 .exec_drop(
-                    "UPDATE ripple_groups SET revision=?,last_id=?,dissolved=?
+                    "UPDATE ripple_groups SET name=?,join_policy=?,revision=?,last_id=?,dissolved=?
                  WHERE realm=? AND group_id=?",
                     (
+                        entry.meta.name,
+                        entry.meta.join_policy,
                         entry.meta.revision,
                         entry.last,
                         entry.meta.dissolved,
@@ -309,6 +317,50 @@ impl Store<'_> {
                 )
                 .map_err(unavailable),
         }
+    }
+
+    // Fetch public metadata once per roster, without resolving each visible message through user search.
+    // Notifications and authorization paths still use the lightweight member rows.
+    pub(crate) fn roster(&mut self, id: i32) -> Result<Vec<(pb::User, i64)>> {
+        if let Self::Mysql(tx, _) = self {
+            let rows: Vec<(i32, String, i64, Option<Vec<u8>>)> = tx
+                .exec(
+                    "SELECT m.user_id,m.nickname,m.joined_ms,p.profile
+                 FROM ripple_group_periods m LEFT JOIN ripple_profiles p ON p.user_id=m.user_id
+                 WHERE m.group_id=? AND m.until_id IS NULL ORDER BY m.period_id",
+                    (id,),
+                )
+                .map_err(unavailable)?;
+            return rows
+                .into_iter()
+                .map(|(user, nickname, time, profile)| {
+                    let card = if let Some(profile) = profile {
+                        super::profile_repository::decode(user, Some(profile))?
+                    } else {
+                        pb::User {
+                            user_id: user,
+                            nickname,
+                            revision: 1,
+                            ..Default::default()
+                        }
+                    };
+                    Ok((card, time))
+                })
+                .collect();
+        }
+        Ok(self
+            .members(id)?
+            .into_iter()
+            .map(|member| {
+                let card = pb::User {
+                    user_id: member.user,
+                    nickname: member.nickname,
+                    revision: 1,
+                    ..Default::default()
+                };
+                (card, member.time)
+            })
+            .collect())
     }
 
     pub(crate) fn members(&mut self, id: i32) -> Result<Vec<Member>> {
@@ -496,3 +548,6 @@ impl Store<'_> {
         }
     }
 }
+
+#[path = "group_management.rs"]
+mod management;

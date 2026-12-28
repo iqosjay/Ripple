@@ -9,7 +9,6 @@ use crossterm::{
     terminal,
 };
 mod chat;
-use tokio::io::AsyncBufReadExt;
 use tokio::time::{interval_at, Instant, MissedTickBehavior};
 
 enum Mode {
@@ -400,10 +399,8 @@ pub(super) async fn run<S: AsyncRead + AsyncWrite + Unpin>(
         }
         screen.draw(home)?;
         let action = tokio::select! {
-            // Only readiness participates in select. Reading half a frame and cancelling it would desynchronize TLS.
-            ready = client.stream.fill_buf() => {
-                ready?;
-                if timeout(RPC_TIMEOUT,client.receive()).await??.is_some() { return Err(unexpected()); }
+            result = client.receive_event() => {
+                result?;
                 continue;
             }
             _ = timer.tick() => {

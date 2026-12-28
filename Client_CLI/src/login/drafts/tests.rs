@@ -1,5 +1,6 @@
 use super::*;
 use crate::console::{display_input, Editor};
+use ripple_wire::{pb::frame::Packet, write_frame};
 
 const UID: i32 = 12000;
 const PEER: i32 = 10001;
@@ -97,14 +98,14 @@ fn terminal_rendering_cannot_execute_draft_controls_or_truncate_long_unicode() {
 async fn group_edit_conflict_and_send_use_text_only_patches_on_the_authenticated_stream() {
     let dir = std::env::temp_dir().join(Uuid::new_v4().to_string());
     let mut vault = Vault::at(&dir, "127.0.0.1:7444".parse().unwrap(), b"ca").unwrap();
-    let (mut stream, mut server) = tokio::io::duplex(4096);
-    let mut client = Client {
-        stream: BufStream::new(&mut stream),
-        inbox_dirty: false,
-        watching: true,
-        heartbeat: Duration::from_secs(30),
-        next_id: 1,
-    };
+    let (stream, mut server) = tokio::io::duplex(4096);
+    let (core, ()) = tokio::join!(
+        AsyncClient::open_test_stream(stream, vault.device.as_bytes(), pb::Platform::WindowsCli),
+        crate::connection_tests::handshake(&mut server, false)
+    );
+    let mut core = core.unwrap();
+    let mut client = Client::new(&mut core);
+    client.watching = true;
     let mut home = Home::new(UID);
     home.groups.push(pb::Group {
         group_id: 23,

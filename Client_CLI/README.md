@@ -1,5 +1,9 @@
 # Ripple Windows CLI
 
+## 通信与登录位置
+
+独立邮箱程序和 `ripple-cli` 的 `probe`、`login` 都使用 [Client_Core](../Client_Core/README.md) 的异步接口。终端独立管理按键、文件选择、草稿交互和本机加密凭据。CLI 继续以 `WindowsCli` 身份连接，同一账号可同时使用 Android 和 Windows 桌面。
+
 ## 邮箱账号
 
 发布给用户时使用独立邮箱版。先执行 `cargo build --release --locked -p ripple-cli --bin ripple-email`，再执行 `python -B tools/package_email.py`。`dist/Ripple-Email-Windows-x64.zip` 仅含 `Ripple.exe`、[简明说明](Release.txt) 和许可证。解压双击启动，地址和公开 CA 内置。账号会话仅保存在当前 Windows 用户配置中。
@@ -23,6 +27,8 @@
 | 关闭或退出登录 | F10 或 Q 关闭并保留会话，L 退出登录。Enter 确认。 |
 
 联系人列表优先显示自己在 Android 或桌面端设置的备注，同时展示对方的个签。
+
+群聊按终端中可见的消息 ID 上报已读。自己发送的群消息显示「已读」，表示已有成员阅读。群资料编辑和入群审批请使用 Android 或 Windows 桌面端。
 
 私聊和群聊的文字草稿在同一账号的设备间同步。停止输入 1.1 秒、终端失焦、离开聊天或正常退出时会提交变更。清空和发送成功后立即同步清除。未同步的编辑只保存在当前进程中，强制结束或连接中断可能丢失。请留意输入框下的同步状态。每份草稿最多 16384 个 UTF-8 字节，每条消息最多 4096 个字节。手机上的待发附件只保存在手机本地。
 

@@ -9,9 +9,9 @@ use aws_lc_rs::digest;
 use image::{codecs::jpeg::JpegEncoder, imageops::FilterType, DynamicImage, ImageReader, Limits};
 use lofty::{file::AudioFile, probe::Probe};
 use pb::message_body::Content;
-use ripple_wire::pb::{
+use ripple_client_core::pb::{
     self, download_chunk_request::Source, request::Payload as Request,
-    response::Payload as Response, Method,
+    response::Payload as Response,
 };
 use std::{
     fs::OpenOptions,
@@ -135,7 +135,7 @@ fn unexpected() -> io::Error {
 
 pub(crate) async fn publish(
     item: Upload,
-    mut call: impl AsyncFnMut(Method, Request) -> io::Result<Response>,
+    mut call: impl AsyncFnMut(Request) -> io::Result<Response>,
 ) -> io::Result<Result<Content, pb::Error>> {
     let purpose = pb::FilePurpose::Chat;
     let size = item.data.len() as u64;
@@ -150,7 +150,7 @@ pub(crate) async fn publish(
         size_bytes: size,
         sha256: hash.clone(),
     };
-    let id = match call(Method::BeginUpload, Request::BeginUpload(start)).await? {
+    let id = match call(Request::BeginUpload(start)).await? {
         Response::BeginUpload(reply)
             if reply.next_offset == 0
                 && reply.chunk_bytes == 65536
@@ -169,14 +169,14 @@ pub(crate) async fn publish(
             data: part.to_vec(),
         };
         offset += part.len() as u64;
-        match call(Method::UploadChunk, Request::UploadChunk(chunk)).await? {
+        match call(Request::UploadChunk(chunk)).await? {
             Response::UploadChunk(reply) if reply.next_offset == offset => {}
             Response::Error(err) => return Ok(Err(err)),
             _ => return Err(unexpected()),
         }
     }
     let finish = pb::FinishUploadRequest { upload_id: id };
-    let file = match call(Method::FinishUpload, Request::FinishUpload(finish)).await? {
+    let file = match call(Request::FinishUpload(finish)).await? {
         Response::FinishUpload(reply) => reply
             .file
             .filter(|f| {
@@ -259,7 +259,7 @@ pub(crate) fn write_new(path: &Path, data: &[u8]) -> io::Result<()> {
 pub(crate) async fn download(
     file: &pb::FileInfo,
     source: Source,
-    mut call: impl AsyncFnMut(Method, Request) -> io::Result<Response>,
+    mut call: impl AsyncFnMut(Request) -> io::Result<Response>,
 ) -> io::Result<Result<Vec<u8>, String>> {
     if !(1..=MAX).contains(&file.size_bytes) || file.file_id.len() != 16 || file.sha256.len() != 32
     {
@@ -275,7 +275,7 @@ pub(crate) async fn download(
             length,
             source: Some(source),
         };
-        let chunk = match call(Method::DownloadChunk, Request::DownloadChunk(request)).await? {
+        let chunk = match call(Request::DownloadChunk(request)).await? {
             Response::DownloadChunk(chunk) => chunk,
             Response::Error(error) => {
                 return Ok(Err(format!(

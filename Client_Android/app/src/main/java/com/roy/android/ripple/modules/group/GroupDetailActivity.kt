@@ -42,6 +42,8 @@ internal class GroupDetailActivity(
     this.onSelect = { row ->
       if (row is GroupRow.Header) {
         copyGroupId()
+      } else if (GroupRow.Edit == row) {
+        editor()?.let { presentActivity(it) }
       } else {
         presenter.select(this@GroupDetailActivity, row)
       }
@@ -52,6 +54,16 @@ internal class GroupDetailActivity(
   private var contacts = emptyList<ContactReply.Contact>()
   private var profiles = emptyMap<Int, UserProfile>()
   private var dialog: AlertDialog? = null
+
+  fun editor(): GroupCreateActivity? {
+    val room = chat.groups.threads[presenter.groupId] ?: return null
+    val form = chat.groups.creation
+    if (chat.userId != room.owner || (form.busy && form.editing != room.id)) {
+      return null
+    }
+    form.edit(room)
+    return GroupCreateActivity(chat)
+  }
 
   fun qrCode() = QRCodeActivity(RippleCode(RippleCode.Kind.GROUP, presenter.groupId), chat.activeAddress())
 
@@ -93,6 +105,8 @@ internal class GroupDetailActivity(
   }
 
   override fun onStop() {
+    // Capture the attached header before ActivityLayout removes the outgoing list.
+    actionbar.profileAvatar?.captureReturn()
     presenter.stop()
     chat.detach(this)
     content = emptyList()

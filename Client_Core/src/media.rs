@@ -52,22 +52,23 @@ pub(crate) fn valid_content(body: &Content) -> bool {
 }
 fn profile(value: Option<pb::User>, expected: i32) -> Result<pb::User> {
     let user = value.ok_or(Status::Protocol)?;
-    check(
-        user.user_id == expected
-            && user.revision > 0
-            && nickname(&user.nickname)
-            && valid_bio(&user.bio),
-    )?;
-    check(match &user.avatar {
-        Some(f) => {
-            descriptor(f)
-                && f.file_id == user.avatar_file_id
-                && f.mime_type == JPEG
-                && f.size_bytes <= AVATAR as u64
-        }
-        None => user.avatar_file_id.is_empty(),
-    })?;
+    check(user.user_id == expected && valid_card(&user))?;
     Ok(user)
+}
+
+pub(crate) fn valid_card(user: &pb::User) -> bool {
+    user.revision > 0
+        && nickname(&user.nickname)
+        && valid_bio(&user.bio)
+        && match &user.avatar {
+            Some(f) => {
+                descriptor(f)
+                    && f.file_id == user.avatar_file_id
+                    && f.mime_type == JPEG
+                    && f.size_bytes <= AVATAR as u64
+            }
+            None => user.avatar_file_id.is_empty(),
+        }
 }
 
 impl Client {
@@ -75,7 +76,7 @@ impl Client {
         if id != 1 && id < 10000 {
             return Err(Status::NotFound);
         }
-        let input = if self.id == id {
+        let input = if self.user_id() == id {
             Input::GetProfile(pb::GetProfileRequest {})
         } else {
             Input::FindUser(pb::FindUserRequest {
@@ -115,7 +116,7 @@ impl Client {
             return Err(Status::Unsupported);
         }
         ensure(
-            self.id >= 10000
+            self.user_id() >= 10000
                 && valid_uuid(op)
                 && (name.is_some() || avatar.is_some() || bio.is_some())
                 && bio.is_none_or(valid_bio)
@@ -136,13 +137,13 @@ impl Client {
             avatar_file_id,
             bio: bio.map(String::from),
         }))? {
-            Output::UpdateProfile(v) => profile(v.profile, self.id),
+            Output::UpdateProfile(v) => profile(v.profile, self.user_id()),
             _ => Err(Status::Protocol),
         }
     }
 
     fn active(&self) -> Result<()> {
-        if self.link.signal.cancelled() {
+        if self.inner.link.signal.cancelled() {
             Err(Status::Unavailable)
         } else {
             Ok(())
@@ -160,7 +161,7 @@ impl Client {
         height: i32,
         duration_ms: i64,
     ) -> Result<()> {
-        let id = room_conversation(self.id, peer);
+        let id = room_conversation(self.user_id(), peer);
         let name = file_name(mime).ok_or(Status::Invalid)?;
         ensure(
             id > 0
@@ -239,7 +240,7 @@ impl Client {
         let f = match self.transfer(&start, data) {
             Ok(f) => f,
             Err(s) => {
-                if s == Status::Invalid || self.link.signal.cancelled() {
+                if s == Status::Invalid || self.inner.link.signal.cancelled() {
                     let _ = self.call(Input::CancelUpload(pb::CancelUploadRequest {
                         upload_id: start.upload_id,
                     }));
@@ -289,7 +290,7 @@ impl Client {
                 offset: offset as u64,
                 data: data[offset..end].to_vec(),
             }));
-            if self.error == Some(pb::ErrorCode::ChunkOffset) && !recovered {
+            if self.inner.error_code() == Some(pb::ErrorCode::ChunkOffset) && !recovered {
                 query = true;
                 recovered = true;
                 continue;

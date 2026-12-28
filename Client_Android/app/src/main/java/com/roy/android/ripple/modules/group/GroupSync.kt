@@ -43,16 +43,21 @@ internal data class GroupThread(
   val newer: Boolean = false,
   val recent: ChatMessage? = null,
   val members: Map<Int, String> = emptyMap(),
+  val memberProfiles: Map<Int, RippleClient.Profile> = emptyMap(),
   val muted: Boolean = false,
   val description: String = "",
   val avatarId: ByteArray = byteArrayOf(),
   val photo: Bitmap? = null,
-  val avatarPending: Boolean = false
+  val avatarPending: Boolean = false,
+  val policy: GroupJoinPolicy = GroupJoinPolicy.OPEN,
+  val applications: List<GroupJoinRequest> = emptyList(),
+  val requestCount: Int = 0,
+  val unread: Int = 0
 ) {
   fun details(viewer: Int): GroupDetails {
     fun role(id: Int) = if (owner == id) { GroupRole.OWNER } else { GroupRole.MEMBER }
     val roster = members.map { GroupMember(it.key, it.value, role(it.key)) }.sortedBy { it.userId != owner }
-    return GroupDetails(id, name, viewer, owner, role(viewer), GroupJoinPolicy.OPEN, muted, roster, description = description, photo = photo)
+    return GroupDetails(id, name, viewer, owner, role(viewer), policy, muted, roster, pending = applications, description = description, photo = photo)
   }
 
   // If a burst spans more than one batch, restart at the newest window. The cursor
@@ -62,7 +67,9 @@ internal data class GroupThread(
     if (null == last || batch.none { it.id == last }) {
       return copy(messages = batch, earlier = cursor, revision = version)
     }
-    return copy(messages = messages + batch.filter { it.id > last }, revision = version)
+    // A revision can change only the receipt of an existing message.
+    val byId = batch.associateBy { it.id }
+    return copy(messages = messages.map { byId[it.id] ?: it } + batch.filter { it.id > last }, revision = version)
   }
 
   fun prepend(batch: List<ChatMessage>, cursor: ByteArray): GroupThread {
@@ -82,7 +89,12 @@ internal class GroupCall(
   val around: Long = 0,
   val after: Long = 0,
   val latest: Boolean = false,
-  val outgoing: Outgoing? = null
+  val outgoing: Outgoing? = null,
+  val policy: Int = 0,
+  val changeAvatar: Boolean = false,
+  val application: Long = 0,
+  val accept: Boolean = false,
+  val readIds: LongArray = longArrayOf()
 ) {
   val result = CompletableDeferred<GroupReply>()
 }
@@ -219,6 +231,20 @@ internal class GroupSync(
     }
   }
 
+  fun visible(id: Int, ids: Collection<Long>) {
+    val room = threads[id] ?: return
+    if (closed || active != id || 0 >= viewer) {
+      return
+    }
+    val queued = pending.filter { it.id == id && GroupReply.READ == it.method }.flatMap { it.readIds.toList() }.toSet()
+    ids.filter { number ->
+      val row = room.messages.message(number)
+      0 < number && number !in queued && null != row && row.sender != viewer && !row.isRead
+    }.distinct().chunked(64).forEach {
+      enqueue(GroupCall(GroupReply.READ, id, readIds = it.toLongArray()))
+    }
+  }
+
   fun earlier(id: Int) {
     val cursor = threads[id]?.earlier ?: return
     if (cursor.isNotEmpty() && !loading(id)) {
@@ -235,7 +261,7 @@ internal class GroupSync(
       is GroupAction.Mute       -> GroupCall(GroupReply.MUTE, groupId, if (action.muted) { "1" } else { "0" }, key)
       GroupAction.Dissolve      -> GroupCall(GroupReply.DISSOLVE, groupId, operation = key)
       GroupAction.Leave         -> GroupCall(GroupReply.LEAVE, groupId, operation = key)
-      is GroupAction.DecideJoin -> error("Only open groups are supported")
+      is GroupAction.DecideJoin -> GroupCall(GroupReply.DECIDE, groupId, operation = key, application = action.applicationId, accept = action.accept)
     }
     enqueue(call)
     check(RippleClient.OK == call.result.await().status)
@@ -292,9 +318,27 @@ internal class GroupSync(
           val group = reply.groups.single()
           update(threads + (group.id to GroupThread(group.id, group.owner, group.name, description = group.description)))
         }
+        GroupReply.READ                           -> if (null != room) {
+          val ids = call.readIds.toSet()
+          val messages = room.messages.map { if (it.id in ids) { it.asRead() } else { it } }
+          update(threads + (id to room.copy(messages = messages)))
+        }
+        GroupReply.DECIDE                         -> if (null != room) {
+          update(threads + (id to room.copy(applications = room.applications.filterNot { it.applicationId == call.application })))
+        }
+        GroupReply.UPDATE                         -> if (null != room) {
+          val group = reply.groups.single()
+          val same = room.avatarId.contentEquals(group.avatarId)
+          val preview = if (same) { room.photo } else { creation.preview(call) }
+          val updated = room.copy(
+            name = group.name, policy = policy(group.policy), photo = preview, avatarId = group.avatarId,
+            avatarPending = group.avatarId.isNotEmpty() && (!same || room.avatarPending)
+          )
+          update(threads + (id to updated))
+        }
         GroupReply.HISTORY                        -> if (null != room) {
           val result = when {
-            call.latest || 0L < call.around          -> room.copy(messages = reply.messages.toList(), earlier = reply.cursor, newer = reply.hasNewer)
+            call.latest || 0L < call.around         -> room.copy(messages = reply.messages.toList(), earlier = reply.cursor, newer = reply.hasNewer)
             0L < call.after                         -> room.copy(messages = room.messages + reply.messages.filter { it.id > call.after }, newer = reply.hasNewer)
             call.cursor.contentEquals(room.earlier) -> room.prepend(reply.messages, reply.cursor)
             else                                    -> room
@@ -313,6 +357,8 @@ internal class GroupSync(
     changed()
     call.result.complete(reply)
   }
+
+  private fun policy(value: Int) = if (GroupReply.APPROVAL == value) { GroupJoinPolicy.APPROVAL } else { GroupJoinPolicy.OPEN }
 
   private fun retryable(status: Int) = when (status) {
     RippleClient.IO_ERROR, RippleClient.TIMEOUT, RippleClient.TLS_ERROR,
@@ -358,6 +404,8 @@ internal class GroupSync(
       val same = group.avatarId.contentEquals(room.avatarId)
       group.id to room.copy(
         name = group.name, owner = group.owner, muted = group.id in listing.muted, description = group.description,
+        policy = policy(group.policy), unread = group.unread, requestCount = group.requests,
+        applications = if (0 == group.requests || group.owner != viewer) { emptyList() } else { room.applications },
         avatarId = if (same) { room.avatarId } else { group.avatarId }, photo = if (same) { room.photo } else { null },
         avatarPending = group.avatarId.isNotEmpty() && (!same || room.avatarPending)
       )
@@ -438,6 +486,16 @@ internal class GroupSync(
         }
         next[id] = room
       }
+      if (active == id && viewer == group.owner && 0 < group.requests && (force || stale || refreshMembers || room.applications.size != group.requests)) {
+        val requests = request(GroupCall(GroupReply.APPLICATIONS, id))
+        if (retryable(requests.status)) {
+          return requests.status
+        }
+        if (RippleClient.OK == requests.status) {
+          room = room.copy(applications = requests.applications.map { GroupJoinRequest(it.id, it.applicant, it.nickname) })
+          next[id] = room
+        }
+      }
       if (active == id && (force || stale || refreshMembers || room.members.isEmpty())) {
         val members = request(GroupCall(GroupReply.MEMBERS, id))
         if (retryable(members.status)) {
@@ -449,7 +507,7 @@ internal class GroupSync(
           }
           continue
         }
-        room = room.copy(members = members.members)
+        room = room.copy(members = members.members, memberProfiles = members.profiles)
         if (active == id) {
           refreshMembers = false
         }

@@ -1,5 +1,6 @@
 package com.roy.android.ripple.modules.main
 
+import android.widget.FrameLayout
 import androidx.core.view.OneShotPreDrawListener
 import androidx.core.view.doOnPreDraw
 import androidx.core.view.isInvisible
@@ -24,9 +25,9 @@ internal class ProfileTransition private constructor(
       }
       // Reject a missing row before ActivityLayout decides whether to animate the ordinary pop.
       val row = when {
-        forward                         -> origin
-        null != source.privateChatBody  -> null
-        else                            -> source.findReturnAvatar?.invoke(profile.id)?.origin(profile.id) ?: return null
+        forward                                                       -> origin
+        null != source.chatBody && source.avatar?.id == profile.id    -> null
+        else                                                          -> source.findReturnAvatar?.invoke(profile.id)?.origin(profile.id) ?: return null
       }
       if (profile.id != (row?.id ?: source.avatar?.id)) {
         return null
@@ -35,6 +36,10 @@ internal class ProfileTransition private constructor(
     }
   }
 
+  // A group chat already has its own top-bar portrait. Keep it bound to the group
+  // while a separate view travels between a message footer and a member profile.
+  val usesBarAvatar = null == origin || null == source.avatar
+  private val moving = if (usesBarAvatar) { bar.avatar } else { AvatarView(bar.context) }
   private var layout: OneShotPreDrawListener? = null
   private var destination: AvatarView? = null
   private var startX = 0f
@@ -46,15 +51,18 @@ internal class ProfileTransition private constructor(
   private var ready = false
 
   fun prepare() {
+    if (!usesBarAvatar) {
+      bar.addView(moving, FrameLayout.LayoutParams(bar.avatar.layoutParams as FrameLayout.LayoutParams))
+    }
     if (null != origin) {
       val content = if (forward) { origin } else { profile.returning ?: origin }
-      bar.avatar.bind(content.id, content.nickname, content.photo)
+      moving.bind(content.id, content.nickname, content.photo)
     }
-    bar.avatar.isInvisible = false
+    moving.isInvisible = false
     layout = bar.doOnPreDraw {
       layout = null
       val bounds = if (forward) { profile.bounds() } else { profile.returning?.bounds }
-      val avatar = bar.avatar
+      val avatar = moving
       if (null == bounds || 0 >= avatar.width) {
         finish()
         return@doOnPreDraw
@@ -100,11 +108,11 @@ internal class ProfileTransition private constructor(
     if (null == origin) {
       bar.profileTitleProgress(forward, distance)
     }
-    if (!forward) {
+    if (!forward && null == origin) {
       // Keep the chat banner out of the avatar's return path.
-      source.privateChatBody?.alpha = (1f - distance / .25f).coerceIn(0f, 1f)
+      source.chatBody?.alpha = (1f - distance / .25f).coerceIn(0f, 1f)
     }
-    bar.avatar.let {
+    moving.let {
       it.translationX = startX + offsetX * distance
       it.translationY = startY + offsetY * distance
       it.scaleX = startScale + scaleChange * distance
@@ -120,11 +128,15 @@ internal class ProfileTransition private constructor(
       profile.revealCamera(ready)
     } else {
       destination?.alpha = 1f
-      source.privateChatBody?.alpha = 1f
+      source.chatBody?.alpha = 1f
     }
     destination = null
     ready = false
-    bar.avatar.let {
+    if (!usesBarAvatar) {
+      bar.removeView(moving)
+      return
+    }
+    moving.let {
       it.translationX = 0f
       it.translationY = 0f
       it.scaleX = 1f

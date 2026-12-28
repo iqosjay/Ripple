@@ -25,7 +25,7 @@ v1 Ping 示例，版本 1，请求号 1，类型 4，方法为 0，Ping 为空�
 00 00 00 08 | 08 01 10 01 18 04 6A 00
 ```
 
-[Rust 编解码器](../Protocol/rust/src/codec.rs) 实现帧边界与载荷校验。[服务端帧读写](../Protocol/rust/src/frame.rs) 保留完整帧读取任务。Android 与 Windows 桌面通过[共享传输层](../Client_Core/src/transport.rs) 在连接中保存读偏移和首字节起算的期限。半帧期间可以独立发送，唤醒空闲等待不会重置已读取的内容。协商错误由服务端网关应答，客户端收到不匹配的帧版本时终止连接。
+[Rust 编解码器](../Protocol/rust/src/codec.rs) 实现帧边界与载荷校验。[服务端帧读写](../Protocol/rust/src/frame.rs) 保留完整帧读取任务。Android、Windows 桌面与 CLI 通过[共享传输层](../Client_Core/src/transport.rs) 在连接中保存读偏移和首字节起算的期限。半帧期间可以独立发送，唤醒空闲等待不会重置已读取的内容。协商错误由服务端网关应答，客户端收到不匹配的帧版本时终止连接。
 
 [平台标识](../Protocol/ripple/v1/common.proto) 中 Android 为 1、Windows CLI 为 2、Windows 桌面为 3。Hello 必须传入对应平台。同一账号在三个平台可同时在线，每个平台独立替换本平台的旧会话。
 
@@ -38,6 +38,8 @@ v1 Ping 示例，版本 1，请求号 1，类型 4，方法为 0，Ping 为空�
 - `method` 必须等于请求或成功响应的 `payload` 字段编号。失败仅设 `Response.error`，保留原请求号和方法。类型不符返回 PROTOCOL，不调用业务处理器。未知方法返回 UNSUPPORTED_METHOD，未知的可选字段按 Protobuf 兼容规则跳过。
 - EVENT 为服务端推送，`request_id=0`。PING 与 PONG 共用同一个非零请求号。三者方法号均为 0。可补发的账号事件走 SyncEvent，设备会话失效与通话信令独立推送。
 - `HelloResponse.supports_group_profiles`（字段 7）声明支持[群资料](Groups.md)。[CreateGroupRequest](../Protocol/ripple/v1/group.proto) 增加 `description`（5）和 `avatar_jpeg`（6）。`Group.description`（8）随列表返回，`Group.avatar_file_id`（4）由服务端分配。创建请求中的 `avatar_file_id` 必须留空。群头像最多 256 KiB，成员按需设置 `GetGroupRequest.include_avatar`（2）读取 `GetGroupResponse.avatar_jpeg`（3）。
+- 仅在群成员鉴权通过后，`ListMembers`（43）通过现有 `GroupMember.user` 返回公开资料及当前头像文件描述，客户端按需获取缩略图。群成员资料没有邮箱、个人备注或图片字节。
+- 建群省略 `join_policy` 时默认审批。群主通过 `UpdateGroup`（49）部分更新群名、头像和审批开关。省略字段表示保留，显式空字节头像表示移除。`JoinGroup` 返回申请状态，待审期间没有成员权限。群主使用 `ListJoinApplications`（45）及 `DecideJoin`（46），后者需要群号、申请 ID 和显式的是否同意。
 - 新增的 `Event.group_list_changed` 使用字段 4，消息体为空。仅当客户端通过 `ListGroupsRequest.watch_changes`（字段 2）订阅时推送，重新登录、恢复会话和重连后重新订阅。`ListGroupsResponse.watching`（字段 3）确认订阅，`muted_group_ids`（字段 4）列出当前批次的个人静音群号。通知不带账号序号，合并后读取群列表并按版本检查历史。详见[群聊同步](Groups.md)。
 - [错误码](../Protocol/ripple/v1/error.proto) 是机器可读的稳定值。只有可重试错误或连接中断可自动重试，遵守 `retry_after_ms`。客户端将错误码映射至本地化文案。业务权限不足不能触发清空登录态。
 
@@ -47,7 +49,7 @@ v1 Ping 示例，版本 1，请求号 1，类型 4，方法为 0，Ping 为空�
 - [Conversation](../Protocol/ripple/v1/conversation.proto) 字段 9 `revision` 表示本人视角的最新变更序号。字段 10 `last_message` 是最近可见消息的预览，媒体按类型给出图标。会话列表最多 129 项，包含机器人。已读按实际可见消息 ID 单独上报。
 - [SyncDialogs](Dialogs.md#syncdialogs) 使用方法 52，按账号读写文字草稿、置顶、免打扰、归档和列表删除位置。变更由本人收件箱事件唤醒，修订号与消息进度独立。
 - [GetHistoryRequest](../Protocol/ripple/v1/message.proto) 字段 3 `include_media` 让私聊和群聊取得真实的附件描述，默认只返回文字和类型图标。历史按会话内消息 ID 升序返回，每次最多 64 条，向前分页使用与账号和会话绑定的 20 字节游标。
-- 私聊和群聊共用分块上传和下载 RPC。发送时校验上传者及附件用途。下载时按会话、消息号和文件标识逐块鉴权，群聊还要求当前在群并且关联消息位于本人某段成员期内。客户端校验完整文件摘要。回执与删除 RPC 仍仅适用于私聊。
+- 私聊和群聊共用分块上传和下载 RPC。发送时校验上传者及附件用途。下载时按会话、消息号和文件标识逐块鉴权，群聊还要求当前在群并且关联消息位于本人某段成员期内。客户端校验完整文件摘要。删除和撤回仅支持私聊。群聊也使用 `ReportRead`（71），每批 1 至 64 个互异消息 ID。作者读取 `author_summary`，其他成员读取 `my_receipt`。群列表的 `unread_count` 与群主可见的 `pending_count` 分开计算。群聊暂未开放已读名单。
 
 ### 资料与阅读位置
 
@@ -64,7 +66,7 @@ v1 Ping 示例，版本 1，请求号 1，类型 4，方法为 0，Ping 为空�
 | 18 | RegistrationCode | 申请仅用于注册的邮件验证码，复用 SendEmailCode 的消息结构 |
 | 20–22 | [user](../Protocol/ripple/v1/user.proto) | 我的资料、修改、按 ID 查人 |
 | 30–34 | [contact](../Protocol/ripple/v1/contact.proto) | 联系人及申请列表、申请、同意或拒绝、移除、设置私有备注 |
-| 40–48 | [group](../Protocol/ripple/v1/group.proto) | 创建、资料、群列表、成员、加入、申请列表、审核、退出、解散 |
+| 40–49 | [group](../Protocol/ripple/v1/group.proto) | 创建、资料、群列表、成员、加入、申请列表、审核、退出、解散、编辑资料及入群规则 |
 | 50–51 | [conversation](../Protocol/ripple/v1/conversation.proto) | 会话列表、个人免打扰 |
 | 60–62 | [message](../Protocol/ripple/v1/message.proto) | 发送、分页历史、本人删除或作者撤回 |
 | 63 | [ClearPrivateHistory](Dialogs.md#为对方删除) | 仅私聊，按明确的截止消息 ID 清除双方历史 |

@@ -3,19 +3,16 @@ use std::{
     io::{self, Read},
     net::SocketAddr,
     path::{Path, PathBuf},
-    sync::Arc,
-    time::{Duration, Instant},
 };
 
 use clap::{Parser, Subcommand};
-use ripple_wire::tls;
-use tokio::{io::AsyncWriteExt, net::TcpStream, time::timeout};
-use tokio_rustls::{rustls::pki_types::ServerName, TlsConnector};
+use ripple_client_core::{pb, AsyncClient, Status};
 
 mod attachment;
+#[cfg(test)]
+mod connection_tests;
 mod console;
 mod login;
-mod probe;
 mod viewer;
 
 #[derive(Parser)]
@@ -67,16 +64,6 @@ pub async fn run_cli() -> io::Result<()> {
     let (server, ca) = match &command {
         Command::Probe { server, ca } | Command::Login { server, ca } => (*server, ca),
     };
-    if server.port() == 0
-        || server.ip().is_unspecified()
-        || server.ip().is_multicast()
-        || matches!(server.ip(), std::net::IpAddr::V4(ip) if !matches!(ip.octets()[0], 1..=223))
-    {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "expected a unicast IP and port 1-65535",
-        ));
-    }
     let ca = read_ca(ca)?;
     let mode = match command {
         Command::Probe { .. } => Mode::Probe,
@@ -97,57 +84,64 @@ pub async fn run_email() -> io::Result<()> {
 }
 
 async fn connect(server: SocketAddr, ca: &[u8], mode: Mode) -> io::Result<()> {
-    let connector = TlsConnector::from(Arc::new(tls::client_config(ca)?));
     let mut vault = match mode {
         Mode::Email => Some(login::Vault::open(server, ca)?),
         _ => None,
     };
     let device = vault.as_ref().map_or_else(uuid::Uuid::new_v4, |v| v.device);
-    let name = ServerName::IpAddress(server.ip().into());
-    let started = Instant::now();
-    let mut stream = timeout(Duration::from_secs(10), async {
-        let socket = TcpStream::connect(server).await?;
-        socket.set_nodelay(true)?;
-        connector.connect(name, socket).await
-    })
-    .await
-    .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "TCP or TLS connection timed out"))??;
-    let connect_time = started.elapsed();
-
-    let report = timeout(
-        Duration::from_secs(15),
-        probe::exchange(&mut stream, device),
+    let mut core = AsyncClient::open(
+        &server.ip().to_string(),
+        server.port(),
+        ca,
+        device.as_bytes(),
+        pb::Platform::WindowsCli,
     )
     .await
-    .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "Hello or Ping timed out"))??;
+    .map_err(connection_error)?;
+    let hello = core.hello();
     println!(
         "Connected to {server} over TLS 1.3 (AES-256-GCM) in {} ms",
-        connect_time.as_millis()
+        core.connect_time().as_millis()
     );
     println!(
         "Ripple v{} | frame limit {} bytes | heartbeat {} ms | Ping {:.2} ms",
-        report.hello.selected_version,
-        report.hello.max_frame_bytes,
-        report.hello.heartbeat_interval_ms,
-        report.round_trip.as_secs_f64() * 1000.0
+        hello.selected_version,
+        hello.max_frame_bytes,
+        hello.heartbeat_interval_ms,
+        core.ping_time().as_secs_f64() * 1000.0
     );
-    let result = match mode {
-        Mode::Probe => {
+    let result = match vault.as_mut() {
+        None => {
             println!(
                 "Message events {} | Profiles {}",
-                report.hello.supports_message_events, report.hello.supports_profiles
+                hello.supports_message_events, hello.supports_profiles
             );
             Ok(())
         }
-        Mode::Email => {
-            login::run(
-                &mut stream,
-                report.hello.heartbeat_interval_ms,
-                vault.as_mut().expect("email vault"),
-            )
-            .await
-        }
+        Some(vault) => login::run(&mut core, vault).await,
     };
-    let _ = timeout(Duration::from_secs(1), stream.shutdown()).await;
+    core.shutdown().await;
     result
+}
+
+fn connection_error(status: Status) -> io::Error {
+    let (kind, message) = match status {
+        Status::Invalid => (
+            io::ErrorKind::InvalidInput,
+            "Invalid server address or input.",
+        ),
+        Status::Io => (io::ErrorKind::ConnectionAborted, "Connection lost."),
+        Status::Tls => (
+            io::ErrorKind::InvalidData,
+            "TLS connection or certificate verification failed.",
+        ),
+        Status::Timeout => (io::ErrorKind::TimedOut, "Connection timed out."),
+        Status::Protocol => (io::ErrorKind::InvalidData, "Unexpected server response."),
+        Status::Rejected => (
+            io::ErrorKind::PermissionDenied,
+            "Session rejected. Sign in again.",
+        ),
+        _ => (io::ErrorKind::Other, "Request failed."),
+    };
+    io::Error::new(kind, message)
 }

@@ -34,11 +34,18 @@ public final class ProjectionTest {
     require(16 == contact.profile.getIdAvatar().length && 32 == contact.profile.getSha256().length);
 
     require(group.watching && group.muted.contains(3));
+    final GroupReply.Group room = group.groups.get(0);
+    require(GroupReply.APPROVAL == room.policy && 1 == room.requests && 8 == room.unread);
+    require(group.pending && 1 == group.applications.size());
+    final GroupReply.Application request = group.applications.get(0);
+    require(2147483648L == request.id && 37 == request.applicant && "涟音🌊".equals(request.nickname));
     require(2 == group.groups.size() && "涟音🌊".equals(group.groups.get(0).description));
     require(3 == group.groups.get(1).id && 2 == group.groups.get(1).avatar.length);
     require("涟音🌊".equals(group.members.get(37)));
+    require(group.profiles.get(37).hasAvatar() && 17 == group.profiles.get(37).revision);
     require(1 == group.messages.size() && "涟音🌊".equals(group.messages.get(0).text));
     require(7 == group.cursor[0] && group.hasNewer);
+    require(4 == group.messages.get(0).readCount && 11 == group.messages.get(0).recipients);
 
     require(2 == dialogs.rows.size() && dialogs.more && !dialogs.conflict);
     final DialogReply.Row row = dialogs.rows.get(0);

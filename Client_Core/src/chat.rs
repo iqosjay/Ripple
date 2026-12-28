@@ -82,11 +82,22 @@ fn valid_ids(ids: &[i64]) -> bool {
         && ids.iter().collect::<HashSet<_>>().len() == ids.len()
 }
 
+#[derive(Default)]
+pub struct GroupOptions<'a> {
+    pub policy: Option<pb::JoinPolicy>,
+    pub change_avatar: bool,
+    pub decision: Option<(i64, bool)>,
+    pub read_ids: &'a [i64],
+}
+
 impl Client {
     pub fn set_contact_remark(&mut self, peer: i32, remark: &str) -> Result<()> {
         let remark = remark.trim();
         ensure(
-            self.id > 0 && peer > 1 && peer != self.id && (remark.is_empty() || nickname(remark)),
+            self.user_id() > 0
+                && peer > 1
+                && peer != self.user_id()
+                && (remark.is_empty() || nickname(remark)),
         )?;
         match self.call(Input::SetContactRemark(pb::SetContactRemarkRequest {
             peer_id: peer,
@@ -98,7 +109,7 @@ impl Client {
     }
 
     pub fn contacts(&mut self, method: i32, id: i64, op: &[u8], accept: bool) -> Result<Output> {
-        ensure(self.id > 0)?;
+        ensure(self.user_id() > 0)?;
         let operation_id = op.to_vec();
         let input = match Method::try_from(method).map_err(|_| Status::Invalid)? {
             Method::ListContacts => Input::ListContacts(pb::ListContactsRequest {
@@ -126,9 +137,9 @@ impl Client {
                 v.contacts.len() <= 129
                     && !v.page.as_ref().is_some_and(|p| p.has_more)
                     && v.contacts.iter().all(|c| {
-                        let peer = if c.target_id == self.id {
+                        let peer = if c.target_id == self.user_id() {
                             c.applicant_id
-                        } else if c.applicant_id == self.id {
+                        } else if c.applicant_id == self.user_id() {
                             c.target_id
                         } else {
                             return false;
@@ -137,7 +148,7 @@ impl Client {
                             || (c.state() == pb::ContactState::Accepted && nickname(&c.remark)))
                             && c.application_id > 0
                             && peer > 0
-                            && peer != self.id
+                            && peer != self.user_id()
                             && matches!(
                                 c.state(),
                                 pb::ContactState::Accepted | pb::ContactState::Pending
@@ -149,13 +160,13 @@ impl Client {
             }
             Output::RequestContact(v) => v.contact.as_ref().is_some_and(|c| {
                 c.application_id > 0
-                    && c.applicant_id == self.id
+                    && c.applicant_id == self.user_id()
                     && i64::from(c.target_id) == id
                     && c.state() == pb::ContactState::Pending
             }),
             Output::DecideContact(v) => v.contact.as_ref().is_some_and(|c| {
                 c.application_id == id
-                    && c.target_id == self.id
+                    && c.target_id == self.user_id()
                     && c.state()
                         == if accept {
                             pb::ContactState::Accepted
@@ -178,13 +189,13 @@ impl Client {
         hidden_through: i64,
     ) -> Result<Output> {
         ensure(
-            self.id > 0
+            self.user_id() > 0
                 && revision >= 0
                 && mask & !7 == 0
                 && draft.is_none_or(|v| v.len() <= 16384),
         )?;
         let flag = |bit| (mask & bit != 0).then_some(flags & bit != 0);
-        let id = room_conversation(self.id, room);
+        let id = room_conversation(self.user_id(), room);
         ensure(room != i32::MIN && (room == 0 || id > 0))?;
         let patch = (room != 0).then(|| pb::DialogPatch {
             conversation_id: id,
@@ -211,11 +222,11 @@ impl Client {
         for d in &v.dialogs {
             let high = (d.conversation_id >> 32) as i32;
             let low = d.conversation_id as i32;
-            let peer = if high == self.id { low } else { high };
+            let peer = if high == self.user_id() { low } else { high };
             check(
                 d.conversation_id > 0
                     && low > 0
-                    && (high == 0 || d.conversation_id == conversation(self.id, peer))
+                    && (high == 0 || d.conversation_id == conversation(self.user_id(), peer))
                     && if room != 0 {
                         id == d.conversation_id
                     } else {
@@ -242,9 +253,9 @@ impl Client {
         after: i64,
     ) -> Result<Output> {
         let method = Method::try_from(method).map_err(|_| Status::Invalid)?;
-        let id = conversation(self.id, peer);
+        let id = conversation(self.user_id(), peer);
         ensure(
-            self.id > 0
+            self.user_id() > 0
                 && (method == Method::ListConversations || id > 0)
                 && (method == Method::GetHistory || (around == 0 && after == 0)),
         )?;
@@ -295,11 +306,41 @@ impl Client {
         around: i64,
         after: i64,
     ) -> Result<Output> {
+        self.group_with(
+            method,
+            id,
+            op,
+            text,
+            cursor,
+            description,
+            avatar,
+            around,
+            after,
+            GroupOptions::default(),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn group_with(
+        &mut self,
+        method: i32,
+        id: i32,
+        op: &[u8],
+        text: &str,
+        cursor: &[u8],
+        description: &str,
+        avatar: &[u8],
+        around: i64,
+        after: i64,
+        options: GroupOptions<'_>,
+    ) -> Result<Output> {
         let method = Method::try_from(method).map_err(|_| Status::Invalid)?;
         ensure(
-            self.id > 0
+            self.user_id() > 0
                 && (id > 0 || matches!(method, Method::ListGroups | Method::CreateGroup))
-                && (method == Method::CreateGroup || (description.is_empty() && avatar.is_empty()))
+                && (method == Method::CreateGroup || description.is_empty())
+                && (matches!(method, Method::CreateGroup | Method::UpdateGroup)
+                    || avatar.is_empty())
                 && (method == Method::GetHistory || (around == 0 && after == 0)),
         )?;
         let operation_id = op.to_vec();
@@ -321,6 +362,25 @@ impl Client {
                 }),
             }),
             Method::GetHistory => history(room, false, cursor, around, after)?,
+            Method::ListJoinApplications => {
+                Input::ListJoinApplications(pb::ListJoinApplicationsRequest {
+                    group_id: id,
+                    pagination: page(128, &[]),
+                })
+            }
+            Method::ReportRead => {
+                let ids = options.read_ids;
+                ensure(
+                    !ids.is_empty()
+                        && ids.len() <= 64
+                        && ids.iter().all(|&n| n > 0)
+                        && ids.iter().collect::<HashSet<_>>().len() == ids.len(),
+                )?;
+                Input::ReportRead(pb::ReportReadRequest {
+                    conversation_id: room,
+                    message_ids: ids.to_vec(),
+                })
+            }
             _ if !valid_uuid(op) => return Err(Status::Invalid),
             Method::CreateGroup => {
                 ensure(
@@ -337,10 +397,34 @@ impl Client {
                 Input::CreateGroup(pb::CreateGroupRequest {
                     operation_id,
                     name: text.into(),
-                    join_policy: pb::JoinPolicy::Open as i32,
+                    join_policy: options.policy.unwrap_or(pb::JoinPolicy::Approval) as i32,
                     description: description.into(),
                     avatar_jpeg: avatar.to_vec(),
                     avatar_file_id: vec![],
+                })
+            }
+            Method::UpdateGroup => {
+                ensure(
+                    (text.is_empty() || nickname(text))
+                        && avatar.len() <= 256 * 1024
+                        && (options.change_avatar || avatar.is_empty()),
+                )?;
+                Input::UpdateGroup(pb::UpdateGroupRequest {
+                    group_id: id,
+                    operation_id,
+                    name: (!text.is_empty()).then(|| text.into()),
+                    avatar_jpeg: options.change_avatar.then(|| avatar.to_vec()),
+                    join_policy: options.policy.map(|p| p as i32),
+                })
+            }
+            Method::DecideJoin => {
+                let (application_id, accept) = options.decision.ok_or(Status::Invalid)?;
+                ensure(application_id > 0)?;
+                Input::DecideJoin(pb::DecideJoinRequest {
+                    operation_id,
+                    group_id: id,
+                    application_id,
+                    accept: Some(accept),
                 })
             }
             Method::JoinGroup => Input::JoinGroup(pb::JoinGroupRequest {
@@ -364,7 +448,19 @@ impl Client {
             _ => return Err(Status::Invalid),
         };
         let out = self.call(input)?;
-        self.validate_chat(&out, room, &[], false)?;
+        self.validate_chat(&out, room, options.read_ids, false)?;
+        if let Output::DecideJoin(reply) = &out {
+            let (key, accept) = options.decision.ok_or(Status::Protocol)?;
+            check(reply.application.as_ref().is_some_and(|a| {
+                a.application_id == key
+                    && a.state()
+                        == if accept {
+                            pb::JoinState::Accepted
+                        } else {
+                            pb::JoinState::Rejected
+                        }
+            }))?;
+        }
         Ok(out)
     }
 }

@@ -17,13 +17,7 @@ fn vault_survives_restart_is_bound_to_ca_and_rejects_concurrent_writers() {
     let mut v = Vault::at(&dir, host, b"ca").unwrap();
     assert!(Vault::at(&dir, host, b"ca").is_err());
     let device = v.device;
-    let session = pb::Session {
-        access_token: vec![9; 32],
-        refresh_token: vec![7; 32],
-        session_id: operation(),
-        ..Default::default()
-    };
-    v.save(session, 10001).unwrap();
+    v.save(10001, &operation(), &[9; 32], &[7; 32]).unwrap();
     let refresh_id = v.saved.as_ref().unwrap().operation.clone();
     drop(v);
     assert!(Vault::at(&dir, host, b"other").unwrap().saved.is_none());

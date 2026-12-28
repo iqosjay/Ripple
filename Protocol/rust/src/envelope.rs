@@ -46,6 +46,7 @@ rpc_pairs! {
     DecideJoin,
     LeaveGroup,
     DissolveGroup,
+    UpdateGroup,
     ListConversations,
     SetMute,
     SyncDialogs,

@@ -44,6 +44,22 @@ class MessageDayTest {
   }
 
   @Test
+  fun aReturnAnchorRequiresTheExactMessageSenderAndVisibleFooter() {
+    val zone = TimeZone.getTimeZone("UTC")
+    val first = row(10, 1000)
+    val second = row(11, 2000, sender = 8)
+    val other = row(12, 3000)
+    val anchor = SenderAnchor(first.id, first.sender)
+    assertEquals(2, anchor.position(listOf(first, second, other), zone))
+    assertEquals(0, anchor.position(listOf(first), zone))
+    assertEquals(null, anchor.position(listOf(second, other), zone))
+    assertEquals(null, anchor.position(listOf(first, other), zone))
+    assertEquals(null, anchor.position(listOf(row(10, 1000, 8)), zone))
+    assertEquals(null, anchor.position(emptyList(), zone))
+    assertEquals(1, anchor.position(listOf(first, row(-1, 4000, 8)), zone))
+  }
+
+  @Test
   fun separatesConsecutiveBubblesAtLocalMidnight() {
     val zone = TimeZone.getTimeZone("Asia/Shanghai")
     val midnight = Instant.parse("2026-12-25T16:00:00Z").toEpochMilli()

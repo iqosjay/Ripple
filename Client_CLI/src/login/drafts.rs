@@ -171,10 +171,7 @@ impl Home {
                 after_revision: self.drafts.cursor,
                 patch: None,
             });
-            match client
-                .authorized(vault, Method::SyncDialogs, request)
-                .await?
-            {
+            match client.authorized(vault, request).await? {
                 Response::SyncDialogs(page) => {
                     if !self.drafts.apply(self.uid, page, None)? {
                         return Ok(());
@@ -205,10 +202,7 @@ impl Home {
                 after_revision: 0,
                 patch: Some(patch),
             });
-            match client
-                .authorized(vault, Method::SyncDialogs, request)
-                .await?
-            {
+            match client.authorized(vault, request).await? {
                 Response::SyncDialogs(page) => {
                     self.drafts.apply(self.uid, page, Some(room))?;
                     if clearing && !self.drafts.text(room).is_empty() {

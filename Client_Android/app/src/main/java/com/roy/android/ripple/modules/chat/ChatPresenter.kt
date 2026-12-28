@@ -90,6 +90,33 @@ internal class ChatPresenter(
       companionList = null
     }
   }
+  interface Background : CallController.Notifications {
+    fun synced(chat: ChatPresenter, foreground: Boolean)
+    fun signedOut()
+  }
+
+  private var background: Background? = null
+  fun background(listener: Background?) {
+    if (background !== listener) {
+      background = listener
+      calls.background(listener)
+      if (signedIn && null != listener) {
+        // The permission prompt can outlive the first sync. Seed the service now so
+        // the first push after Home is a change, not the initial history snapshot.
+        if (contacts.loaded && direct.loaded && groups.listReady) {
+          listener.synced(this, foreground = true)
+        }
+        if (null == work) {
+          synchronize()
+        }
+      }
+      retry()
+    }
+  }
+
+  // onStop can be delayed by the launcher's exit animation. Match visible-message
+  // tracking so messages arriving after onPause are neither read nor silenced.
+  var resumed = false
   private var switchRoot: (() -> Unit)? = null
   val auth = LoginPresenter(servers::endpoint, this, vault.login)
   private var state = ChatState(vault.account)
@@ -588,8 +615,8 @@ internal class ChatPresenter(
       }
       request.result.complete(data)
     }
-    val background = !calls.active && refreshHistory.hasWork
-    val poll = catchUp || null != message || null != request || groupWork || calls.hasWork || background
+    val pendingHistory = !calls.active && refreshHistory.hasWork
+    val poll = catchUp || null != message || null != request || groupWork || calls.hasWork || pendingHistory
     val timeout = groups.timeoutMs
     val result = withContext(Dispatchers.IO) {
       if (poll) {
@@ -614,7 +641,10 @@ internal class ChatPresenter(
       val groupChanged = link.takeGroupChange() || updating || (null != message && 0 > message.room)
       val groupResult = groups.synchronize(state.userId, catchUp || groupChanged) { call ->
         val reply = withContext(Dispatchers.IO) {
-          link.group(call.method, call.id, call.operation, call.text, call.cursor, call.description, call.avatar, call.around, call.after)
+          link.group(
+            call.method, call.id, call.operation, call.text, call.cursor, call.description, call.avatar, call.around, call.after,
+            call.policy, call.changeAvatar, call.application, call.accept, call.readIds
+          )
         }
         if (GroupReply.HISTORY == call.method) {
           refreshHistory.received(-call.id, call.cursor.isEmpty() && 0L == call.around && 0L == call.after, HistoryPage(reply.status, reply.messages, reply.cursor))
@@ -644,6 +674,7 @@ internal class ChatPresenter(
       if (RippleClient.OK != synced) {
         return synced
       }
+      background?.synced(this, resumed)
       saveHome()
       val previous = profile(state.userId)?.data
       val saved = profiles.synchronize(link, state.userId, refresh)
@@ -679,7 +710,7 @@ internal class ChatPresenter(
       var catchUp = true
       var restored = false
       while (isActive) {
-        if (null == switchRoot) {
+        if (null == switchRoot && null == background) {
           // End an active call and stop routing invitations to a background socket.
           if (connected && calls.hasWork) {
             val result = calls.exchange(link)
@@ -749,6 +780,7 @@ internal class ChatPresenter(
 
   private fun signOut(explicit: Boolean) {
     controller.onLogout()
+    background?.signedOut()
     vault.clear()
     servers.activatePending()
     release(explicit && state.online, eraseHistory = true)

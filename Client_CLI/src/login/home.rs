@@ -59,7 +59,7 @@ impl Contact {
         if (other < 10_000 && (other != 1 || relation != Relation::Friend))
             || other == uid
             || other != user.user_id
-            || !ripple_wire::profile::valid_bio(&user.bio)
+            || !ripple_client_core::valid_bio(&user.bio)
             || c.application_id <= 0
         {
             return Err(unexpected());
@@ -149,24 +149,18 @@ impl Home {
         vault: &mut Vault,
         tab: Tab,
     ) -> io::Result<()> {
-        let (method, payload) = match tab {
-            Tab::Contacts => (
-                Method::ListContacts,
-                Request::ListContacts(pb::ListContactsRequest {
-                    watch_changes: client.watching,
-                    ..Default::default()
-                }),
-            ),
-            Tab::Groups => (
-                Method::ListGroups,
-                Request::ListGroups(pb::ListGroupsRequest {
-                    watch_changes: client.watching,
-                    ..Default::default()
-                }),
-            ),
-            Tab::Me => (Method::GetProfile, Request::GetProfile(Default::default())),
+        let payload = match tab {
+            Tab::Contacts => Request::ListContacts(pb::ListContactsRequest {
+                watch_changes: client.watching,
+                ..Default::default()
+            }),
+            Tab::Groups => Request::ListGroups(pb::ListGroupsRequest {
+                watch_changes: client.watching,
+                ..Default::default()
+            }),
+            Tab::Me => Request::GetProfile(Default::default()),
         };
-        match client.authorized(vault, method, payload).await? {
+        match client.authorized(vault, payload).await? {
             Response::GetProfile(reply) if tab == Tab::Me => {
                 let account = reply.account.ok_or_else(unexpected)?;
                 if account_id(&account)? != self.uid {
@@ -222,13 +216,10 @@ impl Home {
                     bio: Some(bio),
                     ..Default::default()
                 });
-                match client
-                    .authorized(vault, Method::UpdateProfile, payload)
-                    .await?
-                {
+                match client.authorized(vault, payload).await? {
                     Response::UpdateProfile(reply) => {
                         let me = reply.profile.ok_or_else(unexpected)?;
-                        if me.user_id != self.uid || !ripple_wire::profile::valid_bio(&me.bio) {
+                        if me.user_id != self.uid || !ripple_client_core::valid_bio(&me.bio) {
                             return Err(unexpected());
                         }
                         self.bio = me.bio;
@@ -240,9 +231,9 @@ impl Home {
                 return Ok(false);
             }
             Action::Find(ref key) | Action::AddEmail(ref key) => {
-                let query = ripple_wire::profile::lookup(key).ok_or_else(unexpected)?;
+                let query = ripple_client_core::lookup(key).ok_or_else(unexpected)?;
                 let payload = Request::FindUser(pb::FindUserRequest { query: Some(query) });
-                let user = match client.authorized(vault, Method::FindUser, payload).await? {
+                let user = match client.authorized(vault, payload).await? {
                     Response::FindUser(reply) => reply.user.ok_or_else(unexpected)?,
                     Response::Error(error) => {
                         self.notice = message(&error);
@@ -251,7 +242,7 @@ impl Home {
                     _ => return Err(unexpected()),
                 };
                 if (user.user_id < 10000 && user.user_id != 1)
-                    || !ripple_wire::profile::valid_bio(&user.bio)
+                    || !ripple_client_core::valid_bio(&user.bio)
                     || user_id(key).is_some_and(|expected| user.user_id != expected)
                 {
                     return Err(unexpected());
@@ -269,26 +260,23 @@ impl Home {
             }
             other => other,
         };
-        let (method, payload) = match action {
+        let payload = match action {
             Action::Find(_) | Action::AddEmail(_) | Action::Bio(_) => unreachable!(),
             Action::Quit => return Ok(true),
             Action::Show(tab) => {
                 self.load(client, vault, tab).await?;
                 return Ok(false);
             }
-            Action::Logout => (Method::Logout, Request::Logout(pb::LogoutRequest {})),
+            Action::Logout => Request::Logout(pb::LogoutRequest {}),
             Action::Add(peer) => {
                 if peer == self.uid || peer < 10_000 || self.contacts.iter().any(|c| c.id == peer) {
                     self.notice = "不能添加自己或重复申请".into();
                     return Ok(false);
                 }
-                (
-                    Method::RequestContact,
-                    Request::RequestContact(pb::RequestContactRequest {
-                        target_id: peer,
-                        operation_id: operation(),
-                    }),
-                )
+                Request::RequestContact(pb::RequestContactRequest {
+                    target_id: peer,
+                    operation_id: operation(),
+                })
             }
             Action::Decide {
                 peer,
@@ -303,20 +291,14 @@ impl Home {
                     self.notice = "没有对应的待处理申请".into();
                     return Ok(false);
                 }
-                (
-                    Method::DecideContact,
-                    Request::DecideContact(pb::DecideContactRequest {
-                        application_id: application,
-                        accept: Some(accept),
-                        operation_id: operation(),
-                    }),
-                )
+                Request::DecideContact(pb::DecideContactRequest {
+                    application_id: application,
+                    accept: Some(accept),
+                    operation_id: operation(),
+                })
             }
         };
-        match (
-            action.clone(),
-            client.authorized(vault, method, payload).await?,
-        ) {
+        match (action.clone(), client.authorized(vault, payload).await?) {
             (Action::Logout, Response::Logout(_)) => {
                 vault.clear()?;
                 return Ok(true);
@@ -365,7 +347,7 @@ impl Home {
         if let Some((verb, text)) = raw.split_once(char::is_whitespace) {
             if verb.eq_ignore_ascii_case("bio") {
                 let bio = text.trim();
-                return ripple_wire::profile::valid_bio(bio).then(|| Action::Bio(bio.to_owned()));
+                return ripple_client_core::valid_bio(bio).then(|| Action::Bio(bio.to_owned()));
             }
         }
         let line = raw.to_ascii_lowercase();
@@ -377,9 +359,9 @@ impl Home {
             ["q" | "quit"] => Some(Action::Quit),
             ["l" | "logout"] => Some(Action::Logout),
             ["clear-bio"] => Some(Action::Bio(String::new())),
-            ["find", key] => ripple_wire::profile::lookup(key).map(|_| Action::Find((*key).into())),
+            ["find", key] => ripple_client_core::lookup(key).map(|_| Action::Find((*key).into())),
             ["a" | "add", email] if email.contains('@') => {
-                ripple_wire::profile::normalized_email(email).map(Action::AddEmail)
+                ripple_client_core::normalized_email(email).map(Action::AddEmail)
             }
             ["a" | "add", id] => Some(Action::Add(user_id(id)?)),
             [verb @ ("accept" | "decline"), id] => {

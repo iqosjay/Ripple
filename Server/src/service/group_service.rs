@@ -19,7 +19,11 @@ const MAX_MEMBERS: usize = 128;
 pub(super) fn handles(request: &Request) -> bool {
     match request {
         Request::SendMessage(input) => (1..=i64::from(i32::MAX)).contains(&input.conversation_id),
-        Request::CreateGroup(_)
+        Request::UpdateGroup(_)
+        | Request::DecideJoin(_)
+        | Request::ListJoinApplications(_)
+        | Request::ReportRead(_)
+        | Request::CreateGroup(_)
         | Request::JoinGroup(_)
         | Request::GetGroup(_)
         | Request::ListGroups(_)
@@ -34,6 +38,8 @@ pub(super) fn handles(request: &Request) -> bool {
 
 fn operation(request: &Request) -> Option<&[u8]> {
     Some(match request {
+        Request::UpdateGroup(r) => &r.operation_id,
+        Request::DecideJoin(r) => &r.operation_id,
         Request::CreateGroup(r) => &r.operation_id,
         Request::JoinGroup(r) => &r.operation_id,
         Request::LeaveGroup(r) => &r.operation_id,
@@ -93,7 +99,19 @@ impl Groups {
             }
         }
         let mut recipients = Vec::new();
-        let reply = self.transaction(operation(&request).is_some(), |store| {
+        let write_tx = operation(&request).is_some() || matches!(request, Request::ReportRead(_));
+        let reply = self.transaction(write_tx, |store| {
+            if let Request::ReportRead(input) = request {
+                let id = group_id(input.conversation_id)?;
+                let room = check(store, id, uid, true)?;
+                let (receipts, changed) =
+                    store.mark_read(id, uid, &input.message_ids, unix_millis())?;
+                if changed {
+                    store.save(room)?;
+                    recipients = store.members(id)?.into_iter().map(|m| m.user).collect();
+                }
+                return Ok(Response::ReportRead(pb::ReportReadResponse { receipts }));
+            }
             let Some(key) = operation(&request) else {
                 return read(store, uid, request);
             };
@@ -132,6 +150,21 @@ impl Groups {
                 Response::SendMessage(r) => {
                     let id = group_id(r.key.ok_or(ErrorCode::Internal)?.conversation_id)?;
                     recipients = store.members(id)?.into_iter().map(|m| m.user).collect();
+                }
+                Response::UpdateGroup(r) => {
+                    let id = r.group.as_ref().ok_or(ErrorCode::Internal)?.group_id;
+                    recipients = store.members(id)?.into_iter().map(|m| m.user).collect();
+                }
+                Response::DecideJoin(r) => {
+                    let app = r.application.as_ref().ok_or(ErrorCode::Internal)?;
+                    recipients = store
+                        .members(app.group_id)?
+                        .into_iter()
+                        .map(|m| m.user)
+                        .collect();
+                    if app.state() == pb::JoinState::Rejected {
+                        recipients.push(app.applicant.as_ref().ok_or(ErrorCode::Internal)?.user_id);
+                    }
                 }
                 Response::JoinGroup(r) => {
                     let id = r.application.as_ref().ok_or(ErrorCode::Internal)?.group_id;
@@ -189,10 +222,14 @@ fn write(store: &mut Store<'_>, user: &pb::User, request: Request) -> Result<Res
     };
     match request {
         Request::CreateGroup(input) => {
+            let policy = match pb::JoinPolicy::try_from(input.join_policy) {
+                Ok(pb::JoinPolicy::Unspecified) => pb::JoinPolicy::Approval,
+                Ok(policy) => policy,
+                Err(_) => return Err(ErrorCode::InvalidArgument),
+            };
             let name = input.name.trim();
             let description = input.description.trim();
             if !super::profile_service::valid_display_name(name)
-                || input.join_policy != pb::JoinPolicy::Open as i32
                 || !input.avatar_file_id.is_empty()
                 || description.chars().count() > 256
                 || description.chars().any(|c| (c.is_control() && c != '\n')
@@ -209,10 +246,109 @@ fn write(store: &mut Store<'_>, user: &pb::User, request: Request) -> Result<Res
                 }
                 crate::repository::file_repository::avatar::validate(&input.avatar_jpeg)?;
             }
-            let room = store.create(uid, name.into(), description.into(), input.avatar_jpeg)?;
+            let room = store.create(
+                uid,
+                name.into(),
+                description.into(),
+                input.avatar_jpeg,
+                policy as i32,
+            )?;
             store.join(&room, member)?;
             Ok(Response::CreateGroup(pb::CreateGroupResponse {
                 group: Some(room.meta),
+            }))
+        }
+        Request::UpdateGroup(input) => {
+            let mut room = check(store, input.group_id, uid, true)?;
+            if uid != room.meta.owner_id {
+                return Err(ErrorCode::PermissionDenied);
+            }
+            if input.name.is_none() && input.avatar_jpeg.is_none() && input.join_policy.is_none() {
+                return Err(ErrorCode::InvalidArgument);
+            }
+            if let Some(name) = input.name {
+                if !super::profile_service::valid_display_name(name.trim()) {
+                    return Err(ErrorCode::InvalidArgument);
+                }
+                room.meta.name = name.trim().to_string();
+            }
+            if let Some(policy) = input.join_policy {
+                if !matches!(
+                    pb::JoinPolicy::try_from(policy),
+                    Ok(pb::JoinPolicy::Open | pb::JoinPolicy::Approval)
+                ) {
+                    return Err(ErrorCode::InvalidArgument);
+                }
+                room.meta.join_policy = policy;
+            }
+            if let Some(image) = input.avatar_jpeg {
+                if image.len() > 256 * 1024 {
+                    return Err(ErrorCode::FileTooLarge);
+                }
+                if !image.is_empty() {
+                    crate::repository::file_repository::avatar::validate(&image)?;
+                }
+                store.set_avatar(&mut room, image)?;
+            }
+            if room.meta.join_policy() == pb::JoinPolicy::Open {
+                // Opening a room never admits people who haven't explicitly joined it.
+                store.close_requests(input.group_id, None)?;
+            }
+            store.save(room)?;
+            Ok(Response::UpdateGroup(pb::UpdateGroupResponse {
+                group: Some(store.get(input.group_id, false)?.meta),
+            }))
+        }
+        Request::DecideJoin(input) => {
+            let id = input.group_id;
+            let accept = input.accept.ok_or(ErrorCode::InvalidArgument)?;
+            if input.application_id <= 0 {
+                return Err(ErrorCode::InvalidArgument);
+            }
+            if accept {
+                store.lock_applicant(id, input.application_id, uid)?;
+            }
+            let room = check(store, id, uid, true)?;
+            if room.meta.owner_id != uid {
+                return Err(ErrorCode::PermissionDenied);
+            }
+            if room.meta.join_policy() != pb::JoinPolicy::Approval {
+                return Err(ErrorCode::Conflict);
+            }
+            let mut app = store
+                .requests(id)?
+                .into_iter()
+                .find(|a| a.application_id == input.application_id)
+                .ok_or(ErrorCode::NotFound)?;
+            let applicant = app.applicant.as_ref().ok_or(ErrorCode::Internal)?;
+            if accept {
+                let target = applicant.user_id;
+                if store.membership(id, target)?.is_some()
+                    || store.members(id)?.len() >= MAX_MEMBERS
+                    || store.list(target)?.len() >= MAX_GROUPS
+                {
+                    return Err(ErrorCode::Conflict);
+                }
+                store.join(
+                    &room,
+                    Member {
+                        user: target,
+                        nickname: applicant.nickname.clone(),
+                        time: now,
+                        muted: false,
+                    },
+                )?;
+            }
+            store.close_requests(id, Some(input.application_id))?;
+            store.save(room)?;
+            app.state = if accept {
+                pb::JoinState::Accepted
+            } else {
+                pb::JoinState::Rejected
+            } as i32;
+            app.updated_at = now;
+            Ok(Response::DecideJoin(pb::DecideJoinResponse {
+                application: Some(app),
             }))
         }
         Request::JoinGroup(input) => {
@@ -224,6 +360,13 @@ fn write(store: &mut Store<'_>, user: &pb::User, request: Request) -> Result<Res
                 || store.list(uid)?.len() >= MAX_GROUPS
             {
                 return Err(ErrorCode::Conflict);
+            }
+            if room.meta.join_policy() == pb::JoinPolicy::Approval {
+                let application = store.apply(id, member)?;
+                store.save(room)?;
+                return Ok(Response::JoinGroup(pb::JoinGroupResponse {
+                    application: Some(application),
+                }));
             }
             let application_id = store.join(&room, member)?;
             store.save(room)?;
@@ -251,6 +394,7 @@ fn write(store: &mut Store<'_>, user: &pb::User, request: Request) -> Result<Res
             if room.meta.owner_id != uid {
                 return Err(ErrorCode::PermissionDenied);
             }
+            store.close_requests(input.group_id, None)?;
             store.leave(&room, None)?;
             room.meta.dissolved = true;
             store.save(room)?;
@@ -395,7 +539,10 @@ fn read(store: &mut Store<'_>, uid: i32, request: Request) -> Result<Response> {
                 .iter()
                 .filter_map(|(group, muted)| muted.then_some(group.group_id))
                 .collect();
-            let groups = entries.into_iter().map(|(group, _)| group).collect();
+            let mut groups: Vec<_> = entries.into_iter().map(|(group, _)| group).collect();
+            if !groups.is_empty() {
+                store.counts(uid, &mut groups)?;
+            }
             Ok(Response::ListGroups(pb::ListGroupsResponse {
                 groups,
                 page,
@@ -415,20 +562,28 @@ fn read(store: &mut Store<'_>, uid: i32, request: Request) -> Result<Response> {
                 group: Some(room.meta),
             }))
         }
+        Request::ListJoinApplications(input) => {
+            let id = input.group_id;
+            let room = check(store, id, uid, false)?;
+            if uid != room.meta.owner_id {
+                return Err(ErrorCode::PermissionDenied);
+            }
+            let (applications, page) =
+                batch(store.requests(id)?, live(input.pagination)?, uid, id, 128)?;
+            Ok(Response::ListJoinApplications(
+                pb::ListJoinApplicationsResponse { applications, page },
+            ))
+        }
         Request::ListMembers(input) => {
             let id = input.group_id;
             let room = check(store, id, uid, false)?;
-            let (rows, page) = batch(store.members(id)?, input.page, uid, -id - 1, MAX_MEMBERS)?;
+            let (rows, page) = batch(store.roster(id)?, input.page, uid, -id - 1, MAX_MEMBERS)?;
             let members = rows
                 .into_iter()
-                .map(|m| pb::GroupMember {
-                    user: Some(pb::User {
-                        user_id: m.user,
-                        nickname: m.nickname,
-                        ..Default::default()
-                    }),
-                    role: role(&room, m.user),
-                    joined_at: m.time,
+                .map(|(user, joined_at)| pb::GroupMember {
+                    role: role(&room, user.user_id),
+                    user: Some(user),
+                    joined_at,
                 })
                 .collect();
             Ok(Response::ListMembers(pb::ListMembersResponse {
@@ -446,6 +601,7 @@ fn read(store: &mut Store<'_>, uid: i32, request: Request) -> Result<Response> {
                 limit,
                 |pos, newer, n| store.history(id, uid, pos, newer, n),
             )?;
+            store.receipts(id, uid, &mut messages)?;
             if !input.include_media {
                 for message in &mut messages {
                     let body = message.body.take().ok_or(ErrorCode::Internal)?;

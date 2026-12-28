@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="inbox_title">Background calls and messages</string>
+  <string name="inbox_on">On · Tap to stop the background connection</string>
+  <string name="inbox_off">Off · Tap to enable notifications and stay connected</string>
+  <string name="inbox_connection">Background connection</string>
+  <string name="inbox_listening">Listening for calls and messages</string>
+  <string name="inbox_calls">Incoming calls</string>
+  <string name="inbox_messages">Messages and requests</string>
+  <string name="inbox_disable">Turn off</string>
+  <string name="inbox_friend">New contact request</string>
+  <string name="inbox_request">New group join request</string>
+  <string name="inbox_message">New message</string>
+</resources>

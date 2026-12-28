@@ -13,7 +13,7 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    io::{AsyncRead, AsyncReadExt, AsyncWriteExt},
+    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
     net::TcpStream,
     sync::Notify,
     time::{timeout, timeout_at, Instant},
@@ -90,8 +90,8 @@ impl Reader {
     }
 }
 
-pub(crate) struct Link {
-    stream: TlsStream<TcpStream>,
+pub(crate) struct Link<S> {
+    stream: S,
     reader: Reader,
     next: u64,
     ready: bool,
@@ -123,9 +123,15 @@ fn encode(mut frame: Frame) -> Result<Zeroizing<Vec<u8>>> {
     encoded.map(Zeroizing::new).map_err(|_| Status::Protocol)
 }
 
-impl Link {
+impl Link<TlsStream<TcpStream>> {
     pub async fn connect(ip: &str, port: u16, ca: &[u8]) -> Result<Self> {
         let ip: IpAddr = ip.parse().map_err(|_| Status::Invalid)?;
+        if ip.is_unspecified()
+            || ip.is_multicast()
+            || matches!(ip, IpAddr::V4(ip) if !matches!(ip.octets()[0], 1..=223))
+        {
+            return Err(Status::Invalid);
+        }
         let config = ripple_wire::tls::client_config(ca).map_err(|_| Status::Tls)?;
         let stream = timeout(Duration::from_secs(10), async {
             let tcp = TcpStream::connect(SocketAddr::new(ip, port))
@@ -139,7 +145,13 @@ impl Link {
         })
         .await
         .map_err(|_| Status::Timeout)??;
-        Ok(Self {
+        Ok(Self::new(stream))
+    }
+}
+
+impl<S: AsyncRead + AsyncWrite + Unpin> Link<S> {
+    pub(super) fn new(stream: S) -> Self {
+        Self {
             stream,
             reader: Default::default(),
             next: 0,
@@ -150,7 +162,7 @@ impl Link {
             inbox: false,
             groups: false,
             calls: Default::default(),
-        })
+        }
     }
 
     fn event(&mut self, event: pb::Event) -> Result<()> {
@@ -191,7 +203,13 @@ impl Link {
             return Err(Status::Invalid);
         }
         self.ready = false;
-        let answer = timeout(RPC, async {
+        // Registration may wait for the mail provider. Other calls keep the shorter deadline.
+        let deadline = if method == pb::Method::RegistrationCode as i32 {
+            Duration::from_secs(45)
+        } else {
+            RPC
+        };
+        let answer = timeout(deadline, async {
             self.stream
                 .write_all(&bytes)
                 .await
@@ -244,6 +262,25 @@ impl Link {
         }
     }
 
+    pub async fn shutdown(&mut self) {
+        let _ = timeout(Duration::from_secs(1), self.stream.shutdown()).await;
+    }
+
+    // A cancelled select branch retains the prefix, partial body and original deadline.
+    pub async fn receive_event(&mut self) -> Result<()> {
+        if !self.ready {
+            return Err(Status::Io);
+        }
+        let frame = self.reader.read(&mut self.stream, self.limit).await;
+        self.ready = false;
+        let Some(Packet::Event(event)) = frame?.packet else {
+            return Err(Status::Protocol);
+        };
+        self.event(event)?;
+        self.ready = true;
+        Ok(())
+    }
+
     pub async fn wait(&mut self, millis: u64) -> Result<bool> {
         if !self.ready {
             return Err(Status::Io);
@@ -251,17 +288,12 @@ impl Link {
         if self.inbox || self.groups || !self.calls.is_empty() {
             return Ok(false);
         }
+        let signal = self.signal.clone();
         tokio::select! {
             biased;
-            _ = self.signal.wake.notified()=>Ok(false),
-            frame = self.reader.read(&mut self.stream,self.limit)=>{
-                self.ready=false;
-                let Some(Packet::Event(e))=frame?.packet else {return Err(Status::Protocol)};
-                self.event(e)?;
-                self.ready=true;
-                Ok(false)
-            }
-            _ = tokio::time::sleep(Duration::from_millis(millis))=>Ok(true),
+            _ = signal.wake.notified() => Ok(false),
+            result = self.receive_event() => result.map(|()| false),
+            _ = tokio::time::sleep(Duration::from_millis(millis)) => Ok(true),
         }
     }
 }
