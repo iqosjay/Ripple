@@ -55,7 +55,7 @@ CREATE TABLE ripple_sessions (
     sealed MEDIUMBLOB NOT NULL,
     PRIMARY KEY (user_id, platform),
     KEY session_expiration (expires_ms),
-    CONSTRAINT ripple_sessions_platform CHECK (platform IN (1, 2, 3, 4, 5))
+    CONSTRAINT ripple_sessions_platform CHECK (platform IN (1, 2, 3, 4, 5, 6))
 ) ENGINE=InnoDB;
 
 CREATE TABLE ripple_contact_locks (

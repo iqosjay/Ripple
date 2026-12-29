@@ -1,6 +1,6 @@
 # Ripple v1 通信协议
 
-契约入口是 [frame.rl](../Protocol/ripple/v1/frame.rl)，编译器和二进制格式详见 [Ripple Language](../Language/README.md)。目录 `v1` 表示协议家族，当前客户端默认请求 RL 第 2 层，服务端同时开放第 1、2 层。Android、Windows 与 Linux 的桌面端和 CLI、服务端共用 Rust 协议定义和编解码器。
+契约入口是 [frame.rl](../Protocol/ripple/v1/frame.rl)，编译器和二进制格式详见 [Ripple Language](../Language/README.md)。目录 `v1` 表示协议家族，当前客户端默认请求 RL 第 2 层，服务端同时开放第 1、2 层。五个原生客户端与服务端共用 Rust 协议定义和编解码器。Web 在[构建时](../Client_Web/build.mjs)读取 `rlc compile` 导出的类型和层号，交给[浏览器编解码器](../Client_Web/public/wire.js)使用。JSON 只用于生成定义，线上 RPC 仍为二进制 RL。
 
 ## 私聊动态
 
@@ -30,6 +30,8 @@ Layer 1 的 [auth.rl](../Protocol/ripple/v1/auth.rl) 增加两个独立 RPC。�
 
 ## 数据帧
 
+### 原生连接
+
 TCP 建立后先做 TLS 1.3 握手。TLS 解密后的流按下列格式连续解析，一条 TLS 记录可以包含多个帧，也可以只含半帧。
 
 | 偏移 | 长度 | 内容 |
@@ -45,13 +47,22 @@ Ping 的请求号为 1 时，依次写入大端长度 20、`frame` ID、8 字节
 00 00 00 14 | 60 75 c6 99 | 01 00 00 00 00 00 00 00 | 87 5c 7e 30 | 05 70 e3 e4
 ```
 
-[Rust 编解码器](../Protocol/rust/src/codec.rs) 实现帧边界与载荷校验。[服务端帧读写](../Protocol/rust/src/frame.rs) 保留完整帧读取任务。各客户端通过[共享传输层](../Client_Core/src/transport.rs) 在连接中保存读偏移和首字节起算的期限。半帧期间可以独立发送，唤醒空闲等待不会重置已读取的内容。客户端核对初始化结果中的层号，不匹配时终止连接。
+[Rust 编解码器](../Protocol/rust/src/codec.rs) 实现帧边界与载荷校验。[服务端帧读写](../Protocol/rust/src/frame.rs) 保留完整帧读取任务。原生客户端通过[共享传输层](../Client_Core/src/transport.rs) 在连接中保存读偏移和首字节起算的期限。半帧期间可以独立发送，唤醒空闲等待不会重置已读取的内容。客户端核对初始化结果中的层号，不匹配时终止连接。
 
-[平台标识](../Protocol/ripple/v1/common.rl) 中 Android 为 1、Windows CLI 为 2、Windows 桌面为 3、Linux CLI 为 4、Linux 桌面为 5。Hello 必须传入对应平台。新版服务允许同一账号在五个平台同时在线，每个平台独立替换本平台的旧会话。即使设备 UUID 相同，访问凭据和刷新凭据也不能跨平台复用。只有 Android 和 Windows 桌面可订阅来电。
+### 浏览器连接
 
-新增 `linux_desktop` 保持 Device 的字段布局、构造器 ID 与层号不变。[正式服务](Deployment.md)和[会话表约束](../Server/migrations/mysql/0001_layer1.sql)均已支持平台 5。
+1. 浏览器通过 HTTPS 加载 `/ripple/web/`，由 [rpc.js](../Client_Web/public/rpc.js) 连接同源 `wss://<站点主机>/ripple/web/rpc`，指定子协议 `ripple.rl`。官网配置由 Nginx 把升级请求通过 TLS 转发到 `127.0.0.1:7444`。本机联调用[开发代理](../Client_Web/gateway.mjs)和隔离端口。
+2. [服务端入口](../Server/src/network/connection.rs)在同一 TLS 监听端口区分原生长度头和 HTTP Upgrade。设置 `RIPPLE_WEB_ORIGIN` 后才启用 WebSocket，值为完整的 HTTPS 源，只含协议、主机和可选端口。[升级处理](../Server/src/network/websocket.rs)仅接受回环代理，核对路径、`Origin`、`Host` 与子协议。代理需覆盖 `X-Real-IP`，供服务端按来源限流。
+3. 每条 WebSocket 二进制消息携带一个完整的 RL `Frame`，最大 1 MiB，从构造器 ID 开始，省去原生连接的四字节长度头。上面示例的 Ping 在 WSS 中只传后 20 字节。文本消息、拼接多个 Frame 或追加尾随数据都会导致连接关闭。WebSocket 控制帧不能代替 RL 心跳。
+4. 首条 RL 消息仍是 `invokeWithLayer(2, hello)`，WSS 的设备平台必须是 `web`。TLS 握手、升级和首个完整 RL 帧共用 10 秒期限。两种连接共用业务分派、鉴权和事件处理。浏览器在恢复登录或续期后重新订阅联系人和群列表，刷新当前会话历史。
 
-未来浏览器接入允许使用 WebSocket 所需的 HTTP 握手。握手完成后仍由 Ripple 处理 Hello、鉴权与业务 RPC。详见[握手范围和二进制消息封装建议](Connection.md#websocket-握手约定)。
+### 平台与登录名额
+
+[平台编号](../Protocol/ripple/v1/common.rl)为 Android 1、Windows CLI 2、Windows 桌面 3、Linux CLI 4、Linux 桌面 5、Web 6。增加 `web` 只扩展平台枚举，`Device` 字段布局、构造器 ID 和当前层号不变。五个原生客户端的安装包可继续使用。[会话表](../Server/migrations/mysql/0001_layer1.sql)的平台约束需允许 1 至 6。只有 Android 和 Windows 桌面可订阅来电。
+
+- 每账号每个平台只有一个登录会话，六种平台合计最多五个。两个浏览器使用同一账号重新登录时，后者替换前者的 Web 会话。即使设备 UUID 相同，凭据也不能跨平台复用。
+- [密码登录](../Server/src/service/email_auth.rs)在密码校验后以账号登录限频行串行分配名额，共享锁复核密码，并统计其他平台仍可续期的会话。计数与替换在同一事务内完成。断网或访问令牌过期时，只要刷新令牌仍有效，该平台就占用名额。已满时，同平台仍可重新登录，新增平台返回 `permission_denied`（103），已有会话保留。
+- 服务端确认退出或刷新令牌到期后释放名额。关闭网页或仅清理本地数据无法通知服务端退出。重设密码会撤销该账号所有平台的会话。
 
 ## 分派规则
 
@@ -111,9 +122,11 @@ Ping 的请求号为 1 时，依次写入大端长度 20、`frame` ID、8 字节
 - 时间戳统一为 UTC Unix 毫秒。业务 UUID 为 16 字节网络顺序 UUIDv4。账号、用户、群 ID 与业务序号取正值，0 用于未指定值或起始游标。
 - `operation_id` 在同一账号和方法内标识一次写操作。重试复用原操作 ID 与全部参数，包括删除列表的顺序。相同请求不得重复执行，复用操作 ID 改变参数将被拒绝。删除重试返回原确认。资料更新重试返回当前公开资料，避免旧响应覆盖新头像。鉴权前以挑战或当前设备为作用域。
 - `PageRequest.limit` 与 `GetUpdatesRequest.limit` 缺省 50，最多 256。服务端按完整帧大小提前截页，返回实际进度。单个事件必须能放入一页。v1 保守限制单个序列化消息体不超过 256 KiB，文件内容走分块通道。
-- 心跳默认 30 秒，90 秒无对端有效响应重连。连接超时 10 秒，普通 RPC 15 秒。断线重连使用带随机抖动的 1 至 60 秒指数退避，成功后重置。超时不表示业务一定未提交。
+- 原生客户端心跳默认 30 秒，90 秒无对端有效响应重连。连接超时 10 秒，普通 RPC 15 秒。断线重连使用带随机抖动的 1 至 60 秒指数退避，成功后重置。浏览器的 WSS 建连超时为 9 秒，RPC 超时为 18 秒，重连间隔从 700 毫秒倍增至 20 秒。超时不表示业务一定未提交。
 - 新层要保留已支持的 RL 构造器声明和对应回归向量。修改已发布签名会改变 ID，升级流程见[分层与存储](../Language/README.md#分层与存储)。
 
 ## 验证
 
 构建 `rl-compiler` 后，在项目根目录运行 `python.exe -B Protocol/tests/check_protocol.py`。脚本调用已有的 rlc，复算 ID、校验字段与请求响应配对并验证 Ping。真实的 Rust 服务端与客户端联调见[隔离验证](Connection.md#隔离验证)。
+
+[服务端 WSS 测试](../Server/src/network/websocket/tests.rs)覆盖握手、来源、平台和帧边界。[浏览器恢复测试](../Client_Web/tests/recovery.py)覆盖空闲续期、重新订阅、断线恢复、登录替换和退出。[登录名额测试](../tools/check_private.py)在隔离 MySQL 中让两个平台并发申请最后一个名额，检查已有会话和设备公钥是否保留。

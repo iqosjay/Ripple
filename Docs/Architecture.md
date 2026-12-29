@@ -9,12 +9,13 @@
 | 组件 | 责任与边界 |
 | --- | --- |
 | Android `app` | 标准 Material 3、Kotlin 布局、虚拟页面及 Presenter。只向核心提交操作、消费状态。登录页使用[内置地址与 CA](Android.md#调试入口与会话边界)，保留自定义配置和已登录会话。调试页可设置服务器 IP 与端口。 |
-| [Client_Core](../Client_Core/) | Rust 共享通信层，使用 ripple-wire 编解码和 TLS 配置，按连接管理 RPC、凭证、通知、同步和附件。 |
+| [Client_Core](../Client_Core/) | 五个原生客户端的 Rust 共享通信层，使用 ripple-wire 编解码和 TLS 配置，按连接管理 RPC、凭证、通知、同步和附件。 |
 | [Android `lib_core`](../Client_Android/lib_core/README.md) | 保留 Java 接口，Rust 直接导出 JNI，负责通信、会话控制、调试密码校验与本地数据库访问。官方 SQLite C 源码随 Rust 核心编入同一个 `libripple.so`。 |
 | [Windows 桌面](../Client_Windows/) | Win32 原生编辑框和窗口、Direct2D / DirectWrite 绘制，独立工作线程访问共享核心。 |
 | [Linux 桌面](../Client_Linux/desktop/) | GTK 界面通过子进程管道访问 Rust 通信核心。使用独立的平台 5、会话目录和密钥，可与 Linux CLI 同时登录。 |
 | [Windows CLI](../Client_CLI/) 与 [Linux CLI](../Client_Linux/) | 共用 Rust 异步通信核心和终端界面，分别管理会话保护与附件交互。`probe` 检查连接，`login` 提供邮箱登录和好友私聊，`ripple-email` 用于独立分发。 |
-| Rust 服务端 | Tokio 管理连接，按账号和平台维护在线路由。校验身份与权限、提交业务事务、通知在线会话、提供历史分页。 |
+| [Web 客户端](../Client_Web/) | JavaScript 使用 `rlc` 导出的定义编解码，浏览器端管理会话与好友文字加密。首版支持已有账号登录、会话列表、文字私聊与群聊、Bot、已读和输入状态。 |
+| Rust 服务端 | Tokio 在同一 TLS 端口接收原生帧和经回环代理转发的 WebSocket 请求，共用 RL 分派与鉴权。按账号和平台维护在线路由，提交业务事务、通知在线会话、提供历史分页。 |
 | MySQL 8.4 | 保存账号、会话、资料、联系人、私聊、回执、授权副本、群成员期、群消息与附件元数据。 |
 | 文件存储 | 首版使用独立目录和服务端生成的对象键，抽象为写块、完成、读区间、删除接口。不得将上传文件名作为路径。 |
 | WebRTC / FFmpeg | 仅一对一。信令经 Ripple RPC，媒体走 WebRTC，FFmpeg 负责本地话筒电平计算。[通话](Calls.md)信令状态保留在内存，结束后将通话结果与接通时长写入双方的消息历史。 |
@@ -31,9 +32,11 @@
 
 根目录 [Cargo 工作区](../Cargo.toml) 包含 ripple-wire、ripple-server、ripple-cli、ripple-client-core、ripple-android、ripple-desktop 和 ripple-desktop-linux。服务端为单进程，具体文件见[服务端代码入口](../Server/README.md)。`application` 组装服务，`network` 管理 Tokio 网络任务，`gateway` 负责协商和分派，`session` 管理同平台登录，`service` 处理业务，`repository` 访问 [MySQL 与附件目录](Database.md)。
 
-登录后订阅变更通知。客户端在前台、重连或收到通知时按账号刷新列表和授权历史。连接断开结束收发任务，未注销的设备可以恢复会话。邮件用于注册与重设密码。
+六种平台共用[五个登录名额](Protocol.md#平台与登录名额)。登录后订阅变更通知。客户端在前台、重连或收到通知时按账号刷新列表和授权历史。连接断开结束收发任务，未注销的设备可以恢复会话。邮件用于注册与重设密码。
 
-通信核心每条连接使用单线程 Tokio 运行时。Android 的 Mio 使用 epoll 边缘触发，Windows 使用系统异步网络后端。前台操作通过 `Signal` 中断空闲等待，解析器保留半帧偏移和首字节后的截止时间。RPC 收发共用一个 15 秒期限，连接内的推送合并成刷新标记。文件按 64 KiB 分块，重试复用操作 ID。Android 的 [SQLite 适配器](../Client_Android/lib_core/rust/src/jni_sqlite.rs) 按线程管理数据库和语句句柄。参阅 [Android 接入](Android.md)。
+网页版在 Cargo 工作区之外[单独构建](../Client_Web/build.mjs)。HTTPS 站点在 `/ripple/web/` 提供静态文件，`/ripple/web/rpc` 的 [WebSocket 升级](Connection.md#websocket-握手约定)由同机反向代理经 TLS 转发给 Rust。官网方案复用 7444 端口，网页与原生客户端均使用 RL Layer 2。
+
+原生通信核心每条连接使用单线程 Tokio 运行时。Android 的 Mio 使用 epoll 边缘触发，Windows 使用系统异步网络后端。前台操作通过 `Signal` 中断空闲等待，解析器保留半帧偏移和首字节后的截止时间。RPC 收发共用一个 15 秒期限，连接内的推送合并成刷新标记。文件按 64 KiB 分块，重试复用操作 ID。Android 的 [SQLite 适配器](../Client_Android/lib_core/rust/src/jni_sqlite.rs) 按线程管理数据库和语句句柄。参阅 [Android 接入](Android.md)。
 
 ## 共享主机试运行建议
 

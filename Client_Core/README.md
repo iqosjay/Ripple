@@ -2,6 +2,8 @@
 
 `ripple-client-core` 供 Android 原生桥接层、Windows 和 Linux 的桌面端及 CLI 使用。五端共用 TLS、握手、心跳、鉴权、请求匹配与事件接收。平台只把网络操作交给核心，界面、凭据持久化、缓存、后台任务与通知由各自客户端管理。
 
+[Web 客户端](../Client_Web/)独立实现浏览器端会话与编解码，使用相同的 RL Layer 2 契约和私聊文字加密格式。HTTPS 页面 `/ripple/web/` 通过同源 WSS 连接 `/ripple/web/rpc`，官网反代配置复用 Rust 服务的 TLS 7444 端口。原生端仍用四字节长度头，五个原生安装包无需变动。两种传输的边界见[浏览器连接](../Docs/Protocol.md#浏览器连接)。
+
 ## 调用约定
 
 - CLI 在已有的 Tokio 运行时中调用 [AsyncClient::open](src/async_client.rs)，按编译目标使用 `WindowsCli` 或 `LinuxCli` 身份。终端输入与 `receive_event` 并发等待，操作期间插入的收件箱和群组提示由核心分别合并，交互层在安全时机刷新。
@@ -16,10 +18,12 @@
 
 ## 真人私聊
 
+[支持的六种平台](../Protocol/rust/src/lib.rs)中，Web 使用独立的平台编号 6。每个账号同时最多保留五个可续期的登录会话，同一平台重新登录会替换原会话。名额已满时，新增平台的密码登录返回 `permission_denied`（103），核心映射为 `Status::PermissionDenied`。用户需先联网退出一个平台或等刷新令牌到期。本人草稿最多封装 5 份密钥，好友消息最多封装 10 份。
+
 [private.rs](src/private.rs) 在公共 RPC 接口处理[多设备私聊](../Docs/PrivateChats.md)和本人草稿。各平台将 `device_secret()` 与会话一起保存在受保护的本地存储中，恢复或续期连接前先调用 `set_device_secret()`。设备私钥不进入 RL 请求。退出登录会销毁当前会话和密钥缓存。服务端生成的通话记录属于可见元数据，用户消息不能冒充通话记录。
 
 ## 验证
 
 Cargo 自动构建仓库内的 RL 编译器。核心单测运行 `cargo test --locked -p ripple-client-core`。Android 宿主桥接测试还需 JDK 和可加载的 JVM。
 
-Windows 下用 `py -3 -B tools/check_desktop.py --mysql-bin <MySQL-8.4-bin> --binaries target/release` 启动隔离服务、临时库和本地邮件替身。先构建 `ripple-server.exe`、`ripple-cli.exe` 和 `rlc.exe`。套件用真实 Windows CLI、Windows 桌面工作线程和五种平台连接验证会话隔离、跨平台凭据拒绝与草稿同步，结束后销毁测试库。完整联调入口为 [check_rl.py](../tools/check_rl.py)。
+Windows 下用 `py -3 -B tools/check_desktop.py --mysql-bin <MySQL-8.4-bin> --binaries target/release` 启动隔离服务、临时库和本地邮件替身。先构建 `ripple-server.exe`、`ripple-cli.exe` 和 `rlc.exe`。套件用真实 Windows CLI、Windows 桌面工作线程和五种原生平台连接验证会话隔离、跨平台凭据拒绝与草稿同步，结束后销毁测试库。[私聊联调](../tools/check_private.py)另用 Rust 模拟 Web 登录，验证最后一个名额的并发竞争、退出后重新登录、五端会话恢复和密钥封装。完整联调入口为 [check_rl.py](../tools/check_rl.py)。

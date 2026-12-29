@@ -4,16 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f8f7ff">
-  <meta name="description" content="涟音 Ripple 是一款开源即时通信应用。支持 Android、Windows 与 Linux 桌面和命令行。好友私聊文字、图片、音频和视频采用端到端加密，支持自建服务。">
+  <meta name="description" content="涟音 Ripple 是一款开源即时通信应用。支持 Android、Windows、Linux 和 Web。用已有账号登录网页版，发送端到端加密的好友文字消息、参与群聊或与 Ripple Bot 对话。">
   <title>涟音 Ripple · 每句话，都有回响</title>
   <link rel="canonical" href="https://www.stupidxp.icu/ripple/">
   <link rel="icon" type="image/svg+xml" href="./ripple.svg">
-  <link rel="stylesheet" href="./ripple.css?v=20261229d">
+  <link rel="stylesheet" href="./ripple.css?v=20261229e">
 </head>
 <body id="top">
   <svg width="0" height="0" style="position:absolute" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
     <defs>
       <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4q0 2 2 2h12q2 0 2-2v-4"/></symbol>
+      <symbol id="i-web" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4.2" ry="9.5"/><path d="M3 9h18M3 15h18"/></symbol>
       <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M6 18 18 6M6 6h12v12"/></symbol>
       <symbol id="i-left" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></symbol>
       <symbol id="i-github" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 .8a11.5 11.5 0 0 0-3.64 22.4c.58.11.79-.25.79-.55v-2.16c-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.18 1.77 1.18 1.03 1.76 2.7 1.25 3.35.96.1-.74.4-1.25.73-1.54-2.56-.29-5.25-1.28-5.25-5.69 0-1.25.45-2.28 1.18-3.08-.12-.3-.51-1.46.12-3.04 0 0 .97-.31 3.16 1.18a11.1 11.1 0 0 1 5.76 0c2.2-1.49 3.16-1.18 3.16-1.18.64 1.58.24 2.74.12 3.04.74.8 1.18 1.83 1.18 3.08 0 4.42-2.7 5.4-5.26 5.68.42.36.78 1.06.78 2.14v3.17c0 .3.21.67.8.55A11.5 11.5 0 0 0 12 .8Z"/></symbol>
@@ -43,10 +44,11 @@
       <div class="copy">
         <p class="eyebrow"><span></span>开源即时通信应用</p>
         <h1>每句话，<br><em>都有回响<span>。</span></em></h1>
-        <p class="lead">涟音把手机和电脑上的对话连在一起。<br>路上没写完的那句话，坐到电脑前接着写。</p>
+        <p class="lead">涟音把手机和电脑上的对话连在一起。<br>用已有账号登录网页版，和好友接着聊。</p>
         <div class="buttons">
           <a class="button primary" href="#downloads"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg> 下载涟音</a>
-          <a class="button secondary" href="https://github.com/iqosjay/Ripple"><svg class="icon" aria-hidden="true"><use href="#i-github"/></svg> 查看源码</a>
+          <a class="button secondary web" href="./web/"><svg class="icon" aria-hidden="true"><use href="#i-web"/></svg> 打开网页版</a>
+          <a class="button repository" href="https://github.com/iqosjay/Ripple" aria-label="查看源码" title="查看源码"><svg class="icon" aria-hidden="true"><use href="#i-github"/></svg><span>查看源码</span></a>
         </div>
         <p class="platforms"><svg class="icon" aria-hidden="true"><use href="#i-android"/></svg> Android <i></i> <svg class="icon" aria-hidden="true"><use href="#i-windows"/></svg> Windows <i></i> <svg class="icon" aria-hidden="true"><use href="#i-desktop"/></svg> Linux</p>
       </div>
@@ -85,7 +87,7 @@
   </div>
   <section class="features wrap" id="features" aria-label="功能亮点">
     <article><svg class="icon" aria-hidden="true"><use href="#i-msg"/></svg><h2>两个人聊，一群人聊</h2><p>好友私聊能看到对方正在输入、录音或录像。文字和附件端到端加密，群聊和机器人消息由服务器处理。经你同意，智谱会收到发给机器人的普通文字和最近最多六轮问答。</p></article>
-    <article><svg class="icon" aria-hidden="true"><use href="#i-devices"/></svg><h2>换台设备，接着聊</h2><p>同时登录的设备可以接着写私聊草稿。新设备或退出后重新登录的设备，只能查看此后的加密消息。</p></article>
+    <article><svg class="icon" aria-hidden="true"><use href="#i-devices"/></svg><h2>换台设备，接着聊</h2><p>网页版支持好友文字私聊、已有群聊和 Ripple Bot。新设备或退出后重新登录的设备，只能解密此后收到的好友消息。</p></article>
     <article><svg class="icon" aria-hidden="true"><use href="#i-video"/></svg><h2>听到声音，见到彼此</h2><p>用 Android 或 Windows 桌面版打语音和视频电话。挂断后，双方都能在聊天里看到通话时长。</p></article>
   </section>
   <section class="downloads" id="downloads" aria-labelledby="download-title">
@@ -153,7 +155,7 @@
       <ul class="coming" aria-label="其他平台">
         <li>iOS <span>开发中...</span></li>
         <li>macOS <span>开发中...</span></li>
-        <li>Web <span>开发中...</span></li>
+        <li><a class="web" href="./web/">打开网页版 <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a></li>
       </ul>
     </div>
   </section>

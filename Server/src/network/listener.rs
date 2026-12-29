@@ -12,7 +12,7 @@ pub(crate) async fn serve(
     gateway: Gateway,
     shutdown: impl Future<Output = io::Result<()>>,
 ) -> io::Result<()> {
-    let mut clients = ConnectionManager::new(acceptor, gateway);
+    let mut clients = ConnectionManager::new(acceptor, gateway)?;
     tokio::pin!(shutdown);
     let result = loop {
         tokio::select! {

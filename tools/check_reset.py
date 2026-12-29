@@ -117,7 +117,7 @@ def reset_lifecycle(server, connect, listener, folder):
 
         sessions = []
         platforms = ("PLATFORM_ANDROID", "PLATFORM_WINDOWS_CLI", "PLATFORM_WINDOWS_DESKTOP",
-                     "PLATFORM_LINUX_CLI", "PLATFORM_LINUX_DESKTOP")
+                     "PLATFORM_LINUX_CLI", "PLATFORM_WEB")
         for platform in platforms:
             active = stack.enter_context(platform_client(client.frames, folder, port, platform))
             session = active.call("password_login", email=address, password=old).session
@@ -175,7 +175,7 @@ def reset_lifecycle(server, connect, listener, folder):
         assert fresh.account.email == address and fresh.account.profile == profile
         fresh_key = publish(client)
         assert [slot.public_key for slot in devices(client, profile.user_id)] == [fresh_key]
-    print("Challenge purpose and device binding, concurrent reset, five-platform revocation and profile retention passed.")
+    print("Challenge purpose and device binding, concurrent reset, five-slot revocation including Web and profile retention passed.")
 
     with server() as port, connect(port, device) as signed_in, connect(port, device) as retry:
         assert signed_in.call("resume_session", access_token=fresh.access_token).session_id == fresh.session_id

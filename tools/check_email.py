@@ -694,10 +694,13 @@ def run(folder, binaries, url, listener, replacement, social_only=False, suite=N
     env.pop("RIPPLE_AI_SCRIPT", None)
 
     @contextmanager
-    def server(*, mock_ai=False):
-        environment = env
+    def server(*, mock_ai=False, web_origin=None):
+        environment = dict(env)
+        environment.pop("RIPPLE_WEB_ORIGIN", None)
+        if web_origin:
+            environment["RIPPLE_WEB_ORIGIN"] = web_origin
         if mock_ai:
-            environment = dict(env, RIPPLE_AI_KEY_FILE=str(folder / "fake.key"),
+            environment = dict(environment, RIPPLE_AI_KEY_FILE=str(folder / "fake.key"),
                                RIPPLE_AI_SCRIPT=str(folder / "mock_ai.py"))
         command = [binaries / "ripple-server.exe", "--email", "--bind", "127.0.0.1:0",
                    "--cert", tls / "ca.pem", "--key", tls / "server.key"]

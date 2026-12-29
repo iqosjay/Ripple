@@ -1,6 +1,6 @@
 # Ripple Layer 1 服务端存储
 
-本版使用 MySQL 8.4、独立的业务库和空附件目录。RL 从第 1 层开始。数据库中的资料、消息、文件声明、加密会话与部分幂等响应使用这套 RL 定义，不能导入其他版本的二进制记录。服务启动时检查表和密钥，不执行建库、改表或数据迁移。
+本版使用 MySQL 8.4、独立的业务库和附件目录。数据库中的资料、消息、文件声明、加密会话与部分幂等响应沿用 RL 第 1 层定义。Web 与原生客户端使用第 2 层网络协议。新增 Web 登录只需让会话表的平台约束接受编号 6，原有记录的二进制格式保持不变。服务启动时检查表和密钥，不执行建库、改表或数据迁移。
 
 ## 初始化与启动
 
@@ -16,7 +16,8 @@
 
 | 权限 | 表名后缀 |
 | --- | --- |
-| SELECT、INSERT | `accounts`、`profile_operations`、`message_events`、`delete_operations`、`group_messages`、`group_operations`、`group_reads` |
+| SELECT、INSERT | `profile_operations`、`message_events`、`delete_operations`、`group_messages`、`group_operations`、`group_reads` |
+| SELECT、INSERT、UPDATE (password_hash) | `accounts` |
 | SELECT、INSERT、UPDATE | `auth_keys`、`contact_locks`、`contacts`、`profiles`、`profile_access`、`conversations`、`messages`、`bot_chats`、`bot_jobs`、`message_copies`、`dialogs`、`group_actors`、`groups`、`group_periods` |
 | SELECT、INSERT、DELETE | `group_requests`、`profile_outbox`、`bot_turns` |
 | SELECT、INSERT、DELETE、UPDATE (public_key) | `sessions` |
@@ -51,13 +52,23 @@
 - `profileChanged` 仅向本人、待审与已通过联系人双方、当前同群成员发送用户 ID 和版本。拒绝申请或退出群后，若没有其他有效关系便停止订阅。`profileAccessChanged` 是空提示，要求接收者即使资料版本未变也要刷新可见范围。登录会话绑定独立队列，最多保留 256 个待发提示，同一用户合并为最高版本，溢出后改为要求完整复核的空提示。
 - [权限检查](../Server/src/repository/profile_notifications.rs)在排队时选择有效会话，写前复核登录与当前关系。联系人、成员与申请列表按读取前的权限代次校验，头像按当前引用校验。撤权后丢弃普通提示，拒绝发送失效视图。已开始写出的帧若超时或检测到撤权，关闭连接，不再追写错误帧。服务端无法撤回已发送字节。
 
+## 登录会话
+
+`ripple_sessions` 的主键是 `(user_id, platform)`。约束 `ripple_sessions_platform` 允许 [RL 平台编号](../Protocol/ripple/v1/common.rl) 1 至 6，依次为 Android、Windows CLI、Windows 桌面、Linux CLI、Linux 桌面和 Web。已有库启用 Web 前需核对这一约束，保留当前账号与会话，避免重跑全量建表脚本。
+
+[服务端登录事务](../Server/src/service/email_auth.rs)控制[每个账号同时登录五个平台](Protocol.md#平台与登录名额)的上限。
+
+1. 验证密码后，在读已提交事务中排他锁定该账号的登录限频行，串行分配名额。在 `ripple_accounts` 上以共享锁复核密码校验值，避免等待同一账号尚未提交的资料编辑，保证替换登录能及时撤销原会话。
+2. 按 `(user_id, platform)` 主键锁定其他平台的会话行，统计本账号除当前登录平台外仍满足 `refresh_expires_ms > 当前时间` 的会话。访问令牌过期但仍能续期的会话继续计数。达到五个时返回 `permission_denied`（103），保留已有会话。
+3. 未满时在同一事务内写入新会话，仅替换同平台记录。[凭据续期](../Server/src/session/durable.rs)保留原设备公钥，重新登录需重新登记公钥。服务端确认退出或刷新令牌到期后释放名额，重设密码撤销所有平台会话。
+
 ## 邮箱好友私聊
 
 新用户在注册事务内获得联系人锁和系统账号 1 的好友关系。联系人私有备注按关系双方分别保存，只投影当前账号的备注。`RequestContact` 和 `DecideContact` 仅确认原操作，省略 `peer` 且备注为空。拒绝申请后，重试原操作不能读取对方的新资料或恢复订阅。当前资料通过有效关系列表或限频精确查找获取。
 
 私聊按账号 ID 升序锁定联系人，在同一事务内验证关系并追加消息或更新回执。会话 ID 由两名成员的用户 ID 组成。消息号只在会话内唯一。逐条已读与同步进度分开维护。消息内嵌回执的键在发送时由所属消息提供，独立回执保留完整键。
 
-`ripple_sessions` 的主键为账号和平台。Android、Windows CLI、Windows 桌面、Linux CLI、Linux 桌面的编号分别为 1、2、3、4、5。新登录只替换同平台旧会话，重设密码会撤销全部平台会话。[正式库](Deployment.md)已启用全部五个平台。`ripple_dialogs` 按本人联系人锁分配递增修订号，空草稿也保留记录以同步清空动作。详见[会话同步](Dialogs.md)。
+`ripple_dialogs` 按本人联系人锁分配递增修订号，空草稿也保留记录以同步清空动作。网页版首版的输入草稿只保留在当前页面内存中。详见[会话同步](Dialogs.md)。
 
 [文件仓库](../Server/src/repository/file_repository.rs)按服务端生成的标识存储附件，当前容量共计 128 MiB。头像撤销访问与文件物理回收分别处理。[真人私聊](PrivateChats.md)的消息正文保存 RL 密文，附件保存等长密文，草稿保存编码后的密文。会话只登记设备公钥，刷新时保留。通话结果和时长由服务器生成，群聊和机器人仍按普通消息存储。
 

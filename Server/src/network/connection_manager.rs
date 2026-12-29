@@ -3,7 +3,7 @@ use std::{io, time::Duration};
 use tokio::{net::TcpStream, sync::watch, task::JoinSet, time::timeout};
 use tokio_rustls::TlsAcceptor;
 
-use super::connection;
+use super::{connection, websocket::Origin};
 use crate::gateway::Gateway;
 
 const MAX_CONNECTIONS: usize = 256;
@@ -12,19 +12,21 @@ const DRAIN_TIMEOUT: Duration = Duration::from_secs(5);
 pub(super) struct ConnectionManager {
     acceptor: TlsAcceptor,
     gateway: Gateway,
+    origin: Option<Origin>,
     tasks: JoinSet<io::Result<()>>,
     stop: watch::Sender<()>,
 }
 
 impl ConnectionManager {
-    pub(super) fn new(acceptor: TlsAcceptor, gateway: Gateway) -> Self {
+    pub(super) fn new(acceptor: TlsAcceptor, gateway: Gateway) -> io::Result<Self> {
         let (stop, _) = watch::channel(());
-        Self {
+        Ok(Self {
             acceptor,
             gateway,
+            origin: Origin::load()?,
             tasks: JoinSet::new(),
             stop,
-        }
+        })
     }
 
     pub(super) fn is_empty(&self) -> bool {
@@ -42,6 +44,7 @@ impl ConnectionManager {
             self.acceptor.clone(),
             self.stop.subscribe(),
             self.gateway.clone(),
+            self.origin.clone(),
         ));
     }
 

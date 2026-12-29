@@ -89,7 +89,7 @@ def check_schema(schema):
     device_id = bytes.fromhex("000102030405460788090a0b0c0d0e0f")
     # The Layer 1 Device constructor and UUID bytes are identical across platforms.
     prefix = bytes.fromhex("c30085ed 10") + device_id + bytes(3)
-    platforms = ("ANDROID", "WINDOWS_CLI", "WINDOWS_DESKTOP", "LINUX_CLI", "LINUX_DESKTOP")
+    platforms = ("ANDROID", "WINDOWS_CLI", "WINDOWS_DESKTOP", "LINUX_CLI", "LINUX_DESKTOP", "WEB")
     for number, name in enumerate(platforms, start=1):
         device = dict(device_id=device_id, platform="PLATFORM_" + name)
         encoded = schema.encode("Device", device, 1)

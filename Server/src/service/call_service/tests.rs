@@ -2,7 +2,7 @@ use super::*;
 use rl::{
     call_event::Update,
     CallState::*,
-    Platform::{self, Android, LinuxCli, LinuxDesktop, WindowsCli, WindowsDesktop},
+    Platform::{self, Android, LinuxCli, LinuxDesktop, Web, WindowsCli, WindowsDesktop},
 };
 use tokio::time::{timeout, Duration, Instant};
 
@@ -126,7 +126,7 @@ fn terminal_record_replays_exactly_and_never_holds_the_registry_during_storage()
 #[test]
 fn only_supported_subscribers_and_friends_can_reach_an_endpoint() {
     let calls = Calls::default();
-    for platform in [WindowsCli, LinuxCli, LinuxDesktop] {
+    for platform in [WindowsCli, LinuxCli, LinuxDesktop, Web] {
         assert_eq!(
             calls.watch(&mut None, &identity(ALICE, platform), true),
             Err(ErrorCode::PermissionDenied)

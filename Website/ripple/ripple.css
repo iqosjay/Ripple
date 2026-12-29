@@ -52,6 +52,11 @@ h1 em span { color: #9265f6 }
 .primary:hover { background: #3918af; box-shadow: 0 12px 32px #4923c040 }
 .secondary { background: #ffffff99; border: 1px solid #d9d4e8 }
 .secondary:hover { background: white; box-shadow: 0 8px 18px #25184f10 }
+.web { color: var(--violet) }
+.coming .web { display: inline-flex; align-items: center; gap: 4px; min-height: 44px }
+.coming .web:hover { text-decoration: underline; text-underline-offset: 4px }
+.repository { padding-inline: 10px; gap: 7px; color: var(--muted) }
+.repository:hover { color: var(--violet) }
 .platforms { gap: 8px; margin-top: 24px; color: var(--muted); font-size: 13px; font-weight: 500 }
 .platforms i { height: 11px; width: 1px; background: #cbc7d9; margin: 0 6px }
 .platforms .icon { width: 16px }
@@ -155,12 +160,17 @@ figure { text-align: center; margin-right: 5% }
 figure img { width: 150px; height: 150px }
 footer { border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); padding-block: 25px }
 @media (max-width:1100px) {
+  .copy .buttons { gap: 9px }
+  .copy .button { padding-inline: 18px }
+  .copy .repository { width: 46px; padding: 0 }
+  .repository span { display: none }
   .art { transform: translate(-50%,-50%) scale(.84) }
   .hero { min-height: 595px; padding-block: 10px 38px }
   .stage { min-height: 535px }
   .copy .lead { max-width: 24em }
 }
 @media (max-width:900px) {
+  .copy .button:not(.repository) { gap: 7px; padding-inline: 14px }
   .art { transform: translate(-48%,-50%) scale(.72) }
   nav { gap: 26px }
   .button { font-size: 15px; padding: 12px 18px }
@@ -220,6 +230,8 @@ footer { border-top: 1px solid var(--line); font-size: 13px; color: var(--muted)
   .art { transform: translate(-50%,-50%) scale(.64) }
 }
 @media (max-width:370px) {
+  .copy .button:not(.repository) { gap: 6px; padding-inline: 9px }
+  .copy .buttons { gap: 5px }
   .art { transform: translate(-50%,-50%) scale(.54) }
   .button { font-size: 14px; padding-inline: 14px }
   .lead { font-size: 14px }

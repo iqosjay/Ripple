@@ -18,7 +18,7 @@ def main():
     for name, options in (
         ("mixed-layer private activity", {"suite": actions}),
         ("sealed messages", {"suite": sealed}),
-        ("five-platform private chat", {"suite": private}),
+        ("five active sessions across six platforms", {"suite": private}),
         ("groups", {"suite": groups}),
         ("social", {"social_only": True}),
         ("drafts", {"suite": drafts}),

@@ -8,11 +8,11 @@ use ripple_client_core::{
 };
 use std::{env, fs};
 
-const SLOTS: [Platform; 5] = [
+const SLOTS: [Platform; ripple_wire::MAX_ACTIVE_SESSIONS] = [
     Platform::Android,
     Platform::WindowsCli,
     Platform::WindowsDesktop,
-    Platform::LinuxCli,
+    Platform::Web,
     Platform::LinuxDesktop,
 ];
 
@@ -22,13 +22,17 @@ fn open(slot: Platform, device: &[u8]) -> Client {
     Client::open("127.0.0.1", port, &ca, device, slot).unwrap()
 }
 
-fn login(role: &str, slot: Platform, device: &[u8]) -> Client {
+fn try_login(role: &str, slot: Platform, device: &[u8]) -> Result<Client, Status> {
     let mut client = open(slot, device);
     let email = env::var(format!("RIPPLE_TEST_{role}_EMAIL")).unwrap();
     let password = env::var(format!("RIPPLE_TEST_{role}_PASSWORD")).unwrap();
     assert!(email.ends_with("@example.test"));
-    client.login(&email, password.as_bytes()).unwrap();
-    client
+    client.login(&email, password.as_bytes())?;
+    Ok(client)
+}
+
+fn login(role: &str, slot: Platform, device: &[u8]) -> Client {
+    try_login(role, slot, device).unwrap()
 }
 
 fn send(client: &mut Client, peer: i32, op: &[u8], value: &str) -> Result<Out, Status> {
@@ -100,12 +104,38 @@ fn private_messages() {
     let mut second = SLOTS.map(|slot| login("B", slot, &device));
     let a = first[0].user_id();
     let b = second[0].user_id();
+    assert!(matches!(
+        try_login("A", Platform::LinuxCli, &operation()),
+        Err(Status::PermissionDenied)
+    ));
+    let web = SLOTS
+        .iter()
+        .position(|slot| *slot == Platform::Web)
+        .unwrap();
+    assert_eq!(second[web].watch_calls(true), Err(Status::PermissionDenied));
+    let browser_access = second[web].token(false).to_vec();
+    let browser_refresh = second[web].token(true).to_vec();
+    assert_eq!(
+        open(Platform::LinuxDesktop, &device).resume(&browser_access),
+        Err(Status::Rejected)
+    );
+    assert_eq!(
+        open(Platform::WindowsCli, &device).refresh(&browser_refresh, &operation()),
+        Err(Status::Rejected)
+    );
+    let mut browser = open(Platform::Web, &device);
+    browser
+        .set_device_secret(second[web].device_secret())
+        .unwrap();
+    browser.resume(&browser_access).unwrap();
+    browser.refresh(&browser_refresh, &operation()).unwrap();
+    second[web] = browser;
     let draft = "🌊".repeat(4096);
     let Out::SyncDialogs(reply) = first[0].dialogs(b, 0, Some(&draft), 0, 0, -2).unwrap() else {
         panic!()
     };
     assert_eq!(reply.dialogs[0].draft, draft);
-    let Out::SyncDialogs(page) = first[4].dialogs(0, 0, None, 0, 0, -2).unwrap() else {
+    let Out::SyncDialogs(page) = first[web].dialogs(0, 0, None, 0, 0, -2).unwrap() else {
         panic!()
     };
     assert!(page.dialogs.iter().any(|d| d.draft == draft));
@@ -145,9 +175,9 @@ fn private_messages() {
     for (clients, peer) in [(&mut first, b), (&mut second, a)] {
         for endpoint in clients {
             let messages = history(endpoint, peer);
-            assert_eq!(messages.len(), 8);
+            assert_eq!(messages.len(), SLOTS.len() + 3);
             assert!(is_text(&messages[0], "private 🌊\n0"));
-            for (m, expected) in messages[5..].iter().zip([&jpeg, &audio, &video]) {
+            for (m, expected) in messages[SLOTS.len()..].iter().zip([&jpeg, &audio, &video]) {
                 assert!(download(endpoint, m).unwrap() == *expected);
             }
             let Out::ListConversations(list) = endpoint
@@ -179,7 +209,8 @@ fn private_messages() {
         .set_device_secret(second[4].device_secret())
         .unwrap();
     restored.resume(second[4].token(false)).unwrap();
-    assert!(download(&mut restored, &previous[6]).unwrap() == audio);
+    let audio_message = &previous[SLOTS.len() + 1];
+    assert!(download(&mut restored, audio_message).unwrap() == audio);
     // A fresh login with the same device identifier must still have a different key.
     second[4] = login("B", Platform::LinuxDesktop, &device);
     let replacement = &mut second[4];
@@ -187,7 +218,7 @@ fn private_messages() {
         .iter()
         .all(|m| is_text(m, "此设备没有这条消息的密钥")));
     assert_eq!(
-        download(replacement, &previous[6]),
+        download(replacement, audio_message),
         Err(Status::PermissionDenied)
     );
     send(&mut first[0], b, &operation(), "after replacement").unwrap();
@@ -198,6 +229,19 @@ fn private_messages() {
     send(replacement, a, &operation(), "acknowledged").unwrap();
     assert!(is_text(
         history(&mut first[4], b).last().unwrap(),
+        "acknowledged"
+    ));
+    let old_browser_access = second[web].token(false).to_vec();
+    second[web] = login("B", Platform::Web, &device);
+    assert_eq!(
+        open(Platform::Web, &device).resume(&old_browser_access),
+        Err(Status::Rejected)
+    );
+    assert!(history(&mut second[web], a)
+        .iter()
+        .all(|m| is_text(m, "此设备没有这条消息的密钥")));
+    assert!(is_text(
+        history(&mut second[4], a).last().unwrap(),
         "acknowledged"
     ));
     for endpoint in &mut second {

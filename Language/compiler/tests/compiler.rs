@@ -173,7 +173,16 @@ fn layers_freeze_the_typed_contract_including_wire_equivalent_fields() {
     let mut model: serde_json::Value = serde_json::from_str(&schema).unwrap();
     assert_eq!(model["layer"], 2);
     assert_eq!(model["constructors"].as_array().unwrap().len(), 200);
-    assert_eq!(crc32fast::hash(schema.as_bytes()), 0xd2c3f1e3);
+    assert_eq!(crc32fast::hash(schema.as_bytes()), 0x5b3094a3);
+    // Adding a login slot must leave all published Layer 2 layouts intact.
+    let web = model["types"]["Platform"]["members"]
+        .as_array_mut()
+        .unwrap()
+        .pop()
+        .unwrap();
+    assert_eq!(web["name"], "web");
+    assert_eq!(web["tag"], 6);
+    assert_eq!(crc32fast::hash(format!("{model}\n").as_bytes()), 0xd2c3f1e3);
     // Project away exactly the new feature. Even a wire-equivalent type change in
     // any published member must still fail the original Layer 1 checksum.
     model["layer"] = 1.into();

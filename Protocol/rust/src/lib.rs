@@ -27,14 +27,20 @@ pub use frame::{read_frame, read_frame_at, write_frame, write_frame_at};
 pub use rl::LAYER;
 
 impl rl::Platform {
+    // A supported platform can own at most one active session per account.
+    pub const SUPPORTED: &'static [Self] = &[
+        Self::Android,
+        Self::WindowsCli,
+        Self::WindowsDesktop,
+        Self::LinuxCli,
+        Self::LinuxDesktop,
+        Self::Web,
+    ];
+
     pub fn supports_hello(self) -> bool {
-        matches!(
-            self,
-            Self::Android
-                | Self::WindowsCli
-                | Self::WindowsDesktop
-                | Self::LinuxCli
-                | Self::LinuxDesktop
-        )
+        Self::SUPPORTED.contains(&self)
     }
 }
+
+// The five native clients accept at most five device keys per account.
+pub const MAX_ACTIVE_SESSIONS: usize = 5;

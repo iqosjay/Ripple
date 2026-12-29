@@ -1,10 +1,10 @@
 # 涟音 · Ripple
 
-涟音是一款支持自建服务的即时通信应用。Android、Windows 和 Linux 的桌面及命令行客户端使用同一个 Rust 服务端，支持好友申请、私聊、群聊和逐条已读。客户端通过 TLS 保护的 TCP 连接发送 [Ripple Language](Language/README.md) 定义的 RPC。
+涟音是一款支持自建服务的即时通信应用，支持好友私聊、群聊和逐条已读。五个原生客户端通过 TCP/TLS 连接 Rust 服务端，网页版通过 WSS 连接同一服务。各端使用 [Ripple Language](Language/README.md) 定义的二进制 RPC。
 
 [涟音官网与下载](https://www.stupidxp.icu/ripple) · [Roy 空间](https://www.stupidxp.icu/)
 
-> [官网下载](https://www.stupidxp.icu/ripple/#downloads)提供 Android、Windows 桌面、Windows CLI、Linux 桌面和 Linux CLI。五端及服务端使用 [RL Layer 2](Docs/Protocol.md) 与[独立业务库](Docs/Database.md)。
+> [官网下载](https://www.stupidxp.icu/ripple/#downloads)提供 Android、Windows 桌面、Windows CLI、Linux 桌面和 Linux CLI。网页版沿用 [RL Layer 2](Docs/Protocol.md)，这次接入无需替换五个原生客户端的安装包。官网实际发布情况见[部署记录](Docs/Deployment.md)。
 
 ## 开始使用
 
@@ -15,13 +15,16 @@
 | Ubuntu x86_64 桌面 | 解压 [Linux 桌面包](Builds/Linux/Ripple-Desktop-Linux-x86_64.tar.gz)，进入 `Ripple-Desktop` 目录运行 `./ripple-desktop`。支持 WSLg，需要 Python 3、PyGObject 和 GTK 4.8 及以上，见[安装说明](Client_Linux/desktop/README.md)。 |
 | Windows x64 命令行 | 直接运行 [ripple-email.exe](Builds/Windows/ripple-email.exe)。按 R 注册，F3 选择联系人，Enter 开始聊天，F1 查看快捷键。 |
 | Linux x86_64 命令行 | 解压 [Linux 终端包](Builds/Linux/Ripple-CLI-Linux-x86_64.tar.gz)，进入 `Ripple-CLI` 目录运行 `./ripple-email`。支持纯终端和 WSL，见[使用说明](Client_Linux/README.md)。 |
+| [网页版](Client_Web/) | 在[涟音官网](https://www.stupidxp.icu/ripple/)点击[打开网页版](https://www.stupidxp.icu/ripple/web/)，使用已有账号的邮箱和密码登录。支持会话列表、好友加密文字、已加入群聊的文字消息、Ripple Bot、未读与已读提示、私聊输入状态和 Bot 思考状态。 |
 | 自建服务 | 按[连接与运行](Docs/Connection.md)配置 MySQL、TLS 和发信服务，再启动 [Rust 服务端](Server/README.md)。首次切换至 RL 时请先核对[存储要求](Docs/Database.md)。 |
 
 `Builds/` 提供 MD3 版 Android 安装包、Windows 与 Linux 桌面和命令行客户端和[服务端](Builds/Windows/ripple-server.exe)。自建服务需按[数据库说明](Docs/Database.md#初始化与启动)在空库中执行 [Layer 1 建表脚本](Server/migrations/mysql/0001_layer1.sql)。MD2 版保存在 `dev_m2`。
 
 若克隆后拿到的是只有几行文字的指针文件，请安装 [Git LFS](https://git-lfs.com/) 并在仓库根目录执行 `git lfs pull --include="Builds/**"`。
 
-官网提供的客户端默认连接正式服务，内置公开 CA。首次注册需要邮箱验证码，之后使用邮箱和密码登录。重启客户端会自动尝试恢复会话。
+官网提供的原生客户端默认连接正式服务，内置公开 CA。首次注册需要邮箱验证码，之后使用邮箱和密码登录。使用网页版前，请先在原生客户端注册、添加好友或加入群聊。附件收发、通话、重设密码和跨端草稿也请使用原生客户端。
+
+**一个账号可在六种平台中同时登录五种。** 同一平台重新登录会替换该平台的原会话。不同浏览器共用一个 Web 名额。关闭浏览器仍会保留登录，名额已满时，请先在一个已登录的平台联网退出。详见[登录限制](Docs/Protocol.md#平台与登录名额)。
 
 在 Android 或 Windows 桌面登录页选择[重设密码](Docs/Email.md#重设密码)，CLI 登录菜单按 F。重设成功后，所有设备都需要使用新密码重新登录。新登录会创建新的设备密钥，只能解密此后发给该设备的[真人私聊内容](Docs/PrivateChats.md)。
 
@@ -51,7 +54,9 @@
 
 ## 开发与自建
 
-接手开发请先读[开发交接](Docs/Handoff.md)和[工程约定](AGENTS.md)。五端的[真人私聊](Docs/PrivateChats.md)的文字、附件和草稿强制端到端加密。服务器保存密文，新登录设备只能解密加入后收到的内容。群聊、机器人、通话记录和投递元数据仍由服务端处理。当前源码包含[群主编辑资料、入群审批及群消息已读统计](Docs/Groups.md)，支持[私聊输入、录制和 Bot 思考提示](Docs/Protocol.md#私聊动态)。Android 在系统允许时支持[后台来电与消息提醒](Docs/Calls.md#android-后台接收)。公开下载版本以[部署记录](Docs/Deployment.md)为准。后续计划包括 @ 提及和逐条群已读名单。
+接手开发请先读[开发交接](Docs/Handoff.md)和[工程约定](AGENTS.md)。各端的[真人私聊文字](Docs/PrivateChats.md)强制端到端加密，原生客户端还加密私聊附件和同步草稿。服务器保存密文，新登录设备只能解密登记密钥后收到的内容。群聊、机器人、通话记录和投递元数据仍由服务端处理。当前源码包含[群主编辑资料、入群审批及群消息已读统计](Docs/Groups.md)，支持[私聊输入、录制和 Bot 思考提示](Docs/Protocol.md#私聊动态)。Android 在系统允许时支持[后台来电与消息提醒](Docs/Calls.md#android-后台接收)。后续计划包括 @ 提及和逐条群已读名单。
+
+自建网页版时，HTTPS 站点提供静态页面，反向代理将同源的 `/ripple/web/rpc` 升级请求经 TLS 转发到本机 Ripple 服务。官网方案复用 TCP 7444，见[浏览器连接](Docs/Protocol.md#浏览器连接)。
 
 Windows x64 首次打开 Android 工程前，在仓库根目录运行以下命令恢复 [SQLite 源码](Client_Android/lib_core/README.md#原生依赖快速恢复)。Rust 直接导出 JNI，静态链接官方 SQLite C 源码。每个架构仅生成一个自研 `libripple.so`，CameraX 自带库独立保留。默认 APK 包含 armeabi-v7a、arm64-v8a、x86 和 x86_64。
 
@@ -73,6 +78,7 @@ powershell.exe -NoProfile -File .\Client_Android\tools\restore_native_deps.ps1
 | [Client_CLI](Client_CLI/) | Rust 命令行客户端，提供 `probe` 连接检查、`login` 邮箱账号和 `ripple-email` 独立分发入口 |
 | [Client_Linux](Client_Linux/) | Linux x86_64 的 [GTK 桌面版](Client_Linux/desktop/)和终端版，终端复用 Client_CLI |
 | [Client_Windows](Client_Windows/) | 原生 Rust 桌面端，Win32、Direct2D、DirectWrite 和系统输入框 |
+| [Client_Web](Client_Web/) | HTTPS 网页、WSS 连接、浏览器端 RL 编解码与好友文字加密 |
 | [Builds](Builds/) | Git LFS 托管的Android 四架构包和兼容包、Windows 桌面、CLI 和服务端程序及 Linux 桌面和终端压缩包 |
 | [Website](Website/) | Roy 空间、涟音官网及[下载发布说明](Docs/Website.md) |
 | [Docs](Docs/) | 交接、设计、验收和已确认的产品决策 |

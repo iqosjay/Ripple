@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="color-scheme" content="light dark">
+  <title>涟音 Ripple</title>
+  <link rel="icon" href="./ripple.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
+    <symbol id="mail" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="4"/><path d="m3 6 8 6q1 1 2 0l8-6"/></symbol>
+    <symbol id="lock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v1"/></symbol>
+    <symbol id="eye" viewBox="0 0 24 24"><path d="M2 12Q12-4 22 12 12 28 2 12Z"/><circle cx="12" cy="12" r="3.5"/></symbol>
+    <symbol id="hidden-eye" viewBox="0 0 24 24"><path d="m3 3 18 18M9 5q8-2 13 7l-3 4M5 8l-3 4q5 9 13 7m-6-9a3.6 3.6 0 0 0 5 5"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+    <symbol id="moon" viewBox="0 0 24 24"><path d="M21 13a9 9 0 1 1-10-10 8 8 0 0 0 10 10Z"/></symbol>
+    <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.5 1.5m13 13L20 20M4 20l1.5-1.5m13-13L20 4"/></symbol>
+    <symbol id="lens" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="plane" viewBox="0 0 24 24"><path d="m3 10 18-7-7 18-3-8-8-3zm8 3L21 3"/></symbol>
+    <symbol id="face-smile" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M8 14q4 6 8 0M9 9v.3m6-.3v.3"/></symbol>
+    <symbol id="tick" viewBox="0 0 24 24"><path d="m5 12 5 5 10-10"/></symbol>
+    <symbol id="read" viewBox="0 0 24 24"><path d="m1 12 5 5L16 7m-4 10L22 7"/></symbol>
+    <symbol id="chat" viewBox="0 0 24 24"><path d="M4 17A9.5 9.5 0 1 1 8 20l-6 2zM8 11v2m4-5v8m4-6v4"/></symbol>
+    <symbol id="group" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 20q0-6 7-6t7 6m0-16q7 4 0 8m2 3q4 1 4 5"/></symbol>
+  </svg>
+  <noscript>请启用 JavaScript 后打开涟音。</noscript>
+  <section id="entrance" aria-label="登录">
+    <div class="landscape">
+      <div class="brand"><img src="./ripple.svg" width="40" height="40" alt="">涟音 <span>Ripple</span></div>
+      <h1>每句话，<br>都有回响<span>。</span></h1>
+    </div>
+    <div class="credentials">
+      <button type="button" class="icon theme" aria-label="切换主题"><svg><use href="#moon"/></svg></button>
+      <form id="credentials" method="post">
+        <h2>登录涟音</h2>
+        <p>使用你的 Ripple 账号，继续聊天。</p>
+        <label for="email">邮箱</label>
+        <div class="field"><svg><use href="#mail"/></svg><input type="email" name="email" id="email" autocomplete="username" placeholder="输入邮箱地址" spellcheck="false" required></div>
+        <label for="password">密码</label>
+        <div class="field"><svg><use href="#lock"/></svg><input type="password" id="password" name="password" placeholder="输入密码" autocomplete="current-password" aria-describedby="login-error" required><button type="button" id="reveal" class="icon" aria-label="显示密码"><svg><use href="#eye"/></svg></button></div>
+        <p id="login-error" role="alert"></p>
+        <button id="login" type="submit" class="primary" disabled><span>正在连接</span><svg><use href="#arrow"/></svg></button>
+        <div class="secure"><svg><use href="#lock"/></svg>好友私聊端到端加密</div>
+        <p class="note">首次在此浏览器登录后，只能解密此后收到的好友消息。</p>
+      </form>
+    </div>
+  </section>
+  <main id="workspace" hidden>
+    <aside id="sidebar" aria-label="会话列表">
+      <header>
+        <div class="brand"><img src="./ripple.svg" width="34" height="34" alt="">涟音 <span>Ripple</span></div>
+        <button class="icon theme" aria-label="切换主题"><svg><use href="#moon"/></svg></button>
+        <button id="profile" class="icon" aria-label="我的账号"></button>
+      </header>
+      <div class="finder">
+        <svg><use href="#lens"/></svg>
+        <input id="search" type="search" placeholder="搜索联系人或群聊" aria-label="搜索联系人或群聊" autocomplete="off">
+      </div>
+      <nav id="filters" aria-label="筛选会话">
+        <button data-filter="all" aria-pressed="true">全部</button>
+        <button data-filter="unread" aria-pressed="false">未读</button>
+        <button data-filter="people" aria-pressed="false">联系人</button>
+        <button data-filter="group" aria-pressed="false">群聊</button>
+      </nav>
+      <div id="dialogs"></div>
+    </aside>
+    <section id="thread" aria-label="聊天">
+      <div id="welcome">
+        <div class="echo"><img src="./ripple.svg" width="84" height="84" alt=""></div>
+        <h2>每句话，都有回响。</h2>
+        <p>选择一个会话，开始聊天</p>
+      </div>
+      <header id="chat-header">
+        <button class="icon" id="back" aria-label="返回会话列表"><svg><use href="#arrow"/></svg></button>
+        <div id="face"></div>
+        <div class="identity"><h2 id="thread-title"></h2><div id="subtitle"></div><div id="activity" role="status"></div></div>
+        <button id="find" class="icon" aria-label="查找聊天内容"><svg><use href="#lens"/></svg></button>
+      </header>
+      <div id="lookup" hidden>
+        <input type="search" id="within" aria-label="搜索已加载的消息" placeholder="搜索已加载的消息" autocomplete="off">
+        <span id="matches" role="status"></span>
+        <button class="icon prev" aria-label="上一条"><svg><use href="#arrow"/></svg></button>
+        <button class="icon next" aria-label="下一条"><svg><use href="#arrow"/></svg></button>
+        <button class="icon" id="dismiss" aria-label="关闭查找"><svg><use href="#close"/></svg></button>
+      </div>
+      <div id="scroll" tabindex="0">
+        <button id="older" hidden>加载更早的消息</button>
+        <div id="messages" role="log" aria-label="消息"></div>
+        <div id="empty" hidden><svg><use href="#chat"/></svg><p></p></div>
+      </div>
+      <footer>
+        <button id="latest" class="icon" aria-label="回到最新消息" hidden><svg><use href="#arrow"/></svg></button>
+        <div id="emoji-panel" aria-label="插入表情" hidden></div>
+        <form id="write">
+          <div class="input-box">
+            <button type="button" id="smile" class="icon" aria-label="表情" aria-expanded="false"><svg><use href="#face-smile"/></svg></button>
+            <textarea rows="1" id="composer" placeholder="输入消息" aria-label="输入消息" aria-description="Enter 发送，Shift 加 Enter 换行" autocomplete="off" spellcheck="false"></textarea>
+          </div>
+          <button type="submit" id="send" class="icon primary" aria-label="发送" disabled><svg><use href="#plane"/></svg></button>
+        </form>
+      </footer>
+    </section>
+    <div id="notice" role="status" hidden><span></span><button id="retry">重连</button><button id="clear" class="icon" aria-label="关闭"><svg><use href="#close"/></svg></button></div>
+  </main>
+  <dialog id="account" aria-labelledby="account-name">
+    <form method="dialog"><button class="icon" aria-label="关闭"><svg><use href="#close"/></svg></button></form>
+    <div id="account-face"></div>
+    <h2 id="account-name"></h2>
+    <p id="account-meta"></p>
+    <button id="logout">退出登录</button>
+    <div id="confirmation" hidden>
+      <p>退出后将删除此浏览器的私聊密钥。再次登录时，之前的好友消息将无法解密。</p>
+      <div><button id="cancel">取消</button><button id="confirm-logout">退出登录</button></div>
+    </div>
+  </dialog>
+</body>
+</html>

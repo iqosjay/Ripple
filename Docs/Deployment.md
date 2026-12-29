@@ -1,5 +1,12 @@
 # 正式服务部署记录
 
+## 2026-12-29 · 网页版与同源 WSS
+
+- **服务与数据**　17:25:45 完成 `ripple-email.service` 切换。Linux x86_64 musl 正式进程 SHA-256 为 `2f9371fab6a58bfd8718f83cda4061411cdd8ee230522e0f609ecf8e27c2a917`。MySQL 同一条 ALTER TABLE 将 `ripple_layer1.ripple_sessions` 的 `ripple_sessions_platform` 约束从 1 至 5 扩至 1 至 6。每账号同时可续期的平台仍为五个。切换前后账号、会话、私聊及群消息数量相同。未修改邮件发送计数和 Bot 配置。保留管理员可读的上版服务程序、站点配置和会话表结构。
+- **入口**　17:26:48 在[官网](https://www.stupidxp.icu/ripple/)首屏和下载区添加[打开网页版](https://www.stupidxp.icu/ripple/web/)。Nginx 负责 HTTPS 和 WSS 反代，验证回环 TLS 上游。Rust 在 7444 上同时处理原生协议和来自本机的 WebSocket 升级。启用 [Web 来源](../Server/deploy/ripple-email.service.d/97-web.conf)及 [Nginx 配置](../Server/deploy/ripple-web.conf)。无需 Node.js 常驻进程。
+- **本机验证**　两种系统的 Release 服务端与协议测试各 90 项通过，Windows 格式检查和 Clippy 通过。52 组 RL RPC、11 组隔离 MySQL 回归、9 项 Web 单测和 3 组 Chrome 联调通过。覆盖旧会话编辑资料时替换登录、并发争抢最后一个名额、Web 与 CLI 端到端加密文字互通、群聊、模拟 Bot、状态推送、续期、断线恢复和退出。登录页修正 320 像素宽度溢出后已在 280 至 1920 像素的 24 档宽度复测。
+- **公网验证**　桌面和移动宽度分别点击两个入口，确认登录页可用。Chrome 验证安全上下文、CSP、WSS 子协议、Layer 2 握手、心跳和未登录拒绝，跨源请求返回 403。五种原生标识分别通过 TLS 1.3 与 Layer 1、2 握手、心跳及未登录拒绝。HTTPS 回读六个 Web 文件与官网两个更新文件，SHA-256 均与本地一致。远端九个下载包及其余站点文件的校验值保持不变。17:27:20 复核服务自动重启次数为零，Nginx、MySQL、TURN 正常，上传暂存已清理。未在正式服登录个人账号、发送邮件或调用模型。
+
 ## 2026-12-29 · Layer 2 私聊动态
 
 - **正式服务**　16:50:56 切换 `ripple-email.service`，TCP 7444 不变，进程对应 Linux x86_64 musl 发布文件的 SHA-256 为 `620e82fd7cf56a5f0f2f9399cb308217cddef26a553e3d5048ef878986bb700e`。智谱适配器 SHA-256 为 `7e432266f6e14be6be80253bce575c33202b9986874260f4ab96394851ccdf2b`，用服务账号完成离线配置检查。保留仅管理员可访问的上一版程序和适配器。数据库结构、账号、会话、聊天记录和独立发信计数未调整，切换前后账号、会话和消息数量一致。

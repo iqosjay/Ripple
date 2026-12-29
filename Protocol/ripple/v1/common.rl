@@ -9,6 +9,7 @@ enum Platform {
   windows_desktop = 3
   linux_cli = 4
   linux_desktop = 5
+  web = 6
 };
 
 enum ConversationType {

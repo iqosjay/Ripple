@@ -1,6 +1,10 @@
 # Roy 空间与涟音官网
 
-[Website/](../Website/) 存放公开静态页面。首页保留 Roy 空间原有项目、薪资工具入口及交互，增加涟音入口。[涟音官网](https://www.stupidxp.icu/ripple) 介绍客户端、下载与自建服务。静态站点独立于 IM 协议，不提供聊天、登录或账号查询。
+[Website/](../Website/) 存放公开静态页面。首页保留 Roy 空间原有项目、薪资工具入口及交互，增加涟音入口。[涟音官网](https://www.stupidxp.icu/ripple) 介绍客户端、下载与自建服务。首屏和下载区链接到[涟音网页版](https://www.stupidxp.icu/ripple/web/)。聊天入口由独立的 [Web 构建](../Client_Web/README.md)提供，登录和消息走同源 WSS。
+
+## 网页版入口
+
+将 `Client_Web/dist/` 中的六个静态文件发布到 `ripple/web/`。仅发布构建结果，测试代理、依赖、源码、配置与证书均不进入站点根目录。使用 [Nginx 片段](../Server/deploy/ripple-web.conf)将 `/ripple/web/rpc` 转发到本机的 Rust TLS 端口，同时在服务单元启用 [Web 来源](../Server/deploy/ripple-email.service.d/97-web.conf)。每次整站发布都要保留此目录和反代。先检查 HTTPS、WSS 握手、心跳、未鉴权请求和跨源拒绝，再开放入口。原生包仍可独立更新。
 
 ## 文件布局
 

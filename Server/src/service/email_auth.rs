@@ -246,10 +246,11 @@ impl EmailAuth {
         };
         let session = Session::new(device.clone(), account)?;
         let mut conn = connection(&self.store.pool)?;
-        let mut tx = conn
-            .start_transaction(TxOpts::default())
-            .map_err(unavailable)?;
-        // Serialize simultaneous platform replacements without holding a row lock during Argon2.
+        // Serialize admissions on the account's login bucket. An exclusive account
+        // lock would block replacement behind a profile edit that must be revoked.
+        let options =
+            TxOpts::default().set_isolation_level(Some(mysql::IsolationLevel::ReadCommitted));
+        let mut tx = conn.start_transaction(options).map_err(unavailable)?;
         tx.exec_first::<u32, _, _>(
             "SELECT uses_count FROM ripple_mail_limits WHERE scope_key=? FOR UPDATE",
             (keys.tag(b"sign-in-account", &[&email_key]),),
@@ -262,6 +263,18 @@ impl EmailAuth {
         )
         .map_err(unavailable)?
         .ok_or(ErrorCode::Unauthenticated)?;
+        // A replacement reuses its slot. An offline device keeps its key until refresh expires.
+        let deadlines: Vec<i64> = tx
+            .exec(
+                "SELECT refresh_expires_ms FROM ripple_sessions
+                 WHERE user_id=? AND platform<>? FOR UPDATE",
+                (user_id, device.platform),
+            )
+            .map_err(unavailable)?;
+        let now = unix_millis();
+        if deadlines.iter().filter(|&&end| end > now).count() >= ripple_wire::MAX_ACTIVE_SESSIONS {
+            return Err(ErrorCode::PermissionDenied);
+        }
         self.store.replace(&mut tx, &session)?;
         tx.commit().map_err(unavailable)?;
         Ok(session)

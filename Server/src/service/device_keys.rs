@@ -1,7 +1,10 @@
 //! Public device keys live exactly as long as their login. The server never unwraps a message.
 use base64::{engine::general_purpose::STANDARD, Engine};
 use mysql::{prelude::Queryable, Pool, TxOpts};
-use ripple_wire::rl::{self, response::Payload as Response, ErrorCode};
+use ripple_wire::{
+    rl::{self, response::Payload as Response, ErrorCode},
+    MAX_ACTIVE_SESSIONS,
+};
 use rl_runtime::Wire;
 
 use super::{bot, conversation_service::PrivateChat};
@@ -16,7 +19,6 @@ use crate::{
 
 type Result<T> = std::result::Result<T, ErrorCode>;
 type Slot = (Vec<u8>, i64, i64, Option<Vec<u8>>);
-const PLATFORMS: usize = 5;
 // Even a full inbox (129 latest messages, ten device keys each) must fit in a 1 MiB frame.
 const MAX_CIPHERTEXT: usize = 4800;
 const MAX_DRAFT_CIPHERTEXT: usize = 16384 + 28;
@@ -77,7 +79,7 @@ fn roster(tx: &mut impl Queryable, caller: &Identity, peer: i32) -> Result<Roste
         users.push(peer);
         users.sort_unstable();
     }
-    let mut devices = Vec::with_capacity(users.len() * PLATFORMS);
+    let mut devices = Vec::with_capacity(users.len() * MAX_ACTIVE_SESSIONS);
     let mut sender = None;
     for user_id in users {
         let slots: Vec<Slot> = tx
@@ -138,7 +140,7 @@ fn validate_shape(message: &rl::SealedMessage, draft: bool) -> Result<()> {
         MAX_CIPHERTEXT
     };
     if !valid_key(&message.sender_key)
-        || !(accounts..=accounts * PLATFORMS).contains(&message.keys.len())
+        || !(accounts..=accounts * MAX_ACTIVE_SESSIONS).contains(&message.keys.len())
         || !(28..=limit).contains(&message.ciphertext.len())
         || !(message.file_id.is_empty() || !draft && valid_id(&message.file_id))
         || message.keys.iter().any(|key| {
@@ -199,10 +201,10 @@ mod tests {
     use ripple_wire::{codec, rl::frame::Packet};
 
     #[test]
-    fn full_inbox_and_draft_fit_with_every_platform_enrolled() {
+    fn full_inbox_and_draft_fit_with_all_login_slots_occupied() {
         let mut message = rl::SealedMessage {
             sender_key: vec![1; 32],
-            keys: (1..=2 * PLATFORMS as u8)
+            keys: (1..=2 * MAX_ACTIVE_SESSIONS as u8)
                 .map(|n| rl::SealedKey {
                     public_key: vec![n; 32],
                     encapsulated: vec![1; 32],
@@ -213,6 +215,16 @@ mod tests {
             file_id: uuid::Uuid::new_v4().as_bytes().to_vec(),
         };
         validate_shape(&message, false).unwrap();
+        let extra = rl::SealedKey {
+            public_key: vec![255; 32],
+            ..message.keys[0].clone()
+        };
+        message.keys.push(extra.clone());
+        assert_eq!(
+            validate_shape(&message, false),
+            Err(ErrorCode::InvalidArgument)
+        );
+        message.keys.pop();
         let row = rl::Conversation {
             peer: Some(rl::conversation::Peer::UserId(10001)),
             last_message: Some(rl::ChatMessage {
@@ -241,9 +253,15 @@ mod tests {
         };
         codec::encode_at(&frame, ripple_wire::LAYER).unwrap();
         message.file_id.clear();
-        message.keys.truncate(PLATFORMS);
+        message.keys.truncate(MAX_ACTIVE_SESSIONS);
         message.ciphertext.resize(MAX_DRAFT_CIPHERTEXT, 0);
         validate_shape(&message, true).unwrap();
+        message.keys.push(extra);
+        assert_eq!(
+            validate_shape(&message, true),
+            Err(ErrorCode::InvalidArgument)
+        );
+        message.keys.pop();
         let draft = format!("e2e1:{}", STANDARD.encode(message.encode_to_vec().unwrap()));
         assert!(draft.len() <= MAX_DRAFT);
         let page = rl::SyncDialogsResponse {

@@ -33,9 +33,9 @@ fn independent_sessions() {
     linux.login(&email, password.as_bytes()).unwrap();
     assert_eq!(linux.user_id(), uid);
     assert_eq!(linux.watch_calls(true), Err(Status::PermissionDenied));
-    // An identical device UUID must not make either CLI's credentials portable to the other.
+    // An identical device UUID must not make credentials portable across platforms.
     let linux_access = linux.token(false).to_vec();
-    for other in [Platform::WindowsCli, Platform::LinuxDesktop] {
+    for other in [Platform::WindowsCli, Platform::LinuxDesktop, Platform::Web] {
         assert_eq!(
             open(&device, other).resume(&linux_access),
             Err(Status::Rejected)
