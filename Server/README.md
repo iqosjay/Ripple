@@ -8,7 +8,7 @@ Rust 和 Tokio 实现 TCP、TLS 1.3 和 [RL RPC](../Docs/Protocol.md)。不带 `
 
 - [邮件验证码](../Docs/Email.md)分别用于注册和重设密码。登录使用邮箱和密码。首次部署按说明配置两个独立模板并初始化发信计数，两种邮件合计上限为 100 次尝试，跨日和重启均不重置。
 - 支持会话恢复、刷新、退出、公开资料、联系人申请、好友私聊及逐条已读、删除、撤回、图片、音频和 MP4。头像仅可由本人更新，允许登录用户查看当前头像。
-- [SyncDialogs 与 Ripple Bot](../Docs/Dialogs.md) 支持私有文字草稿、会话管理和内置机器人。机器人默认回传消息。单独启用[智谱问答](bot/README.md)后，只有发给机器人私聊的 `/ai 问题` 才会调用模型。
+- [SyncDialogs 与 Ripple Bot](../Docs/Dialogs.md) 支持私有文字草稿、会话管理和内置机器人。启用[智谱问答](bot/README.md)并经用户确认后，Bot 私聊的普通文字自动触发连续对话，`/echo 内容` 仅测试回声。
 - [群聊](../Docs/Groups.md)按成员期过滤消息。支持群资料、文字、图片、语音和圆形视频。每个下载分块重新验证成员身份、消息可见性及文件引用。支持群主修改群名和头像、切换入群审批、处理申请，以及按成员期计算逐条已读和未读数。
 - 支持联系人私有备注及[一对一通话信令](../Docs/Calls.md)，媒体使用 WebRTC，支持直连和[可选的 TURN 中继](../Docs/Calls.md#部署-turn)。
 - 新版 RL 从 Layer 1 开始。按[初始化说明](../Docs/Database.md#初始化与启动)在空库 `ripple_layer1` 执行[一次性建库脚本](migrations/mysql/0001_layer1.sql)，再配置[运行权限](deploy/mysql_layer1_grants.sql)。`RIPPLE_EMAIL_MEDIA_DIR` 指向独立的 `email-media-layer1` 目录，附件总容量上限 128 MiB。每套库和附件由一个服务进程负责。

@@ -159,7 +159,28 @@ CREATE TABLE ripple_messages (
     CHECK (OCTET_LENGTH(body) > 0)
 ) ENGINE=InnoDB;
 
--- One slot per user bounds the AI queue and preserves its cooldown across restarts.
+-- A row exists only after disclosure. Consent is per account and never resets the rate limit.
+CREATE TABLE ripple_bot_chats (
+    user_id INT PRIMARY KEY,
+    enabled BOOLEAN NOT NULL DEFAULT FALSE,
+    refill_ms BIGINT NOT NULL DEFAULT 0,
+    FOREIGN KEY (user_id) REFERENCES ripple_accounts (user_id),
+    CHECK (user_id > 1 AND enabled IN (0, 1) AND refill_ms >= 0)
+) ENGINE=InnoDB;
+
+-- Only successful, paired model turns can become context. Do not duplicate their contents.
+CREATE TABLE ripple_bot_turns (
+    conversation_id BIGINT NOT NULL,
+    question_id BIGINT NOT NULL,
+    answer_id BIGINT NOT NULL,
+    PRIMARY KEY (conversation_id, question_id),
+    UNIQUE KEY bot_answer (conversation_id, answer_id),
+    FOREIGN KEY (conversation_id, question_id) REFERENCES ripple_messages (conversation_id, message_id),
+    FOREIGN KEY (conversation_id, answer_id) REFERENCES ripple_messages (conversation_id, message_id),
+    CHECK ((conversation_id & 4294967295) = 1 AND question_id < answer_id)
+) ENGINE=InnoDB;
+
+-- One slot per user bounds the AI queue across restarts.
 -- Queue entries point at the authorized message instead of storing another copy of the prompt.
 CREATE TABLE ripple_bot_jobs (
     user_id INT PRIMARY KEY,

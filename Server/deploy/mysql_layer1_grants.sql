@@ -16,6 +16,8 @@ GRANT SELECT, INSERT, UPDATE ON ripple_layer1.ripple_profile_access TO 'ripple_l
 GRANT SELECT, INSERT, UPDATE ON ripple_layer1.ripple_conversations TO 'ripple_layer1'@'127.0.0.1';
 GRANT SELECT, INSERT, UPDATE ON ripple_layer1.ripple_messages TO 'ripple_layer1'@'127.0.0.1';
 GRANT SELECT, INSERT, UPDATE ON ripple_layer1.ripple_bot_jobs TO 'ripple_layer1'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE ON ripple_layer1.ripple_bot_chats TO 'ripple_layer1'@'127.0.0.1';
+GRANT SELECT, INSERT, DELETE ON ripple_layer1.ripple_bot_turns TO 'ripple_layer1'@'127.0.0.1';
 GRANT SELECT, INSERT, UPDATE ON ripple_layer1.ripple_message_copies TO 'ripple_layer1'@'127.0.0.1';
 GRANT SELECT, INSERT, UPDATE ON ripple_layer1.ripple_dialogs TO 'ripple_layer1'@'127.0.0.1';
 GRANT SELECT, INSERT, UPDATE ON ripple_layer1.ripple_group_actors TO 'ripple_layer1'@'127.0.0.1';

@@ -166,7 +166,7 @@ fn independent_sessions() {
             Method::SendMessage as i32,
             1,
             &operation(),
-            "echo",
+            "/echo echo",
             &[],
             &[],
             false,

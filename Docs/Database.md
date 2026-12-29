@@ -17,12 +17,16 @@
 | 权限 | 表名后缀 |
 | --- | --- |
 | SELECT、INSERT | `accounts`、`profile_operations`、`message_events`、`delete_operations`、`group_messages`、`group_operations`、`group_reads` |
-| SELECT、INSERT、UPDATE | `auth_keys`、`contact_locks`、`contacts`、`profiles`、`profile_access`、`conversations`、`messages`、`bot_jobs`、`message_copies`、`dialogs`、`group_actors`、`groups`、`group_periods` |
-| SELECT、INSERT、DELETE | `group_requests`、`profile_outbox` |
+| SELECT、INSERT、UPDATE | `auth_keys`、`contact_locks`、`contacts`、`profiles`、`profile_access`、`conversations`、`messages`、`bot_chats`、`bot_jobs`、`message_copies`、`dialogs`、`group_actors`、`groups`、`group_periods` |
+| SELECT、INSERT、DELETE | `group_requests`、`profile_outbox`、`bot_turns` |
 | SELECT、INSERT、DELETE、UPDATE (public_key) | `sessions` |
 | SELECT、INSERT、UPDATE、DELETE | `challenges`、`mail_limits`、`files` |
 
 ### 机器人任务
+
+[机器人](../Server/bot/README.md)仅在对应账号确认后，将新的普通文本转交模型。`ripple_bot_chats` 记录账号是否已收到告知、是否开启 AI 和请求额度的恢复时间。首次告知与建行同时提交，未确认不会入队。关闭、清空和重新开启均不重置额度。
+
+`ripple_bot_turns` 仅保留对应 Bot 会话最近六组成功问答的消息号。回答与索引原子写入，使用前按本人的可见副本、发送者和撤回状态过滤。回声、错误和控制消息不会进入该表。清空上下文或关闭 AI 会删除当前会话的问答引用并使待完成任务失效。
 
 `ripple_bot_jobs` 以账号为主键，保留最近一次入队的消息引用、时间和处理状态，不另存问题正文、模型密钥或回答。状态 0 为排队、1 为已领取、2 为结束。原消息与排队记录原子提交，回复和任务结束也在同一事务提交。普通回声无需任务记录。详见 [Ripple Bot](../Server/bot/README.md)。
 

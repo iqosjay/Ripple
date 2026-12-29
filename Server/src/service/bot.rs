@@ -1,4 +1,4 @@
-//! Only an explicit command in the dedicated private chat may reach a model.
+//! Bot commands stay local. Only text submitted after disclosure and consent may reach a model.
 use super::change_events::ChangeEvents;
 use crate::repository::mysql_messages::Job;
 use mysql::Pool;
@@ -14,14 +14,25 @@ use provider::Provider;
 
 pub(crate) const ID: i32 = 1;
 pub(crate) const NAME: &str = "Ripple Bot";
-const HELP: &str = "使用 /ai 问题 向智谱 GLM-4.7-Flash 提问。仅发送本条指令后的问题，不发送账号、聊天记录或附件。请勿包含隐私或敏感信息。其他消息仍原样返回。";
-const DISABLED: &str = "服务器暂未启用 AI，问题未发送给智谱。";
+pub(crate) const NOTICE: &str = "开启 AI 后，你在这里发送的普通文字和最近最多 6 轮有效问答将发给智谱 GLM-4.7-Flash，用于连续对话。不会附带账号、附件或其他聊天记录。请勿输入敏感信息。\n发送 /agree 同意并开启，再发送问题。开启前的文字不会补发。/echo 内容 仅回声测试，/reset 清空上下文，/stop 关闭 AI。";
+pub(crate) const ENABLED: &str = "AI 已开启，直接发送文字即可。智谱会收到本条文字和最近最多 6 轮问答。/echo 内容 仅回声测试，/reset 清空上下文，/stop 关闭 AI。";
+pub(crate) const STOPPED: &str =
+    "AI 已关闭，上下文已清空。已发送给智谱的内容无法撤回。发送 /agree 可重新开启。";
+pub(crate) const RESET: &str = "已清空 AI 上下文。聊天记录仍会保留。";
+const ECHO_HELP: &str = "发送 /echo 加空格和文字即可原样返回内容。该内容不会发送给智谱。";
+const DISABLED: &str = "服务器暂未启用 AI。开启后需先发送 /agree 同意将普通文字和最近最多 6 轮问答发送给智谱。当前内容不会外发。可用 /echo 内容 测试回声。";
 const FAILED: &str = "AI 服务暂时不可用，请稍后重新提问。";
+const LABEL: &str = "【AI · 智谱】\n";
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Reply {
     Echo,
+    EchoText(String),
     Immediate(&'static str),
+    Help,
+    Agree,
+    Stop,
+    Reset,
     Question,
 }
 
@@ -45,12 +56,51 @@ pub(crate) fn text(value: &str) -> MessageBody {
     }
 }
 
-pub(crate) fn question(input: &MessageBody) -> Option<&str> {
-    let Content::Text(content) = input.content.as_ref()? else {
+// Trim only for command recognition. Echo must preserve all bytes after its first delimiter.
+fn route(input: &MessageBody, available: bool) -> Reply {
+    let Some(Content::Text(value)) = input.content.as_ref() else {
+        return Reply::Echo;
+    };
+    let command = value.text.trim_start();
+    if let Some(payload) = command.strip_prefix("/echo") {
+        if payload.trim().is_empty() {
+            return Reply::Immediate(ECHO_HELP);
+        }
+        if let Some(rest) = payload.strip_prefix([' ', '\n']) {
+            return Reply::EchoText(rest.to_owned());
+        }
+    }
+    match command.trim_end() {
+        "/stop" => Reply::Stop,
+        "/reset" => Reply::Reset,
+        _ if !available => Reply::Immediate(DISABLED),
+        "/agree" => Reply::Agree,
+        other if other.starts_with('/') => Reply::Help,
+        _ => Reply::Question,
+    }
+}
+
+// Revalidate stored text independently of the admission path.
+pub(crate) fn question(body: &MessageBody) -> Option<&str> {
+    match body.content.as_ref()? {
+        Content::Text(value)
+            if !value.text.trim_start().starts_with('/')
+                && message_text::valid(&value.text, MAX_TEXT_BYTES) =>
+        {
+            Some(&value.text)
+        }
+        _ => None,
+    }
+}
+
+pub(crate) fn answer(body: &MessageBody) -> Option<&str> {
+    let Content::Text(value) = body.content.as_ref()? else {
         return None;
     };
-    let tail = content.text.strip_prefix("/ai")?;
-    (tail.is_empty() || tail.starts_with([' ', '\n'])).then(|| tail.trim())
+    value
+        .text
+        .strip_prefix(LABEL)
+        .filter(|answer| message_text::valid(answer, MAX_TEXT_BYTES))
 }
 
 impl Bot {
@@ -62,12 +112,7 @@ impl Bot {
     }
 
     pub(super) fn reply(&self, input: &MessageBody) -> Reply {
-        match question(input) {
-            None => Reply::Echo,
-            Some("") => Reply::Immediate(HELP),
-            Some(_) if self.provider.is_none() => Reply::Immediate(DISABLED),
-            Some(_) => Reply::Question,
-        }
+        route(input, self.provider.is_some())
     }
 
     pub(super) fn wake(&self) {
@@ -118,7 +163,7 @@ fn deliver(pool: Pool, provider: Option<Provider>) -> Result<Delivery, ErrorCode
 
 fn answer_body(answer: &str) -> MessageBody {
     let answer = answer.trim();
-    let labeled = format!("【AI · 智谱】\n{answer}");
+    let labeled = format!("{LABEL}{answer}");
     if answer.is_empty() || !message_text::valid(&labeled, MAX_TEXT_BYTES) {
         return text(FAILED);
     }
@@ -130,26 +175,39 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_explicit_private_questions_opt_in() {
-        let bot = Bot {
-            provider: None,
-            ready: Notify::new(),
-        };
-        for value in [
-            "🌊\n涟音",
+    fn commands_and_disabled_mode_never_become_questions() {
+        for input in [
             " /ai test",
-            "quoted /ai question",
             "/air",
             "/AI test",
-            "/ai:foo",
+            "/ai",
+            "/echooo",
+            "/agree test",
+            "/stop now",
         ] {
-            assert_eq!(bot.reply(&text(value)), Reply::Echo);
+            assert_eq!(route(&text(input), true), Reply::Help);
+            assert_eq!(question(&text(input)), None);
         }
-        for value in ["/ai", "/ai   ", "/ai\n"] {
-            assert_eq!(bot.reply(&text(value)), Reply::Immediate(HELP));
+        for input in ["/echo", "/echo   ", "/echo\n"] {
+            assert_eq!(route(&text(input), true), Reply::Immediate(ECHO_HELP));
         }
-        assert_eq!(question(&text("/ai  test\n🌊 ")), Some("test\n🌊"));
-        assert_eq!(bot.reply(&text("/ai test")), Reply::Immediate(DISABLED));
+        for available in [false, true] {
+            assert_eq!(
+                route(&text(" /echo  test\n🌊 "), available),
+                Reply::EchoText(" test\n🌊 ".into())
+            );
+            assert_eq!(
+                route(&text("/echo\n/agree"), available),
+                Reply::EchoText("/agree".into())
+            );
+            assert_eq!(route(&text("/stop"), available), Reply::Stop);
+            assert_eq!(route(&text("/reset"), available), Reply::Reset);
+        }
+        assert_eq!(route(&text("/agree"), true), Reply::Agree);
+        assert_eq!(route(&text("/agree"), false), Reply::Immediate(DISABLED));
+        assert_eq!(route(&text("普通文字"), false), Reply::Immediate(DISABLED));
+        assert_eq!(route(&text("🌊\n涟音"), true), Reply::Question);
+        assert_eq!(question(&text("  ordinary ")), Some("  ordinary "));
     }
 
     #[test]

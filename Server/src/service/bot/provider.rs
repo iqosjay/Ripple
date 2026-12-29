@@ -1,9 +1,9 @@
-//! Only the question crosses stdin. Neither credentials nor other service settings enter argv.
+//! Only the selected conversation crosses stdin. Credentials and messages stay out of argv.
 use std::{
     env,
     io::{Read, Write},
     path::PathBuf,
-    process::{Command, Stdio},
+    process::{Child, Command, Stdio},
     thread,
     time::{Duration, Instant},
 };
@@ -42,6 +42,9 @@ impl Provider {
     }
 
     pub(super) fn ask(&self, prompt: &str) -> Result<String, Failure> {
+        if prompt.is_empty() || prompt.len() > 65_536 {
+            return Err(Failure::Other);
+        }
         let mut command = Command::new(&self.python);
         command
             .args(["-I", "-B"])
@@ -55,21 +58,26 @@ impl Provider {
         if let Some(root) = env::var_os("SystemRoot") {
             command.env("SystemRoot", root);
         }
-        let mut child = command.spawn()?;
+        exchange(command.spawn()?, prompt, Duration::from_secs(24))
+    }
+}
+
+fn exchange(mut child: Child, prompt: &str, timeout: Duration) -> Result<String, Failure> {
+    let deadline = Instant::now() + timeout;
+    // A conversation can exceed the pipe buffer. Keep the deadline independent of both pipes.
+    thread::scope(|scope| {
         let result = (|| {
-            let deadline = Instant::now() + Duration::from_secs(24);
-            child
-                .stdin
-                .take()
-                .ok_or(Failure::Other)?
-                .write_all(prompt.as_bytes())?;
+            let mut input = child.stdin.take().ok_or(Failure::Other)?;
             let mut output = child.stdout.take().ok_or(Failure::Other)?.take(4097);
-            let reader = thread::Builder::new().spawn(move || {
+            let writer = thread::Builder::new()
+                .spawn_scoped(scope, move || input.write_all(prompt.as_bytes()))?;
+            let reader = thread::Builder::new().spawn_scoped(scope, move || {
                 let mut bytes = Vec::new();
                 output.read_to_end(&mut bytes).map(|_| bytes)
             })?;
             loop {
                 if let Some(status) = child.try_wait()? {
+                    writer.join().map_err(|_| Failure::Other)??;
                     let bytes = reader.join().map_err(|_| Failure::Other)??;
                     return match status.code() {
                         Some(0) if bytes.len() <= 4096 => {
@@ -87,9 +95,10 @@ impl Provider {
             }
         })();
         if result.is_err() {
+            // Close the peer pipe handles before the scope joins any blocked worker.
             let _ = child.kill();
             let _ = child.wait();
         }
         result
-    }
+    })
 }

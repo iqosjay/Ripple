@@ -3,7 +3,8 @@ use super::*;
 use crate::service::conversation_service::PrivateChat;
 use mysql::Pool;
 
-const COOLDOWN_MS: i64 = 12_000;
+const REFILL_MS: i64 = 12_000;
+const CAPACITY: i64 = 5;
 const MAX_PENDING: u64 = 8;
 const MAX_WAIT_MS: i64 = 90_000;
 const QUEUED: u8 = 0;
@@ -20,27 +21,36 @@ pub(crate) struct Job {
 }
 
 impl MysqlMessages {
+    pub(super) fn cancel_question(&self, tx: &mut impl Queryable, uid: i32) -> Result<()> {
+        // A completion conditional on the old question ID cannot resurrect a reset conversation.
+        tx.exec_drop(
+            "UPDATE ripple_bot_jobs SET state=? WHERE user_id=? AND conversation_id=? AND state<>?",
+            (DONE, uid, self.chat.id, DONE),
+        )
+        .map_err(unavailable)
+    }
+
     pub(super) fn admit_question(
         &self,
         tx: &mut impl Queryable,
         uid: i32,
         id: i64,
         now: i64,
+        refill: i64,
     ) -> Result<Option<rl::MessageBody>> {
         // Every bot send holds the bot's contact lock. No other admission can race the count.
-        let previous: Option<(u8, i64)> = tx
-            .exec_first(
-                "SELECT state,submitted_ms FROM ripple_bot_jobs WHERE user_id=?",
-                (uid,),
-            )
+        let previous: Option<u8> = tx
+            .exec_first("SELECT state FROM ripple_bot_jobs WHERE user_id=?", (uid,))
             .map_err(unavailable)?;
-        if let Some((state, submitted)) = previous {
-            if state != DONE {
-                return Ok(Some(bot::text("上一个问题还在处理中，请稍候。")));
-            }
-            if now < submitted.saturating_add(COOLDOWN_MS) {
-                return Ok(Some(bot::text("每 12 秒可提问一次，请稍后再试。")));
-            }
+        if previous.is_some_and(|state| state != DONE) {
+            return Ok(Some(bot::text("上一个问题还在处理中，请稍候。")));
+        }
+        // Allow quick follow-ups while keeping the sustained request budget across logins.
+        let next = refill.max(now).saturating_add(REFILL_MS);
+        if next > now.saturating_add(CAPACITY * REFILL_MS) {
+            return Ok(Some(bot::text(
+                "提问过快，每 12 秒恢复一次额度，请稍后再试。",
+            )));
         }
         let count: u64 = tx
             .exec_first(
@@ -52,6 +62,11 @@ impl MysqlMessages {
         if count >= MAX_PENDING {
             return Ok(Some(bot::text("当前提问较多，请稍后再试。")));
         }
+        tx.exec_drop(
+            "UPDATE ripple_bot_chats SET refill_ms=? WHERE user_id=?",
+            (next, uid),
+        )
+        .map_err(unavailable)?;
         tx.exec_drop(
             "INSERT INTO ripple_bot_jobs (user_id,conversation_id,message_id,submitted_ms,state)
              VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE message_id=?,submitted_ms=?,state=?",
@@ -105,26 +120,26 @@ impl Job {
             prompt: None,
         };
         if state == QUEUED {
-            conn.exec_drop(
+            let mut tx = conn
+                .start_transaction(TxOpts::default())
+                .map_err(unavailable)?;
+            let allowed = match job.store.lock(&mut tx) {
+                Ok(_) => true,
+                Err(ErrorCode::PermissionDenied) => false,
+                Err(code) => return Err(code),
+            };
+            tx.exec_drop(
                 "UPDATE ripple_bot_jobs SET state=? WHERE user_id=? AND message_id=? AND state=?",
                 (CLAIMED, uid, id, QUEUED),
             )
             .map_err(unavailable)?;
-            if conn.affected_rows() != 1 {
+            if tx.affected_rows() != 1 {
                 return Ok(None);
             }
-            drop(conn);
-            if unix_millis() <= submitted.saturating_add(MAX_WAIT_MS) {
-                match job.store.get(uid, id) {
-                    Ok((record, body)) if record.author == uid => {
-                        job.prompt = bot::question(&body)
-                            .filter(|s| !s.is_empty())
-                            .map(str::to_owned);
-                    }
-                    Ok(_) | Err(ErrorCode::NotFound | ErrorCode::PermissionDenied) => {}
-                    Err(code) => return Err(code),
-                }
+            if allowed && unix_millis() <= submitted.saturating_add(MAX_WAIT_MS) {
+                job.prompt = job.store.build_prompt(&mut tx, uid, id)?;
             }
+            tx.commit().map_err(unavailable)?;
         }
         Ok(Some(job))
     }
@@ -161,6 +176,10 @@ impl Job {
         let delivered = if let (Some(last), Some(1)) = (last, visible) {
             let mut positions = store.positions(&mut tx)?;
             let tail = store.insert_reply(&mut tx, &mut positions, last, &reply)?;
+            // Only this trusted completion path can link an answer. Echoes never enter it.
+            if bot::answer(&reply).is_some() {
+                store.remember_turn(&mut tx, id, tail)?;
+            }
             tx.exec_drop(
                 "UPDATE ripple_conversations SET last_message_id=? WHERE conversation_id=?",
                 (tail, store.chat.id),

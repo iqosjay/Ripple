@@ -121,11 +121,13 @@ impl EmailAuth {
             "SELECT a.user_id,a.password_hash,c.purpose,c.completed_operation,l.uses_count,
                     p.profile,o.method,o.digest_version,o.request_digest,v.generation,
                     e.event_id,e.subject_id,e.revision,e.viewer_id,d.revision,
-                    t.applicant_remark,t.target_remark,g.join_policy,r.read_ms,j.requested_ms,b.submitted_ms
+                    t.applicant_remark,t.target_remark,g.join_policy,r.read_ms,j.requested_ms,b.submitted_ms,
+                    bc.enabled,bc.refill_ms,bt.question_id,bt.answer_id
              FROM ripple_accounts a,ripple_challenges c,ripple_mail_limits l,
                   ripple_profiles p,ripple_profile_operations o,ripple_profile_access v,
                   ripple_profile_outbox e,ripple_dialogs d,ripple_contacts t,ripple_groups g,
-                  ripple_group_reads r,ripple_group_requests j,ripple_bot_jobs b LIMIT 0",
+                  ripple_group_reads r,ripple_group_requests j,ripple_bot_jobs b,
+                  ripple_bot_chats bc,ripple_bot_turns bt LIMIT 0",
         )
         .map_err(|_| io::Error::other("Check the fresh MySQL Layer 1 schema and grants"))?;
         drop(conn);

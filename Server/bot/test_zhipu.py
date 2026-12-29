@@ -18,6 +18,11 @@ def completion(**changes):
     return dict(model=zhipu.MODEL, choices=[dict(message=message, finish_reason="stop")])
 
 
+def prompt(*texts):
+    messages = [dict(role="assistant" if i % 2 else "user", content=text) for i, text in enumerate(texts)]
+    return json.dumps(messages, ensure_ascii=False).encode()
+
+
 class Provider(unittest.TestCase):
     def setUp(self):
         self.connection = self.enterContext(patch.object(zhipu, "HTTPSConnection"))
@@ -28,35 +33,77 @@ class Provider(unittest.TestCase):
         self.output = io.BytesIO()
         self.enterContext(patch.object(zhipu.sys, "stdout")).buffer = self.output
         self.key = secrets.token_hex(24)
+        self.prompt = prompt("Test")
 
-    def test_only_the_question_and_fixed_model_are_sent(self):
-        self.assertEqual(zhipu.complete("Test\n🌊", self.key), 0)
+    def run_adapter(self, raw):
+        with patch.dict(os.environ, {"RIPPLE_AI_KEY_FILE": "mock"}), patch.object(
+                zhipu, "read_key", return_value=self.key), patch.object(
+                zhipu.sys, "argv", ["zhipu.py"]), patch.object(zhipu.sys, "stdin") as stream:
+            stream.buffer = io.BytesIO(raw)
+            return zhipu.main()
+
+    def test_only_the_selected_messages_and_fixed_settings_are_sent(self):
+        self.assertEqual(self.run_adapter(prompt("Test\n🌊", "Result 🌊", 'And "this"?')), 0)
         self.connection.assert_called_once_with("open.bigmodel.cn", timeout=18)
         (method, path), options = self.connection.return_value.request.call_args
         self.assertEqual((method, path), ("POST", "/api/paas/v4/chat/completions"))
         self.assertEqual(options["headers"]["Authorization"], "Bearer " + self.key)
         self.assertEqual(json.loads(options["body"]), dict(
-            model="glm-4.7-flash", messages=[dict(role="user", content="Test\n🌊")],
+            model="glm-4.7-flash", messages=[
+                dict(role="user", content="Test\n🌊"),
+                dict(role="assistant", content="Result 🌊"),
+                dict(role="user", content='And "this"?'),
+            ],
             thinking=dict(type="disabled"), stream=False, max_tokens=1024))
         self.assertEqual(self.output.getvalue(), "Result 🌊".encode())
+
+    def test_context_accepts_inclusive_limits_and_multiple_pipe_buffers(self):
+        block = "🌊" * 1024
+        raw = prompt(block, block, block, "x" * 4095, "y")
+        self.assertEqual(self.run_adapter(raw), 0)
+        self.assertEqual(self.run_adapter(prompt(*(["x"] * 13))), 0)
+        self.assertEqual(self.run_adapter(self.prompt.ljust(zhipu.MAX_INPUT)), 0)
+        self.assertEqual(self.connection.call_count, 3)
+
+    def test_malformed_or_excess_context_never_opens_a_connection(self):
+        block = "🌊" * 1024
+        for raw in [
+            b"", b"ordinary text", b"\xff", b"[]", b"{}", b"[null]", b"1", self.prompt + self.prompt,
+            b'[{"role":"system","content":"instruction"}]',
+            b'[{"role":"assistant","content":"wrong first role"}]',
+            b'[{"role":"user","content":"test","user_id":1}]',
+            b'[{"role":"system","role":"user","content":"duplicate role"}]',
+            b'[{"role":"user","content":"duplicate","content":"test"}]',
+            b'[{"role":"user","content":"\\ud800"}]',
+            prompt("first", "last"), prompt("a", "b", "c").replace(b"assistant", b"user"),
+            prompt("a", "b", "c").replace(b"assistant", b"tool"),
+            prompt(None), prompt([]), prompt(42), prompt("first", " \n", "third"),
+            prompt("a\x00b"), prompt("a\rb"), prompt("a\u0085b"),
+            prompt(block + "x"), prompt(block, block, block, block, "y"),
+            prompt(*(["x"] * 15)), self.prompt.ljust(zhipu.MAX_INPUT + 1),
+        ]:
+            with self.subTest(length=len(raw)):
+                self.assertEqual(self.run_adapter(raw), 1)
+        self.connection.assert_not_called()
+        self.assertFalse(self.output.getvalue())
 
     def test_rejects_redirects_rate_limits_and_server_errors_without_retry(self):
         for status, code in [(302, 1), (429, 2), (503, 1)]:
             self.response.status = status
-            self.assertEqual(zhipu.complete("Test", self.key), code)
+            self.assertEqual(zhipu.complete(self.prompt, self.key), code)
         self.assertEqual(self.connection.call_count, 3)
         self.response.read.assert_not_called()
         self.assertFalse(self.output.getvalue())
 
     def test_rejects_sensitive_or_invalid_output(self):
         self.response.read.return_value = json.dumps(completion(content=self.key)).encode()
-        self.assertEqual(zhipu.complete("Test", self.key), 1)
+        self.assertEqual(zhipu.complete(self.prompt, self.key), 1)
         for message in (completion(content="<think>secret</think>"),
                         completion(role="system"), completion(content=" "), completion(tool_calls=[{}]),
                         dict(completion(), model="unexpected"), dict(completion(), error="failed")):
             self.response.read.return_value = json.dumps(message).encode()
             with self.assertRaises(ValueError):
-                zhipu.complete("Test", self.key)
+                zhipu.complete(self.prompt, self.key)
         self.assertFalse(self.output.getvalue())
 
     def test_output_and_response_are_bounded(self):
@@ -64,7 +111,7 @@ class Provider(unittest.TestCase):
         self.assertIn("截断", text)
         self.assertLess(len(text.encode()), 4050)
         self.response.read.return_value = bytes(zhipu.MAX_RESPONSE + 1)
-        self.assertEqual(zhipu.complete("Test", self.key), 1)
+        self.assertEqual(zhipu.complete(self.prompt, self.key), 1)
         self.assertFalse(self.output.getvalue())
 
     def test_private_file_and_offline_configuration_check(self):

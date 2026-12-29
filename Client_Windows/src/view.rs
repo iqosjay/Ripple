@@ -583,7 +583,7 @@ impl App {
             p.text,
         );
         let subtitle = if r == BOT {
-            "回声机器人 · 非端到端加密".into()
+            "聊天机器人 · 非端到端加密".into()
         } else if r < 0 {
             format!("{} 位成员 · 非端到端加密", self.members.len())
         } else {

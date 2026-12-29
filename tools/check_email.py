@@ -602,12 +602,12 @@ def social(first, second, listener, binaries, folder, port, tls, connect, mysql_
     first.call("list_contacts")
     second.call("list_groups")
     bot_id = (owner << 32) | 1
-    echo = dict(body={"text": {"text": "Echo 🌊"}}, conversation_id=bot_id, client_message_id=uuid.uuid4().bytes)
+    echo = dict(body={"text": {"text": "/echo Echo 🌊"}}, conversation_id=bot_id, client_message_id=uuid.uuid4().bytes)
     saved = first.call("send_message", **echo)
     assert saved == first.call("send_message", **echo)
     sent, received = first.call("get_history", conversation_id=bot_id).messages
     assert sent.sender_id == owner and sent.author_summary.read == 1
-    assert received.sender_id == 1 and sent.body == received.body
+    assert received.sender_id == 1 and received.body.text.text == "Echo 🌊"
     cli(left, f"/chat 1\n/file {image}", b"KiB")
     _, _, uploaded, echoed = first.call("get_history", conversation_id=bot_id, include_media=True).messages
     assert echoed.sender_id == 1 and echoed.body == uploaded.body

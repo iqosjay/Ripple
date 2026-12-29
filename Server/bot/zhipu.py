@@ -1,4 +1,4 @@
-"""Read exactly one private question from stdin and return only the final assistant text."""
+"""Read a bounded conversation from stdin and return only the final assistant text."""
 
 from http.client import HTTPSConnection
 import json
@@ -8,6 +8,10 @@ import sys
 
 
 MODEL = "glm-4.7-flash"
+MAX_INPUT = 65_536
+MAX_PAIRS = 6
+MAX_CONTENT = 4096
+MAX_CONTEXT = 16_384
 MAX_RESPONSE = 128 * 1024
 MAX_TEXT = 4000
 
@@ -49,10 +53,41 @@ def answer(payload):
     return raw
 
 
-def complete(prompt, key):
+def message_fields(pairs):
+    # Reject duplicate fields before the JSON decoder can discard an earlier value.
+    message = dict(pairs)
+    if len(pairs) != 2 or message.keys() != {"role", "content"}:
+        raise ValueError
+    return message
+
+
+def conversation(raw):
+    if len(raw) > MAX_INPUT:
+        raise ValueError
+    messages = json.loads(raw.decode("utf-8"), object_pairs_hook=message_fields)
+    if not isinstance(messages, list) or len(messages) % 2 != 1 or len(messages) > 2 * MAX_PAIRS + 1:
+        raise ValueError
+    total = 0
+    for index, message in enumerate(messages):
+        role = "assistant" if index % 2 else "user"
+        if not isinstance(message, dict) or message["role"] != role:
+            raise ValueError
+        content = message["content"]
+        if not isinstance(content, str) or not content.strip():
+            raise ValueError
+        size = len(content.encode("utf-8"))
+        total += size
+        if size > MAX_CONTENT or total > MAX_CONTEXT:
+            raise ValueError
+        if any(ch != "\n" and (ord(ch) < 32 or 127 <= ord(ch) <= 159) for ch in content):
+            raise ValueError
+    return messages
+
+
+def complete(raw, key):
     data = json.dumps({
         "model": MODEL,
-        "messages": [{"role": "user", "content": prompt}],
+        "messages": conversation(raw),
         "thinking": {"type": "disabled"},
         "stream": False,
         "max_tokens": 1024,
@@ -86,10 +121,9 @@ def main():
         key = read_key(os.environ["RIPPLE_AI_KEY_FILE"])
         if sys.argv[1:] == ["--check"]:
             return 0
-        prompt = sys.stdin.buffer.read(4097)
-        if len(sys.argv) != 1 or not prompt.strip() or len(prompt) > 4096:
+        if len(sys.argv) != 1:
             return 1
-        return complete(prompt.decode("utf-8"), key)
+        return complete(sys.stdin.buffer.read(MAX_INPUT + 1), key)
     except TimeoutError:
         return 3
     except Exception:

@@ -13,6 +13,7 @@ use crate::{
     session::Identity,
 };
 
+mod bot_context;
 mod bot_jobs;
 pub(crate) use bot_jobs::Job;
 
@@ -207,8 +208,9 @@ impl MysqlMessages {
                 .map_err(unavailable)?;
                 let immediate = match answer {
                     Reply::Echo => Some(content),
+                    Reply::EchoText(payload) => Some(bot::text(&payload)),
                     Reply::Immediate(message) => Some(bot::text(message)),
-                    Reply::Question => self.admit_question(&mut tx, sender, id, created)?,
+                    command => self.handle_bot(&mut tx, sender, id, created, command)?,
                 };
                 if let Some(reply) = immediate {
                     self.insert_reply(&mut tx, &mut positions, id, &reply)?
