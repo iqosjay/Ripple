@@ -2,6 +2,7 @@ package com.roy.android.ripple.core;
 
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -436,10 +437,18 @@ public final class RippleClient implements AutoCloseable {
   }
 
   public synchronized int requestCode(final String email, final byte[] idOperation) {
+    return requestCode(email, idOperation, false);
+  }
+
+  public synchronized int requestResetCode(final String email, final byte[] idOperation) {
+    return requestCode(email, idOperation, true);
+  }
+
+  private int requestCode(final String email, final byte[] idOperation, final boolean reset) {
     if (!validEmail(email)) {
       return INVALID;
     }
-    return check(nativeRequestCode(handle, email.getBytes(StandardCharsets.UTF_8), idOperation));
+    return check(nativeRequestCode(handle, email.getBytes(StandardCharsets.UTF_8), idOperation, reset));
   }
 
   public synchronized byte[] getChallengeId() {
@@ -451,10 +460,30 @@ public final class RippleClient implements AutoCloseable {
   }
 
   public synchronized int register(final String email, final String code, final byte[] idChallenge, final byte[] idOperation, final byte[] password) {
+    return setPassword(email, code, idChallenge, idOperation, password, false);
+  }
+
+  public synchronized int resetPassword(final String email, final String code, final byte[] idChallenge, final byte[] idOperation, final byte[] password) {
+    return setPassword(email, code, idChallenge, idOperation, password, true);
+  }
+
+  private int setPassword(
+    final String email,
+    final String code,
+    final byte[] idChallenge,
+    final byte[] idOperation,
+    final byte[] password,
+    final boolean reset
+  ) {
     if (!validEmail(email) || null == code || 6 != code.length()) {
       return INVALID;
     }
-    return check(nativeRegister(handle, email.getBytes(StandardCharsets.UTF_8), code.getBytes(StandardCharsets.UTF_8), idChallenge, idOperation, password));
+    final byte[] digits = code.getBytes(StandardCharsets.UTF_8);
+    try {
+      return check(nativeSetPassword(handle, email.getBytes(StandardCharsets.UTF_8), digits, idChallenge, idOperation, password, reset));
+    } finally {
+      Arrays.fill(digits, (byte) 0);
+    }
   }
 
   public synchronized int passwordLogin(final String email, final byte[] password) {
@@ -643,10 +672,18 @@ public final class RippleClient implements AutoCloseable {
     final long[] readIds,
     final GroupReply reply
   );
-  private static native int nativeRequestCode(final long handle, final byte[] address, final byte[] idOperation);
+  private static native int nativeRequestCode(final long handle, final byte[] address, final byte[] idOperation, final boolean reset);
   private static native byte[] nativeChallengeId(final long handle);
   private static native long nativeResendAfterMs(final long handle);
-  private static native int nativeRegister(final long handle, final byte[] address, final byte[] code, final byte[] idChallenge, final byte[] idOperation, final byte[] password);
+  private static native int nativeSetPassword(
+    final long handle,
+    final byte[] address,
+    final byte[] code,
+    final byte[] idChallenge,
+    final byte[] idOperation,
+    final byte[] password,
+    final boolean reset
+  );
   private static native int nativePasswordLogin(final long handle, final byte[] address, final byte[] password);
   private static native int nativeResume(final long handle, final byte[] tokenAccess);
   private static native int nativeRefresh(final long handle, final byte[] tokenRefresh, final byte[] idOperation);

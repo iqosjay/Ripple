@@ -32,11 +32,11 @@ impl Mailer {
         Ok(sender)
     }
 
-    pub(super) fn send(&self, email: &str, code: &str) -> io::Result<()> {
-        self.invoke(Some((email, code)))
+    pub(super) fn send(&self, email: &str, code: &str, reset: bool) -> io::Result<()> {
+        self.invoke(Some((email, code, reset)))
     }
 
-    fn invoke(&self, data: Option<(&str, &str)>) -> io::Result<()> {
+    fn invoke(&self, data: Option<(&str, &str, bool)>) -> io::Result<()> {
         let mut command = Command::new(&self.python);
         command
             .args(["-I", "-B"])
@@ -52,6 +52,8 @@ impl Mailer {
         }
         if data.is_none() {
             command.arg("--check");
+        } else if matches!(data, Some((_, _, true))) {
+            command.arg("--reset");
         }
         let mut child = command.spawn()?;
         let result = (|| {
@@ -59,7 +61,7 @@ impl Mailer {
                 .stdin
                 .take()
                 .ok_or_else(|| io::Error::other("Missing mail pipe"))?;
-            if let Some((email, code)) = data {
+            if let Some((email, code, _)) = data {
                 writeln!(stdin, "{email}\n{code}")?;
             }
             drop(stdin);

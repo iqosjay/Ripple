@@ -35,6 +35,7 @@ pub(super) struct Watch {
 struct Queue {
     pending: Mutex<VecDeque<Notice>>,
     ready: Notify,
+    revoked: Notify,
 }
 
 impl Queue {
@@ -84,7 +85,14 @@ impl Queue {
 
 impl Watch {
     pub(super) async fn next(&self) -> Event {
-        self.queue.pop().await
+        tokio::select! {
+            biased;
+            _ = self.queue.revoked.notified() => Event::Revoked(ripple_wire::rl::SessionRevoked {
+                session_id: self.session_id.clone(),
+                replaced: false,
+            }),
+            notice = self.queue.pop() => notice,
+        }
     }
 }
 
@@ -120,6 +128,19 @@ impl ProfileEvents {
 
     pub(super) fn wake(&self) {
         self.published.notify_one();
+    }
+
+    // Session-specific queues also cover idle clients with no active conversation.
+    pub(super) fn revoke(&self, identity: &Identity) {
+        let listeners = self.listeners.lock().unwrap_or_else(|x| x.into_inner());
+        for queue in listeners
+            .get(&identity.session_id)
+            .into_iter()
+            .flatten()
+            .filter_map(Weak::upgrade)
+        {
+            queue.revoked.notify_one();
+        }
     }
 
     fn publish(&self, session_id: &[u8], notice: Notice) {

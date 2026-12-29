@@ -32,4 +32,11 @@
   <string name="service_unavailable">服務暫時無法使用。</string>
   <string name="message_invalid">請輸入不超過 4096 個 UTF-8 位元組的訊息，除換行外不能包含控制字元。</string>
   <string name="account_storage">無法讀寫安全工作階段，請解鎖裝置後重試。</string>
+  <string name="password_reset_title">重設密碼</string>
+  <string name="password_reset_intro">驗證註冊信箱後即可設定新密碼。重設成功後，所有裝置皆須重新登入。</string>
+  <string name="password_reset_new">新密碼</string>
+  <string name="password_reset_repeat">確認新密碼</string>
+  <string name="password_reset_request">取得重設驗證碼</string>
+  <string name="password_reset_sent">如果此信箱已註冊，你將收到驗證碼。</string>
+  <string name="password_reset_done">密碼已重設，請使用新密碼登入。</string>
 </resources>

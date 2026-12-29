@@ -41,7 +41,7 @@ enum Pane {
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Action {
-    Mode,
+    Mode(Option<Verification>),
     Login,
     Code,
     Nav(Tab),
@@ -115,12 +115,12 @@ pub struct App {
     pub tray_ok: bool,
     notification: Room,
     loading: bool,
-    register: bool,
+    verification: Option<Verification>,
     busy: bool,
     online: bool,
     call: Option<CallInfo>,
     focus_before_ring: Option<usize>,
-    code_after: Instant,
+    challenges: HashMap<Verification, EmailChallenge>,
     info: Option<(&'static str, Instant)>,
     home: Snapshot,
     tab: Tab,
@@ -179,12 +179,12 @@ impl App {
             tray_ok: false,
             notification: 0,
             loading: true,
-            register: false,
+            verification: None,
             busy: false,
             online: false,
             call: None,
             focus_before_ring: None,
-            code_after: Instant::now(),
+            challenges: HashMap::new(),
             info: None,
             home: Snapshot::default(),
             tab: Tab::Chats,
@@ -356,7 +356,7 @@ impl App {
         if self.info.is_some_and(|(_, end)| end <= now) {
             self.info = None
         }
-        if self.code_after <= now && self.info.is_none() {
+        if self.challenges.values().all(|v| v.resend_at <= now) && self.info.is_none() {
             unsafe {
                 KillTimer(self.hwnd, 7);
             }
@@ -459,7 +459,8 @@ impl App {
                     self.focus_before_ring = None;
                     self.home = Default::default();
                     self.loading = false;
-                    self.register = false;
+                    self.verification = None;
+                    self.challenges.clear();
                     self.busy = false;
                     self.online = false;
                     self.room = 0;
@@ -534,10 +535,27 @@ impl App {
                     }
                     self.online = value;
                 }
-                Event::Code(delay) => {
-                    self.code_after = Instant::now() + Duration::from_millis(delay.into());
-                    self.notice("验证码已发送，请查收邮件。");
-                    self.input.focus(CODE)
+                Event::Code(challenge) => {
+                    self.challenges.insert(challenge.purpose, challenge);
+                    self.input.set(CODE, "");
+                    if self.challenge().is_none() {
+                        self.notice("邮箱已更改，请为当前邮箱获取验证码。");
+                        self.input.focus(MAIL);
+                    } else {
+                        self.notice(if self.verification == Some(Verification::Reset) {
+                            "如果该邮箱已注册，请查收重设验证码。"
+                        } else {
+                            "验证码已发送，请查收邮件。"
+                        });
+                        self.input.focus(CODE);
+                    }
+                }
+                Event::PasswordReset(email) => {
+                    self.challenges.clear();
+                    self.set_verification(None);
+                    self.input.set(MAIL, &email);
+                    self.input.focus(PASS);
+                    self.notice("密码已重设，请使用新密码登录。");
                 }
                 Event::ProfilesInvalidated => {
                     self.found = None;
@@ -605,10 +623,8 @@ impl App {
                     self.home = *new;
                     self.loading = false;
                     if first {
-                        self.input.set(PASS, "");
-                        self.input.set(CODE, "");
-                        self.info = None;
-                        self.register = false
+                        self.set_verification(None);
+                        self.challenges.clear();
                     }
                     self.edits.retain(|&r, v| self.home.draft(r) != *v);
                     let new = self.home.draft(self.room);
@@ -877,12 +893,37 @@ impl App {
             self.open(0)
         } else if !self.input.text(SEARCH).is_empty() {
             self.input.set(SEARCH, "")
-        } else if self.register {
-            self.register = false
+        } else if self.verification.is_some() && !self.busy {
+            self.set_verification(None);
         }
     }
+    fn set_verification(&mut self, purpose: Option<Verification>) {
+        self.verification = purpose;
+        self.info = None;
+        for id in [PASS, CONFIRM, CODE] {
+            self.input.set(id, "");
+        }
+        self.input.cue(
+            PASS,
+            match purpose {
+                Some(Verification::Reset) => "输入新密码，15 至 128 个字符",
+                _ => "输入密码",
+            },
+        );
+        self.input.focus(MAIL);
+    }
+    fn challenge(&self) -> Option<&EmailChallenge> {
+        self.challenges
+            .get(&self.verification?)
+            .filter(|c| c.email.eq_ignore_ascii_case(self.input.text(MAIL).trim()))
+    }
+    fn code_delay(&self) -> Duration {
+        self.challenge().map_or(Duration::ZERO, |c| {
+            c.resend_at.saturating_duration_since(Instant::now())
+        })
+    }
     fn submit(&mut self, code: bool) {
-        if self.busy {
+        if self.busy || self.home.uid() != 0 {
             return;
         }
         let email = self.input.text(MAIL).trim().to_ascii_lowercase();
@@ -891,21 +932,47 @@ impl App {
             return;
         }
         if code {
-            if Instant::now() < self.code_after {
+            let Some(purpose) = self.verification else {
+                return;
+            };
+            if !self.code_delay().is_zero() {
                 return;
             }
-            self.bridge.send(UserAction::Code(email))
+            self.bridge.send(UserAction::Code(purpose, email))
         } else {
             let pass = Zeroizing::new(self.input.text(PASS));
             if pass.is_empty() {
                 self.notice("请输入密码。");
+                self.input.focus(PASS);
                 return;
             }
-            let digits = self.register.then(|| self.input.text(CODE));
-            if digits.as_ref().is_some_and(|v| v.len() != 6) {
-                self.notice("请输入 6 位邮箱验证码。");
-                return;
-            }
+            let digits = if let Some(purpose) = self.verification {
+                if !ripple_client_core::valid_password(&pass) {
+                    self.notice("密码需 15 至 128 个字符，不能全为空白或含控制字符。");
+                    self.input.focus(PASS);
+                    return;
+                }
+                if purpose == Verification::Reset
+                    && pass != Zeroizing::new(self.input.text(CONFIRM))
+                {
+                    self.notice("两次输入的新密码不一致。");
+                    self.input.focus(CONFIRM);
+                    return;
+                }
+                let Some(challenge) = self.challenge() else {
+                    self.notice("请先为当前邮箱获取验证码。");
+                    return;
+                };
+                let value = Zeroizing::new(self.input.text(CODE));
+                if value.len() != 6 || !value.bytes().all(|v| v.is_ascii_digit()) {
+                    self.notice("请输入 6 位邮箱验证码。");
+                    self.input.focus(CODE);
+                    return;
+                }
+                Some((challenge.clone(), value))
+            } else {
+                None
+            };
             self.bridge.send(UserAction::Auth(email, pass, digits))
         }
         self.busy = true;
@@ -1126,11 +1193,9 @@ impl App {
         use Action::*;
         let r = self.room;
         match a {
-            Mode => {
+            Mode(purpose) => {
                 if !self.busy {
-                    self.register = !self.register;
-                    self.input.focus(MAIL);
-                    self.info = None
+                    self.set_verification(purpose);
                 }
             }
             Login => self.submit(false),
@@ -1446,6 +1511,10 @@ impl App {
             VK_RETURN if !down(VK_SHIFT) => match self.input.focused() {
                 Some(CHAT) => self.send(),
                 Some(MAIL) => self.input.focus(PASS),
+                Some(PASS) if self.verification == Some(Verification::Reset) => {
+                    self.input.focus(CONFIRM)
+                }
+                Some(CONFIRM) => self.input.focus(CODE),
                 Some(PASS | CODE) => self.submit(false),
                 Some(FIRST | SECOND | GENDER) => match self.pane {
                     Pane::Profile => self.action(Action::Nickname),

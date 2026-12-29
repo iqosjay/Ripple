@@ -251,8 +251,8 @@ fn handshake(tones: usize) -> Option<RgbaImage> {
     Some(left)
 }
 
-pub(super) fn decode(id: i32) -> Option<Photo> {
-    let image = if id < 0 {
+fn pixels(id: i32) -> Option<RgbaImage> {
+    Some(if id < 0 {
         handshake((-1 - id) as usize)?
     } else {
         let row = Record::find(id as usize & 0xffff, false)?;
@@ -268,7 +268,26 @@ pub(super) fn decode(id: i32) -> Option<Photo> {
             imageops::flip_horizontal_in_place(&mut image);
         }
         image
-    };
+    })
+}
+
+pub(crate) fn png(id: i32) -> Option<Vec<u8>> {
+    use image::ImageEncoder;
+    let image = pixels(id)?;
+    let mut buffer = Vec::new();
+    image::codecs::png::PngEncoder::new(&mut buffer)
+        .write_image(
+            &image,
+            image.width(),
+            image.height(),
+            image::ExtendedColorType::Rgba8,
+        )
+        .ok()?;
+    Some(buffer)
+}
+
+pub(super) fn decode(id: i32) -> Option<Photo> {
+    let image = pixels(id)?;
     let (width, height) = image.dimensions();
     let mut pixels = image.into_raw();
     for p in pixels.chunks_exact_mut(4) {

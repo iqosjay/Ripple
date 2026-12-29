@@ -51,7 +51,9 @@ pub fn valid_uuid(id: &[u8]) -> bool {
     id.len() == 16 && id[6] & 0xf0 == 0x40 && id[8] & 0xc0 == 0x80
 }
 
-pub use ripple_wire::profile::{lookup, normalized_email, valid_bio, valid_email, valid_gender};
+pub use ripple_wire::profile::{
+    lookup, normalized_email, valid_bio, valid_email, valid_gender, valid_password,
+};
 
 pub fn conversation(viewer: i32, peer: i32) -> i64 {
     if viewer <= 0 || peer <= 0 || viewer == peer {

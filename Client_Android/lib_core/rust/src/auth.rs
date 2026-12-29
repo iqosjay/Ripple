@@ -27,12 +27,18 @@ pub extern "system" fn ripple_request_code(
     handle: i64,
     address: JByteArray,
     operation: JByteArray,
+    reset: jboolean,
 ) -> i32 {
     request(handle, |s| {
         s.challenge = Default::default();
         let email = utf8(&env, address, 254)?;
         let op = bytes(&env, operation, 16)?;
-        match s.client.request_code(&email, &op) {
+        let result = if reset != 0 {
+            s.client.request_reset_code(&email, &op)
+        } else {
+            s.client.request_code(&email, &op)
+        };
+        match result {
             Ok(challenge) => s.challenge = challenge,
             Err(status) => {
                 s.challenge.resend_after_ms = s.client.retry_after_ms();
@@ -53,8 +59,8 @@ pub extern "system" fn ripple_resend_after_ms(_env: JNIEnv, _class: JClass, hand
     get(handle, |s| Ok(s.challenge.resend_after_ms.into()))
 }
 
-#[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativeRegister"]
-pub extern "system" fn ripple_register(
+#[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativeSetPassword"]
+pub extern "system" fn ripple_set_password(
     env: JNIEnv,
     _class: JClass,
     handle: i64,
@@ -63,6 +69,7 @@ pub extern "system" fn ripple_register(
     challenge: JByteArray,
     operation: JByteArray,
     password: JByteArray,
+    reset: jboolean,
 ) -> i32 {
     request(handle, |s| {
         let email = utf8(&env, address, 254)?;
@@ -70,8 +77,13 @@ pub extern "system" fn ripple_register(
         let challenge = bytes(&env, challenge, 16)?;
         let op = bytes(&env, operation, 16)?;
         let password = Zeroizing::new(bytes(&env, password, 512)?);
-        s.client
-            .register(&email, &code, &challenge, &op, &password)?;
+        if reset != 0 {
+            s.client
+                .reset_password(&email, &code, &challenge, &op, &password)?;
+        } else {
+            s.client
+                .register(&email, &code, &challenge, &op, &password)?;
+        }
         s.challenge = Default::default();
         Ok(())
     })

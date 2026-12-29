@@ -7,7 +7,7 @@ use crate::connection_error;
 use ripple_client_core::{
     operation,
     rl::{self, request::Payload as Request, response::Payload as Response},
-    AsyncClient, Status,
+    valid_password, AsyncClient, Status,
 };
 use tokio::{
     io::{AsyncRead, AsyncWrite},
@@ -28,6 +28,21 @@ pub(crate) use vault::Vault;
 mod tests;
 
 const MAX_ATTEMPTS: usize = 5;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Verification {
+    Register,
+    Reset,
+}
+
+impl Verification {
+    fn instructions(self) -> &'static str {
+        match self {
+            Self::Register => "Check your inbox for the registration code.",
+            Self::Reset => "If this email is registered, check your inbox for a reset code.",
+        }
+    }
+}
 
 fn unexpected() -> io::Error {
     io::Error::new(
@@ -143,74 +158,105 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
         }
     }
 
-    async fn register(&mut self, email: &str) -> io::Result<Option<Zeroizing<String>>> {
-        println!("\n  Create account   /   Verify your email");
-        let password = loop {
+    async fn new_password(&mut self) -> io::Result<Option<Zeroizing<String>>> {
+        loop {
             let first = Zeroizing::new(
                 self.prompt("New password (15-128 characters): ", read_secret)
                     .await?,
             );
+            if first.is_empty() {
+                return Ok(None);
+            }
             if !valid_password(&first) {
-                eprintln!("Use 15-128 characters, without control characters.");
+                eprintln!("Use 15-128 characters, including a non-space character and no control characters.");
                 continue;
             }
             let second = Zeroizing::new(self.prompt("Confirm password: ", read_secret).await?);
             if first == second {
-                break first;
+                return Ok(Some(first));
             }
             eprintln!("Passwords do not match. No email sent.");
+        }
+    }
+
+    async fn verify_password(
+        &mut self,
+        purpose: Verification,
+        email: &str,
+        password: &str,
+    ) -> io::Result<bool> {
+        let op = operation();
+        let issued = match purpose {
+            Verification::Register => self.core.request_code(email, &op).await,
+            Verification::Reset => self.core.request_reset_code(email, &op).await,
         };
-        let challenge = self
-            .core
-            .request_code(email, &operation())
-            .await
-            .map_err(|status| self.error(status))?;
-        println!("Check your inbox for the registration code.");
+        let challenge = match issued {
+            Ok(challenge) => challenge.challenge_id,
+            Err(Status::RateLimited) => {
+                eprintln!("Too many requests. Please wait before trying again.");
+                return Ok(false);
+            }
+            Err(status) => return Err(self.error(status)),
+        };
+        println!("{}", purpose.instructions());
         for _ in 0..MAX_ATTEMPTS {
             let code = loop {
-                let value = self.prompt("Verification code: ", read_secret).await?;
+                let value = Zeroizing::new(self.prompt("Verification code: ", read_secret).await?);
+                if value.is_empty() {
+                    return Ok(false);
+                }
                 if value.len() == 6 && value.bytes().all(|c| c.is_ascii_digit()) {
                     break value;
                 }
                 eprintln!("Enter exactly six digits.");
             };
-            let code = Zeroizing::new(code);
-            match self
-                .core
-                .register(
-                    email,
-                    &code,
-                    &challenge.challenge_id,
-                    &operation(),
-                    password.as_bytes(),
-                )
-                .await
-            {
-                Ok(()) => return Ok(Some(password)),
-                Err(Status::InvalidCode) => eprintln!("Invalid or expired registration code."),
-                Err(_) if self.core.error_code() == Some(rl::ErrorCode::Conflict) => {
+            let op = operation();
+            let result = match purpose {
+                Verification::Register => {
+                    self.core
+                        .register(email, &code, &challenge, &op, password.as_bytes())
+                        .await
+                }
+                Verification::Reset => {
+                    self.core
+                        .reset_password(email, &code, &challenge, &op, password.as_bytes())
+                        .await
+                }
+            };
+            match result {
+                Ok(()) => return Ok(true),
+                Err(Status::InvalidCode) => match purpose {
+                    Verification::Register => eprintln!("Invalid or expired registration code."),
+                    Verification::Reset => eprintln!("Invalid or expired reset code."),
+                },
+                Err(_)
+                    if purpose == Verification::Register
+                        && self.core.error_code() == Some(rl::ErrorCode::Conflict) =>
+                {
                     eprintln!("This account already exists. Sign in with its password.");
-                    return Ok(None);
+                    return Ok(false);
                 }
                 Err(status) => return Err(self.error(status)),
             }
         }
-        Err(io::Error::other("Verification attempts exhausted"))
+        eprintln!("Verification attempts exhausted. Request a new code.");
+        Ok(false)
     }
 
     async fn sign_in(&mut self, vault: &mut Vault) -> io::Result<Option<i32>> {
         loop {
             println!(
-                "\n  Ripple   /   Email account\n  [Enter] Sign in    [R] Register    [Q] Quit"
+                "\n  Ripple   /   Email account\n  [Enter] Sign in    [R] Register    [F] Reset password    [Q] Quit"
             );
             let choice = self
                 .prompt("> ", read_line)
                 .await?
                 .trim()
                 .to_ascii_lowercase();
-            let register = match choice.as_str() {
-                "" | "l" | "login" => false,
-                "r" | "register" => true,
+            let purpose = match choice.as_str() {
+                "" | "l" | "login" => None,
+                "r" | "register" => Some(Verification::Register),
+                "f" | "reset" => Some(Verification::Reset),
                 "q" | "quit" => return Ok(None),
                 _ => continue,
             };
@@ -223,23 +269,49 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
                 eprintln!("Enter a valid email address.");
                 continue;
             }
-            let password = if register {
-                let Some(password) = self.register(&email).await? else {
+            let mut prefilled = None;
+            if let Some(purpose) = purpose {
+                let title = match purpose {
+                    Verification::Register => "Create account",
+                    Verification::Reset => "Reset password",
+                };
+                println!("\n  {title}   /   Verify your email");
+                println!("  Leave the new password or verification code blank to go back.");
+                if purpose == Verification::Reset {
+                    println!("  Resetting your password signs you out on all devices.");
+                }
+                let Some(password) = self.new_password().await? else {
                     continue;
                 };
-                println!(
-                    "\n  Registered   /   Sign in\n  Email      {email}\n  Password   ********"
-                );
-                let choice = self
-                    .prompt("[Enter] Sign in    [B] Back > ", read_line)
-                    .await?;
-                if !choice.trim().is_empty() {
+                if !self.verify_password(purpose, &email, &password).await? {
                     continue;
                 }
-                password
-            } else {
-                Zeroizing::new(self.prompt("Password: ", read_secret).await?)
+                match purpose {
+                    Verification::Register => {
+                        println!(
+                            "\n  Registered   /   Sign in\n  Email      {email}\n  Password   ********"
+                        );
+                        let choice = self
+                            .prompt("[Enter] Sign in    [B] Back > ", read_line)
+                            .await?;
+                        if !choice.trim().is_empty() {
+                            continue;
+                        }
+                        prefilled = Some(password);
+                    }
+                    Verification::Reset => {
+                        println!("\n  Password reset. Sign in with your new password.");
+                        println!("  Email      {email}\n  Leave the password blank to go back.");
+                    }
+                }
+            }
+            let password = match prefilled {
+                Some(value) => value,
+                None => Zeroizing::new(self.prompt("Password: ", read_secret).await?),
             };
+            if password.is_empty() {
+                continue;
+            }
             match self.core.login(&email, password.as_bytes()).await {
                 Ok(()) => {
                     self.save(vault)?;
@@ -365,12 +437,6 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
 
 fn clean(value: &str) -> String {
     value.chars().filter(|c| !c.is_control()).collect()
-}
-
-fn valid_password(password: &str) -> bool {
-    (15..=128).contains(&password.chars().count())
-        && !password.trim().is_empty()
-        && !password.chars().any(char::is_control)
 }
 
 fn account_id(account: &rl::Account) -> io::Result<i32> {

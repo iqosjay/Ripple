@@ -6,8 +6,6 @@ use mysql::{prelude::Queryable, TxOpts};
 use ripple_wire::rl::{
     self, request::Payload as Request, response::Payload as Response, ErrorCode,
 };
-use subtle::ConstantTimeEq;
-use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use super::mailer::Mailer;
@@ -15,14 +13,13 @@ use super::profile_events::{ProfileEvents, Watch};
 use crate::repository::profile_notifications::Scope;
 use crate::repository::profile_repository as profiles;
 use crate::{
-    common::{clock::unix_millis, valid_id},
+    common::clock::unix_millis,
     repository::database::{self, connection, unavailable},
     session::{DurableSessions, Identity, Session},
 };
 
-const TTL: i64 = 300_000;
-const COOLDOWN: i64 = 60_000;
-const HOUR: i64 = 3_600_000;
+mod challenge;
+use challenge::{Proof, Purpose};
 
 pub(crate) struct EmailAuth {
     store: DurableSessions,
@@ -63,15 +60,6 @@ impl WritePermit {
     }
 }
 
-fn random_code() -> Result<String, ErrorCode> {
-    loop {
-        let value = getrandom::u32().map_err(|_| ErrorCode::Internal)? & 0x000f_ffff;
-        if value < 1_000_000 {
-            return Ok(format!("{value:06}"));
-        }
-    }
-}
-
 fn normalize(input: &str) -> Result<String, ErrorCode> {
     ripple_wire::profile::normalized_email(input).ok_or(ErrorCode::InvalidArgument)
 }
@@ -103,9 +91,6 @@ fn charge(
     Ok(())
 }
 
-type Issued = (Vec<u8>, Vec<u8>, i32, Vec<u8>, i64, bool);
-type Challenge = (Vec<u8>, Vec<u8>, u8, Option<Vec<u8>>);
-
 impl EmailAuth {
     pub(crate) async fn deliver_profiles(self: &Arc<Self>) {
         self.profile_events.run(self.clone()).await;
@@ -123,7 +108,7 @@ impl EmailAuth {
             .map_err(|_| io::Error::other("Cannot connect to local MySQL"))?;
         // Reject a wrong schema before writing even the key verifier.
         conn.query_drop(
-            "SELECT a.user_id,a.password_hash,c.registration_operation,l.uses_count,
+            "SELECT a.user_id,a.password_hash,c.purpose,c.completed_operation,l.uses_count,
                     p.profile,o.method,o.digest_version,o.request_digest,v.generation,
                     e.event_id,e.subject_id,e.revision,e.viewer_id,d.revision,
                     t.applicant_remark,t.target_remark,g.join_policy,r.read_ms,j.requested_ms
@@ -156,208 +141,6 @@ impl EmailAuth {
             profile_events: Default::default(),
             calls: super::call_service::Calls::load()?,
         }))
-    }
-
-    fn issue(
-        &self,
-        device: &rl::Device,
-        peer: IpAddr,
-        input: rl::RegistrationCodeRequest,
-    ) -> Result<Response, ErrorCode> {
-        if !valid_id(&input.operation_id) {
-            return Err(ErrorCode::InvalidArgument);
-        }
-        let email = normalize(&input.email)?;
-        let keys = &self.store.keys;
-        let email_key = keys.tag(b"email", &[email.as_bytes()]);
-        let now = unix_millis();
-        let mut conn = connection(&self.store.pool)?;
-        let mut tx = conn
-            .start_transaction(TxOpts::default())
-            .map_err(unavailable)?;
-        // All mail reservations take the same first lock. Never hold it across provider I/O.
-        charge(&mut tx, keys.tag(b"global", &[]), 120, 600_000, now)?;
-        let previous: Option<Issued> = tx
-            .exec_first(
-                "SELECT challenge_id, device_id, platform, operation_id, expires_ms, sent
-             FROM ripple_challenges WHERE email_key = ? FOR UPDATE",
-                (&email_key,),
-            )
-            .map_err(unavailable)?;
-        if let Some((id, device_id, platform, operation, expires, sent)) = previous {
-            if expires > now
-                && operation == input.operation_id
-                && device_id == device.device_id
-                && platform == device.platform
-            {
-                if !sent {
-                    return Err(ErrorCode::Unavailable);
-                }
-                return Ok(code_response(id, expires, now));
-            }
-            if expires - TTL + COOLDOWN > now {
-                return Err(ErrorCode::RateLimited);
-            }
-        }
-        charge(
-            &mut tx,
-            keys.tag(b"origin", &[peer.to_string().as_bytes()]),
-            30,
-            600_000,
-            now,
-        )?;
-        charge(
-            &mut tx,
-            keys.tag(b"device", &[&device.device_id]),
-            10,
-            HOUR,
-            now,
-        )?;
-        charge(&mut tx, keys.tag(b"recipient", &[&email_key]), 6, HOUR, now)?;
-
-        let code = random_code()?;
-        let id = Uuid::new_v4().as_bytes().to_vec();
-        let tag = keys.tag(b"code", &[&id, code.as_bytes()]);
-        let sealed = keys.seal(&email_key, email.as_bytes())?;
-        tx.exec_drop(
-            "DELETE FROM ripple_challenges WHERE email_key = ?",
-            (&email_key,),
-        )
-        .map_err(unavailable)?;
-        tx.exec_drop(
-            "DELETE FROM ripple_challenges WHERE expires_ms <= ? LIMIT 32",
-            (now,),
-        )
-        .map_err(unavailable)?;
-        tx.exec_drop(
-            "DELETE FROM ripple_mail_limits WHERE starts_ms <= ? LIMIT 128",
-            (now - HOUR,),
-        )
-        .map_err(unavailable)?;
-        tx.exec_drop(
-            "INSERT INTO ripple_challenges (email_key, challenge_id, device_id, platform, operation_id,
-             email_sealed, code_tag, attempts, expires_ms) VALUES (?, ?, ?, ?, ?, ?, ?, 5, ?)",
-            (&email_key, &id, &device.device_id, device.platform, &input.operation_id, sealed, tag, now+TTL),
-        ).map_err(unavailable)?;
-        tx.commit().map_err(unavailable)?;
-        drop(conn);
-
-        self.mailer
-            .send(&email, &code)
-            .map_err(|_| ErrorCode::Unavailable)?;
-        let mut conn = connection(&self.store.pool)?;
-        conn.exec_drop(
-            "UPDATE ripple_challenges SET sent = TRUE WHERE challenge_id = ?",
-            (&id,),
-        )
-        .map_err(unavailable)?;
-        if conn.affected_rows() != 1 {
-            return Err(ErrorCode::Unavailable);
-        }
-        Ok(code_response(id, now + TTL, unix_millis()))
-    }
-
-    fn register(
-        &self,
-        device: &rl::Device,
-        input: rl::RegisterRequest,
-    ) -> Result<Response, ErrorCode> {
-        let password = Zeroizing::new(input.password);
-        if !valid_id(&input.operation_id)
-            || !valid_id(&input.challenge_id)
-            || !password::valid(&password)
-        {
-            return Err(ErrorCode::InvalidArgument);
-        }
-        if input.code.len() != 6 || !input.code.bytes().all(|c| c.is_ascii_digit()) {
-            return Err(ErrorCode::InvalidCode);
-        }
-        let email = normalize(&input.email)?;
-        let email_key = self.store.keys.tag(b"email", &[email.as_bytes()]);
-        let now = unix_millis();
-        let mut conn = connection(&self.store.pool)?;
-        let mut tx = conn
-            .start_transaction(TxOpts::default())
-            .map_err(unavailable)?;
-        let (sealed, tag, attempts, operation): Challenge = tx
-            .exec_first(
-                "SELECT email_sealed, code_tag, attempts, registration_operation
-             FROM ripple_challenges WHERE challenge_id = ? AND device_id = ? AND platform = ?
-             AND sent = TRUE AND expires_ms > ? AND email_key = ? FOR UPDATE",
-                (
-                    &input.challenge_id,
-                    &device.device_id,
-                    device.platform,
-                    now,
-                    &email_key,
-                ),
-            )
-            .map_err(unavailable)?
-            .ok_or(ErrorCode::InvalidCode)?;
-        if attempts == 0
-            || operation
-                .as_ref()
-                .is_some_and(|op| *op != input.operation_id)
-        {
-            return Err(ErrorCode::InvalidCode);
-        }
-        let expected = self
-            .store
-            .keys
-            .tag(b"code", &[&input.challenge_id, input.code.as_bytes()]);
-        if !bool::from(tag.ct_eq(&expected)) {
-            tx.exec_drop(
-                "UPDATE ripple_challenges SET attempts = attempts - 1 WHERE challenge_id = ?",
-                (&input.challenge_id,),
-            )
-            .map_err(unavailable)?;
-            tx.commit().map_err(unavailable)?;
-            return Err(ErrorCode::InvalidCode);
-        }
-        let prior: Option<String> = tx
-            .exec_first(
-                "SELECT password_hash FROM ripple_accounts WHERE email_key = ?",
-                (&email_key,),
-            )
-            .map_err(unavailable)?;
-        if let Some(hash) = prior {
-            // Only the identical, verified registration can replay a lost response.
-            if operation.is_none() {
-                return Err(ErrorCode::Conflict);
-            }
-            if !password::matches(&password, &hash)? {
-                return Err(ErrorCode::IdempotencyMismatch);
-            }
-        } else {
-            if operation.is_some() {
-                return Err(ErrorCode::InvalidCode);
-            }
-            let hash = password::hash(&password)?;
-            tx.exec_drop(
-                "INSERT INTO ripple_accounts (email_key, email_sealed, created_ms, password_hash)
-                 VALUES (?, ?, ?, ?)",
-                (&email_key, &sealed, now, hash),
-            )
-            .map_err(unavailable)?;
-            let account = tx.last_insert_id().ok_or(ErrorCode::Internal)?;
-            tx.exec_drop(
-                "INSERT INTO ripple_contact_locks(user_id) VALUES (?)",
-                (account,),
-            )
-            .map_err(unavailable)?;
-            tx.exec_drop(
-                "INSERT INTO ripple_contacts(applicant_id,target_id,request_id,state,created_ms,updated_ms)
-                 VALUES (?,?,UNHEX(LPAD(HEX(?),32,'0')),2,?,?)",
-                (super::bot::ID, account, account, now, now)
-            ).map_err(unavailable)?;
-            tx.exec_drop(
-                "UPDATE ripple_challenges SET registration_operation = ? WHERE challenge_id = ?",
-                (&input.operation_id, &input.challenge_id),
-            )
-            .map_err(unavailable)?;
-            tx.commit().map_err(unavailable)?;
-        }
-        Ok(Response::Register(rl::RegisterResponse {}))
     }
 
     fn find_user(&self, viewer: i32, input: rl::FindUserRequest) -> Result<Response, ErrorCode> {
@@ -469,14 +252,6 @@ impl EmailAuth {
     }
 }
 
-fn code_response(id: Vec<u8>, expires: i64, now: i64) -> Response {
-    Response::RegistrationCode(rl::RegistrationCodeResponse {
-        challenge_id: id,
-        expires_at: expires,
-        resend_after_ms: (expires - TTL + COOLDOWN - now).clamp(0, COOLDOWN) as u32,
-    })
-}
-
 impl EmailClient {
     pub(crate) fn new(service: Arc<EmailAuth>, device: rl::Device, peer: IpAddr) -> Self {
         Self {
@@ -495,11 +270,25 @@ impl EmailClient {
     pub(crate) fn request(&mut self, request: Request) -> Result<Response, ErrorCode> {
         self.reply_scope = None;
         match request {
-            Request::RegistrationCode(input) if self.bound.is_none() => {
-                self.service.issue(&self.device, self.peer, input)
-            }
+            Request::RegistrationCode(input) if self.bound.is_none() => self.service.issue(
+                &self.device,
+                self.peer,
+                Purpose::Register,
+                input.email,
+                input.operation_id,
+            ),
             Request::Register(input) if self.bound.is_none() => {
-                self.service.register(&self.device, input)
+                self.service.complete(&self.device, Proof::from(input))
+            }
+            Request::PasswordResetCode(input) if self.bound.is_none() => self.service.issue(
+                &self.device,
+                self.peer,
+                Purpose::Reset,
+                input.email,
+                input.operation_id,
+            ),
+            Request::ResetPassword(input) if self.bound.is_none() => {
+                self.service.complete(&self.device, Proof::from(input))
             }
             Request::PasswordLogin(input) if self.bound.is_none() => {
                 let session = self

@@ -1,7 +1,12 @@
 package com.roy.android.ripple.modules.auth
 
+import com.roy.android.ripple.R
 import com.roy.android.ripple.core.RippleClient
 import com.roy.android.ripple.modules.connection.newOperationId
+
+internal enum class PasswordPurpose {
+  REGISTER, RESET
+}
 
 // A mailbox challenge can outlive the TLS connection. Keep only its opaque ID and operation ID in memory.
 internal class LoginChallenge(val id: ByteArray, val operation: EmailOperation = EmailOperation())
@@ -26,6 +31,7 @@ internal class EmailOperation {
 internal data class LoginState(
   val email: String = "",
   val server: String? = null,
+  val purpose: PasswordPurpose? = null,
   val pending: LoginChallenge? = null,
   val resendAtMs: Long = 0L,
   val busy: Boolean = false,
@@ -34,6 +40,15 @@ internal data class LoginState(
   // Check ASCII before case folding so Unicode lookalikes cannot turn into another mailbox.
   val address: String get() = email.trim().takeIf { it.all { c -> c in '!'..'~' } }?.lowercase().orEmpty()
   val challenge: Boolean get() = null != pending
+  val completed: Boolean get() = R.string.registration_done == status || R.string.password_reset_done == status
+
+  // Rotation retains the same form. Moving between forms only carries the address and a success notice.
+  fun forScreen(next: PasswordPurpose?): LoginState {
+    if (next == purpose) {
+      return this
+    }
+    return LoginState(email, server, next, status = if (null == next && completed) { status } else { 0 })
+  }
 
   fun bindServer(address: String?): LoginState {
     if (server == address) {

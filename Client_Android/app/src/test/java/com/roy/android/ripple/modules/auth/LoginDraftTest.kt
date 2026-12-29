@@ -65,6 +65,19 @@ class LoginDraftTest {
   }
 
   @Test
+  fun resetDraftNeverRestoresOnRegistrationOrAfterCompletion() {
+    val reset = state.copy(purpose = PasswordPurpose.RESET)
+    draft(reset).consume(reset.copy(purpose = PasswordPurpose.REGISTER), true) { _, _, _ -> error("Wrong purpose") }
+    draft(reset).consume(reset.copy(status = R.string.password_reset_done), true) { _, _, _ -> error("Completed reset") }
+    var restored = false
+    draft(reset).consume(reset, true) { _, _, digits ->
+      assertArrayEquals("042".toCharArray(), digits)
+      restored = true
+    }
+    assertTrue(restored)
+  }
+
+  @Test
   fun passwordLoginCanRotateWithoutRegistrationFields() {
     var count = 0
     val login = state.copy(pending = null)

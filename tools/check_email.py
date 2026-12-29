@@ -33,6 +33,12 @@ with open(os.environ["RIPPLE_SES_CONFIG"], "r", encoding="ascii") as config:
     port = int(config.read())
 with socket.create_connection(("127.0.0.1", port), timeout=3) as target:
     target.sendall(code)
+if sys.argv[1:] == ["--reset"]:
+    # Reproduce a mailbox receiving the code before the provider returns its acknowledgement.
+    import time
+    time.sleep(0.25)
+    if address.startswith(b"unconfirmed-"):
+        raise SystemExit(1)
 """
 
 

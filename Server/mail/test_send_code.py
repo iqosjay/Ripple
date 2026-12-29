@@ -19,7 +19,7 @@ SCRIPT = Path(__file__).resolve().with_name("send_code.py")
 HELPER = runpy.run_path(str(SCRIPT))
 FRAME = b"user+tag@a-b.test\n001203\n"
 CONFIG = dict(secret_id="test-id", secret_key="test-key", region="ap-guangzhou",
-              from_email="sender@example.test", template_id=42)
+              from_email="sender@example.test", template_id=42, reset_template_id=43)
 
 
 class SendCodeTest(unittest.TestCase):
@@ -74,9 +74,20 @@ class SendCodeTest(unittest.TestCase):
             Template=SimpleNamespace(TemplateID=42, TemplateData=json.dumps({"code": "001203"})),
         ), request)
 
+    def test_reset_template_and_shared_budget(self):
+        self.assertEqual(0, self.invoke("--reset"))
+        request, = self.send.call_args.args
+        self.assertEqual("涟音 Ripple 重设密码验证码", request.Subject)
+        self.assertEqual(43, request.Template.TemplateID)
+        self.assertEqual({"code": "001203"}, json.loads(request.Template.TemplateData))
+        self.assertEqual(0, self.invoke())
+        with closing(sqlite3.connect(self.config["budget_file"])) as db:
+            self.assertEqual((2,), db.execute("SELECT used FROM budget").fetchone())
+
     def test_invalid_config(self):
         for overrides in (dict(budget_file="relative.db"), dict(secret_key=""), dict(secret_id=" \n"), dict(region=""),
                           dict(template_id=True), dict(template_id=0), dict(template_id="42"),
+                          dict(reset_template_id=True), dict(reset_template_id=42), dict(reset_template_id=0),
                           dict(from_email="a@example.test\r\nBcc: b@example.test"), dict(subject="custom")):
             self.path.write_text(json.dumps(dict(self.config, **overrides)), encoding="utf-8")
             self.assertEqual(1, self.invoke("--check"))

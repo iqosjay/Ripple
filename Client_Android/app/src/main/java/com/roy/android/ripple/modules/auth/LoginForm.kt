@@ -16,10 +16,13 @@ import com.roy.android.ripple.modules.theme.themeHost
 import java.nio.CharBuffer
 
 // The form is scoped to a single virtual activity. Only a view-free draft crosses a configuration change.
-internal class LoginForm(private val context: Context, private val presenter: LoginPresenter, registering: Boolean) {
+internal class LoginForm(private val context: Context, private val presenter: LoginPresenter, purpose: PasswordPurpose? = null) {
+  private val reset = PasswordPurpose.RESET == purpose
   val email = LoginField.email(context)
-  val password = LoginField.password(context, R.string.login_password, next = registering)
-  val confirmation = if (registering) { LoginField.password(context, R.string.register_repeat, next = false) } else { null }
+  val password = LoginField.password(context, if (reset) { R.string.password_reset_new } else { R.string.login_password }, next = null != purpose)
+  val confirmation = purpose?.let {
+    LoginField.password(context, if (reset) { R.string.password_reset_repeat } else { R.string.register_repeat }, next = false)
+  }
   val code = LoginCodeInput(context)
   private val fields = listOfNotNull(email.input, password.input, confirmation?.input, code)
   private val errorColor = MaterialColors.getColor(email.layout, androidx.appcompat.R.attr.colorError)
@@ -30,12 +33,12 @@ internal class LoginForm(private val context: Context, private val presenter: Lo
   private var displayed = 0
 
   init {
-    if (registering) {
+    if (null != purpose) {
       password.layout.helperText = context.getString(R.string.register_rules)
     }
     email.input.doAfterTextChanged {
       if (!binding) {
-        if (!registering) {
+        if (null == purpose) {
           bind { password.input.text?.clear() }
           onAddressEdited?.invoke()
         }
@@ -45,13 +48,14 @@ internal class LoginForm(private val context: Context, private val presenter: Lo
     password.input.doAfterTextChanged {
       if (!binding) {
         when (displayed) {
-          R.string.register_rules    -> if (validPassword(it ?: "")) {
+          R.string.register_rules      -> if (validPassword(it ?: "")) {
             presenter.dismissLoginError(displayed)
           } else {
             password.error(passwordError())
           }
           R.string.login_credentials,
-          R.string.register_mismatch -> presenter.dismissLoginError(displayed)
+          R.string.password_reset_done,
+          R.string.register_mismatch   -> presenter.dismissLoginError(displayed)
         }
       }
     }
@@ -117,7 +121,7 @@ internal class LoginForm(private val context: Context, private val presenter: Lo
     }
     status.isVisible = 0 != issue && null == field && !code.invalid
     if (status.isVisible) {
-      status.setTextColor(if (R.string.registration_done == issue) { context.palette().muted } else { errorColor })
+      status.setTextColor(if (state.completed) { context.palette().muted } else { errorColor })
       status.setText(issue)
     }
     displayed = issue

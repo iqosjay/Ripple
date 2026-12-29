@@ -32,4 +32,11 @@
   <string name="service_unavailable">一時的にサーバーを利用できません。</string>
   <string name="message_invalid">メッセージは UTF-8 で 4096 バイト以内にしてください。改行以外の制御文字は使用できません。</string>
   <string name="account_storage">セッション情報にアクセスできません。端末のロックを解除して再試行してください。</string>
+  <string name="password_reset_title">パスワードを再設定</string>
+  <string name="password_reset_intro">登録したメールアドレスを確認して新しいパスワードを設定します。再設定後はすべての端末で再ログインが必要です。</string>
+  <string name="password_reset_new">新しいパスワード</string>
+  <string name="password_reset_repeat">新しいパスワードを再入力</string>
+  <string name="password_reset_request">再設定用のコードを取得</string>
+  <string name="password_reset_sent">登録済みのメールアドレスに確認コードが届きます。</string>
+  <string name="password_reset_done">パスワードを再設定しました。新しいパスワードでログインしてください。</string>
 </resources>

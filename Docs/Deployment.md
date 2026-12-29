@@ -1,5 +1,13 @@
 # 正式服务部署记录
 
+## 2026-12-29 · 邮箱重设密码与 Windows 富文本表情
+
+- **服务**　13:57:53 切换 `ripple-email.service`。运行进程与 Linux x86_64 musl 发布程序的 SHA-256 均为 `aa13906ca3aeb0fe2808f3e02190e53cce8adb94cf9ddc99e89e1342b857b2da`。继续使用 TCP 7444、Layer 1 和手动启动设置。主机重启后需执行 `sudo systemctl start ripple-email`。
+- **数据与邮件**　确认没有有效验证码后，仅替换 `ripple_layer1.ripple_challenges`，按[授权脚本](../Server/deploy/mysql_layer1_grants.sql)授予运行账号对密码哈希列的更新权限。切换前后账号、会话、资料数量及独立发信计数一致。保留注册模板，在服务器配置中单独设置 `reset_template_id`，新版发信脚本通过离线检查。
+- **验证**　Linux musl 测试通过 100 项，Windows MSVC 通过隔离 MySQL 重设联调。五个 Android Release 通过签名、ABI、R8 和 JNI 检查。回环与公网均用三种平台标识验证 TLS 1.3、Layer 1 握手、心跳、未登录读取拒绝及两项重设请求的空参数拒绝。Windows CLI 公网探测通过。未使用个人账号、发送真实邮件或操作手机。
+- **官网**　13:58:43 在 [Roy 空间](https://www.stupidxp.icu/ripple/#downloads)原地更新五个 APK、Windows 桌面 ZIP、邮箱 CLI 和下载页。其他静态文件与符号链接不变。Chrome 在 320、360、390、768、1024、1440 px 六档宽度检查布局、链接和包体大小，均通过。
+- **复核**　公网 HTTPS 完整下载 7 个发布包和 10 个静态文件，共 170,133,616 字节，大小与 SHA-256 均与本地一致。确认旧验证码全部过期后删除临时表，正式库共 25 张表。上传暂存已清理，临时端口 17444 已关闭。服务重启计数为零，发信计数保持 12/100，TURN 与 Nginx 运行正常。
+
 ## 2026-12-29 · 全新 Layer 1 上线
 
 - **服务**　12:20:37 切换 `ripple-email.service`，继续使用 TCP 7444。Linux x86_64 musl 程序 SHA-256 为 `f5b7a35abf36af9f291832b158948c31e7afaa301b4d0bf4688c3ded0e2eb2e4`，与运行进程一致。保留手动启动设置，主机重启后需执行 `sudo systemctl start ripple-email`。临时回环服务已停止，17444 未监听。

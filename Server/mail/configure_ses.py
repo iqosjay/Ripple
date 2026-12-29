@@ -20,13 +20,15 @@ def main():
         return
     region = input("SES region (ap-guangzhou or ap-hongkong): ").strip()
     sender = input("Verified sender address: ").strip()
-    template = input("Approved numeric template ID: ").strip()
-    if not template.isascii() or not template.isdigit() or len(template) > 18:
+    template = input("Approved registration template ID: ").strip()
+    reset = input("Approved password reset template ID: ").strip()
+    if any(not value.isascii() or not value.isdigit() or len(value) > 18 for value in (template, reset)):
         raise SystemExit("Invalid template ID.")
     settings = {
         "region": region,
         "from_email": sender,
         "template_id": int(template),
+        "reset_template_id": int(reset),
         "secret_id": getpass.getpass("CAM SecretId (hidden): "),
         "secret_key": getpass.getpass("CAM SecretKey (hidden): "),
     }

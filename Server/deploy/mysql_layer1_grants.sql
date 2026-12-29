@@ -1,5 +1,6 @@
 -- Run after schema creation as an administrator. Use an existing dedicated local principal.
 GRANT SELECT, INSERT ON ripple_layer1.ripple_accounts TO 'ripple_layer1'@'127.0.0.1';
+GRANT UPDATE (password_hash) ON ripple_layer1.ripple_accounts TO 'ripple_layer1'@'127.0.0.1';
 GRANT SELECT, INSERT ON ripple_layer1.ripple_message_events TO 'ripple_layer1'@'127.0.0.1';
 GRANT SELECT, INSERT ON ripple_layer1.ripple_delete_operations TO 'ripple_layer1'@'127.0.0.1';
 GRANT SELECT, INSERT ON ripple_layer1.ripple_group_messages TO 'ripple_layer1'@'127.0.0.1';

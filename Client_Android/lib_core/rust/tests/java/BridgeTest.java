@@ -72,6 +72,13 @@ public final class BridgeTest {
       require(null == client.takeCallEvent());
       require(null == client.takeProfileChanges());
       final byte[] operation = new byte[16];
+      final String address = "member@example.test";
+      require(RippleClient.INVALID == client.requestResetCode("bad address", operation));
+      require(RippleClient.INVALID == client.resetPassword(address, "123", operation, operation, empty));
+      require(RippleClient.IO_ERROR == client.requestCode(address, operation));
+      require(RippleClient.IO_ERROR == client.requestResetCode(address, operation));
+      require(RippleClient.IO_ERROR == client.register(address, "012345", operation, operation, empty));
+      require(RippleClient.IO_ERROR == client.resetPassword(address, "012345", operation, operation, empty));
       require(RippleClient.INVALID == client.updateProfile(operation, null, null, null, null));
       require(RippleClient.INVALID == client.updateProfile(operation, null, null, null, "\ud800"));
       require(RippleClient.INVALID == client.updateProfile(operation, null, null, null, "🌊".repeat(33)));

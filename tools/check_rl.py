@@ -4,6 +4,7 @@ from check_calls import arguments, call_suite, run_isolated
 from check_desktop import suite as desktop
 from check_drafts import suite as drafts
 from check_groups import exercise as groups
+from check_reset import suite as reset
 
 
 def main():
@@ -16,6 +17,7 @@ def main():
         ("drafts", {"suite": drafts}),
         ("desktop", {"suite": desktop}),
         ("calls", {"suite": call_suite}),
+        ("password reset", {"suite": reset}),
         ("login", {"replacement": True}),
     ):
         print(f"Running {name}", flush=True)

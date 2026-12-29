@@ -34,13 +34,17 @@ def check_schema(schema):
         assert zlib.crc32(layout["signature"].encode()) == layout["id"]
     assert responses.pop("error")[1] == "Error"
     assert requests.keys() == responses.keys()
-    assert len(set(schema.methods.values())) == len(requests) == 47
+    assert len(set(schema.methods.values())) == len(requests) == 49
     for method, (tag, request) in requests.items():
         assert schema.methods[method] == schema.types[request]["layouts"][-1]["id"] == tag
         assert request.endswith("Request") and responses[method][1] == request[:-7] + "Response"
     assert fields("RegisterRequest") == dict(operation_id="bytes", challenge_id="bytes", code="string",
                                              email="string", password="bytes")
     assert not fields("RegisterResponse")
+    assert fields("PasswordResetCodeRequest") == fields("RegistrationCodeRequest")
+    assert fields("PasswordResetCodeResponse") == fields("RegistrationCodeResponse")
+    assert fields("ResetPasswordRequest") == fields("RegisterRequest")
+    assert not fields("ResetPasswordResponse")
     assert fields("PasswordLoginRequest") == dict(email="string", password="bytes")
     assert fields("PasswordLoginResponse") == dict(session="Session?")
     assert "email" not in fields("User")

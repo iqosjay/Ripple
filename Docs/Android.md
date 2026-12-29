@@ -175,7 +175,7 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 ## 启动与重新登录
 
-正式账号注册时申请邮箱验证码，注册完成后以邮箱和密码登录。连接信息和调试入口见[调试入口与会话边界](#调试入口与会话边界)。
+正式账号注册时申请邮箱验证码，注册完成后以邮箱和密码登录。登录页另设[重设密码](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/auth/ResetPasswordActivity.kt)入口。两页共用 [PasswordSetupActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/auth/PasswordSetupActivity.kt) 的交互，验证状态按用途隔离。重设成功返回登录页，只保留邮箱。连接信息和调试入口见[调试入口与会话边界](#调试入口与会话边界)。
 
 登录与注册的邮箱、密码和确认密码使用 [LoginField](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/auth/LoginField.kt) 的 Material 3 描边输入框。表单错误显示在对应字段下方，描边标红并聚焦。密码长度按 Unicode 码点计数。更正后移除错误，保留密码可见性开关。验证码错误由六格描边和下方文字共同提示。
 

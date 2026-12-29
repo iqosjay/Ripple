@@ -4,6 +4,7 @@ use std::{borrow::Cow, cell::RefCell, collections::HashMap, rc::Rc, sync::LazyLo
 use unicode_segmentation::UnicodeSegmentation;
 
 mod pack;
+pub(crate) use pack::png;
 
 const INDEX: &str = include_str!("../../Client_Android/app/src/main/assets/emoji/index.tsv");
 pub const CAPACITY: usize = 384;

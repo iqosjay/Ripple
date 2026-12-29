@@ -49,7 +49,7 @@
 
 ## 邮箱会话
 
-[RippleClient](src/main/java/com/roy/android/ripple/core/RippleClient.java) 在已校验证书的连接上执行 [邮箱注册与密码登录](../../Docs/Email.md)。注册响应不含会话。登录后可操作资料、联系人、好友私聊、群聊和媒体。
+[RippleClient](src/main/java/com/roy/android/ripple/core/RippleClient.java) 在已校验证书的连接上执行[邮箱注册、重设密码与登录](../../Docs/Email.md)。注册使用 `requestCode` 和 `register`，重设密码使用 `requestResetCode` 和 `resetPassword`。两种验证码分别绑定用途，提交成功均不建立会话。重设后清除已记住的密码，返回登录页输入新密码。登录后可操作资料、联系人、好友私聊、群聊和媒体。
 
 [私聊与群聊](../../Client_Core/src/chat.rs) 都支持按锚点定位、向前翻页和读取更近的消息。定位使用会话内消息 ID，不改变逐条已读状态。
 

@@ -4,6 +4,13 @@ use crate::rl::find_user_request::Query;
 pub const BIO_LIMIT: usize = 140;
 pub const GENDER_LIMIT: usize = 32;
 
+pub fn valid_password(value: &str) -> bool {
+    value.len() <= 512
+        && (15..=128).contains(&value.chars().count())
+        && !value.trim().is_empty()
+        && !value.chars().any(char::is_control)
+}
+
 pub fn valid_bio(value: &str) -> bool {
     valid_line(value, BIO_LIMIT)
 }

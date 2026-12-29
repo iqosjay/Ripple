@@ -2,6 +2,10 @@
 
 契约入口是 [frame.rl](../Protocol/ripple/v1/frame.rl)，编译器和二进制格式详见 [Ripple Language](../Language/README.md)。目录 `v1` 表示协议家族，当前源码默认请求 RL 第 1 层。Android、Windows 桌面、Windows CLI 和服务端共用 Rust 协议定义和编解码器。
 
+## 邮箱重设密码
+
+Layer 1 的 [auth.rl](../Protocol/ripple/v1/auth.rl) 增加两个独立 RPC。未登录连接先用 `passwordResetCode` 申请验证码，再通过 `resetPassword` 提交邮箱、挑战 ID、验证码和新密码。两步各有自己的操作 ID。申请成功只代表请求已受理。重设成功返回空的 `ResetPasswordResponse`，原会话收到 `sessionRevoked` 后需重新认证。注册挑战与重设挑战不能互换。见[验证与限流规则](Email.md#重设密码)。
+
 ## 公开资料与查找
 
 [User](../Protocol/ripple/v1/user.rl) 的 `bio` 是公开单行个签，最多 140 个 Unicode 码点，拒绝控制字符、行分隔符和双向文字控制符。服务端去掉首尾空白后保存，空字符串表示未设置。`UpdateProfileRequest.bio` 有独立存在性，省略保留原值，传空串清除。个签与昵称、头像共用记录版本和操作 ID。读者可以是未加好友的已登录用户。
@@ -69,7 +73,7 @@ Ping 的请求号为 1 时，依次写入大端长度 20、`frame` ID、8 字节
 
 | 模块 | 功能 |
 | --- | --- |
-| [auth](../Protocol/ripple/v1/auth.rl) | 初始化、申请注册验证码、注册、密码登录、恢复会话、续期、退出 |
+| [auth](../Protocol/ripple/v1/auth.rl) | 初始化、注册验证码、注册、重设验证码、重设密码、密码登录、恢复会话、续期、退出 |
 | [user](../Protocol/ripple/v1/user.rl) | 本人资料、部分更新、按 ID 或邮箱精确查询 |
 | [contact](../Protocol/ripple/v1/contact.rl) | 好友及申请列表、申请、同意或拒绝、移除、私有备注 |
 | [group](../Protocol/ripple/v1/group.rl) | 创建、资料、成员、加入、审核、退出、解散、群资料与策略 |

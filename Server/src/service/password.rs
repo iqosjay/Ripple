@@ -13,11 +13,7 @@ pub(super) fn valid(value: &[u8]) -> bool {
     if value.len() > 512 {
         return false;
     }
-    std::str::from_utf8(value).is_ok_and(|text| {
-        (15..=128).contains(&text.chars().count())
-            && !text.trim().is_empty()
-            && !text.chars().any(char::is_control)
-    })
+    std::str::from_utf8(value).is_ok_and(ripple_wire::profile::valid_password)
 }
 
 fn engine() -> Argon2<'static> {

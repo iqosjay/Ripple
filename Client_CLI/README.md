@@ -12,6 +12,8 @@
 
 在 Windows Terminal 运行 `launch_client_email.cmd`。首次使用按 R 注册，输入自己的邮箱、两次相同密码和收到的注册验证码。密码为 15 至 128 个字符，不能全为空白或包含控制字符。注册后回到登录界面，核对邮箱，按 Enter 登录。已有账号直接按 Enter 输入邮箱和密码。
 
+在登录菜单按 F 选择「Reset password」。输入注册邮箱和两次相同的新密码，再填写重设邮件中的六位验证码。注册验证码不能用于重设密码。成功后所有设备的旧会话失效，CLI 保留邮箱并等待重新输入新密码登录。新密码或验证码留空按 Enter 可返回登录菜单。
+
 登录后进入使用的全屏终端。顶部显示本人昵称、用户 ID 和收到的申请数。
 
 | 操作 | 按键 |
@@ -45,4 +47,4 @@
 
 在工程根目录使用 `launch_client_email.cmd` 启动已构建的正式客户端。测试自建服务可用 `target/release/ripple-cli.exe login --server 127.0.0.1:7444 --ca path/to/ca.pem`。请使用与证书匹配的实际地址。
 
-[账号与社交回归](../tools/check_email.py)使用隔离的 MySQL 库、本地证书和邮件桩。`--social-only` 覆盖真实 CLI 子进程的注册后登录、申请、同意、文本和媒体收发。参见[联调说明](../Docs/Connection.md)。
+[账号与社交回归](../tools/check_email.py)使用隔离的 MySQL 库、本地证书和邮件桩。`--social-only` 覆盖真实 CLI 子进程的注册后登录、申请、同意、文本和媒体收发。[重设密码回归](../tools/check_reset.py)覆盖两次密码输入不一致、错误验证码、重设后重新登录及旧会话失效。参见[联调说明](../Docs/Connection.md)。

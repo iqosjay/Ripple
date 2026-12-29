@@ -1,5 +1,6 @@
 package com.roy.android.ripple.modules.auth
 
+import com.roy.android.ripple.R
 import com.roy.android.ripple.core.RippleClient
 import com.roy.android.ripple.modules.connection.HostedServer
 import com.roy.android.ripple.modules.connection.newOperationId
@@ -11,6 +12,42 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LoginStateTest {
+  @Test
+  fun challengesAreBoundToTheirPurposeEvenForTheSameAddressAndServer() {
+    for (purpose in PasswordPurpose.entries) {
+      val active = LoginState(
+        email = "reader@example.test",
+        server = HostedServer.EMAIL_ADDRESS,
+        purpose = purpose,
+        pending = LoginChallenge(newOperationId()),
+        resendAtMs = 60_000,
+        status = R.string.login_invalid_code
+      )
+      assertSame(active, active.forScreen(purpose))
+      val other = PasswordPurpose.entries.first { it != purpose }
+      assertEquals(LoginState(active.email, active.server, other), active.forScreen(other))
+      assertEquals(LoginState(active.email, active.server), active.forScreen(null))
+    }
+  }
+
+  @Test
+  fun resetSuccessCarriesOnlyTheAddressAndNoticeBackToSignIn() {
+    val done = LoginState(
+      email = "reader@example.test",
+      server = HostedServer.EMAIL_ADDRESS,
+      purpose = PasswordPurpose.RESET,
+      status = R.string.password_reset_done,
+      pending = LoginChallenge(newOperationId()),
+      resendAtMs = 50_000L
+    )
+    val login = done.forScreen(null)
+    assertEquals(LoginState(done.email, done.server, status = R.string.password_reset_done), login)
+    assertTrue(login.completed)
+    assertFalse(login.forScreen(PasswordPurpose.RESET).completed)
+    assertFalse(login.forScreen(PasswordPurpose.REGISTER).completed)
+    assertFalse(login.edit("b@example.test").completed)
+  }
+
   @Test
   fun switchingServersDropsThePreviousChallengeAndCooldown() {
     val active = LoginState().bindServer(HostedServer.EMAIL_ADDRESS).copy(pending = LoginChallenge(newOperationId()), resendAtMs = 75_000)

@@ -346,12 +346,31 @@ impl ProfileEdit {
         )
     }
 }
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Verification {
+    Register,
+    Reset,
+}
+
+#[derive(Clone)]
+pub struct EmailChallenge {
+    pub purpose: Verification,
+    pub email: String,
+    pub id: Vec<u8>,
+    pub operation: Vec<u8>,
+    pub resend_at: std::time::Instant,
+}
+
 #[derive(Clone)]
 pub enum UserAction {
     Call(CallAction),
     Remark(Room, String),
-    Code(String),
-    Auth(String, Zeroizing<String>, Option<String>),
+    Code(Verification, String),
+    Auth(
+        String,
+        Zeroizing<String>,
+        Option<(EmailChallenge, Zeroizing<String>)>,
+    ),
     Logout,
     Find(String),
     Contact(i32, i64, bool),
@@ -396,7 +415,8 @@ pub enum Event {
     Settings(Settings),
     Login,
     Online(bool),
-    Code(u32),
+    Code(EmailChallenge),
+    PasswordReset(String),
     Home(Box<Snapshot>),
     ProfileSaved(ProfileEdit),
     ProfilesInvalidated,

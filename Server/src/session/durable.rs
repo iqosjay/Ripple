@@ -190,6 +190,26 @@ impl DurableSessions {
         Ok(session)
     }
 
+    // Hold the account write lock until the password change and every token removal commit.
+    pub(crate) fn revoke_all(
+        tx: &mut mysql::Transaction<'_>,
+        user_id: i32,
+    ) -> Result<Vec<Identity>, ErrorCode> {
+        let revoked = tx
+            .exec_map(
+                "SELECT platform, session_id FROM ripple_sessions WHERE user_id = ? FOR UPDATE",
+                (user_id,),
+                |(platform, session_id)| Identity {
+                    key: SessionKey { user_id, platform },
+                    session_id,
+                },
+            )
+            .map_err(unavailable)?;
+        tx.exec_drop("DELETE FROM ripple_sessions WHERE user_id = ?", (user_id,))
+            .map_err(unavailable)?;
+        Ok(revoked)
+    }
+
     pub(crate) fn logout(&self, identity: &Identity) -> Result<(), ErrorCode> {
         let mut conn = connection(&self.pool)?;
         conn.exec_drop(

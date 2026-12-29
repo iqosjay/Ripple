@@ -111,7 +111,9 @@ fn layer_is_bound_to_one_connection_and_cannot_change_midstream() {
     negotiate(&mut b, hello());
     assert_eq!((a.layer(), b.layer()), (1, LAYER));
     expect_error(
-        gateway.dispatch(&mut a, invoke(2, LAYER + 1, hello())).unwrap(),
+        gateway
+            .dispatch(&mut a, invoke(2, LAYER + 1, hello()))
+            .unwrap(),
         ErrorCode::Protocol,
         true,
     );
@@ -148,6 +150,35 @@ fn hello_is_required_once_and_grants_no_business_access() {
         ErrorCode::Protocol,
         true,
     );
+}
+
+#[test]
+fn password_reset_requires_hello_and_the_email_service() {
+    let gateway = Gateway::default();
+    for request in [
+        Request::PasswordResetCode(Default::default()),
+        Request::ResetPassword(Default::default()),
+    ] {
+        let frame = rl::Frame {
+            request_id: 2,
+            packet: Packet::Request(request),
+        };
+        expect_error(
+            gateway
+                .dispatch(&mut RequestContext::default(), frame.clone())
+                .unwrap(),
+            ErrorCode::Protocol,
+            true,
+        );
+        let mut state = RequestContext::default();
+        let reply = gateway.dispatch(&mut state, invoke(1, 1, hello())).unwrap();
+        assert!(matches!(payload(reply), Response::Hello(_)));
+        expect_error(
+            gateway.dispatch(&mut state, frame).unwrap(),
+            ErrorCode::UnsupportedMethod,
+            false,
+        );
+    }
 }
 
 #[test]

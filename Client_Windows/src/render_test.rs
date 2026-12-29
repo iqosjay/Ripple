@@ -178,7 +178,24 @@ fn render(mut app: App, id: &str, scale: f32, expected: Action) {
             .is_some_and(|last| last.1 + last.3 < message_input.1));
     } else {
         assert!(app.input.layout()[MAIL].is_some() && app.input.layout()[PASS].is_some());
-        assert_eq!(app.input.layout()[CODE].is_some(), app.register);
+        assert_eq!(
+            app.input.layout()[CODE].is_some(),
+            app.verification.is_some()
+        );
+        assert_eq!(
+            app.input.layout()[CONFIRM].is_some(),
+            app.verification == Some(Verification::Reset)
+        );
+        let has = |action| app.hits.iter().any(|(_, current)| *current == action);
+        if app.verification.is_none() {
+            assert!(has(Action::Mode(Some(Verification::Register))));
+            assert!(has(Action::Mode(Some(Verification::Reset))));
+        } else {
+            assert!(has(Action::Mode(None)) && has(Action::Code));
+        }
+        let fields: Vec<_> = app.input.layout()[MAIL..=CODE].iter().flatten().collect();
+        assert!(fields.windows(2).all(|p| p[0].1 + p[0].3 < p[1].1));
+        assert!(fields.last().is_some_and(|r| r.1 + r.3 < button.1));
         assert!(app.input.layout()[CHAT].is_none())
     }
     if std::env::var_os("RIPPLE_RENDER_QA").is_some() {
@@ -383,7 +400,7 @@ fn android_emoji_picker_and_variants_stay_above_native_input() {
 fn login_and_conversations() {
     render(scene(false), "login", 1., Action::Login);
     let mut register = scene(true);
-    register.register = true;
+    register.verification = Some(Verification::Register);
     render(register, "registration-dark", 1., Action::Login);
     for (dark, scale) in [(false, 1.), (true, 1.5)] {
         let mut app = scene(dark);
@@ -400,6 +417,120 @@ fn login_and_conversations() {
     narrow.w = 442.;
     narrow.h = 720.;
     render(narrow, "narrow", 2., Action::Send)
+}
+
+#[test]
+fn reset_validates_both_passwords_and_returns_to_sign_in_without_secrets() {
+    use std::ptr;
+    use windows_sys::{w, Win32::System::LibraryLoader::GetModuleHandleW};
+    // Use a hidden parent to test real password controls without the network or saved accounts.
+    let parent = unsafe {
+        CreateWindowExW(
+            0,
+            w!("STATIC"),
+            ptr::null(),
+            WS_POPUP,
+            0,
+            0,
+            420,
+            530,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            GetModuleHandleW(ptr::null()),
+            ptr::null(),
+        )
+    };
+    assert!(!parent.is_null());
+    let (bridge, requests) = Bridge::detached_with_requests();
+    let mut app = App::state(
+        parent,
+        1.,
+        Palette::from_dark(false),
+        Inputs::create(parent).unwrap(),
+        bridge,
+    );
+    app.loading = false;
+    let email = "user@example.test";
+    let pass = "🌊".repeat(20);
+    app.input.set(MAIL, email);
+    app.input.set(PASS, "previous");
+    app.action(Action::Mode(Some(Verification::Reset)));
+    assert!(app.input.text(PASS).is_empty());
+    app.action(Action::Code);
+    assert!(matches!(
+        requests.try_recv(),
+        Ok(UserAction::Code(Verification::Reset, who)) if who == email
+    ));
+    let challenge = EmailChallenge {
+        purpose: Verification::Reset,
+        email: email.to_owned(),
+        id: operation(),
+        operation: operation(),
+        resend_at: Instant::now() + Duration::from_secs(60),
+    };
+    app.bridge.notify.send(Event::Code(challenge.clone()));
+    app.bridge.notify.send(Event::Ready);
+    app.events();
+    app.input.set(MAIL, "other@example.test");
+    assert!(app.challenge().is_none() && app.code_delay().is_zero());
+    app.input.set(MAIL, email);
+    app.action(Action::Mode(None));
+    app.action(Action::Mode(Some(Verification::Register)));
+    assert!(app.challenge().is_none() && app.code_delay().is_zero());
+    app.bridge.notify.send(Event::Code(EmailChallenge {
+        purpose: Verification::Register,
+        id: operation(),
+        operation: operation(),
+        ..challenge.clone()
+    }));
+    app.events();
+    app.action(Action::Mode(None));
+    app.action(Action::Mode(Some(Verification::Reset)));
+    assert!(app.challenge().is_some_and(|c| c.id == challenge.id));
+    app.action(Action::Code);
+    assert!(requests.try_recv().is_err());
+    app.input.set(CODE, "012345");
+    app.input.set(PASS, &pass);
+    app.input.set(CONFIRM, "mismatch");
+    app.action(Action::Login);
+    assert!(!app.busy && requests.try_recv().is_err());
+    app.input.set(CONFIRM, &pass);
+    app.action(Action::Login);
+    assert!(matches!(
+        requests.try_recv(),
+        Ok(UserAction::Auth(who, value, Some((sent, code))))
+            if who == email && *value == pass && *code == "012345"
+                && sent.purpose == Verification::Reset && sent.id == challenge.id
+    ));
+    app.bridge
+        .notify
+        .send(Event::PasswordReset(email.to_owned()));
+    app.bridge.notify.send(Event::Ready);
+    app.events();
+    assert!(app.verification.is_none() && app.challenges.is_empty() && !app.busy);
+    assert_eq!(app.input.text(MAIL), email);
+    for field in [PASS, CONFIRM, CODE] {
+        assert!(app.input.text(field).is_empty());
+    }
+    assert!(requests.try_recv().is_err());
+    unsafe { DestroyWindow(parent) };
+}
+
+#[test]
+fn password_reset_fits_the_minimum_window_at_each_scale() {
+    for scale in [1., 1.5, 2.] {
+        let mut app = scene(scale == 1.5);
+        app.w = 420.;
+        app.h = 530.;
+        app.verification = Some(Verification::Reset);
+        app.info = Some(("如果该邮箱已注册，请查收重设验证码。", Instant::now()));
+        render(
+            app,
+            &format!("password-reset-{scale}"),
+            scale,
+            Action::Login,
+        );
+    }
 }
 
 #[test]

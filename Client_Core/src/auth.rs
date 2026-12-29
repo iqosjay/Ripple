@@ -25,23 +25,78 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncClient<S> {
         email: &str,
         op: &[u8],
     ) -> Result<rl::RegistrationCodeResponse> {
+        self.email_code(email, op, false).await
+    }
+
+    pub async fn request_reset_code(
+        &mut self,
+        email: &str,
+        op: &[u8],
+    ) -> Result<rl::RegistrationCodeResponse> {
+        self.email_code(email, op, true).await
+    }
+
+    async fn email_code(
+        &mut self,
+        email: &str,
+        op: &[u8],
+        reset: bool,
+    ) -> Result<rl::RegistrationCodeResponse> {
         self.retry = 0;
         ensure(self.id == 0 && valid_email(email) && valid_uuid(op))?;
-        match self
-            .call(Input::RegistrationCode(rl::RegistrationCodeRequest {
+        let request = if reset {
+            Input::PasswordResetCode(rl::PasswordResetCodeRequest {
                 email: email.into(),
                 operation_id: op.to_vec(),
-            }))
-            .await?
-        {
-            Output::RegistrationCode(code)
-                if valid_uuid(&code.challenge_id) && code.expires_at > 0 =>
-            {
-                self.retry = code.resend_after_ms;
-                Ok(code)
-            }
-            _ => Err(Status::Protocol),
+            })
+        } else {
+            Input::RegistrationCode(rl::RegistrationCodeRequest {
+                email: email.into(),
+                operation_id: op.to_vec(),
+            })
+        };
+        let code = match self.call(request).await? {
+            Output::RegistrationCode(code) if !reset => code,
+            Output::PasswordResetCode(code) if reset => rl::RegistrationCodeResponse {
+                challenge_id: code.challenge_id,
+                expires_at: code.expires_at,
+                resend_after_ms: code.resend_after_ms,
+            },
+            _ => return Err(Status::Protocol),
+        };
+        if !valid_uuid(&code.challenge_id) || code.expires_at <= 0 {
+            return Err(Status::Protocol);
         }
+        self.retry = code.resend_after_ms;
+        Ok(code)
+    }
+
+    pub async fn reset_password(
+        &mut self,
+        email: &str,
+        code: &str,
+        challenge: &[u8],
+        op: &[u8],
+        password: &[u8],
+    ) -> Result<()> {
+        ensure(
+            self.id == 0
+                && valid_email(email)
+                && valid_uuid(challenge)
+                && valid_uuid(op)
+                && std::str::from_utf8(password).is_ok_and(valid_password)
+                && code.len() == 6
+                && code.bytes().all(|b| b.is_ascii_digit()),
+        )?;
+        self.call(Input::ResetPassword(rl::ResetPasswordRequest {
+            email: email.into(),
+            operation_id: op.to_vec(),
+            code: code.into(),
+            challenge_id: challenge.to_vec(),
+            password: password.to_vec(),
+        }))
+        .await?;
+        Ok(())
     }
 
     pub async fn register(
@@ -182,6 +237,27 @@ impl Client {
     }
     pub fn request_code(&mut self, email: &str, op: &[u8]) -> Result<rl::RegistrationCodeResponse> {
         self.runtime.block_on(self.inner.request_code(email, op))
+    }
+    pub fn request_reset_code(
+        &mut self,
+        email: &str,
+        op: &[u8],
+    ) -> Result<rl::RegistrationCodeResponse> {
+        self.runtime
+            .block_on(self.inner.request_reset_code(email, op))
+    }
+    pub fn reset_password(
+        &mut self,
+        email: &str,
+        code: &str,
+        challenge: &[u8],
+        op: &[u8],
+        password: &[u8],
+    ) -> Result<()> {
+        self.runtime.block_on(
+            self.inner
+                .reset_password(email, code, challenge, op, password),
+        )
     }
     pub fn register(
         &mut self,

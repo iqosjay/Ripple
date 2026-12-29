@@ -32,4 +32,11 @@
   <string name="service_unavailable">The server is temporarily unavailable.</string>
   <string name="message_invalid">Enter a message up to 4,096 UTF-8 bytes. Only line breaks are allowed as control characters.</string>
   <string name="account_storage">Cannot access the secure session. Unlock this device and try again.</string>
+  <string name="password_reset_title">Reset password</string>
+  <string name="password_reset_intro">Use your registered email to set a new password. This will sign you out on all devices.</string>
+  <string name="password_reset_new">New password</string>
+  <string name="password_reset_repeat">Confirm new password</string>
+  <string name="password_reset_request">Get reset code</string>
+  <string name="password_reset_sent">If this email is registered, you’ll receive a code.</string>
+  <string name="password_reset_done">Password reset. Sign in with your new password.</string>
 </resources>

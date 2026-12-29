@@ -5,6 +5,7 @@ internal object RippleRoutes {
   const val STATE_KEY = "routes"                // Bundle key for the ordered activity stack.
   const val LOGIN = "login"                     // Root for a signed-out account.
   const val REGISTER = "register"               // Email verification and first password.
+  const val RESET = "reset-password"            // Verify a mailbox before replacing the password.
   const val DIALOGS = "dialogs"                 // Root for a signed-in account.
   const val CONTACTS = "contacts"               // Available private chat recipients.
   const val STRANGERS = "strangers"             // Incoming and outgoing friend requests.

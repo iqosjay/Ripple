@@ -1,7 +1,5 @@
 package com.roy.android.ripple.modules.auth
 
-import com.roy.android.ripple.R
-
 // Never serialize credentials into saved instance state, routes or persistent storage.
 internal class LoginDraft(
   private val source: LoginState,
@@ -21,7 +19,7 @@ internal class LoginDraft(
 
   fun consume(target: LoginState, registering: Boolean, restore: (CharArray, CharArray?, CharArray?) -> Unit) {
     try {
-      if (consumed || registering != (null != repeated) || R.string.registration_done == target.status ||
+      if (consumed || registering != (null != repeated) || source.purpose != target.purpose || target.completed ||
         source.server != target.server || source.email != target.email) {
         return
       }

@@ -28,17 +28,16 @@ pub const EDIT: u32 = WM_APP + 2;
 pub const START: u32 = WM_APP + 3;
 pub const MAIL: usize = 0;
 pub const PASS: usize = 1;
-pub const CODE: usize = 2;
-pub const SEARCH: usize = 3;
-pub const CHAT: usize = 4;
-pub const FIRST: usize = 5;
-pub const SECOND: usize = 6;
-pub const GENDER: usize = 7;
+pub const CONFIRM: usize = 2;
+pub const CODE: usize = 3;
+pub const SEARCH: usize = 4;
+pub const CHAT: usize = 5;
+pub const FIRST: usize = 6;
+pub const SECOND: usize = 7;
+pub const GENDER: usize = 8;
 const N: usize = GENDER + 1;
 const EM_SETBKGNDCOLOR: u32 = WM_USER + 67;
 const EM_SETCHARFORMAT: u32 = WM_USER + 68;
-const EM_SETTEXTMODE: u32 = WM_USER + 89;
-const TM_PLAINTEXT: usize = 1;
 const EM_SETEVENTMASK: u32 = WM_USER + 69;
 #[repr(C)]
 #[derive(Default)]
@@ -254,11 +253,15 @@ pub fn dropped(h: HDROP) -> Option<PathBuf> {
     }
 }
 pub fn copy(h: HWND, s: &str) {
+    copy_text(h, s);
+}
+fn copy_text(h: HWND, s: &str) -> bool {
     let text = wide(s);
     unsafe {
         if OpenClipboard(h) == 0 {
-            return;
+            return false;
         }
+        let mut copied = false;
         let memory = GlobalAlloc(GMEM_MOVEABLE, text.len() * 2);
         let p = GlobalLock(memory);
         if !p.is_null() {
@@ -266,11 +269,14 @@ pub fn copy(h: HWND, s: &str) {
             GlobalUnlock(memory);
             if EmptyClipboard() == 0 || SetClipboardData(13, memory).is_null() {
                 GlobalFree(memory);
+            } else {
+                copied = true;
             }
         } else if !memory.is_null() {
             GlobalFree(memory);
         }
         CloseClipboard();
+        copied
     }
 }
 pub fn paste_photo(h: HWND) -> Option<Vec<u8>> {
@@ -377,9 +383,9 @@ impl Inputs {
                     w!("EDIT")
                 };
                 let style = match i {
-                    PASS => ES_PASSWORD | ES_AUTOHSCROLL,
+                    PASS | CONFIRM => ES_PASSWORD | ES_AUTOHSCROLL,
                     CODE => ES_NUMBER | ES_AUTOHSCROLL,
-                    CHAT => ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN,
+                    CHAT => ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN | editor::NO_OLE_DROP,
                     _ => ES_AUTOHSCROLL,
                 };
                 *control = CreateWindowExW(
@@ -404,7 +410,8 @@ impl Inputs {
                     EM_SETLIMITTEXT,
                     match i {
                         MAIL => 254,
-                        PASS => 128,
+                        // The server counts Unicode scalars. A scalar may use two UTF-16 units.
+                        PASS | CONFIRM => 256,
                         CODE => 6,
                         CHAT => 4096,
                         SECOND => 280,
@@ -413,10 +420,6 @@ impl Inputs {
                     0,
                 );
                 if i == CHAT {
-                    // Pasting rich content must keep the same Unicode-only draft as typing.
-                    if SendMessageW(*control, EM_SETTEXTMODE, TM_PLAINTEXT, 0) != 0 {
-                        return None;
-                    }
                     SendMessageW(*control, EM_SETEVENTMASK, 0, 1);
                     if !editor::attach(*control) {
                         return None;
@@ -432,6 +435,7 @@ impl Inputs {
             };
             inputs.cue(MAIL, "name@example.com");
             inputs.cue(PASS, "输入密码");
+            inputs.cue(CONFIRM, "再次输入新密码");
             inputs.cue(CODE, "6 位验证码");
             inputs.cue(SEARCH, "搜索");
             Some(inputs)
@@ -488,6 +492,10 @@ impl Inputs {
         }
     }
     pub fn set(&self, i: usize, s: &str) {
+        if i == CHAT {
+            editor::set(self.hwnd[i], s);
+            return;
+        }
         unsafe {
             let v = s.replace('\n', "\r\n");
             SetWindowTextW(self.hwnd[i], wide(v).as_ptr());
@@ -514,16 +522,15 @@ impl Inputs {
         String::from_utf16(&self.units(i)).ok()
     }
     pub fn text(&self, i: usize) -> String {
+        if i == CHAT {
+            return editor::content(self.hwnd[i]);
+        }
         let mut b = self.units(i);
         let s = String::from_utf16_lossy(&b);
-        if i == PASS {
+        if matches!(i, PASS | CONFIRM | CODE) {
             zeroize::Zeroize::zeroize(&mut b)
         }
-        if i == CHAT {
-            s.replace("\r\n", "\n").replace('\r', "\n")
-        } else {
-            s
-        }
+        s
     }
     pub fn show(&mut self, i: usize, r: Rect) {
         self.want[i] = Some(r)

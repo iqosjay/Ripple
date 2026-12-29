@@ -155,7 +155,10 @@ impl App {
                 }
             }
         }
-        if let Some((s, _)) = self.info {
+        if let Some((s, _)) = self
+            .info
+            .filter(|_| self.verification != Some(Verification::Reset))
+        {
             let bw = (w - 28.).min((s.chars().count() * 15 + 44) as f32);
             let y = if self.home.uid() != 0 && self.room != 0 {
                 self.h - 177.
@@ -223,7 +226,12 @@ impl App {
     fn auth(&mut self, c: &Canvas) {
         let p = self.p;
         let (w, h) = (self.w, self.h);
-        let height = if self.register { 512. } else { 442. };
+        let reset = self.verification == Some(Verification::Reset);
+        let height = if self.verification.is_some() {
+            512.
+        } else {
+            442.
+        };
         let width = 412f32.min(w - 32.);
         let (x, y) = ((w - width) / 2., (h - height) / 2.);
         for i in 0..5 {
@@ -235,33 +243,55 @@ impl App {
         c.fill(card.shift(0., 6.), 22., p.shadow);
         c.fill(card, 22., p.line);
         c.fill(card.inset(1.), 21., p.pane);
-        c.icon_mark(Rect(w / 2. - 26., y + 33., 52., 52.));
-        c.center(
-            Rect(x, y + 96., width, 38.),
-            if self.register {
-                "注册涟音"
-            } else {
-                "登录涟音"
-            },
-            24,
-            p.text,
-        );
+        if reset {
+            // Keep the fourth field and the navigation link visible at the minimum window size.
+            c.icon_mark(Rect(w / 2. - 73., y + 17., 36., 36.));
+            c.center(
+                Rect(w / 2. - 27., y + 16., 104., 38.),
+                "重设密码",
+                24,
+                p.text,
+            );
+            c.center(
+                Rect(x + 10., y + 57., width - 20., 23.),
+                self.info
+                    .map_or("重设成功后，所有设备都需要重新登录。", |(msg, _)| msg),
+                13,
+                if self.info.is_some() { p.text } else { p.dim },
+            );
+        } else {
+            c.icon_mark(Rect(w / 2. - 26., y + 33., 52., 52.));
+            c.center(
+                Rect(x, y + 96., width, 38.),
+                if self.verification.is_some() {
+                    "注册涟音"
+                } else {
+                    "登录涟音"
+                },
+                24,
+                p.text,
+            );
+        }
         let left = x + 36.;
         let bw = width - 72.;
-        self.field(c, Rect(left, y + 179., bw, 43.), MAIL, "邮箱地址");
+        let top = y + if reset { 110. } else { 179. };
+        self.field(c, Rect(left, top, bw, 43.), MAIL, "邮箱地址");
         self.field(
             c,
-            Rect(left, y + 254., bw, 43.),
+            Rect(left, top + if reset { 71. } else { 75. }, bw, 43.),
             PASS,
-            if self.register {
-                "设置密码"
-            } else {
-                "密码"
+            match self.verification {
+                Some(Verification::Register) => "设置密码",
+                Some(Verification::Reset) => "新密码",
+                None => "密码",
             },
         );
-        if self.register {
+        if reset {
+            self.field(c, Rect(left, y + 252., bw, 43.), CONFIRM, "确认新密码");
+        }
+        if self.verification.is_some() {
             self.field(c, Rect(left, y + 324., bw - 126., 43.), CODE, "验证码");
-            let time = self.code_after.saturating_duration_since(Instant::now());
+            let time = self.code_delay();
             let label = if time.is_zero() {
                 "获取验证码".to_string()
             } else {
@@ -280,26 +310,28 @@ impl App {
             Rect(left, y + height - 115., bw, 44.),
             if self.busy {
                 "请稍候…"
-            } else if self.register {
-                "注册并登录"
             } else {
-                "登录"
+                match self.verification {
+                    Some(Verification::Register) => "注册并登录",
+                    Some(Verification::Reset) => "重设密码",
+                    None => "登录",
+                }
             },
             Login,
             true,
         );
         let link = Rect(left, y + height - 60., bw, 36.);
-        self.hitbox(link, Mode);
-        c.center(
-            link,
-            if self.register {
-                "已有账号？  登录"
-            } else {
-                "还没有账号？  注册"
-            },
-            14,
-            p.accent,
-        );
+        if self.verification.is_some() {
+            self.hitbox(link, Mode(None));
+            c.center(link, "返回登录", 14, p.accent);
+        } else {
+            let register = Rect(left, link.1, bw / 2., link.3);
+            let reset = register.shift(bw / 2., 0.);
+            self.hitbox(register, Mode(Some(Verification::Register)));
+            self.hitbox(reset, Mode(Some(Verification::Reset)));
+            c.center(register, "注册账号", 14, p.accent);
+            c.center(reset, "重设密码", 14, p.accent);
+        }
     }
     fn list(&mut self, c: &Canvas, end: f32) {
         let p = self.p;

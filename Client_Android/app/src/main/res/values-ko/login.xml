@@ -32,4 +32,11 @@
   <string name="service_unavailable">일시적으로 서버를 사용할 수 없습니다.</string>
   <string name="message_invalid">메시지는 UTF-8 기준 4096바이트 이내로 입력하세요. 줄 바꿈 외의 제어 문자는 사용할 수 없습니다.</string>
   <string name="account_storage">세션에 접근할 수 없습니다. 기기 잠금을 해제한 후 다시 시도하세요.</string>
+  <string name="password_reset_title">비밀번호 재설정</string>
+  <string name="password_reset_intro">가입한 이메일 주소를 인증하고 새 비밀번호를 설정하세요. 재설정하면 모든 기기에서 다시 로그인해야 합니다.</string>
+  <string name="password_reset_new">새 비밀번호</string>
+  <string name="password_reset_repeat">새 비밀번호 확인</string>
+  <string name="password_reset_request">재설정 코드 받기</string>
+  <string name="password_reset_sent">등록된 이메일 주소라면 인증 코드가 도착합니다.</string>
+  <string name="password_reset_done">비밀번호를 재설정했습니다. 새 비밀번호로 로그인하세요.</string>
 </resources>

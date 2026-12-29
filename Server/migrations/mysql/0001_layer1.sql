@@ -17,7 +17,8 @@ CREATE TABLE ripple_accounts (
 ) ENGINE=InnoDB AUTO_INCREMENT=10000;
 
 CREATE TABLE ripple_challenges (
-    email_key BINARY(32) NOT NULL PRIMARY KEY,
+    email_key BINARY(32) NOT NULL,
+    purpose TINYINT UNSIGNED NOT NULL CHECK (purpose IN (1, 2)),
     challenge_id BINARY(16) NOT NULL UNIQUE,
     device_id BINARY(16) NOT NULL,
     platform INT NOT NULL,
@@ -27,7 +28,8 @@ CREATE TABLE ripple_challenges (
     attempts TINYINT UNSIGNED NOT NULL,
     expires_ms BIGINT NOT NULL,
     sent BOOLEAN NOT NULL DEFAULT FALSE,
-    registration_operation BINARY(16) NULL,
+    completed_operation BINARY(32) NULL,
+    PRIMARY KEY (email_key, purpose),
     KEY expiration (expires_ms)
 ) ENGINE=InnoDB;
 

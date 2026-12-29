@@ -1,6 +1,15 @@
-# 邮箱注册、密码登录与会话恢复
+# 邮箱注册、密码登录、重设密码与会话恢复
 
-Android、Windows 桌面及 CLI 共用独立邮箱服务。用户在注册页输入邮箱、两次密码和邮件中的验证码。注册成功后返回登录页，回填邮箱和密码，点一次登录才创建会话。已有账号只使用邮箱和密码登录。验证码不能登录、重置密码或接管已有账号。注册、登录和续期均经 TLS 传输。
+Android、Windows 桌面及 CLI 共用独立邮箱服务。用户在注册页输入邮箱、两次密码和邮件中的验证码。注册成功后返回登录页，回填邮箱和密码，点一次登录才创建会话。已有账号使用邮箱和密码登录。所有认证操作均经 TLS 传输。
+
+## 重设密码
+
+在 Android 或 Windows 桌面的登录页选择「重设密码」，CLI 登录菜单按 F。填写注册邮箱和两次相同的新密码，输入专用邮件中的六位验证码并提交。成功后保留邮箱、清空密码，重新登录。原密码不会出现在界面和邮件中。
+
+- [认证协议](../Protocol/ripple/v1/auth.rl)维持 Layer 1。`passwordResetCode` 对格式正确的邮箱统一返回挑战、到期时间和重发冷却。只有已注册的邮箱才会异步发信。回执表示已受理请求，不能用它判断账号存在或邮件已经送达。
+- `resetPassword` 核对用途、邮箱、设备、平台、挑战 ID、有效期及验证码。注册与重设的验证码相互独立，各自冷却 60 秒，共用邮箱、设备、来源、全局频率和累计发信预算。只有发信程序确认成功后才允许完成验证。
+- [认证服务](../Server/src/service/email_auth/challenge.rs)在同一事务内修改密码校验值并删除此账号所有平台的会话，提交后通知原设备。资料、联系人和消息不变。相同操作在同一挑战有效期内可以重试，不能重复注销新会话。验证码本身不会创建会话。
+- 正式配置需准备两个审核通过的模板。运行服务前先离线核对配置。隔离测试可执行 `python -B tools/check_reset.py --mysql-bin <MySQL的bin目录> --binaries target/debug`，使用本机测试账号及模拟邮箱。
 
 ### 按用户 ID 或邮箱查找与申请
 
@@ -14,7 +23,7 @@ Android、Windows 桌面及 CLI 共用独立邮箱服务。用户在注册页输
 
 ## 使用范围
 
-邮箱账号支持资料编辑、会话恢复、刷新、退出、[群聊](Groups.md)与按 ID 申请联系人。初始联系人列表为空。注册验证码 RPC 为 `RegistrationCode`（18），保留 `SendEmailCodeRequest/Response` 消息类型。登录使用 `PasswordLogin`（17）。
+邮箱账号支持资料编辑、会话恢复、刷新、退出、[群聊](Groups.md)与按 ID 申请联系人。注册时自动添加系统账号。注册使用 `registrationCode` 和 `register`，登录使用 `passwordLogin`。
 
 ## 好友私聊与媒体
 
@@ -49,9 +58,9 @@ Android、Windows 桌面及 CLI 共用独立邮箱服务。用户在注册页输
 使用腾讯云 SES 的 [SendEmail](https://cloud.tencent.com/document/api/1288/51034) 接口，发信请求从服务端经 HTTPS 发出。无需在主机上开放 SMTP 端口。腾讯云对个人用户的 SMTP 开通时间有限制，见 [SMTP 说明](https://cloud.tencent.com/document/product/1288/65749)。
 
 1. 在邮件推送控制台选择发信地域，新增由自己管理的独立发信子域名。按该域名的[验证清单](https://cloud.tencent.com/document/product/1288/55191)在 DNS 服务商处添加记录。不要覆盖现有网站或主域名的记录。记录值以对应账号控制台为准，尤其是 DKIM。
-2. 在同一个地域配置发件地址，按[模板说明](https://cloud.tencent.com/document/product/1288/55193)提交 [纯文本模板](../Server/mail/template.txt)。模板只有一个变量 `{{code}}`，审核通过后使用数字模板 ID。
+2. 在同一个地域配置发件地址，按[模板说明](https://cloud.tencent.com/document/product/1288/55193)分别提交[注册模板](../Server/mail/template.txt)和[重设密码模板](../Server/mail/reset_template.txt)。两者均为纯文本，只有一个变量 `{{code}}`，审核通过后分别使用对应的数字模板 ID。
 3. 使用仅允许 `ses:SendEmail` 的专用 CAM 凭据。凭据、数据库连接串和应用密钥分别保管，不能写进源码、交接、日志或命令行参数。
-4. 为服务账号准备私有 Python 环境，按 [requirements.txt](../Server/mail/requirements.txt) 安装 SDK。通过服务进程的 `RIPPLE_SES_CONFIG` 指向受保护的 JSON 文件。字段为 `secret_id`、`secret_key`、`region`、`from_email`、`template_id`。地区为 `ap-guangzhou` 或 `ap-hongkong`，模板 ID 为正整数。
+4. 为服务账号准备私有 Python 环境，按 [requirements.txt](../Server/mail/requirements.txt) 安装 SDK。通过服务进程的 `RIPPLE_SES_CONFIG` 指向受保护的 JSON 文件。字段为 `secret_id`、`secret_key`、`region`、`from_email`、`template_id`（注册）和 `reset_template_id`（重设密码）。地区为 `ap-guangzhou` 或 `ap-hongkong`。两个模板 ID 必须是不同的正整数。离线检查只核对配置与本地环境，不能验证云端模板状态。
 5. [Linux 配置工具](../Server/mail/configure_ses.py) 适用于已准备好独立服务用户及路径的环境。通过交互式终端输入配置，敏感字段隐藏输入。工具先以服务账号执行离线检查，再原子替换配置。离线检查不验证云端授权或实际送达。
 
 ### 配置发信子用户
@@ -82,7 +91,7 @@ sudo install -d -m 0700 -o ripple -g ripple /var/lib/ripple
 sudo -u ripple /opt/ripple/venv/bin/python -I -B /opt/ripple/mail/send_code.py --init-budget
 ```
 
-在已准备好的 Linux 环境中运行以下命令。依次填写地域、已验证的完整发件地址、已审核的模板 ID、SecretId、SecretKey。后两项输入时不回显。看到 `Local configuration checked and saved` 表示配置已通过离线检查并写入 `/etc/ripple/ses.json`。此命令不启动服务，也不发信。
+在已准备好的 Linux 环境中运行以下命令。依次填写地域、已验证的完整发件地址、注册模板 ID、重设密码模板 ID、SecretId、SecretKey。后两项输入时不回显。看到 `Local configuration checked and saved` 表示配置已通过离线检查并写入 `/etc/ripple/ses.json`。此命令不启动服务，也不发信。
 
 ```sh
 sudo /opt/ripple/venv/bin/python -I -B /opt/ripple/mail/configure_ses.py

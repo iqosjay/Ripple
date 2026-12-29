@@ -6,6 +6,7 @@ import com.roy.android.ripple.core.RippleClient
 import com.roy.android.ripple.modules.connection.Endpoint
 import com.roy.android.ripple.modules.connection.connect
 import com.roy.android.ripple.modules.connection.rpcError
+import java.nio.CharBuffer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -33,10 +34,10 @@ internal class LoginPresenter(private val currentEndpoint: () -> Endpoint?, priv
     state = LoginState(status = if (expired) { R.string.login_expired } else { 0 })
   }
 
-  fun attach(view: View) {
+  fun attach(view: View, purpose: PasswordPurpose? = null) {
     this.view = view
     val server = currentEndpoint()?.let { "${it.ip}:${it.port}" }
-    updateLogin(state.bindServer(server))
+    updateLogin(state.bindServer(server).forScreen(purpose))
   }
 
   fun resumeSignIn(): CharArray? {
@@ -82,7 +83,7 @@ internal class LoginPresenter(private val currentEndpoint: () -> Endpoint?, priv
   }
 
   fun requestCode() {
-    if (session.signedIn || state.busy || 0L < state.remainingMs(SystemClock.elapsedRealtime())) {
+    if (session.signedIn || state.busy || null == state.purpose || state.completed || 0L < state.remainingMs(SystemClock.elapsedRealtime())) {
       return
     }
     if (!RippleClient.validEmail(state.address)) {
@@ -98,7 +99,7 @@ internal class LoginPresenter(private val currentEndpoint: () -> Endpoint?, priv
   suspend fun prefill(accept: (LoginPrefill) -> Boolean) {
     val before = state
     val endpoint = currentEndpoint() ?: return
-    if (before.busy || session.signedIn || null == memory) {
+    if (before.busy || before.completed || null != before.purpose || session.signedIn || null == memory) {
       return
     }
     var saved: LoginPrefill? = null
@@ -117,7 +118,7 @@ internal class LoginPresenter(private val currentEndpoint: () -> Endpoint?, priv
   }
 
   fun signIn(password: CharSequence, remember: Boolean = false) {
-    if (session.signedIn || state.busy) {
+    if (session.signedIn || state.busy || null != state.purpose) {
       return
     }
     if (!RippleClient.validEmail(state.address)) {
@@ -129,8 +130,8 @@ internal class LoginPresenter(private val currentEndpoint: () -> Endpoint?, priv
     authenticate(null, CharArray(password.length) { password[it] }, remember)
   }
 
-  fun register(code: String, password: CharSequence, confirmation: CharSequence) {
-    if (session.signedIn || state.busy) {
+  fun setPassword(code: String, password: CharSequence, confirmation: CharSequence) {
+    if (session.signedIn || state.busy || null == state.purpose || state.completed) {
       return
     }
     val error = when {
@@ -147,16 +148,26 @@ internal class LoginPresenter(private val currentEndpoint: () -> Endpoint?, priv
 
   private fun RippleClient.authenticate(endpoint: Endpoint, attempt: LoginState, code: String?, password: CharArray?): Int {
     if (null != password) {
-      val bytes = password.concatToString().encodeToByteArray()
+      val buffer = Charsets.UTF_8.encode(CharBuffer.wrap(password))
+      val bytes = ByteArray(buffer.remaining())
       try {
+        buffer.get(bytes)
         if (null == code) {
           val opened = connect(endpoint)
           return if (RippleClient.OK == opened) { passwordLogin(attempt.address, bytes) } else { opened }
         }
         val challenge = checkNotNull(attempt.pending)
-        return challenge.operation.run({ connect(endpoint) }) { register(attempt.address, code, challenge.id, it, bytes) }
+        return challenge.operation.run({ connect(endpoint) }) { op ->
+          when (checkNotNull(attempt.purpose)) {
+            PasswordPurpose.REGISTER -> register(attempt.address, code, challenge.id, op, bytes)
+            PasswordPurpose.RESET    -> resetPassword(attempt.address, code, challenge.id, op, bytes)
+          }
+        }
       } finally {
         bytes.fill(0)
+        if (buffer.hasArray()) {
+          buffer.array().fill(0)
+        }
       }
     }
     if (!attempt.challenge) {
@@ -165,7 +176,12 @@ internal class LoginPresenter(private val currentEndpoint: () -> Endpoint?, priv
         return opened
       }
     }
-    return EmailOperation().run({ connect(endpoint) }) { requestCode(attempt.address, it) }
+    return EmailOperation().run({ connect(endpoint) }) { op ->
+      when (checkNotNull(attempt.purpose)) {
+        PasswordPurpose.REGISTER -> requestCode(attempt.address, op)
+        PasswordPurpose.RESET    -> requestResetCode(attempt.address, op)
+      }
+    }
   }
 
   private fun authenticate(code: String?, password: CharArray? = null, remember: Boolean = false) {
@@ -180,7 +196,6 @@ internal class LoginPresenter(private val currentEndpoint: () -> Endpoint?, priv
     }
     val attempt = state
     val requesting = null == code && null == password
-    val registering = null != password && null != code
     updateLogin(state.copy(busy = true, status = 0))
     session.launchLogin { link ->
       try {
@@ -193,17 +208,23 @@ internal class LoginPresenter(private val currentEndpoint: () -> Endpoint?, priv
             RippleClient.RATE_LIMITED == result || interrupted -> attempt.pending
             else                                               -> null
           }
+          val registering = null != code && PasswordPurpose.REGISTER == attempt.purpose
           val status = when {
-            RippleClient.REJECTED == result && null != password -> R.string.login_credentials
-            RippleClient.INVALID == result && registering       -> R.string.register_conflict
-            RippleClient.INVALID != result                      -> rpcError(result)
-            null != code                                        -> R.string.login_invalid_code
-            else                                                -> R.string.login_unsupported
+            RippleClient.REJECTED == result && null == attempt.purpose -> R.string.login_credentials
+            RippleClient.INVALID == result && registering              -> R.string.register_conflict
+            RippleClient.INVALID != result                             -> rpcError(result)
+            null != code                                               -> R.string.login_invalid_code
+            else                                                       -> R.string.login_unsupported
           }
           updateLogin(attempt.copy(pending = challenge, resendAtMs = resendAt, status = status))
         } else if (requesting) {
           updateLogin(attempt.copy(pending = LoginChallenge(link.challengeId), resendAtMs = resendAt, status = 0))
-        } else if (registering) {
+        } else if (PasswordPurpose.RESET == attempt.purpose) {
+          // Reset never creates a session or transfers a password to the sign-in form.
+          handoff.clear()
+          forgetPassword()
+          updateLogin(attempt.copy(pending = null, resendAtMs = 0L, status = R.string.password_reset_done))
+        } else if (PasswordPurpose.REGISTER == attempt.purpose) {
           handoff.set(attempt, checkNotNull(password))
           updateLogin(attempt.copy(pending = null, resendAtMs = 0L, status = R.string.registration_done))
         } else {

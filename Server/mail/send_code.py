@@ -1,4 +1,4 @@
-"""Submit one registration code to Tencent Cloud SES, or check local readiness offline."""
+"""Submit one purpose-specific code to Tencent Cloud SES, or check readiness offline."""
 
 import json
 import os
@@ -68,7 +68,7 @@ def read_config():
     if len(data) > MAX_CONFIG_BYTES:
         raise ValueError
     config = json.loads(data.decode("utf-8"), object_pairs_hook=unique_fields)
-    required = {"secret_id", "secret_key", "region", "from_email", "template_id"}
+    required = {"secret_id", "secret_key", "region", "from_email", "template_id", "reset_template_id"}
     if not isinstance(config, dict) or config.keys() - {"budget_file"} != required:
         raise ValueError
     if "budget_file" in config and not Path(config["budget_file"]).is_absolute():
@@ -78,8 +78,10 @@ def read_config():
             raise ValueError
     if config["region"] not in ("ap-guangzhou", "ap-hongkong") or not valid_email(config["from_email"]):
         raise ValueError
-    template_id = config["template_id"]
-    if type(template_id) is not int or not 0 < template_id < 2**63:
+    for template_id in (config["template_id"], config["reset_template_id"]):
+        if type(template_id) is not int or not 0 < template_id < 2**63:
+            raise ValueError
+    if config["template_id"] == config["reset_template_id"]:
         raise ValueError
     return config
 
@@ -89,7 +91,7 @@ def main():
     if args == ["--init-budget"]:
         initialize_budget(DEFAULT_BUDGET)
         return 0
-    if args not in ([], ["--check"]):
+    if args not in ([], ["--check"], ["--reset"]):
         return 1
     config = read_config()
     budget = Path(config.get("budget_file", DEFAULT_BUDGET))
@@ -104,10 +106,11 @@ def main():
     client = ses_client.SesClient(credentials, config["region"], ClientProfile(httpProfile=http))
     request = models.SendEmailRequest()
     request.FromEmailAddress = config["from_email"]
-    request.Subject = "涟音 Ripple 注册验证码（仅用于注册）"
+    reset = args == ["--reset"]
+    request.Subject = "涟音 Ripple 重设密码验证码" if reset else "涟音 Ripple 注册验证码（仅用于注册）"
     request.TriggerType = 1
     request.Template = models.Template()
-    request.Template.TemplateID = config["template_id"]
+    request.Template.TemplateID = config["reset_template_id" if reset else "template_id"]
     if args == ["--check"]:
         return 0 if callable(client.SendEmail) and check_budget(budget, reserve=False) else 1
 

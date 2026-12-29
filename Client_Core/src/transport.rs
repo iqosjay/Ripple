@@ -142,6 +142,10 @@ fn encode(mut frame: Frame) -> Result<Zeroizing<Vec<u8>>> {
                 v.code.zeroize();
                 v.password.zeroize();
             }
+            Input::ResetPassword(v) => {
+                v.code.zeroize();
+                v.password.zeroize();
+            }
             Input::ResumeSession(v) => v.access_token.zeroize(),
             Input::RefreshSession(v) => v.refresh_token.zeroize(),
             _ => {}
@@ -217,7 +221,10 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Link<S> {
 
     async fn exchange(&mut self, packet: Packet) -> Result<Packet> {
         self.next = self.next.checked_add(1).ok_or(Status::Protocol)?;
-        let registration = matches!(packet, Packet::Request(Input::RegistrationCode(_)));
+        let requesting_code = matches!(
+            packet,
+            Packet::Request(Input::RegistrationCode(_) | Input::PasswordResetCode(_))
+        );
         let bytes = encode(Frame {
             request_id: self.next,
             packet,
@@ -229,8 +236,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Link<S> {
             return Err(Status::Invalid);
         }
         self.ready = false;
-        // Registration may wait for the mail provider. Other calls keep the shorter deadline.
-        let deadline = if registration {
+        let deadline = if requesting_code {
             Duration::from_secs(45)
         } else {
             RPC

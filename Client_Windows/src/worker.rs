@@ -37,14 +37,21 @@ pub struct Bridge {
 impl Bridge {
     #[cfg(test)]
     pub fn detached() -> Self {
+        Self::detached_with_requests().0
+    }
+
+    #[cfg(test)]
+    pub fn detached_with_requests() -> (Self, Receiver<UserAction>) {
         let (events, rx) = channel();
-        Self {
-            tx: channel().0,
+        let (tx, requests) = channel();
+        let bridge = Self {
+            tx,
             notify: Notifier { hwnd: 0, events },
             events: rx,
             wake: Default::default(),
             worker: None,
-        }
+        };
+        (bridge, requests)
     }
 
     pub fn start(hwnd: isize) -> Self {
@@ -73,7 +80,6 @@ impl Bridge {
                 notify,
                 home: Snapshot::default(),
                 room: 0,
-                challenge: None,
                 avatars: HashMap::new(),
                 jobs: VecDeque::new(),
                 room_jobs: VecDeque::new(),
@@ -172,7 +178,6 @@ struct Worker {
     notify: Notifier,
     home: Snapshot,
     room: Room,
-    challenge: Option<(String, Vec<u8>, Vec<u8>)>,
     avatars: HashMap<Room, Vec<u8>>,
     jobs: VecDeque<(Room, rl::FileInfo)>,
     room_jobs: VecDeque<(Room, bool)>,
@@ -248,7 +253,6 @@ impl Worker {
         self.drafts.0.clear();
         self.observed = false;
         self.profiles_dirty = false;
-        self.challenge = None;
         self.room = 0;
         self.avatars.clear();
         self.jobs.clear();
@@ -459,6 +463,10 @@ impl Worker {
             match result {
                 Ok(()) => {
                     delay = 1;
+                    // The signed-out worker sleeps without heartbeats while the user checks email.
+                    if self.db.id.uid == 0 {
+                        client = None;
+                    }
                 }
                 Err(e) => {
                     if let Some(id) = preview {
@@ -852,24 +860,40 @@ impl Worker {
     fn command(&mut self, c: &mut Client, cmd: UserAction) -> Rpc {
         use UserAction::*;
         match cmd {
-            Code(email) => {
-                let code = c.request_code(&email, &operation())?;
-                self.challenge = Some((email, code.challenge_id, operation()));
-                self.notify.send(Event::Code(code.resend_after_ms));
+            Code(purpose, email) => {
+                let code = match purpose {
+                    Verification::Register => c.request_code(&email, &operation())?,
+                    Verification::Reset => c.request_reset_code(&email, &operation())?,
+                };
+                self.notify.send(Event::Code(EmailChallenge {
+                    purpose,
+                    email,
+                    id: code.challenge_id,
+                    operation: operation(),
+                    resend_at: Instant::now() + Duration::from_millis(code.resend_after_ms.into()),
+                }));
                 return Ok(());
             }
             Auth(email, password, code) => {
                 if self.db.id.uid != 0 {
                     return Err(Status::Rejected);
                 }
-                if let Some(code) = code {
-                    let (_, challenge, op) = self
-                        .challenge
-                        .as_ref()
-                        .filter(|(who, _, _)| who == &email)
-                        .ok_or(Status::InvalidCode)?;
-                    c.register(&email, &code, challenge, op, password.as_bytes())?;
-                    self.challenge = None;
+                if let Some((challenge, code)) = code {
+                    if challenge.email != email {
+                        return Err(Status::InvalidCode);
+                    }
+                    let id = &challenge.id;
+                    let op = &challenge.operation;
+                    match challenge.purpose {
+                        Verification::Register => {
+                            c.register(&email, &code, id, op, password.as_bytes())?;
+                        }
+                        Verification::Reset => {
+                            c.reset_password(&email, &code, id, op, password.as_bytes())?;
+                            self.notify.send(Event::PasswordReset(email));
+                            return Ok(());
+                        }
+                    }
                 }
                 c.login(&email, password.as_bytes())?;
                 self.db.sign_in(c).map_err(|_| Status::Unavailable)?;

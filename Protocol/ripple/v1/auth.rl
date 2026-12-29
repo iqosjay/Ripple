@@ -13,6 +13,10 @@ helloResponse flags:#
 
 registrationCodeResponse challenge_id:bytes expires_at:long resend_after_ms:uint = RegistrationCodeResponse;
 
+// The acknowledgement never discloses whether the address belongs to an account.
+passwordResetCodeResponse challenge_id:bytes expires_at:long resend_after_ms:uint = PasswordResetCodeResponse;
+resetPasswordResponse = ResetPasswordResponse;
+
 session flags:#
   session_id:bytes
   access_token:bytes
@@ -44,6 +48,10 @@ registrationCode operation_id:bytes email:string = RegistrationCodeResponse;
 
 // Bind the first password to an email verified by this registration challenge.
 register operation_id:bytes challenge_id:bytes code:string email:string password:bytes = RegisterResponse;
+
+// Reset challenges cannot be used for registration. A reset never signs in the caller.
+passwordResetCode operation_id:bytes email:string = PasswordResetCodeResponse;
+resetPassword operation_id:bytes challenge_id:bytes code:string email:string password:bytes = ResetPasswordResponse;
 
 passwordLogin email:string password:bytes = PasswordLoginResponse;
 

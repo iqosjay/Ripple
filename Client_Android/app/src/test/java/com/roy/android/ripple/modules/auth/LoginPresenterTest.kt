@@ -31,10 +31,10 @@ class LoginPresenterTest {
     val register = Screen()
     presenter.attach(login)
     presenter.editEmail("reader@example.org")
-    presenter.attach(register)
+    presenter.attach(register, PasswordPurpose.REGISTER)
     presenter.detach(login)
     assertEquals("reader@example.org", register.state?.email)
-    presenter.register("", "", "")
+    presenter.setPassword("", "", "")
     assertEquals(R.string.login_invalid_code, register.state?.status)
     assertEquals(0, login.state?.status)
     presenter.detach(register)
@@ -43,6 +43,27 @@ class LoginPresenterTest {
     endpoint = fixtureEndpoint(port = 7444)
     presenter.attach(login)
     assertEquals("", login.state?.email)
+    assertEquals(0, login.state?.status)
+    assertNull(presenter.resumeSignIn())
+  }
+
+  @Test
+  fun resetUsesItsOwnFormAndNeverSubmitsBeforeReceivingAChallenge() {
+    val presenter = LoginPresenter({ fixtureEndpoint() }, Session())
+    val login = Screen()
+    val reset = Screen()
+    presenter.attach(login)
+    presenter.editEmail("reader@example.org")
+    presenter.attach(reset, PasswordPurpose.RESET)
+    presenter.detach(login)
+    assertEquals(PasswordPurpose.RESET, reset.state?.purpose)
+    presenter.setPassword("012345", "a new passphrase", "a new passphrase")
+    assertEquals(R.string.login_invalid_code, reset.state?.status)
+    presenter.signIn("a new passphrase")
+    presenter.detach(reset)
+    presenter.attach(login)
+    assertEquals("reader@example.org", login.state?.email)
+    assertNull(login.state?.purpose)
     assertEquals(0, login.state?.status)
     assertNull(presenter.resumeSignIn())
   }
@@ -65,7 +86,7 @@ class LoginPresenterTest {
   fun activeAccountIgnoresDelayedLoginAndRegistrationActions() {
     val presenter = LoginPresenter({ fixtureEndpoint() }, Session(signedIn = true))
     presenter.requestCode()
-    presenter.register("", "", "")
+    presenter.setPassword("", "", "")
     presenter.signIn("")
     assertEquals(LoginState(), presenter.state)
   }

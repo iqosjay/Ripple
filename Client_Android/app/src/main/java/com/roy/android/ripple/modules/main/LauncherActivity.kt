@@ -41,7 +41,9 @@ import com.roy.android.ripple.modules.about.LicenseNotice
 import com.roy.android.ripple.modules.about.LicensesActivity
 import com.roy.android.ripple.modules.auth.LoginActivity
 import com.roy.android.ripple.modules.auth.LoginDraft
+import com.roy.android.ripple.modules.auth.PasswordSetupActivity
 import com.roy.android.ripple.modules.auth.RegisterActivity
+import com.roy.android.ripple.modules.auth.ResetPasswordActivity
 import com.roy.android.ripple.modules.chat.ChatActivity
 import com.roy.android.ripple.modules.chat.ChatPresenter
 import com.roy.android.ripple.modules.chat.composer.MediaChoice
@@ -378,7 +380,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, MediaP
           dialogs.actionbar.handleBack()
           return
         }
-        if ((activityLayout.currentActivity as? RegisterActivity)?.busy ?: false) {
+        if ((activityLayout.currentActivity as? PasswordSetupActivity)?.busy ?: false) {
           return
         }
         val group = activityLayout.currentActivity as? GroupCreateActivity
@@ -673,6 +675,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, MediaP
   private fun restoreActivity(route: String, previous: VirtualActivity): VirtualActivity? {
     return when (route) {
       RippleRoutes.REGISTER     -> if (previous is LoginActivity && !chat.signedIn) { RegisterActivity(chat.auth) } else { null }
+      RippleRoutes.RESET        -> if (previous is LoginActivity && !chat.signedIn) { ResetPasswordActivity(chat.auth) } else { null }
       // Only a retained, verified presenter can reopen the debug activity.
       RippleRoutes.DEBUG        -> presenters.debug?.takeIf { it.signedIn == chat.signedIn }?.let(::debugActivity)
       RippleRoutes.CONTACTS     -> if (previous is DialogListActivity) { ContactsActivity(chat, strangers = false) } else { null }
@@ -894,9 +897,9 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, MediaP
   }
 
   private fun loginForm() = when (val activity = activityLayout.currentActivity) {
-    is LoginActivity    -> activity.form
-    is RegisterActivity -> activity.form
-    else                -> null
+    is LoginActivity         -> activity.form
+    is PasswordSetupActivity -> activity.form
+    else                     -> null
   }
 
   override fun onStart() {
