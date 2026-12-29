@@ -1,10 +1,10 @@
 //! The selected room is fixed while editing, even when incoming events reorder the lists.
 use super::*;
-use crate::console::{clock, wrap};
-use time::UtcOffset;
+use crossterm::event::MouseEventKind;
 use tokio::time::sleep_until;
 
 mod activity;
+pub(super) mod render;
 
 #[cfg(target_os = "linux")]
 mod attachment_prompt;
@@ -34,352 +34,479 @@ fn edited(home: &mut Home, room: i32, editor: &Editor, deadline: &mut Option<Ins
     }
 }
 
-fn draw(
-    home: &Home,
-    edit: &Editor,
-    skip: &mut usize,
-    attachments: &Attachments,
-    activity: &str,
-) -> io::Result<(Vec<i64>, bool)> {
-    let selected = attachments.selected;
-    let (w, h) = terminal::size()?;
-    let mut p = Canvas::new(w, h);
-    let mut ids = vec![];
-    let mut top = false;
-    if p.begin()? {
+impl Attachments {
+    fn modal(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        if self.prompt.is_some() {
+            return true;
+        }
+        self.selected.is_some()
+    }
+}
+
+struct Chat {
+    editor: Editor,
+    deadline: Option<Instant>,
+    skip: usize,
+    attachments: Attachments,
+    feedback: activity::Feedback,
+}
+
+impl Chat {
+    fn new(home: &Home) -> Self {
         let peer = home.direct.peer;
-        let encryption = if peer > 1 {
-            "端到端加密"
-        } else {
-            "非端到端加密"
-        };
-        let name = if peer < 0 {
-            &home
-                .groups
-                .iter()
-                .find(|g| g.group_id == -peer)
-                .ok_or_else(unexpected)?
-                .name
-        } else {
-            &home
-                .contacts
-                .iter()
-                .find(|c| c.id == peer)
-                .ok_or_else(unexpected)?
-                .nickname
-        };
-        p.line(
-            0,
-            MINT,
-            PANEL,
-            &format!("Ripple   /   {name}     #{}   ·   {encryption}", peer.abs()),
-        )?;
-        if !activity.is_empty() {
-            p.line(1, MINT, BG, activity)?;
+        Self {
+            editor: Editor::with_limit(home.drafts.text(peer), drafts::MAX_DRAFT_BYTES),
+            deadline: (peer != 0 && home.drafts.dirty(peer)).then(Instant::now),
+            skip: 0,
+            attachments: Attachments::default(),
+            feedback: activity::Feedback::default(),
         }
-        let zone = UtcOffset::current_local_offset().unwrap_or(UtcOffset::UTC);
-        let mut lines = vec![];
-        let mut target = None;
-        for row in &home.direct.rows {
-            let active = selected == Some(row.id);
-            if active {
-                target = Some(lines.len());
-            }
-            let own = row.sender == home.uid;
-            let sender;
-            let by = if own {
-                "我"
-            } else if peer < 0 {
-                sender = format!("#{}", row.sender);
-                &sender
-            } else {
-                name.as_str()
-            };
-            let tick = match (own, row.read) {
-                (true, true) => "已读",
-                (true, false) => "已发送",
-                _ => "",
-            };
-            lines.push((
-                None,
-                if active {
-                    INK
-                } else if own {
-                    MINT
-                } else {
-                    SKY
-                },
-                format!(
-                    "{}{by}   {}  {tick}",
-                    if active { "▶ " } else { "" },
-                    clock(row.time, zone)
-                ),
-            ));
-            let mark = (!own && !row.read).then_some(row.id);
-            for part in wrap(&row.text, usize::from(p.width - 6)) {
-                lines.push((mark, INK, format!("  {part}")));
-            }
+    }
+
+    fn sync(&mut self, home: &Home) {
+        let peer = home.direct.peer;
+        if self.editor.text != home.drafts.text(peer) {
+            self.editor = Editor::with_limit(home.drafts.text(peer), drafts::MAX_DRAFT_BYTES);
         }
-        if lines.is_empty() {
-            p.line(3, MUTED, BG, "还没有消息，输入文字开始聊天。")?;
+        if !home.drafts.dirty(peer) {
+            self.deadline = None;
         }
-        let count = usize::from(h - 6);
-        if let Some(index) = target {
-            let end = lines.len().saturating_sub(*skip);
-            if index < end.saturating_sub(count) || index + 1 >= end {
-                *skip = lines.len().saturating_sub(index + count);
-            }
+        if self
+            .attachments
+            .selected
+            .is_some_and(|id| home.attachment(id).is_none())
+        {
+            self.attachments.selected = None;
         }
-        *skip = (*skip).min(lines.len().saturating_sub(count));
-        let end = lines.len() - *skip;
-        let start = end.saturating_sub(count);
-        top = start == 0;
-        let receipt_limit = if peer < 0 { 64 } else { 256 };
-        for (i, (id, color, line)) in lines[start..end].iter().enumerate() {
-            if let Some(id) = *id {
-                if ids.last() != Some(&id) && ids.len() < receipt_limit {
-                    ids.push(id)
+    }
+
+    async fn pause<S: AsyncRead + AsyncWrite + Unpin>(
+        &mut self,
+        client: &mut Client<'_, S>,
+        vault: &mut Vault,
+        home: &mut Home,
+    ) -> io::Result<()> {
+        let peer = home.direct.peer;
+        if peer != 0 {
+            self.feedback.stop(client, vault, peer).await?;
+            home.save_draft(client, vault, peer).await?;
+            self.retry(home);
+        }
+        Ok(())
+    }
+
+    fn retry(&mut self, home: &Home) {
+        self.deadline = home
+            .drafts
+            .dirty(home.direct.peer)
+            .then(|| Instant::now() + Duration::from_secs(30));
+    }
+
+    async fn input<S: AsyncRead + AsyncWrite + Unpin>(
+        &mut self,
+        client: &mut Client<'_, S>,
+        vault: &mut Vault,
+        home: &mut Home,
+        event: Event,
+        viewport: Viewport,
+    ) -> io::Result<()> {
+        let Viewport { top, height, focus } = viewport;
+        let peer = home.direct.peer;
+        let selected = self.attachments.selected;
+        let previous_skip = self.skip;
+        match event {
+            Event::Mouse(mouse) if selected.is_none() => match mouse.kind {
+                MouseEventKind::ScrollUp => {
+                    if top && !home.direct.cursor.is_empty() {
+                        home.history(client, vault, true).await?;
+                    }
+                    self.skip = self.skip.saturating_add(3);
+                }
+                MouseEventKind::ScrollDown => self.skip = self.skip.saturating_sub(3),
+                _ => {}
+            },
+            #[cfg(target_os = "linux")]
+            Event::Paste(text) if self.attachments.prompt.is_some() => {
+                if let Some(prompt) = &mut self.attachments.prompt {
+                    prompt.paste(&text, &mut home.notice);
                 }
             }
-            let highlighted =
-                target.is_some_and(|index| (index..=index + 1).contains(&(start + i)));
-            p.line(
-                i as u16 + 2,
-                *color,
-                if highlighted { PICK } else { BG },
-                line,
-            )?;
+            Event::Paste(text) if selected.is_none() => {
+                self.editor.insert(&text.replace("\r\n", "\n"));
+                if self.editor.text != home.drafts.text(peer) {
+                    self.feedback.edit(peer, self.editor.text.is_empty(), focus);
+                }
+                edited(home, peer, &self.editor, &mut self.deadline);
+            }
+            Event::Key(key) if key.kind != KeyEventKind::Release => {
+                home.notice.clear();
+                match key.code {
+                    #[cfg(target_os = "linux")]
+                    _ if self.attachments.prompt.is_some() => {
+                        let choice = self
+                            .attachments
+                            .prompt
+                            .as_mut()
+                            .and_then(|p| p.key(key, home));
+                        match choice {
+                            Some(Choice::Upload(path)) => {
+                                home.attach(client, vault, &path).await?;
+                                if home.notice.is_empty() {
+                                    self.attachments = Attachments::default();
+                                    self.skip = 0;
+                                }
+                            }
+                            Some(Choice::Download(id, save)) => {
+                                self.attachments.prompt = None;
+                                home.download(client, vault, id, save).await?;
+                            }
+                            Some(Choice::Cancel) => self.attachments.prompt = None,
+                            None => {}
+                        }
+                    }
+                    Key::Esc if selected.is_some() => {
+                        self.attachments.selected = None;
+                        self.skip = 0;
+                    }
+                    Key::Esc => {}
+                    Key::F(6) if peer > 0 && key.kind == KeyEventKind::Press => {
+                        self.feedback.stop(client, vault, peer).await?;
+                        self.attachments.selected = home
+                            .direct
+                            .rows
+                            .iter()
+                            .rev()
+                            .find(|r| r.file.is_some())
+                            .map(|r| r.id);
+                        if self.attachments.selected.is_none() {
+                            home.notice =
+                                "当前已加载的消息中没有附件，可向上滚动加载更早消息".into();
+                        }
+                    }
+                    Key::Char('o')
+                        if peer > 0
+                            && key.modifiers.contains(Mods::CONTROL)
+                            && key.kind == KeyEventKind::Press =>
+                    {
+                        self.feedback.stop(client, vault, peer).await?;
+                        home.save_draft(client, vault, peer).await?;
+                        #[cfg(target_os = "linux")]
+                        {
+                            self.attachments.prompt = Some(Prompt::Upload(Editor::from("")));
+                        }
+                        #[cfg(windows)]
+                        if let Some(path) = client.dialog(crate::viewer::pick).await? {
+                            home.attach(client, vault, &path).await?;
+                            self.attachments.selected = None;
+                            self.skip = 0;
+                        }
+                    }
+                    Key::Up | Key::Down if selected.is_some() => {
+                        let id = selected.unwrap_or_default();
+                        if key.code == Key::Up {
+                            if !home
+                                .direct
+                                .rows
+                                .iter()
+                                .any(|r| r.id < id && r.file.is_some())
+                                && !home.direct.cursor.is_empty()
+                            {
+                                home.history(client, vault, true).await?;
+                            }
+                            self.attachments.selected = home
+                                .direct
+                                .rows
+                                .iter()
+                                .rev()
+                                .find(|r| r.id < id && r.file.is_some())
+                                .map(|r| r.id)
+                                .or(selected);
+                        } else {
+                            self.attachments.selected = home
+                                .direct
+                                .rows
+                                .iter()
+                                .find(|r| r.id > id && r.file.is_some())
+                                .map(|r| r.id)
+                                .or(selected);
+                        }
+                    }
+                    #[cfg(target_os = "linux")]
+                    Key::Char('s' | 'S')
+                        if selected.is_some()
+                            && key.kind == KeyEventKind::Press
+                            && !key.modifiers.intersects(Mods::CONTROL | Mods::ALT) =>
+                    {
+                        if let Some(id) = selected {
+                            if let Some(file) = home.attachment(id) {
+                                self.attachments.prompt =
+                                    Some(Prompt::Save(id, file.clone(), Editor::from("")));
+                            }
+                        }
+                    }
+                    Key::Enter if selected.is_some() && key.kind == KeyEventKind::Press => {
+                        #[cfg(windows)]
+                        if let Some(id) = selected {
+                            home.download(client, vault, id, None).await?;
+                        }
+                        #[cfg(target_os = "linux")]
+                        if let Some(id) = selected {
+                            if let Some(file) = home.attachment(id) {
+                                match crate::viewer::check_preview(&file.mime_type) {
+                                    Ok(()) => {
+                                        self.attachments.prompt =
+                                            Some(Prompt::Preview(id, file.clone()))
+                                    }
+                                    Err(error) => home.notice = error.to_string(),
+                                }
+                            }
+                        }
+                    }
+                    _ if selected.is_some() => {}
+                    Key::Enter if key.modifiers.is_empty() => {
+                        if key.kind == KeyEventKind::Press && !self.editor.text.trim().is_empty() {
+                            home.send(client, vault, &self.editor.text).await?;
+                            self.feedback.stop(client, vault, peer).await?;
+                            if home.notice.is_empty() {
+                                self.skip = 0;
+                            }
+                        }
+                    }
+                    Key::Up | Key::PageUp => {
+                        if top && !home.direct.cursor.is_empty() {
+                            home.history(client, vault, true).await?;
+                        }
+                        self.skip = self.skip.saturating_add(if key.code == Key::Up {
+                            1
+                        } else {
+                            usize::from(height.saturating_sub(7)).max(1)
+                        });
+                    }
+                    Key::Down | Key::PageDown => {
+                        self.skip = self.skip.saturating_sub(if key.code == Key::Down {
+                            1
+                        } else {
+                            usize::from(height.saturating_sub(7)).max(1)
+                        })
+                    }
+                    _ => {
+                        self.editor.key(key);
+                        if self.editor.text != home.drafts.text(peer) {
+                            self.feedback.edit(peer, self.editor.text.is_empty(), focus);
+                        }
+                        edited(home, peer, &self.editor, &mut self.deadline);
+                    }
+                }
+            }
+            _ => {}
         }
-        #[cfg(target_os = "linux")]
-        if let Some(prompt) = &attachments.prompt {
-            prompt.draw(&mut p, &home.notice)?;
-            p.flush()?;
-            return Ok((ids, top));
+
+        if previous_skip > 0 && self.skip == 0 {
+            // Fetch the current tail only when the reader has finished browsing history.
+            client.inbox_dirty = true;
         }
-        p.input(edit)?;
-        if !home.notice.is_empty() {
-            p.line(h - 2, WARN, BG, &home.notice)?;
-        } else if home.drafts.dirty(peer) {
-            p.line(h - 2, MUTED, BG, "草稿待同步")?;
-        } else if !edit.text.is_empty() {
-            p.line(h - 2, MINT, BG, "草稿已同步    Ctrl+U 清空")?;
-        }
-        p.line(
-            h - 1,
-            MUTED,
-            PANEL,
-            if selected.is_some() && cfg!(target_os = "linux") {
-                "↑↓ 选择   Enter 预览   S 另存   Esc 返回"
-            } else if selected.is_some() {
-                "↑↓ 选择附件   Enter 打开   Esc 返回输入"
-            } else if peer < 0 {
-                "Enter 发送    Ctrl+J 换行    Esc 返回"
-            } else {
-                "Enter 发送   Ctrl+O 附件   F6 打开附件   Ctrl+J 换行   Esc 返回"
-            },
-        )?;
+        Ok(())
     }
-    p.flush()?;
-    Ok((ids, top))
+}
+
+struct Viewport {
+    top: bool,
+    height: u16,
+    focus: bool,
 }
 
 pub(super) async fn run<S: AsyncRead + AsyncWrite + Unpin>(
     client: &mut Client<'_, S>,
     vault: &mut Vault,
     home: &mut Home,
-    peer: i32,
     input: &mut tokio::sync::mpsc::Receiver<io::Result<Event>>,
-) -> io::Result<bool> {
-    home.notice.clear();
-    home.open(client, vault, peer).await?;
-    let mut editor = Editor::with_limit(home.drafts.text(peer), drafts::MAX_DRAFT_BYTES);
-    let mut deadline = home.drafts.dirty(peer).then(Instant::now);
-    let mut quit = false;
+) -> io::Result<()> {
+    use workspace::{Intent, Workspace};
+    let mut workspace = Workspace::default();
+    let mut tools = Screen::new();
     let mut focus = true;
-    let mut skip = 0usize;
-    let mut attachments = Attachments::default();
-    let mut feedback = activity::Feedback::default();
-    let mut timer = interval_at(Instant::now() + client.heartbeat, client.heartbeat);
+    let mut chat = Chat::new(home);
+    let interval = client.heartbeat.min(Duration::from_secs(15));
+    let mut timer = interval_at(Instant::now() + interval, interval);
     timer.set_missed_tick_behavior(MissedTickBehavior::Skip);
-    while home.direct.peer == peer {
-        if client.inbox_dirty {
-            client.inbox_dirty = false;
-            home.pull_drafts(client, vault).await?;
-            home.history(client, vault, false).await?;
-            if home.direct.peer != peer {
-                break;
+    loop {
+        if std::mem::take(&mut client.access_changed) {
+            home.notice.clear();
+            if matches!(tools.mode, Mode::Details) {
+                tools.mode = Mode::Browse;
             }
         }
-        if editor.text != home.drafts.text(peer) {
-            editor = Editor::with_limit(home.drafts.text(peer), drafts::MAX_DRAFT_BYTES);
+        if std::mem::take(&mut client.profile_dirty) {
+            home.load(client, vault, Tab::Me).await?;
         }
-        if !home.drafts.dirty(peer) {
-            deadline = None;
+        // Keep the target stable during confirmation. The selected ID, not the
+        // row number in the reordered list, owns the draft and read receipts.
+        let peer = home.direct.peer;
+        if client.inbox_dirty && !matches!(tools.mode, Mode::Confirm(_)) {
+            client.inbox_dirty = false;
+            tools.refresh(client, vault, home).await?;
+            if peer != 0 {
+                if !home.can_chat(peer) {
+                    home.direct = Default::default();
+                    home.notice = "此会话已不可用".into();
+                } else if chat.skip == 0 && chat.attachments.selected.is_none() {
+                    home.history(client, vault, false).await?;
+                }
+            }
         }
-        if attachments
-            .selected
-            .is_some_and(|id| home.attachment(id).is_none())
-        {
-            attachments.selected = None;
-        }
-        let selected = attachments.selected;
-        let activity = feedback.label(home, client.core.take_chat_actions(), peer);
-        let (visible, top) = draw(home, &editor, &mut skip, &attachments, activity)?;
-        if feedback.publish(client, vault, peer).await? {
+        if home.direct.peer != peer {
+            chat.feedback.stop(client, vault, peer).await?;
+            workspace.activate(0);
+            chat = Chat::new(home);
             continue;
         }
-        if focus && !visible.is_empty() {
+        chat.sync(home);
+        let activity = chat
+            .feedback
+            .label(home, client.core.take_chat_actions(), peer);
+        let (width, height) = terminal::size()?;
+        let mut canvas = Canvas::new(width, height);
+        let (visible, top) = workspace.compose(&mut canvas, &tools, home, |p, active| {
+            render::draw(
+                p,
+                home,
+                &chat.editor,
+                &mut chat.skip,
+                &chat.attachments,
+                activity,
+                active,
+            )
+        })?;
+        canvas.flush()?;
+        if chat.feedback.publish(client, vault, peer).await? {
+            continue;
+        }
+        if focus && workspace.chatting() && !chat.attachments.modal() && !visible.is_empty() {
+            let first = visible[0];
             home.read_visible(client, vault, visible).await?;
-            if feedback.label(home, client.core.take_chat_actions(), peer) != activity {
+            if home.direct.rows.iter().any(|r| r.id == first && r.read)
+                || chat
+                    .feedback
+                    .label(home, client.core.take_chat_actions(), peer)
+                    != activity
+            {
                 continue;
             }
         }
-        let feedback_deadline = feedback.deadline();
-        tokio::select! {
-            _ = sleep_until(feedback_deadline.unwrap_or_else(Instant::now)), if feedback_deadline.is_some() => {}
-            _ = sleep_until(deadline.unwrap_or_else(Instant::now)), if deadline.is_some() => {
+        let feedback_deadline = chat
+            .feedback
+            .deadline()
+            .into_iter()
+            .chain(home.activities.values().map(|(_, until)| *until))
+            .min();
+        let event = tokio::select! {
+            _ = sleep_until(feedback_deadline.unwrap_or_else(Instant::now)), if feedback_deadline.is_some() => continue,
+            _ = sleep_until(chat.deadline.unwrap_or_else(Instant::now)), if chat.deadline.is_some() => {
                 home.save_draft(client, vault, peer).await?;
-                deadline = home.drafts.dirty(peer).then(|| Instant::now() + Duration::from_secs(30));
+                chat.retry(home);
+                continue;
             }
             result = client.receive_event() => {
                 result?;
                 continue;
             }
-            _=timer.tick()=>{client.ping().await?;client.inbox_dirty=true;}
-            event=input.recv()=> match event.ok_or(io::ErrorKind::UnexpectedEof)?? {
-                Event::FocusLost=>{
-                    focus=false;
-                    feedback.stop(client, vault, peer).await?;
-                    home.save_draft(client, vault, peer).await?;
-                    deadline = home.drafts.dirty(peer).then(|| Instant::now() + Duration::from_secs(30));
-                }
-                Event::FocusGained=>{
-                    focus=true;
-                    client.inbox_dirty=true;
-                }
-                #[cfg(target_os = "linux")]
-                Event::Paste(text) if attachments.prompt.is_some()=>{
-                    if let Some(prompt) = &mut attachments.prompt {
-                        prompt.paste(&text, &mut home.notice);
-                    }
-                }
-                Event::Paste(text) if selected.is_none()=>{
-                    editor.insert(&text.replace("\r\n","\n"));
-                    if editor.text != home.drafts.text(peer) {
-                        feedback.edit(peer, editor.text.is_empty(), focus);
-                    }
-                    edited(home, peer, &editor, &mut deadline);
-                }
-                Event::Key(key) if key.kind!=KeyEventKind::Release=>{
-                    home.notice.clear();
-                    match key.code {
-                        Key::F(10)=>{quit=true;break;},
-                        Key::Char('c') if key.modifiers.contains(Mods::CONTROL)=>{quit=true;break;},
-                        #[cfg(target_os = "linux")]
-                        _ if attachments.prompt.is_some() => {
-                            let choice = attachments.prompt.as_mut().and_then(|p| p.key(key, home));
-                            match choice {
-                                Some(Choice::Upload(path)) => {
-                                    home.attach(client, vault, &path).await?;
-                                    if home.notice.is_empty() {
-                                        attachments = Attachments::default();
-                                        skip = 0;
-                                    }
-                                }
-                                Some(Choice::Download(id, save)) => {
-                                    attachments.prompt = None;
-                                    home.download(client, vault, id, save).await?;
-                                }
-                                Some(Choice::Cancel) => attachments.prompt = None,
-                                None => {}
-                            }
-                        }
-                        Key::Esc if selected.is_some()=>{attachments.selected=None;skip=0;}
-                        Key::Esc=>break,
-                        Key::F(6) if peer > 0 && key.kind==KeyEventKind::Press=>{
-                            feedback.stop(client, vault, peer).await?;
-                            attachments.selected=home.direct.rows.iter().rev().find(|r|r.file.is_some()).map(|r|r.id);
-                            if attachments.selected.is_none(){home.notice="当前已加载的消息中没有附件，可向上滚动加载更早消息".into();}
-                        }
-                        Key::Char('o') if peer > 0 && key.modifiers.contains(Mods::CONTROL) && key.kind==KeyEventKind::Press=>{
-                            feedback.stop(client, vault, peer).await?;
-                            home.save_draft(client, vault, peer).await?;
-                            #[cfg(target_os = "linux")]
-                            {
-                                attachments.prompt = Some(Prompt::Upload(Editor::from("")));
-                            }
-                            #[cfg(windows)]
-                            if let Some(path)=client.dialog(crate::viewer::pick).await? {
-                                home.attach(client,vault,&path).await?;
-                                attachments.selected=None;
-                                skip=0;
-                            }
-                        }
-                        Key::Up|Key::Down if selected.is_some()=>{
-                            let id=selected.unwrap_or_default();
-                            if key.code==Key::Up {
-                                if !home.direct.rows.iter().any(|r|r.id<id&&r.file.is_some()) && !home.direct.cursor.is_empty() {
-                                    home.history(client,vault,true).await?;
-                                }
-                                attachments.selected=home.direct.rows.iter().rev().find(|r|r.id<id&&r.file.is_some()).map(|r|r.id).or(selected);
-                            } else {
-                                attachments.selected=home.direct.rows.iter().find(|r|r.id>id&&r.file.is_some()).map(|r|r.id).or(selected);
-                            }
-                        }
-                        #[cfg(target_os = "linux")]
-                        Key::Char('s' | 'S') if selected.is_some() && key.kind == KeyEventKind::Press
-                            && !key.modifiers.intersects(Mods::CONTROL | Mods::ALT) => {
-                            if let Some(id) = selected {
-                                if let Some(file) = home.attachment(id) {
-                                    attachments.prompt = Some(Prompt::Save(id, file.clone(), Editor::from("")));
-                                }
-                            }
-                        }
-                        Key::Enter if selected.is_some() && key.kind==KeyEventKind::Press=>{
-                            #[cfg(windows)]
-                            if let Some(id)=selected {home.download(client,vault,id,None).await?;}
-                            #[cfg(target_os = "linux")]
-                            if let Some(id) = selected {
-                                if let Some(file) = home.attachment(id) {
-                                    match crate::viewer::check_preview(&file.mime_type) {
-                                        Ok(()) => attachments.prompt = Some(Prompt::Preview(id, file.clone())),
-                                        Err(error) => home.notice = error.to_string(),
-                                    }
-                                }
-                            }
-                        }
-                        _ if selected.is_some()=>{}
-                        Key::Enter if key.modifiers.is_empty()=>{
-                            if key.kind==KeyEventKind::Press && !editor.text.trim().is_empty() {
-                                home.send(client,vault,&editor.text).await?;
-                                feedback.stop(client, vault, peer).await?;
-                                if home.notice.is_empty() {skip=0;}
-                            }
-                        }
-                        Key::Up|Key::PageUp=>{
-                            if top && !home.direct.cursor.is_empty(){home.history(client,vault,true).await?;}
-                            skip+=if key.code==Key::Up {1} else {10};
-                        }
-                        Key::Down|Key::PageDown=>skip=skip.saturating_sub(if key.code==Key::Down {1} else {10}),
-                        _=>{
-                            editor.key(key);
-                            if editor.text != home.drafts.text(peer) {
-                                feedback.edit(peer, editor.text.is_empty(), focus);
-                            }
-                            edited(home, peer, &editor, &mut deadline);
-                        }
-                    }
-                }
-                _=>{}
+            _ = timer.tick() => {
+                client.ping().await?;
+                client.inbox_dirty = true;
+                continue;
             }
+            _ = tokio::time::sleep(Duration::from_millis(350)), if home.has_pending_preview() => {
+                home.next_preview(client, vault).await?;
+                continue;
+            }
+            event = input.recv() => event.ok_or(io::ErrorKind::UnexpectedEof)??,
+        };
+        match event {
+            Event::FocusLost => {
+                focus = false;
+                chat.pause(client, vault, home).await?;
+                continue;
+            }
+            Event::FocusGained => {
+                focus = true;
+                client.inbox_dirty = true;
+                continue;
+            }
+            Event::Resize(_, _) => continue,
+            _ => {}
+        }
+        // Do not allow a hidden editor or confirmation to consume an Enter key.
+        if (width < 41 || height < 16)
+            && !matches!(event, Event::Key(k) if k.code == Key::Char('c') && k.modifiers.contains(Mods::CONTROL))
+        {
+            continue;
+        }
+        let was_chat = workspace.chatting();
+        let intent = if chat.attachments.modal() {
+            match event {
+                Event::Key(k)
+                    if k.kind == KeyEventKind::Press
+                        && (k.code == Key::F(10)
+                            || k.code == Key::Char('c') && k.modifiers.contains(Mods::CONTROL)) =>
+                {
+                    Intent::Tool(Action::Quit)
+                }
+                _ => Intent::Chat(event),
+            }
+        } else {
+            workspace.route(&mut tools, home, event)
+        };
+        let switching = matches!(intent, Intent::Open(room) if room != peer);
+        if was_chat
+            && (switching || !workspace.chatting() || matches!(intent, Intent::Tool(Action::Quit)))
+        {
+            chat.pause(client, vault, home).await?;
+        }
+        let event = match intent {
+            Intent::None => continue,
+            Intent::Open(room) => {
+                if switching {
+                    home.notice.clear();
+                    home.open(client, vault, room).await?;
+                    chat = Chat::new(home);
+                }
+                workspace.activate(home.direct.peer);
+                continue;
+            }
+            Intent::Refresh => {
+                client.inbox_dirty = true;
+                if tools.tab == Tab::Me {
+                    client.profile_dirty = true;
+                }
+                continue;
+            }
+            Intent::Tool(action) => {
+                if home.execute(client, vault, action.clone()).await? {
+                    return Ok(());
+                }
+                if matches!(
+                    action,
+                    Action::Add(_) | Action::AddEmail(_) | Action::Decide { .. }
+                ) {
+                    tools.tab = Tab::Contacts;
+                    tools.mode = Mode::Browse;
+                }
+                if home.direct.peer != 0 && !home.can_chat(home.direct.peer) {
+                    home.direct = Default::default();
+                    chat = Chat::new(home);
+                }
+                tools.index = tools.index.min(tools.count(home).saturating_sub(1));
+                continue;
+            }
+            Intent::Chat(event) => event,
+        };
+        chat.input(client, vault, home, event, Viewport { top, height, focus })
+            .await?;
+        if home.direct.peer != peer {
+            chat.feedback.stop(client, vault, peer).await?;
+            workspace.activate(0);
+            chat = Chat::new(home);
         }
     }
-    feedback.stop(client, vault, peer).await?;
-    if quit {
-        home.flush_drafts(client, vault).await?;
-    } else {
-        home.save_draft(client, vault, peer).await?;
-    }
-    home.direct = Default::default();
-    Ok(quit)
 }

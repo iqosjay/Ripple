@@ -1,5 +1,15 @@
 # 正式服务部署记录
 
+## 2026-12-29 · Windows 与 Linux 双栏终端
+
+- **发布**　18:37:51 在[官网下载区](https://www.stupidxp.icu/ripple/#downloads)原地替换 Windows 邮箱版、Linux CLI 压缩包及两端的大小标注。站点共 25 个文件逐一校验，另七个下载包和网页版未变。无需重启聊天服务、修改数据库或更新协议。
+- **验证**　Windows 的 32 项及 Linux 的 42 项 Release 单测通过。使用临时 MySQL、模拟邮箱、Windows ConPTY 和 WSL Linux PTY 验证输入、焦点、切换会话、窄屏与双栏、加密聊天、已读、草稿和附件。Windows Clippy 与格式检查通过。公网完整回读两个发布包与页面，SHA-256 和本机一致。Chrome 在 320 至 1920 像素的 11 档宽度复核布局，九个下载链接和两个 Web 入口均存在。
+
+| 下载文件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| `ripple-email.exe` | 6,416,896 | `4d91d60fcea0b57027018b001123ab66e7193e2db0a9db7cc664e13e8b6f85ca` |
+| `Ripple-CLI-Linux-x86_64.tar.gz` | 7,109,441 | `afda3693f65a7a3b862f90bdf4e512f14c64c69359e398c341493cea87f32ce1` |
+
 ## 2026-12-29 · 网页版与同源 WSS
 
 - **服务与数据**　17:25:45 完成 `ripple-email.service` 切换。Linux x86_64 musl 正式进程 SHA-256 为 `2f9371fab6a58bfd8718f83cda4061411cdd8ee230522e0f609ecf8e27c2a917`。MySQL 同一条 ALTER TABLE 将 `ripple_layer1.ripple_sessions` 的 `ripple_sessions_platform` 约束从 1 至 5 扩至 1 至 6。每账号同时可续期的平台仍为五个。切换前后账号、会话、私聊及群消息数量相同。未修改邮件发送计数和 Bot 配置。保留管理员可读的上版服务程序、站点配置和会话表结构。

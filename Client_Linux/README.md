@@ -6,7 +6,7 @@ Linux x86_64 版与 Windows 共用 [Client_CLI](../Client_CLI/) 和 [Client_Core
 
 ## 本地运行
 
-Linux 使用 [Layer 1 平台编号 4](../Protocol/ripple/v1/common.rl)。服务端需识别 `LinuxCli`，[会话表](../Server/migrations/mysql/0001_layer1.sql)的 `ripple_sessions_platform` 也须允许 4。仅更新客户端无法连接旧服务。每个平台保留一个登录位置，Windows CLI 和 Linux CLI 可以同时登录。
+Linux CLI 使用[平台编号 4](../Protocol/ripple/v1/common.rl)。服务端需识别 `LinuxCli`，[会话表](../Server/migrations/mysql/0001_layer1.sql)的 `ripple_sessions_platform` 也须允许 4。仅更新客户端无法连接旧服务。每个平台保留一个登录位置，Windows CLI 和 Linux CLI 可以同时登录。
 
 从仓库根目录构建。需要 Rust、C 编译器、CMake、musl 工具链和 Python 3。使用 WSL 时建议把 Cargo 的构建缓存留在 Linux 文件系统中。
 
@@ -31,7 +31,10 @@ cd "$HOME/Ripple-CLI"
 ## 终端交互
 
 - 交互式注册、登录和重设密码时，每输入一个字符都会显示一个星号。退格同步擦除，验证码输入不显示字符。
-- F3 选择联系人，F2 选择群聊，Enter 开始聊天。Ctrl+J 换行，Enter 发送。Q 关闭并保留登录状态，L 确认退出登录。F1 查看其他快捷键。
+- 窗口至少需要 41 列、16 行。达到 76 列时左侧为会话列表，右侧为聊天区。窄窗口使用单栏。按 Tab 或 Shift+Tab 在列表和当前聊天间切换焦点，在聊天中按 Esc 回到列表。
+- 按 Ctrl+F 用名称、好友 ID 或群号筛选已有会话，Esc 清除搜索。↑↓ 移动选中项，按 Enter 打开。浏览列表不会改变发送对象。在支持鼠标的终端可单击会话打开、单击聊天区继续输入或在各栏滚动滚轮。
+- 聊天中 Ctrl+J 换行，Enter 发送，PgUp / PgDn 翻阅记录。只有终端和聊天区都获得焦点时，可见的来信正文才上报已读。
+- F1 查看帮助，F2 打开群聊，F3 打开联系人，F4 打开个人资料。终端占用功能键时可在会话列表按 G、C、P 打开后三项。按 Q 关闭并保留登录状态，按 L 退出登录，按 Enter 确认。详见[全屏会话与聊天](../Client_CLI/README.md#全屏会话与聊天)。
 - 私聊按 Ctrl+O，输入或粘贴当前主机上的文件路径，核对后按 Enter 发送。路径单独编辑，不会同步到聊天草稿，也不经过 shell 展开。
 - F6 选择附件，S 另存到新文件。支持图形桌面且安装了 `xdg-open` 时，按 Enter、Y 允许用默认应用预览。预览文件使用本机生成的名称，下次预览时清理超过 24 小时的副本。
 

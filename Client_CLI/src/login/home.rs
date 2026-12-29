@@ -1,5 +1,6 @@
 //! Email accounts use the same validated commands in interactive and redirected sessions.
 use super::*;
+use std::collections::{HashMap, VecDeque};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Tab {
@@ -102,7 +103,9 @@ pub(super) struct Home {
     pub direct: direct::Thread,
     pub drafts: drafts::Drafts,
     pub activities: std::collections::BTreeMap<i32, (rl::ChatAction, tokio::time::Instant)>,
-    pub unread: std::collections::HashMap<i32, u64>,
+    pub unread: HashMap<i32, u64>,
+    pub previews: HashMap<i32, direct::Preview>,
+    pub pending_previews: VecDeque<i32>,
 }
 
 pub(super) fn public_details(bio: &str, gender: &str) -> String {
@@ -156,6 +159,8 @@ impl Home {
             drafts: Default::default(),
             activities: Default::default(),
             unread: Default::default(),
+            previews: Default::default(),
+            pending_previews: Default::default(),
         }
     }
 
@@ -192,13 +197,14 @@ impl Home {
                 self.email = clean(&account.email);
             }
             Response::ListGroups(reply) if tab == Tab::Groups => {
-                self.groups = reply.groups;
-                for group in &mut self.groups {
+                let mut groups = reply.groups;
+                for group in &mut groups {
                     if group.group_id <= 0 || group.dissolved {
                         return Err(unexpected());
                     }
                     group.name = clean(&group.name);
                 }
+                self.replace_groups(groups);
             }
             Response::ListContacts(reply) if tab == Tab::Contacts => {
                 let mut contacts = reply

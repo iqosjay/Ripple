@@ -51,7 +51,7 @@ def attachments(master, home):
     until(master, "Enter 保存", b"s")
     until(master, "无法保存附件", saved.name.encode() + b"\r")
     assert saved.read_bytes() == original.read_bytes()
-    until(master, "F6 打开附件", b"\x1b")
+    until(master, "F6 预览", b"\x1b")
 
 
 @contextmanager
@@ -75,23 +75,26 @@ def terminal(command, env):
 
 def interactive(command, env, member):
     with terminal(command, env) as master:
-        initial = until(master, "我的群聊")
+        initial = until(master, "选择一个会话")
         assert "Session restored." in initial
+        assert "Terminal Peer" in initial and "Loopback" in initial
         print("ready", flush=True)
         if not select.select([sys.stdin], [], [], 40)[0] or sys.stdin.buffer.readline().strip() != b"continue":
             raise RuntimeError("Windows login did not finish")
         # Ignore any earlier redraws queued while Windows was writing a draft.
         contacts = until(master, "Enter 和好友聊天", b"\x1bOR").rsplit("\x1b[2J", 1)[-1]
         assert "联系人与好友申请" in contacts
-        # EchoBot may precede the synthetic contact.
-        before, found, _ = contacts.partition("Terminal Peer")
-        index = before.count("已是好友") - 1
-        assert found and index >= 0
-        chat = until(master, "Enter 发送", b"\x1b[B" * index + b"\r")
+        until(master, "选择一个会话", b"\x1b")
+        # SGR coordinates use one-based cells. Click search, paste and select the sole match.
+        until(master, "terminal", b"\x1b[<0;6;3M\x1b[<0;6;3m\x1b[200~terminal\x1b[201~")
+        chat = until(master, "Enter 发送", b"\x1b[<0;6;5M\x1b[<0;6;5m").rsplit("\x1b[2J", 1)[-1]
         assert f"#{member}" in chat and "Linux private" in chat
+        assert "Loopback" in chat and "端到端加密" in chat
+        until(master, "Tab 返回聊天", b"\t")
+        assert "Linux private" in until(master, "Enter 发送", b"\t")
         until(master, "已发送", b" PTY\r")
         attachments(master, Path(env["HOME"]))
-        until(master, "联系人与好友申请", b"\x1b")
+        until(master, "Tab 返回聊天", b"\x1b")
         until(master, "关闭 Ripple 并保留登录状态", b"q")
         until(master, "Closed. Session saved.", b"\r")
 
@@ -137,7 +140,7 @@ def signup_and_reset(command, env):
                 reply = until(master, "Password: ")
                 assert "Password reset." in reply and code.decode() not in reply and "*" not in reply
                 type_secret(master, password)
-            screen = until(master, "我的群聊")
+            screen = until(master, "选择一个会话")
             assert "Signed in." in screen and password.decode() not in screen
             until(master, "退出登录并移除", b"l")
             until(master, "Signed out.", b"\r")

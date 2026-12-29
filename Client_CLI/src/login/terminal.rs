@@ -9,6 +9,8 @@ use crossterm::{
     terminal,
 };
 mod chat;
+mod sidebar;
+mod workspace;
 use tokio::time::{interval_at, Instant, MissedTickBehavior};
 
 enum Mode {
@@ -190,13 +192,6 @@ impl Screen {
         .unwrap_or_default()
     }
 
-    fn draw(&self, home: &Home) -> io::Result<()> {
-        let (width, height) = terminal::size()?;
-        let mut canvas = Canvas::new(width, height);
-        self.compose(home, &mut canvas)?;
-        canvas.flush()
-    }
-
     async fn refresh<S: AsyncRead + AsyncWrite + Unpin>(
         &mut self,
         client: &mut Client<'_, S>,
@@ -206,8 +201,8 @@ impl Screen {
         let selected = home.contacts.get(self.index).map(|c| c.id);
         let group = home.groups.get(self.index).map(|g| g.group_id);
         home.load(client, vault, Tab::Contacts).await?;
+        home.load(client, vault, Tab::Groups).await?;
         if self.tab == Tab::Groups {
-            home.load(client, vault, Tab::Groups).await?;
             self.index = home
                 .groups
                 .iter()
@@ -224,7 +219,7 @@ impl Screen {
     }
 
     fn compose(&self, home: &Home, p: &mut Canvas) -> io::Result<()> {
-        if !p.begin()? {
+        if p.width < 40 || p.height < 16 {
             return Ok(());
         }
         let h = p.height;
@@ -256,7 +251,10 @@ impl Screen {
             Mode::Help => {
                 p.line(3, SKY, BG, "快捷键   /   邮箱账号")?;
                 for (i, s) in [
-                    "Enter 进入聊天    群聊按 I 查看详情",
+                    "Tab 切换焦点    Ctrl+F 搜索会话",
+                    "↑↓ 选择    Enter 打开    Esc 返回",
+                    "PgUp / PgDn 翻页    鼠标点击或滚动",
+                    "Ctrl+J 换行    群聊按 I 查看详情",
                     "输入时自动同步文字草稿    Ctrl+U 清空",
                     #[cfg(windows)]
                     "私聊 Ctrl+O 发送附件    F6 选择附件",
@@ -267,9 +265,7 @@ impl Screen {
                     "/find ID或邮箱    /add ID或邮箱",
                     "/bio 个签（最多 140 字）    /clear-bio",
                     "/gender 公开性别（最多 32 字）    /clear-gender",
-                    "/accept 用户ID",
-                    "/decline 用户ID    /contacts    /groups",
-                    "申请和决定需要按 Enter 确认",
+                    "/accept 或 /decline 用户ID",
                 ]
                 .iter()
                 .enumerate()
@@ -381,7 +377,7 @@ impl Screen {
                 if contacts {
                     "Enter 和好友聊天    A 添加    Y 同意    N 拒绝"
                 } else {
-                    "↑↓ 选择    Enter 聊天    I 详情    Tab 切换"
+                    "↑↓ 选择   Enter 聊天   I 详情   Esc 会话"
                 }
             }
         };
@@ -398,84 +394,9 @@ pub(super) async fn run<S: AsyncRead + AsyncWrite + Unpin>(
     home: &mut Home,
 ) -> io::Result<()> {
     let (_guard, mut input) = Console::open()?;
-    let mut screen = Screen::new();
     home.load(client, vault, Tab::Contacts).await?;
     home.load(client, vault, Tab::Groups).await?;
-    let interval = client.heartbeat.min(Duration::from_secs(15));
-    let mut timer = interval_at(Instant::now() + interval, interval);
-    timer.set_missed_tick_behavior(MissedTickBehavior::Skip);
-    loop {
-        if std::mem::take(&mut client.access_changed) {
-            home.notice.clear();
-            if matches!(screen.mode, Mode::Details) {
-                screen.mode = Mode::Browse;
-            }
-        }
-        if std::mem::take(&mut client.profile_dirty) {
-            home.load(client, vault, Tab::Me).await?;
-            home.load(client, vault, Tab::Contacts).await?;
-        }
-        if client.inbox_dirty && matches!(screen.mode, Mode::Browse) {
-            client.inbox_dirty = false;
-            screen.refresh(client, vault, home).await?;
-        }
-        screen.draw(home)?;
-        let action = tokio::select! {
-            result = client.receive_event() => {
-                result?;
-                continue;
-            }
-            _ = timer.tick() => {
-                // Do not move the row underneath a pending confirmation.
-                if matches!(screen.mode, Mode::Browse) {
-                    screen.refresh(client, vault, home).await?;
-                } else {
-                    client.ping().await?;
-                }
-                continue;
-            }
-            event = input.recv() => match event.ok_or(io::ErrorKind::UnexpectedEof)?? {
-                Event::Paste(text) => {
-                    if let Mode::Input(editor) = &mut screen.mode {
-                        if !text.contains(['\n', '\r']) {
-                            editor.insert(&text);
-                        }
-                    }
-                    None
-                }
-                Event::Key(key) if key.code==Key::Enter && key.kind==KeyEventKind::Press &&
-                    matches!(screen.mode,Mode::Browse|Mode::Details) => {
-                    let room = match screen.tab {
-                        Tab::Contacts => home.contacts.get(screen.index).filter(|c| c.relation == Relation::Friend).map(|c| c.id),
-                        Tab::Groups => home.groups.get(screen.index).map(|g| -g.group_id),
-                        Tab::Me => None,
-                    };
-                    if let Some(room) = room {
-                        if chat::run(client,vault,home,room,&mut input).await? {return Ok(())}
-                        screen.mode=Mode::Browse;
-                        client.inbox_dirty=true;
-                        continue;
-                    }
-                    screen.key(home, key)
-                }
-                Event::Key(key) => screen.key(home, key),
-                _ => None,
-            }
-        };
-        if let Some(action) = action {
-            if home.execute(client, vault, action.clone()).await? {
-                return Ok(());
-            }
-            if matches!(
-                action,
-                Action::Add(_) | Action::AddEmail(_) | Action::Decide { .. }
-            ) {
-                screen.tab = Tab::Contacts;
-                screen.mode = Mode::Browse;
-            }
-            screen.index = screen.index.min(screen.count(home).saturating_sub(1));
-        }
-    }
+    chat::run(client, vault, home, &mut input).await
 }
 
 #[cfg(test)]

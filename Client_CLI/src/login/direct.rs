@@ -23,10 +23,35 @@ pub(super) struct Line {
     pub read: bool,
 }
 
+pub(super) struct Preview {
+    pub time: i64,
+    pub text: String,
+}
+
+impl Preview {
+    fn from_message(m: &rl::ChatMessage, uid: i32, room: i32) -> io::Result<Self> {
+        if !valid_chat_message(m, uid, conversation(uid, room), room > 0) {
+            return Err(unexpected());
+        }
+        let text = match m.body.as_ref().and_then(|b| b.content.as_ref()) {
+            Some(Content::Text(t)) => t.text.clone(),
+            Some(Content::Call(record)) => crate::call_summary(record),
+            Some(Content::Image(_)) => "[图片]".into(),
+            Some(Content::Audio(_)) => "[音频]".into(),
+            Some(Content::File(file)) if file.mime_type == "video/mp4" => "[视频]".into(),
+            _ => return Err(unexpected()),
+        };
+        Ok(Self {
+            time: m.created_at,
+            text,
+        })
+    }
+}
+
 pub(super) use ripple_client_core::room_conversation as conversation;
 
 impl Home {
-    fn can_chat(&self, room: i32) -> bool {
+    pub(super) fn can_chat(&self, room: i32) -> bool {
         if room < 0 {
             self.groups
                 .iter()
@@ -42,6 +67,76 @@ impl Home {
             .any(|c| c.id == id && c.relation == Relation::Friend)
     }
 
+    pub(super) fn replace_groups(&mut self, groups: Vec<rl::Group>) {
+        let joined = |room: &i32| groups.iter().any(|g| -g.group_id == *room);
+        self.previews.retain(|room, _| *room > 0 || joined(room));
+        self.pending_previews.retain(joined);
+        // ListGroups has no last message. Fetch one row per idle turn, never
+        // a history for every group on every timer tick.
+        for group in &groups {
+            let room = -group.group_id;
+            let changed = self
+                .groups
+                .iter()
+                .find(|g| g.group_id == group.group_id)
+                .is_none_or(|old| {
+                    old.revision != group.revision || old.unread_count != group.unread_count
+                });
+            if changed && room != self.direct.peer && !self.pending_previews.contains(&room) {
+                if group.unread_count > 0 {
+                    self.pending_previews.push_front(room);
+                } else {
+                    self.pending_previews.push_back(room);
+                }
+            }
+        }
+        self.groups = groups;
+    }
+
+    pub fn has_pending_preview(&self) -> bool {
+        !self.pending_previews.is_empty()
+    }
+
+    pub async fn next_preview<S: AsyncRead + AsyncWrite + Unpin>(
+        &mut self,
+        client: &mut Client<'_, S>,
+        vault: &mut Vault,
+    ) -> io::Result<()> {
+        let Some(room) = self.pending_previews.pop_front() else {
+            return Ok(());
+        };
+        if room == self.direct.peer || !self.can_chat(room) {
+            return Ok(());
+        }
+        let request = Request::GetHistory(rl::GetHistoryRequest {
+            conversation_id: conversation(self.uid, room),
+            pagination: Some(rl::SnapshotPage {
+                page: Some(rl::PageRequest {
+                    limit: 1,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        // A preview must not populate the active thread or report a read.
+        match client.authorized(vault, request).await? {
+            Response::GetHistory(page) if page.messages.len() <= 1 => {
+                if let Some(last) = page.messages.last() {
+                    self.previews
+                        .insert(room, Preview::from_message(last, self.uid, room)?);
+                } else {
+                    self.previews.remove(&room);
+                }
+            }
+            Response::Error(_) => {
+                self.previews.remove(&room);
+            }
+            _ => return Err(unexpected()),
+        }
+        Ok(())
+    }
+
     pub async fn inbox<S: AsyncRead + AsyncWrite + Unpin>(
         &mut self,
         client: &mut Client<'_, S>,
@@ -53,6 +148,7 @@ impl Home {
         match response {
             Response::ListConversations(list) => {
                 self.unread.clear();
+                self.previews.retain(|room, _| *room < 0);
                 for entry in list.conversations {
                     let Some(rl::conversation::Peer::UserId(id)) = entry.peer else {
                         return Err(unexpected());
@@ -65,6 +161,10 @@ impl Home {
                     }
                     if entry.unread_count > 0 {
                         self.unread.insert(id, entry.unread_count);
+                    }
+                    if let Some(last) = entry.last_message {
+                        self.previews
+                            .insert(id, Preview::from_message(&last, self.uid, id)?);
                     }
                 }
             }
@@ -180,6 +280,20 @@ impl Home {
                     rows.append(&mut self.direct.rows);
                 }
                 self.direct.rows = rows;
+                if !earlier {
+                    self.pending_previews.retain(|room| *room != peer);
+                    if let Some(last) = self.direct.rows.last() {
+                        self.previews.insert(
+                            peer,
+                            Preview {
+                                time: last.time,
+                                text: last.text.clone(),
+                            },
+                        );
+                    } else {
+                        self.previews.remove(&peer);
+                    }
+                }
             }
             Response::Error(e) => {
                 self.notice = message(&e);
@@ -393,10 +507,18 @@ impl Home {
             Response::ReportRead(reply)
                 if valid_read_receipts(&reply.receipts, self.uid, id, &ids) =>
             {
+                let mut newly_read = 0_u32;
                 for line in &mut self.direct.rows {
-                    if ids.contains(&line.id) {
-                        line.read = true
+                    if !line.read && line.sender != self.uid && ids.contains(&line.id) {
+                        line.read = true;
+                        newly_read += 1;
                     }
+                }
+                let peer = self.direct.peer;
+                if let Some(group) = self.groups.iter_mut().find(|g| -g.group_id == peer) {
+                    group.unread_count = group.unread_count.saturating_sub(newly_read);
+                } else if let Some(count) = self.unread.get_mut(&peer) {
+                    *count = count.saturating_sub(u64::from(newly_read));
                 }
             }
             Response::Error(e) => self.notice = message(&e),
