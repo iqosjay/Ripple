@@ -65,6 +65,13 @@ internal class ActionbarState(@param:IdRes internal val menuButtonId: Int) {
       field = value
       changed?.invoke()
     }
+  var activitySubtitle: String? = null
+    set(value) {
+      if (field != value) {
+        field = value
+        changed?.invoke()
+      }
+    }
   var actionEnabled = true
     set(value) {
       field = value

@@ -17,6 +17,9 @@ pub(super) struct Provider {
 
 pub(super) enum Failure {
     Busy,
+    Overloaded,
+    RateLimited,
+    Quota,
     Timeout,
     Other,
 }
@@ -85,6 +88,9 @@ fn exchange(mut child: Child, prompt: &str, timeout: Duration) -> Result<String,
                         }
                         Some(2) => Err(Failure::Busy),
                         Some(3) => Err(Failure::Timeout),
+                        Some(4) => Err(Failure::Overloaded),
+                        Some(5) => Err(Failure::RateLimited),
+                        Some(6) => Err(Failure::Quota),
                         _ => Err(Failure::Other),
                     };
                 }

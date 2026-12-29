@@ -88,11 +88,21 @@ class Provider(unittest.TestCase):
         self.assertFalse(self.output.getvalue())
 
     def test_rejects_redirects_rate_limits_and_server_errors_without_retry(self):
-        for status, code in [(302, 1), (429, 2), (503, 1)]:
+        for status, code in [(302, 1), (503, 1)]:
             self.response.status = status
             self.assertEqual(zhipu.complete(self.prompt, self.key), code)
-        self.assertEqual(self.connection.call_count, 3)
+        self.assertEqual(self.connection.call_count, 2)
         self.response.read.assert_not_called()
+        self.assertFalse(self.output.getvalue())
+
+    def test_limited_provider_returns_only_a_category(self):
+        self.response.status = 429
+        for reason, result in [(1302, 5), ("1305", 4), (1308, 6), ("1310", 6), (1113, 2), (None, 2)]:
+            self.response.read.return_value = json.dumps({"error": {"code": reason, "message": "private"}}).encode()
+            self.assertEqual(zhipu.complete(self.prompt, self.key), result)
+        self.response.read.return_value = b"unexpected provider response"
+        self.assertEqual(zhipu.complete(self.prompt, self.key), 2)
+        self.assertEqual(self.connection.call_count, 7)
         self.assertFalse(self.output.getvalue())
 
     def test_rejects_sensitive_or_invalid_output(self):

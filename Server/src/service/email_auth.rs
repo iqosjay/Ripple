@@ -24,6 +24,7 @@ use challenge::{Proof, Purpose};
 pub(crate) struct EmailAuth {
     store: DurableSessions,
     bot: super::bot::Bot,
+    actions: super::chat_actions::ChatActions,
     groups: super::Groups,
     pub(super) group_events: super::change_events::ChangeEvents,
     pub(super) inbox_events: super::change_events::ChangeEvents,
@@ -40,6 +41,8 @@ pub(crate) struct EmailClient {
     bound: Option<(Identity, rl::Account)>,
     group_watch: Option<super::change_events::ChangeWatch>,
     inbox_watch: Option<super::change_events::ChangeWatch>,
+    layer: u32,
+    actions: Option<super::chat_actions::Watch>,
     profile_watch: Option<Watch>,
     reply_scope: Option<Scope>,
     calls: Option<super::call_service::Endpoint>,
@@ -145,6 +148,7 @@ impl EmailAuth {
         Ok(Arc::new(Self {
             files,
             bot: super::bot::Bot::load(),
+            actions: Default::default(),
             store,
             mailer,
             groups,
@@ -265,11 +269,18 @@ impl EmailAuth {
 }
 
 impl EmailClient {
-    pub(crate) fn new(service: Arc<EmailAuth>, device: rl::Device, peer: IpAddr) -> Self {
+    pub(crate) fn new(
+        service: Arc<EmailAuth>,
+        device: rl::Device,
+        peer: IpAddr,
+        layer: u32,
+    ) -> Self {
         Self {
             service,
             device,
             peer,
+            layer,
+            actions: None,
             bound: None,
             group_watch: None,
             inbox_watch: None,
@@ -308,6 +319,9 @@ impl EmailClient {
                     .password_login(&self.device, self.peer, input)?;
                 self.bind(&session)?;
                 self.service
+                    .actions
+                    .credentials_changed(&session.identity()?, false);
+                self.service
                     .calls
                     .credentials_changed(&session.identity()?, false);
                 Ok(Response::PasswordLogin(rl::PasswordLoginResponse {
@@ -344,6 +358,8 @@ impl EmailClient {
                 if matches!(other, Request::Logout(_)) {
                     self.service.store.logout(identity)?;
                     self.service.calls.credentials_changed(identity, true);
+                    self.service.actions.credentials_changed(identity, true);
+                    self.actions = None;
                     self.calls = None;
                     self.bound = None;
                     self.group_watch = None;
@@ -351,12 +367,27 @@ impl EmailClient {
                     self.profile_watch = None;
                     return Ok(Response::Logout(rl::LogoutResponse {}));
                 }
-                self.service.store.authorize(identity)?;
+                if let Err(code) = self.service.store.authorize(identity) {
+                    if matches!(
+                        code,
+                        ErrorCode::SessionReplaced | ErrorCode::Unauthenticated
+                    ) {
+                        self.actions = None;
+                    }
+                    return Err(code);
+                }
                 let uid = account.profile.as_ref().ok_or(ErrorCode::Internal)?.user_id;
                 if uid == super::bot::ID {
                     return Err(ErrorCode::PermissionDenied);
                 }
                 self.reply_scope = Scope::capture(&self.service.store.pool, uid, &other)?;
+                if let Request::SetChatAction(input) = other {
+                    return self
+                        .actions
+                        .as_mut()
+                        .ok_or(ErrorCode::UnsupportedMethod)?
+                        .set(&self.service.store.pool, input);
+                }
                 if let Request::PublishDeviceKey(input) = other {
                     return super::device_keys::publish(
                         &self.service.store.pool,
@@ -404,6 +435,7 @@ impl EmailClient {
                         &self.service.inbox_events,
                         self.service.files.as_ref(),
                         &self.service.bot,
+                        self.actions.as_ref(),
                     );
                 }
                 if super::group_service::handles(&other) {
@@ -501,6 +533,9 @@ impl EmailClient {
 
     pub(crate) fn write_permit(&self, packet: &rl::FramePacket) -> io::Result<Option<WritePermit>> {
         let scope = match packet {
+            rl::FramePacket::Event(rl::Event::ChatAction(activity)) => {
+                Scope::Friend(activity.peer_id)
+            }
             rl::FramePacket::Event(rl::Event::ProfileChanged(change)) => {
                 Scope::Audience(change.user_id)
             }
@@ -545,6 +580,12 @@ impl EmailClient {
             }
         }
         let (notice, event) = tokio::select! {
+            action = async {
+                match &self.actions {
+                    Some(watch) => watch.next(&self.service.store.pool).await,
+                    None => std::future::pending().await,
+                }
+            } => return action,
             profile = async {
                 match &self.profile_watch {
                     Some(watch) => watch.next().await,
@@ -576,6 +617,17 @@ impl EmailClient {
         self.inbox_watch = None;
         let account = session.current.account.clone().ok_or(ErrorCode::Internal)?;
         let identity = session.identity()?;
+        // Recovery on a bound connection is restricted to the same session. Keep its
+        // active lease and rate limit through token rotation.
+        if let Some(watch) = self.actions.as_mut() {
+            watch.refresh(session.current.access_expires_at);
+        } else if self.layer >= 2 {
+            self.actions = Some(self.service.actions.subscribe(
+                &identity,
+                session.current.access_expires_at,
+                &self.service.bot.changes,
+            ));
+        }
         self.profile_watch = Some(self.service.profile_events.subscribe(&identity));
         self.bound = Some((identity, account));
         Ok(())

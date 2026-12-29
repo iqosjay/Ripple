@@ -38,11 +38,12 @@ pub(crate) enum Reply {
 
 enum Delivery {
     Empty,
-    Discarded,
+    Discarded(i32),
     Published(i32),
 }
 
 pub(super) struct Bot {
+    pub(super) changes: ChangeEvents,
     provider: Option<Provider>,
     ready: Notify,
 }
@@ -106,6 +107,7 @@ pub(crate) fn answer(body: &MessageBody) -> Option<&str> {
 impl Bot {
     pub(super) fn load() -> Self {
         Self {
+            changes: ChangeEvents::default(),
             provider: Provider::load(),
             ready: Notify::new(),
         }
@@ -127,8 +129,11 @@ impl Bot {
             let provider = self.provider.clone();
             let outcome = spawn_blocking(move || deliver(pool, provider)).await;
             match outcome {
-                Ok(Ok(Delivery::Published(uid))) => events.publish(&[uid]),
-                Ok(Ok(Delivery::Discarded)) => {}
+                Ok(Ok(Delivery::Published(uid))) => {
+                    self.changes.publish(&[uid]);
+                    events.publish(&[uid]);
+                }
+                Ok(Ok(Delivery::Discarded(uid))) => self.changes.publish(&[uid]),
                 Ok(Ok(Delivery::Empty)) if self.provider.is_none() => self.ready.notified().await,
                 Ok(Ok(Delivery::Empty)) => {
                     // A lost commit acknowledgement may leave durable work without a wake-up.
@@ -151,14 +156,18 @@ fn deliver(pool: Pool, provider: Option<Provider>) -> Result<Delivery, ErrorCode
         (Some(_), None) => text(DISABLED),
         (Some(prompt), Some(provider)) => match provider.ask(&prompt) {
             Ok(answer) => answer_body(&answer),
-            Err(provider::Failure::Busy) => text("AI 请求受限，请稍后再试。"),
+            Err(provider::Failure::Busy) => text("智谱 AI 请求受限，请稍后再试。"),
+            Err(provider::Failure::Overloaded) => text("智谱模型当前繁忙，请稍后重新提问。"),
+            Err(provider::Failure::RateLimited) => text("智谱请求频率受限，请稍后重新提问。"),
+            Err(provider::Failure::Quota) => text("智谱服务额度已达上限，请等额度恢复后再提问。"),
             Err(provider::Failure::Timeout) => text("AI 回复超时，请稍后重新提问。"),
             Err(provider::Failure::Other) => text(FAILED),
         },
     };
+    let owner = job.owner();
     Ok(job
         .finish(reply)?
-        .map_or(Delivery::Discarded, Delivery::Published))
+        .map_or(Delivery::Discarded(owner), Delivery::Published))
 }
 
 fn answer_body(answer: &str) -> MessageBody {

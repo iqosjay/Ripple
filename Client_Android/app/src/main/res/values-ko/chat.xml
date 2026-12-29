@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <string name="chat_action_typing">입력 중…</string>
+  <string name="chat_action_audio">녹음 중…</string>
+  <string name="chat_action_video">동영상 녹화 중…</string>
+  <string name="chat_action_thinking">생각 중…</string>
   <string name="chat_e2ee">종단간 암호화 적용</string>
   <string name="chat_no_e2ee">종단간 암호화 미적용</string>
   <string name="chat_dialogs">채팅</string>

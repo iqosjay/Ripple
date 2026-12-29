@@ -71,6 +71,10 @@ public final class BridgeTest {
       require(RippleClient.IO_ERROR == client.sendSignal(empty, 1L, 3, "v=0", "", -1));
       require(null == client.takeCallEvent());
       require(null == client.takeProfileChanges());
+      require(null == client.takeChatActions());
+      require(RippleClient.IO_ERROR == client.setChatAction(10001, RippleClient.ChatAction.TYPING));
+      require(RippleClient.INVALID == client.setChatAction(1, RippleClient.ChatAction.TYPING));
+      require(RippleClient.INVALID == client.setChatAction(10001, RippleClient.ChatAction.THINKING));
       final byte[] operation = new byte[16];
       final String address = "member@example.test";
       require(RippleClient.INVALID == client.requestResetCode("bad address", operation));

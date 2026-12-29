@@ -3,6 +3,7 @@ import json
 import queue
 import subprocess
 import threading
+from time import monotonic
 
 from widgets import GLib
 
@@ -41,7 +42,10 @@ class Bridge:
         try:
             with self.process.stdout as stream:
                 for line in stream:
-                    GLib.idle_add(self._deliver, json.loads(line))
+                    event = json.loads(line)
+                    if event.get("event") == "chat_action":
+                        event["received"] = monotonic()
+                    GLib.idle_add(self._deliver, event)
         except (OSError, ValueError):
             pass
         GLib.idle_add(self._stopped)

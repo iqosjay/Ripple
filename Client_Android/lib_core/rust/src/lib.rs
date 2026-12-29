@@ -1,7 +1,7 @@
 //! JNI entry points for Android. Java owns scheduling, Rust owns communication and storage.
 use jni::{
     objects::{JByteArray, JClass, JLongArray, JString},
-    sys::{jboolean, jbyteArray, jlongArray},
+    sys::{jboolean, jbyteArray, jintArray, jlongArray},
     JNIEnv,
 };
 use ripple_client_core::{rl, Client, Signal, Status};
@@ -238,6 +238,42 @@ pub extern "system" fn ripple_take_inbox_change(
     handle: i64,
 ) -> jboolean {
     get(handle, |s| Ok(s.client.take_inbox_change().into()))
+}
+
+#[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativeSetChatAction"]
+pub extern "system" fn ripple_set_chat_action(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: i64,
+    peer: i32,
+    kind: i32,
+) -> i32 {
+    request(handle, |s| {
+        let action = rl::ChatAction::try_from(kind).map_err(|_| Status::Invalid)?;
+        Ok(s.client.set_chat_action(peer, action)?)
+    })
+}
+
+#[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativeTakeChatActions"]
+pub extern "system" fn ripple_take_chat_actions(
+    env: JNIEnv,
+    _class: JClass,
+    handle: i64,
+) -> jintArray {
+    get(handle, |s| {
+        let changes = s.client.take_chat_actions();
+        if changes.is_empty() {
+            return Ok(std::ptr::null_mut());
+        }
+        // A single primitive array avoids a local JNI reference for each active peer.
+        let mut data = Vec::with_capacity(changes.len() * 3);
+        for change in changes {
+            data.extend([change.peer_id, change.action as i32, change.remaining_ms]);
+        }
+        let result = env.new_int_array(i32::try_from(data.len()).map_err(|_| Status::Protocol)?)?;
+        env.set_int_array_region(&result, 0, &data)?;
+        Ok(result.into_raw())
+    })
 }
 
 #[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativeTakeProfileChanges"]

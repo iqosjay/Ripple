@@ -2,6 +2,8 @@
 use super::database::{connection, unavailable};
 use crate::{
     common::clock::unix_millis,
+    repository::mysql_messages::MysqlMessages,
+    service::conversation_service::PrivateChat,
     session::{DurableSessions, Identity},
 };
 use mysql::{prelude::Queryable, Pool, Transaction};
@@ -158,6 +160,7 @@ fn still_subscribed(conn: &mut impl Queryable, viewer: i32, subject: i32) -> Res
 #[derive(Clone)]
 pub(crate) enum Scope {
     Session,
+    Friend(i32),
     Audience(i32),
     List {
         generation: i64,
@@ -201,6 +204,12 @@ impl Scope {
         let viewer = identity.key.user_id;
         let allowed = match self {
             Self::Session => true,
+            Self::Friend(id) => {
+                let chat =
+                    PrivateChat::new([viewer, *id]).map_err(|_| ErrorCode::PermissionDenied)?;
+                MysqlMessages::friends(pool.clone(), chat).authorize(&mut conn)?;
+                true
+            }
             Self::Audience(id) => still_subscribed(&mut conn, viewer, *id)?,
             Self::Avatar { subject, file } => {
                 super::profile_repository::get(&mut conn, *subject)?.avatar_file_id == *file

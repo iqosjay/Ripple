@@ -149,7 +149,7 @@ impl MysqlMessages {
         identity: &Identity,
         input: rl::SendMessageRequest,
         answer: Option<Reply>,
-    ) -> Result<(rl::SendMessageResponse, Positions), ErrorCode> {
+    ) -> Result<(rl::SendMessageResponse, bool), ErrorCode> {
         let sender = identity.key.user_id;
         if !self.chat.can_read(sender, input.conversation_id) {
             return Err(ErrorCode::PermissionDenied);
@@ -236,7 +236,7 @@ impl MysqlMessages {
                 }),
                 created_at,
             },
-            positions,
+            existing.is_none(),
         ))
     }
 

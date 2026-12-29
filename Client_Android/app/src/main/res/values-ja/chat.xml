@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <string name="chat_action_typing">入力中…</string>
+  <string name="chat_action_audio">録音中…</string>
+  <string name="chat_action_video">動画を撮影中…</string>
+  <string name="chat_action_thinking">考え中…</string>
   <string name="chat_e2ee">エンドツーエンド暗号化</string>
   <string name="chat_no_e2ee">エンドツーエンド暗号化なし</string>
   <string name="chat_dialogs">チャット</string>

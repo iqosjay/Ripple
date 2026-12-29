@@ -94,5 +94,6 @@ fn compact_method_is_the_only_negotiated_layout() {
     assert_eq!(&compact[..4], &[0, 0, 0, 29]);
     assert_eq!(&compact[20..24], &0xe33ce453u32.to_le_bytes());
     assert_eq!(codec::decode_body_at(&compact[4..], 1).unwrap(), frame);
-    assert!(codec::decode_body_at(&compact[4..], 2).is_err());
+    assert_eq!(codec::decode_body_at(&compact[4..], 2).unwrap(), frame);
+    assert!(codec::decode_body_at(&compact[4..], 3).is_err());
 }

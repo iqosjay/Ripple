@@ -28,7 +28,7 @@ fn update(event: &mut rl::SyncEvent) -> io::Result<()> {
 }
 
 pub(super) fn project(frame: &mut rl::Frame, layer: u32) -> io::Result<()> {
-    if layer != ripple_wire::LAYER {
+    if !(1..=ripple_wire::LAYER).contains(&layer) {
         return Err(rl_runtime::invalid("unsupported receipt layer"));
     }
     match &mut frame.packet {
@@ -154,16 +154,24 @@ mod tests {
             conversations: vec![conversation],
             ..Default::default()
         };
-        for mut frame in [
+        for frame in [
             reply(Response::GetHistory(history)),
             reply(Response::ListConversations(inbox)),
         ] {
-            assert!(project(&mut frame, 2).is_err());
-            let before = codec::encode_at(&frame, 1).unwrap();
-            project(&mut frame, 1).unwrap();
-            let after = codec::encode_at(&frame, 1).unwrap();
-            assert_eq!(before.len() - after.len(), 20);
-            assert_eq!(codec::decode_body_at(&after[4..], 1).unwrap(), frame);
+            for layer in [0, ripple_wire::LAYER + 1] {
+                assert!(project(&mut frame.clone(), layer).is_err());
+            }
+            for layer in 1..=ripple_wire::LAYER {
+                let mut projected = frame.clone();
+                let before = codec::encode_at(&frame, layer).unwrap();
+                project(&mut projected, layer).unwrap();
+                let after = codec::encode_at(&projected, layer).unwrap();
+                assert_eq!(before.len() - after.len(), 20);
+                assert_eq!(
+                    codec::decode_body_at(&after[4..], layer).unwrap(),
+                    projected
+                );
+            }
         }
     }
 

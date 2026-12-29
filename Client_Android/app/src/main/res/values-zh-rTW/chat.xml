@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <string name="chat_action_typing">正在輸入…</string>
+  <string name="chat_action_audio">正在錄音…</string>
+  <string name="chat_action_video">正在錄製影片…</string>
+  <string name="chat_action_thinking">正在思考…</string>
   <string name="chat_e2ee">端對端加密</string>
   <string name="chat_no_e2ee">未使用端對端加密</string>
   <string name="chat_dialogs">聊天</string>

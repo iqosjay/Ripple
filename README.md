@@ -4,7 +4,7 @@
 
 [涟音官网与下载](https://www.stupidxp.icu/ripple) · [Roy 空间](https://www.stupidxp.icu/)
 
-> [官网下载](https://www.stupidxp.icu/ripple/#downloads)提供 Android、Windows 桌面、Windows CLI、Linux 桌面和 Linux CLI。五端及服务端使用 [RL Layer 1](Docs/Protocol.md) 与[独立业务库](Docs/Database.md)。
+> [官网下载](https://www.stupidxp.icu/ripple/#downloads)提供 Android、Windows 桌面、Windows CLI、Linux 桌面和 Linux CLI。五端及服务端使用 [RL Layer 2](Docs/Protocol.md) 与[独立业务库](Docs/Database.md)。
 
 ## 开始使用
 
@@ -51,7 +51,7 @@
 
 ## 开发与自建
 
-接手开发请先读[开发交接](Docs/Handoff.md)和[工程约定](AGENTS.md)。五端的[真人私聊](Docs/PrivateChats.md)的文字、附件和草稿强制端到端加密。服务器保存密文，新登录设备只能解密加入后收到的内容。群聊、机器人、通话记录和投递元数据仍由服务端处理。当前源码包含[群主编辑资料、入群审批及群消息已读统计](Docs/Groups.md)，使用与客户端同一套 Layer 1 协议。Android 在系统允许时支持[后台来电与消息提醒](Docs/Calls.md#android-后台接收)。公开下载版本以[部署记录](Docs/Deployment.md)为准。后续计划包括 @ 提及和逐条群已读名单。
+接手开发请先读[开发交接](Docs/Handoff.md)和[工程约定](AGENTS.md)。五端的[真人私聊](Docs/PrivateChats.md)的文字、附件和草稿强制端到端加密。服务器保存密文，新登录设备只能解密加入后收到的内容。群聊、机器人、通话记录和投递元数据仍由服务端处理。当前源码包含[群主编辑资料、入群审批及群消息已读统计](Docs/Groups.md)，支持[私聊输入、录制和 Bot 思考提示](Docs/Protocol.md#私聊动态)。Android 在系统允许时支持[后台来电与消息提醒](Docs/Calls.md#android-后台接收)。公开下载版本以[部署记录](Docs/Deployment.md)为准。后续计划包括 @ 提及和逐条群已读名单。
 
 Windows x64 首次打开 Android 工程前，在仓库根目录运行以下命令恢复 [SQLite 源码](Client_Android/lib_core/README.md#原生依赖快速恢复)。Rust 直接导出 JNI，静态链接官方 SQLite C 源码。每个架构仅生成一个自研 `libripple.so`，CameraX 自带库独立保留。默认 APK 包含 armeabi-v7a、arm64-v8a、x86 和 x86_64。
 

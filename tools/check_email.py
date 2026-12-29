@@ -138,7 +138,7 @@ def profile_lifecycle(server, connect, listener, mysql_bin, url):
 
     with server() as port, connect(port) as first, connect(port) as outsider:
         error = first.frames.errors
-        assert first.layer == 1
+        assert first.layer == first.frames.layer == 2
         expect_error(first, "update_profile", error.ERROR_CODE_UNAUTHENTICATED,
                      operation_id=operation(), gender="test")
         uid, email, password = register(first, listener)
@@ -149,7 +149,7 @@ def profile_lifecycle(server, connect, listener, mysql_bin, url):
         expect_error(first, "update_profile", error.ERROR_CODE_INVALID_ARGUMENT, operation_id=operation())
         expect_error(first, "update_profile", error.ERROR_CODE_INVALID_ARGUMENT, operation_id=b"bad", gender="X")
         device, access = first.device, first.access
-        with connect(port, device) as parallel:
+        with connect(port, device, layer=1) as parallel:
             parallel.call("resume_session", access_token=access)
             barrier = threading.Barrier(2, timeout=10)
             shared = dict(operation_id=operation(), gender="  自 定义　")
@@ -212,7 +212,7 @@ def profile_lifecycle(server, connect, listener, mysql_bin, url):
                 except ConnectionResetError:
                     pass
         assert first.call("get_profile").account.profile == updated
-        print("Layer 1 concurrent first edit, lost reply, restart replay, validation and raw patch masks passed.")
+        print("Cross-layer concurrent first edit, lost reply, restart replay, validation and raw patch masks passed.")
         submit = dict(target_id=other_id, operation_id=operation())
         request = first.call("request_contact", **submit).contact
         assert request.peer is None and not request.remark

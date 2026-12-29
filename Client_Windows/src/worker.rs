@@ -337,6 +337,7 @@ impl Worker {
                 _ => None,
             });
             let implicit = request.is_none();
+            let hint = matches!(request, Some(Typing(..)));
             match request.as_ref() {
                 Some(Quit) => {
                     self.calls.disconnect(&self.notify);
@@ -419,6 +420,17 @@ impl Worker {
                     self.notify.send(Event::Info("连接已断开，无法通话。"));
                     continue;
                 }
+                // Never reconnect to publish an old edit. A rejected live RPC still needs
+                // the normal access refresh path, even when the UI needs no feedback.
+                Some(Typing(peer, active, when))
+                    if client.is_none()
+                        || self.db.id.uid == 0
+                        || self.room != *peer
+                        || self.home.friend(*peer).is_none()
+                        || *active && when.elapsed() >= Duration::from_secs(3) =>
+                {
+                    continue;
+                }
                 Some(Draft(r, text)) if self.db.id.uid > 0 => {
                     if self.home.draft(*r) != *text {
                         self.home.unsynced.insert(*r, text.clone());
@@ -484,12 +496,21 @@ impl Worker {
                 let c = client.as_mut().unwrap();
                 match request {
                     Some(Call(action)) => self.calls.command(c, &self.notify, action)?,
+                    Some(Typing(peer, active, _)) => {
+                        let action = if active {
+                            rl::ChatAction::Typing
+                        } else {
+                            rl::ChatAction::Idle
+                        };
+                        c.set_chat_action(peer, action)?;
+                    }
                     Some(cmd) => self.command(c, cmd)?,
                     None => self.idle(c)?,
                 }
                 self.calls.drain(c, &self.notify)
             })();
             if let Some(c) = client.as_mut() {
+                self.chat_actions(c);
                 self.profile_changes(c);
             }
             match result {
@@ -529,14 +550,21 @@ impl Worker {
                         }
                         self.notify.send(Event::Online(false));
                     }
-                    if !implicit || e == Status::Rejected {
+                    if !hint && (!implicit || e == Status::Rejected) {
                         self.notify.send(Event::Info(message(e)))
                     }
                 }
             }
-            if !implicit {
+            if !implicit && !hint {
                 self.notify.send(Event::Ready)
             }
+        }
+    }
+    fn chat_actions(&self, c: &mut Client) {
+        for update in c.take_chat_actions() {
+            let expires = Instant::now() + Duration::from_millis(update.remaining_ms.max(0) as u64);
+            self.notify
+                .send(Event::ChatAction(update.peer_id, update.action, expires));
         }
     }
     fn preview(&self, id: usize, result: Option<media::Preview>) {
@@ -638,6 +666,7 @@ impl Worker {
         } else {
             let wait = due.map_or(4000, |(_, delay)| delay.as_millis().clamp(1, 4000) as i32);
             c.await_updates(0, wait)?;
+            self.chat_actions(c);
             self.calls.drain(c, &self.notify)?;
         }
         let inbox = c.take_inbox_change();

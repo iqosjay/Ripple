@@ -34,7 +34,10 @@ def check_schema(schema):
         assert zlib.crc32(layout["signature"].encode()) == layout["id"]
     assert responses.pop("error")[1] == "Error"
     assert requests.keys() == responses.keys()
-    assert len(set(schema.methods.values())) == len(requests) == 51
+    assert len(set(schema.methods.values())) == len(requests) == 52
+    assert fields("SetChatActionRequest") == dict(peer_id="i32", action="ChatAction")
+    assert not fields("SetChatActionResponse")
+    assert fields("RlEventChatAction") == dict(peer_id="i32", action="ChatAction", ttl_ms="u32")
     assert fields("DeviceKey") == dict(user_id="i32", public_key="bytes")
     assert fields("PublishDeviceKeyRequest") == dict(public_key="bytes")
     assert not fields("PublishDeviceKeyResponse")
@@ -109,6 +112,12 @@ def check_schema(schema):
         for name in requests:
             for kind in ("request", "response"):
                 frame = dict(request_id=7, **{kind: {name: {}}})
+                if layer == 1 and name == "set_chat_action":
+                    try:
+                        schema.encode("Frame", frame, layer)
+                    except ValueError:
+                        continue
+                    raise AssertionError("Layer 2 action leaked to Layer 1")
                 encoded = schema.encode("Frame", frame, layer)
                 parsed = schema.decode("Frame", encoded, layer)
                 assert getattr(parsed, kind).has(name)

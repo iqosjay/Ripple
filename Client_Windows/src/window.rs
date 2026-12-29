@@ -86,6 +86,9 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: usize, l: isize) -> isize {
                 PostMessageW(h, EDIT, id - 100, 0);
             }
             if code == EN_SETFOCUS || code == EN_KILLFOCUS {
+                if id == 100 + CHAT && code == EN_KILLFOCUS {
+                    handle(App::stop_typing);
+                }
                 invalidate(h)
             }
         }
@@ -124,7 +127,12 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: usize, l: isize) -> isize {
         WM_ACTIVATEAPP if w != 0 => {
             handle(App::foreground);
         }
-        WM_ACTIVATE => invalidate(h),
+        WM_ACTIVATE => {
+            if (w & 0xffff) == WA_INACTIVE as usize {
+                handle(App::stop_typing);
+            }
+            invalidate(h)
+        }
         WM_PARENTNOTIFY if w as u16 == WM_LBUTTONDOWN as u16 => {
             // Child edit controls receive their own clicks even when already focused.
             handle(App::dismiss_picker);
@@ -166,6 +174,9 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: usize, l: isize) -> isize {
             if let Some(path) = dropped(w as _) {
                 handle(|a| a.attach(Attachment::File(path)));
             }
+        }
+        WM_TIMER if w == App::FEEDBACK_TIMER => {
+            handle(App::feedback_tick);
         }
         WM_TIMER => {
             handle(|a| a.timer());

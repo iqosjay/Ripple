@@ -105,7 +105,9 @@ class Schema:
                 prefix = b"" if m["constructor"] else word(m["tag"])
                 return prefix + field(m, fields[m["name"]])
 
-            layout = next(l for l in reversed(decl["layouts"]) if l["since"] <= layer)
+            layout = next((l for l in reversed(decl["layouts"]) if l["since"] <= layer), None)
+            if layout is None:
+                raise ValueError(f"{ty} is unavailable at layer {layer}")
             members = layout["members"]
             flags = 0
             parts = []

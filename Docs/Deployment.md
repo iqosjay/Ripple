@@ -1,5 +1,23 @@
 # 正式服务部署记录
 
+## 2026-12-29 · Layer 2 私聊动态
+
+- **正式服务**　16:50:56 切换 `ripple-email.service`，TCP 7444 不变，进程对应 Linux x86_64 musl 发布文件的 SHA-256 为 `620e82fd7cf56a5f0f2f9399cb308217cddef26a553e3d5048ef878986bb700e`。智谱适配器 SHA-256 为 `7e432266f6e14be6be80253bce575c33202b9986874260f4ab96394851ccdf2b`，用服务账号完成离线配置检查。保留仅管理员可访问的上一版程序和适配器。数据库结构、账号、会话、聊天记录和独立发信计数未调整，切换前后账号、会话和消息数量一致。
+- **联调**　[11 组隔离测试](../tools/check_rl.py)通过。真人动态仅发送至有权限的第 2 层连接。模拟模型覆盖思考和停止、重连、限流、超时及上下文。五个平台标识分别通过公网 TLS 1.3、Layer 1 和 2 握手、心跳及未登录拒绝检查。另用新旧 Windows CLI 和发布包中的 Linux CLI 探测正式服务。未登录真实账号、调用正式模型、发送邮件或操作手机。
+- **官网**　16:51:09 原地更新 [Roy 空间](https://www.stupidxp.icu/ripple/#downloads)的涟音页面和九个下载包。320 至 1920 px 的 11 档宽度通过布局、链接和大小检查。已从公网 HTTPS 完整回读九个下载包与十份网站文件，共 182,706,760 字节。Linux CLI 并行下载时低速超时，单独重试通过。最终 19 个 HTTP 200 响应的 SHA-256 及字节数均与服务器和本地一致。16:53 复查自动重启次数为零，MySQL、Nginx、TURN 均正常，上传暂存已清理。
+
+| 下载文件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| `Ripple-arm64-v8a.apk` | 22,469,699 | `32ca177826183421539b460f77eb7f65a158ac6cbc1fc56bfe6a45fb44236316` |
+| `Ripple-armeabi-v7a.apk` | 16,012,975 | `cb2f3688b65913a88ec66bee0171259cdd46172158ed39c1954eb8cec854d0d3` |
+| `Ripple-x86.apk` | 23,418,863 | `2bc0fe0b239239aadefe916989f45e2d01541d61208bd1bf6334349aa284f77c` |
+| `Ripple-x86_64.apk` | 26,745,927 | `8fb0fb856318c8bb56293f9055c89cc1af3ee34ae8184e9ff1062cee21baa474` |
+| `Ripple.apk` | 69,705,764 | `aa32dee06a4670d310c9f4a0b253bf70ac10e1f04a91d5ee9b010258d1fed57f` |
+| `Ripple-CLI-Linux-x86_64.tar.gz` | 7,049,403 | `f011031f1212099c93675a40f6114f3bdf34ef0f2d9c66cdc522a35606b1246a` |
+| `Ripple-Desktop-Linux-x86_64.tar.gz` | 3,266,349 | `9600b534e177ebbc18098d74ee6bb957159795ab15bcfb20bbf219c35d0d1b3f` |
+| `ripple-email.exe` | 6,347,776 | `4c2cc8fe3d77b8f8cb5619d05d34cecc1e347cdbf5d60c49dc1f490c9b1c27f2` |
+| `RippleDesktop.zip` | 7,628,056 | `e59faef4c1b2f29078b43b14bd9f155481ebe11c87a91cb1c642c501ba1e1cc3` |
+
 ## 2026-12-29 · Ripple Bot 连续对话上线
 
 - **服务**　16:24:56 切换 `ripple-email.service`，已核对 Linux x86_64 musl 进程 SHA-256 为 `d73c9e04690163f8611c708bdc8833abd9b780fd5d05a43a688db2818f94e6a8`。正式[模型适配器](../Server/bot/zhipu.py)摘要为 `d4282a6a2c56895e74a972bffb17720daf3acf39580599aa2f72e2fcb4d71fca`。通过服务配置指定适配器及私有密钥文件路径，文件由服务账号持有，权限 0600。旧服务程序及适配器保存于仅限管理员访问的回滚目录。

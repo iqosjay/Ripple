@@ -33,6 +33,7 @@ internal class HoldToRecord(
   private val permission: (MediaChoice) -> Unit
 ) {
   var onStart: (() -> Unit)? = null
+  var onCapture: ((Boolean?) -> Unit)? = null
   var onMode: (() -> Unit)? = null
   var onClock: ((Long) -> Unit)? = null
 
@@ -199,6 +200,7 @@ internal class HoldToRecord(
           return@launch
         }
         started = SystemClock.elapsedRealtime()
+        onCapture?.invoke(recorder.video)
         overlay.recordingStarted(started)
         recorder.camera?.let { camera.ready() }
         while (isActive && capture === recorder && !finishing) {
@@ -252,6 +254,7 @@ internal class HoldToRecord(
     }
     releasePointer()
     finishing = true
+    endCapture()
     operation?.cancel()
     overlay.reset()
     onMode?.invoke()
@@ -293,10 +296,18 @@ internal class HoldToRecord(
     Toast.makeText(context, label, Toast.LENGTH_SHORT).show()
   }
 
+  private fun endCapture() {
+    if (0L != started) {
+      started = 0L
+      onCapture?.invoke(null)
+    }
+  }
+
   fun cancel(animate: Boolean = false) {
     val discard = animate && active && !locked
     releasePointer()
     gesture.reset()
+    endCapture()
     operation?.cancel()
     operation = null
     capture?.cancel()

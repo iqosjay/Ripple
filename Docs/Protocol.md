@@ -1,10 +1,18 @@
 # Ripple v1 通信协议
 
-契约入口是 [frame.rl](../Protocol/ripple/v1/frame.rl)，编译器和二进制格式详见 [Ripple Language](../Language/README.md)。目录 `v1` 表示协议家族，当前源码默认请求 RL 第 1 层。Android、Windows 与 Linux 的桌面端和 CLI、服务端共用 Rust 协议定义和编解码器。
+契约入口是 [frame.rl](../Protocol/ripple/v1/frame.rl)，编译器和二进制格式详见 [Ripple Language](../Language/README.md)。目录 `v1` 表示协议家族，当前客户端默认请求 RL 第 2 层，服务端同时开放第 1、2 层。Android、Windows 与 Linux 的桌面端和 CLI、服务端共用 Rust 协议定义和编解码器。
+
+## 私聊动态
+
+[activity.rl](../Protocol/ripple/v1/activity.rl) 和 [frame.rl](../Protocol/ripple/v1/frame.rl) 通过 `@since(2)` 增加一个方法、空响应和一个事件。第 1 层的 197 个构造器仍按原布局编码。第 2 层共有 200 个构造器和 52 组 RPC。网关将首包声明的层固定在连接上，第 1 层连接不订阅动态，其他通知仍按接收连接的层编码。
+
+- 已登录用户调用 `setChatAction(peer_id, action)`，其中 `peer_id` 是对方账号。仅允许真人好友，0 为停止、1 为输入、2 为录音、3 为录像。4 为 Bot 思考，仅服务端可生成。状态不携带输入文字、音视频或草稿。
+- 接收方收到 `event.chatAction(peer_id, action, ttl_ms)`，此处 `peer_id` 是状态来源。接收端以单调时钟计算剩余时间，停止事件的时长为 0。真人状态最多 6 秒，发送消息、主动停止、断线均清除对应连接的状态，多端取仍然有效的最新状态。
+- 真人状态仅在内存中合并，不创建聊天记录、未读、回执或同步游标。Bot 按已获同意且尚未结束的 AI 任务推送思考状态，重连时按原任务剩余时长恢复，最长 115 秒。本地指令和附件回声不触发。详见[混合联调](../tools/check_actions.py)。
 
 ## 真人私聊与通话记录
 
-Layer 1 在 [message.rl](../Protocol/ripple/v1/message.rl) 定义 `publishDeviceKey`、`getDeviceKeys` 和 `messageBodyContent.sealed`。真人私聊的消息和附件必须采用[加密格式](PrivateChats.md)，客户端不能提交普通正文或自行生成通话记录。服务器按 [call.rl](../Protocol/ripple/v1/call.rl) 生成 `CallRecord`，在双方历史和会话摘要中展示[通话结果](Calls.md#通话记录)。同层契约已变化，联调需同时更新各端和空库脚本。
+Layer 1 在 [message.rl](../Protocol/ripple/v1/message.rl) 定义 `publishDeviceKey`、`getDeviceKeys` 和 `messageBodyContent.sealed`。真人私聊的消息和附件必须采用[加密格式](PrivateChats.md)，客户端不能提交普通正文或自行生成通话记录。服务器按 [call.rl](../Protocol/ripple/v1/call.rl) 生成 `CallRecord`，在双方历史和会话摘要中展示[通话结果](Calls.md#通话记录)。第 2 层沿用此格式，无需更改数据库。
 
 ## 邮箱重设密码
 
@@ -47,7 +55,7 @@ Ping 的请求号为 1 时，依次写入大端长度 20、`frame` ID、8 字节
 
 ## 分派规则
 
-- 首帧的 packet 必须为 `invokeWithLayer`，携带客户端层号和 `hello`。握手校验设备 ID、平台及客户端版本。层号不为 1 时返回 UNSUPPORTED_VERSION 并关闭连接。每条连接只初始化一次，重新连接时再次声明。`helloResponse.layer` 确认所用层。协商值不能提高本地帧上限。
+- 首帧的 packet 必须为 `invokeWithLayer`，携带客户端层号和 `hello`。握手校验设备 ID、平台及客户端版本。层号不在 1 至 2 之间时返回 UNSUPPORTED_VERSION 并关闭连接。每条连接只初始化一次，重新连接时再次声明。`helloResponse.layer` 确认所用层。协商值不能提高本地帧上限。
 - 第 1 层的[紧凑编码](RLEncoding.md)用于回执汇总、分页、同步、群计数、会话与握手能力。帧长可以是任意合法字节数，不补齐整帧。会话状态位直接表示开关，补丁仍用存在位和显式 Bool。
 - `frame` 由请求号和具体数据包组成。服务端事件使用请求号 0，其余都使用非零请求号。客户端一次请求使用唯一编号。业务重试使用新请求号，保留同一操作 ID。响应及 Pong 必须匹配请求号。
 - `packet.request` 中直接读取函数构造器。`packet.response` 读取函数返回类型的构造器或统一的 `Error`。调用方在分派前验证响应是否属于当前函数。未知构造器、非法 flags、截断、尾随数据和方向不符都会被拒绝。已知但服务未开放的请求返回 UNSUPPORTED_METHOD。

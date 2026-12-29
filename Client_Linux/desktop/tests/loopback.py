@@ -187,6 +187,12 @@ def conversations(home, config, env):
         receiver.contact(uid, "friend")
         assert receiver.event("avatar", lambda e: e["id"] == uid and e["data"])["data"] == avatar
         sender.call("open", room=member)
+        sender.call("typing", room=member, active=True)
+        hint = receiver.event("chat_action", lambda e: e["room"] == uid)
+        assert hint["action"] == 1 and 0 < hint["remaining_ms"] <= 6000
+        sender.call("typing", room=member, active=False)
+        idle = receiver.event("chat_action", lambda e: e["room"] == uid)
+        assert idle["action"] == 0 and idle["remaining_ms"] == 0
         sender.call("send", room=member, text="Linux 🌊\n第二行")
         receiver.event("home", lambda e: any(r["room"] == uid and r["unread"] == 1 for r in e["rooms"]))
         receiver.call("open", room=uid)

@@ -15,6 +15,8 @@ use windows_sys::Win32::{
 use zeroize::Zeroizing;
 #[path = "bubble.rs"]
 mod bubble;
+#[path = "feedback.rs"]
+mod feedback;
 #[path = "emoji/picker.rs"]
 mod picker;
 #[path = "view.rs"]
@@ -123,6 +125,7 @@ pub struct App {
     challenges: HashMap<Verification, EmailChallenge>,
     info: Option<(&'static str, Instant)>,
     home: Snapshot,
+    feedback: feedback::Feedback,
     tab: Tab,
     pane: Pane,
     room: Room,
@@ -187,6 +190,7 @@ impl App {
             challenges: HashMap::new(),
             info: None,
             home: Snapshot::default(),
+            feedback: feedback::Feedback::default(),
             tab: Tab::Chats,
             pane: Pane::None,
             room: 0,
@@ -296,6 +300,7 @@ impl App {
         }
     }
     pub fn close(&mut self, force: bool) {
+        self.stop_typing();
         self.stop_player();
         self.reset_bubbles();
         if !force && self.tray_ok && !self.settings.close_exits {
@@ -421,6 +426,12 @@ impl App {
     pub fn events(&mut self) {
         while let Ok(event) = self.bridge.events.try_recv() {
             match event {
+                Event::ChatAction(peer, action, expiry)
+                    if self.online && (peer == BOT || self.home.friend(peer).is_some()) =>
+                {
+                    self.feedback.receive(peer, action, expiry);
+                    self.start_feedback_timer();
+                }
                 Event::Call(call) => self.call_changed(call),
                 Event::RemarkSaved(peer, value) => {
                     if self.room == peer
@@ -453,6 +464,7 @@ impl App {
                     }
                 }
                 Event::Login => {
+                    self.feedback = Default::default();
                     self.stop_player();
                     self.reset_bubbles();
                     self.call = None;
@@ -531,6 +543,7 @@ impl App {
                         self.reading.clear();
                         self.bubbles.retry_failed();
                     } else if !value {
+                        self.feedback = Default::default();
                         self.cancel_thumbnail();
                     }
                     self.online = value;
@@ -621,6 +634,7 @@ impl App {
                         }
                     }
                     self.home = *new;
+                    self.feedback.retain_contacts(&self.home);
                     self.loading = false;
                     if first {
                         self.set_verification(None);
@@ -765,7 +779,7 @@ impl App {
     }
     pub fn changed(&mut self, id: usize) {
         if id == CHAT {
-            self.capture()
+            self.capture_edit()
         }
         if id == SEARCH {
             self.scroll = 0.
@@ -775,7 +789,13 @@ impl App {
         }
         invalidate(self.hwnd)
     }
+    fn capture_edit(&mut self) {
+        self.capture_draft(true);
+    }
     fn capture(&mut self) {
+        self.capture_draft(false);
+    }
+    fn capture_draft(&mut self, user_edit: bool) {
         if self.room == 0 {
             return;
         }
@@ -786,11 +806,15 @@ impl App {
             .cloned()
             .unwrap_or_else(|| self.home.draft(self.room));
         if text != before {
+            if user_edit {
+                self.report_edit(!text.trim().is_empty());
+            }
             self.edits.insert(self.room, text.clone());
             self.bridge.send(UserAction::Draft(self.room, text));
         }
     }
     fn open(&mut self, r: Room) {
+        self.stop_typing();
         self.stop_player();
         self.reset_bubbles();
         self.capture();
@@ -798,6 +822,7 @@ impl App {
             self.positions.insert(self.room, self.offset);
         }
         self.room = r;
+        self.start_feedback_timer();
         self.offset = *self.positions.get(&r).unwrap_or(&0.);
         self.pane = Pane::None;
         self.preview = None;
@@ -829,6 +854,7 @@ impl App {
         invalidate(self.hwnd)
     }
     fn panel(&mut self, pane: Pane) {
+        self.stop_typing();
         self.stop_player();
         self.cancel_thumbnail();
         self.capture();
@@ -1031,6 +1057,7 @@ impl App {
             self.capture()
         }
         self.bridge.send(UserAction::Send(send.clone()));
+        self.stop_typing();
         self.pending.push(Pending {
             send,
             failed: false,
@@ -1282,8 +1309,8 @@ impl App {
                 self.input
                     .insert(crate::emoji::CATALOG.groups[i].choices[choice].0);
                 self.picker.variants = None;
-                self.capture();
-                self.input.focus(CHAT)
+                self.input.focus(CHAT);
+                self.capture_edit()
             }
             Older if !self.older && !self.cursor.is_empty() => {
                 self.older = true;
@@ -1467,6 +1494,7 @@ impl App {
             }
             Logout => {
                 if ask(self.hwnd, "退出这台电脑上的涟音账号？") {
+                    self.stop_typing();
                     self.capture();
                     self.bridge.send(UserAction::Logout)
                 }

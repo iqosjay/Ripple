@@ -1,6 +1,6 @@
 # 真人私聊的端到端加密
 
-Android、Windows 桌面、Windows CLI、Linux CLI 和 Ubuntu 桌面在 RL 第 1 层使用同一份 [Rust 核心](../Client_Core/src/private.rs)。公开下载及正式服务的实际状态以[部署记录](Deployment.md)为准。
+Android、Windows 桌面、Windows CLI、Linux CLI 和 Ubuntu 桌面使用同一份 [Rust 核心](../Client_Core/src/private.rs)。公开下载及正式服务的实际状态以[部署记录](Deployment.md)为准。
 
 ## 阅读范围
 
@@ -8,6 +8,7 @@ Android、Windows 桌面、Windows CLI、Linux CLI 和 Ubuntu 桌面在 RL 第 1
 | --- | --- | --- |
 | 真人私聊文字、图片、音频、视频 | 发送时已登记的双方设备 | 保存密文，按账号投递、撤回和记回执 |
 | 真人私聊的文字草稿 | 提交时已登记的本人设备 | 保存密文和修订号 |
+| [私聊动态](Protocol.md#私聊动态) | 对方在线的第 2 层设备 | 经 TLS 传输状态、用户标识和有效期，服务端可见状态，不含输入内容，真人状态不落库 |
 | 语音和视频通话结果 | 双方有权读取历史的设备 | 根据呼叫状态写入[通话记录](Calls.md#通话记录)，不保存通话媒体或信令正文 |
 | 群聊、Ripple Bot 及其草稿 | 由各自的成员、联系人和草稿权限决定 | 服务端可读取正文。[问答](../Server/bot/README.md)需先确认，之后 Bot 私聊新文字及最近最多六轮问答可发送给智谱，群聊、回声与附件不外发 |
 

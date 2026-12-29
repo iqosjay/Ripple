@@ -444,6 +444,28 @@ fn hidden_input_parent() -> HWND {
 }
 
 #[test]
+fn chat_action_changes_only_the_header_and_restores_the_conversation() {
+    let mut app = scene(false);
+    with_messages(&mut app);
+    let frame = |app: &mut App| {
+        render_offscreen(app.w as u32, app.h as u32, 96., app.p.bg, |c| app.paint(c)).unwrap()
+    };
+    let initial = frame(&mut app);
+    let until = Instant::now() + Duration::from_secs(6);
+    app.feedback
+        .receive(app.room, rl::ChatAction::Typing, until);
+    let active = frame(&mut app);
+    let changed: Vec<_> = initial
+        .enumerate_pixels()
+        .filter(|(x, y, pixel)| *pixel != active.get_pixel(*x, *y))
+        .collect();
+    assert!(!changed.is_empty());
+    assert!(changed.iter().all(|(_, y, _)| (37..62).contains(y)));
+    app.feedback.receive(app.room, rl::ChatAction::Idle, until);
+    assert_eq!(frame(&mut app), initial);
+}
+
+#[test]
 fn avatar_stays_visible_through_activation_and_replaces_only_on_matching_reply() {
     let parent = hidden_input_parent();
     let mut app = scene(false);

@@ -86,6 +86,11 @@ pub fn run() {
             command.unwrap().reply(Ok(json!({})));
             break;
         }
+        // Skip offline edits, but route live RPC failures through normal session recovery.
+        if op == "typing" && client.as_ref().is_none_or(|c| c.user_id() <= 1) {
+            command.unwrap().reply(Ok(json!({})));
+            continue;
+        }
         if op == "logout" {
             let result = if vault.forget().is_ok() {
                 state = Session::default();
@@ -151,6 +156,7 @@ pub fn run() {
         } else {
             state.idle(c, &mut updated)
         };
+        emit_actions(c);
         if let Err(e) = result {
             if matches!(
                 e,
@@ -181,6 +187,13 @@ pub fn run() {
         } else if op.is_empty() && !state.dirty && !state.reload {
             last_notice = None;
         }
+    }
+}
+
+fn emit_actions(c: &mut Client) {
+    for update in c.take_chat_actions() {
+        emit(json!({"event":"chat_action", "room":update.peer_id,
+                    "action":update.action as i32, "remaining_ms":update.remaining_ms}));
     }
 }
 
@@ -217,6 +230,21 @@ impl Session {
             "sync" => {
                 self.dirty = true;
                 self.reload = true;
+            }
+            "typing" => {
+                let peer = cmd.int("room")?;
+                let active = cmd.0["active"].as_bool().ok_or(Status::Invalid)?;
+                if self.room == peer
+                    && peer > 1
+                    && (!active || cmd.1.elapsed() < Duration::from_secs(3))
+                {
+                    let action = if active {
+                        rl::ChatAction::Typing
+                    } else {
+                        rl::ChatAction::Idle
+                    };
+                    c.set_chat_action(peer, action)?;
+                }
             }
             "open" | "older" | "send" | "attach" | "download" | "read" | "draft" => {
                 self.chat(c, cmd)?;

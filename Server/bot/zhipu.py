@@ -101,6 +101,17 @@ def complete(raw, key):
         })
         response = connection.getresponse()
         if response.status == 429:
+            # Only pass a fixed category to Ripple. Provider details can contain account data.
+            try:
+                reason = json.loads(response.read(8192))["error"]["code"]
+            except (ValueError, KeyError, TypeError, RecursionError):
+                return 2
+            if reason in ("1305", 1305):
+                return 4
+            if reason in ("1302", 1302):
+                return 5
+            if reason in ("1308", 1308, "1310", 1310):
+                return 6
             return 2
         if response.status != 200:
             return 1

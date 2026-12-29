@@ -414,6 +414,7 @@ impl EmailAuth {
         .map_err(unavailable)?;
         tx.commit().map_err(unavailable)?;
         for identity in revoked {
+            self.actions.credentials_changed(&identity, true);
             self.calls.credentials_changed(&identity, true);
             self.profile_events.revoke(&identity);
         }

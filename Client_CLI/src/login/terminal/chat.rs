@@ -4,6 +4,8 @@ use crate::console::{clock, wrap};
 use time::UtcOffset;
 use tokio::time::sleep_until;
 
+mod activity;
+
 #[cfg(target_os = "linux")]
 mod attachment_prompt;
 #[cfg(target_os = "linux")]
@@ -37,6 +39,7 @@ fn draw(
     edit: &Editor,
     skip: &mut usize,
     attachments: &Attachments,
+    activity: &str,
 ) -> io::Result<(Vec<i64>, bool)> {
     let selected = attachments.selected;
     let (w, h) = terminal::size()?;
@@ -71,6 +74,9 @@ fn draw(
             PANEL,
             &format!("Ripple   /   {name}     #{}   ·   {encryption}", peer.abs()),
         )?;
+        if !activity.is_empty() {
+            p.line(1, MINT, BG, activity)?;
+        }
         let zone = UtcOffset::current_local_offset().unwrap_or(UtcOffset::UTC);
         let mut lines = vec![];
         let mut target = None;
@@ -192,6 +198,7 @@ pub(super) async fn run<S: AsyncRead + AsyncWrite + Unpin>(
     let mut focus = true;
     let mut skip = 0usize;
     let mut attachments = Attachments::default();
+    let mut feedback = activity::Feedback::default();
     let mut timer = interval_at(Instant::now() + client.heartbeat, client.heartbeat);
     timer.set_missed_tick_behavior(MissedTickBehavior::Skip);
     while home.direct.peer == peer {
@@ -216,11 +223,20 @@ pub(super) async fn run<S: AsyncRead + AsyncWrite + Unpin>(
             attachments.selected = None;
         }
         let selected = attachments.selected;
-        let (visible, top) = draw(home, &editor, &mut skip, &attachments)?;
+        let activity = feedback.label(home, client.core.take_chat_actions(), peer);
+        let (visible, top) = draw(home, &editor, &mut skip, &attachments, activity)?;
+        if feedback.publish(client, vault, peer).await? {
+            continue;
+        }
         if focus && !visible.is_empty() {
             home.read_visible(client, vault, visible).await?;
+            if feedback.label(home, client.core.take_chat_actions(), peer) != activity {
+                continue;
+            }
         }
+        let feedback_deadline = feedback.deadline();
         tokio::select! {
+            _ = sleep_until(feedback_deadline.unwrap_or_else(Instant::now)), if feedback_deadline.is_some() => {}
             _ = sleep_until(deadline.unwrap_or_else(Instant::now)), if deadline.is_some() => {
                 home.save_draft(client, vault, peer).await?;
                 deadline = home.drafts.dirty(peer).then(|| Instant::now() + Duration::from_secs(30));
@@ -233,6 +249,7 @@ pub(super) async fn run<S: AsyncRead + AsyncWrite + Unpin>(
             event=input.recv()=> match event.ok_or(io::ErrorKind::UnexpectedEof)?? {
                 Event::FocusLost=>{
                     focus=false;
+                    feedback.stop(client, vault, peer).await?;
                     home.save_draft(client, vault, peer).await?;
                     deadline = home.drafts.dirty(peer).then(|| Instant::now() + Duration::from_secs(30));
                 }
@@ -248,6 +265,9 @@ pub(super) async fn run<S: AsyncRead + AsyncWrite + Unpin>(
                 }
                 Event::Paste(text) if selected.is_none()=>{
                     editor.insert(&text.replace("\r\n","\n"));
+                    if editor.text != home.drafts.text(peer) {
+                        feedback.edit(peer, editor.text.is_empty(), focus);
+                    }
                     edited(home, peer, &editor, &mut deadline);
                 }
                 Event::Key(key) if key.kind!=KeyEventKind::Release=>{
@@ -277,10 +297,12 @@ pub(super) async fn run<S: AsyncRead + AsyncWrite + Unpin>(
                         Key::Esc if selected.is_some()=>{attachments.selected=None;skip=0;}
                         Key::Esc=>break,
                         Key::F(6) if peer > 0 && key.kind==KeyEventKind::Press=>{
+                            feedback.stop(client, vault, peer).await?;
                             attachments.selected=home.direct.rows.iter().rev().find(|r|r.file.is_some()).map(|r|r.id);
                             if attachments.selected.is_none(){home.notice="当前已加载的消息中没有附件，可向上滚动加载更早消息".into();}
                         }
                         Key::Char('o') if peer > 0 && key.modifiers.contains(Mods::CONTROL) && key.kind==KeyEventKind::Press=>{
+                            feedback.stop(client, vault, peer).await?;
                             home.save_draft(client, vault, peer).await?;
                             #[cfg(target_os = "linux")]
                             {
@@ -330,6 +352,7 @@ pub(super) async fn run<S: AsyncRead + AsyncWrite + Unpin>(
                         Key::Enter if key.modifiers.is_empty()=>{
                             if key.kind==KeyEventKind::Press && !editor.text.trim().is_empty() {
                                 home.send(client,vault,&editor.text).await?;
+                                feedback.stop(client, vault, peer).await?;
                                 if home.notice.is_empty() {skip=0;}
                             }
                         }
@@ -340,6 +363,9 @@ pub(super) async fn run<S: AsyncRead + AsyncWrite + Unpin>(
                         Key::Down|Key::PageDown=>skip=skip.saturating_sub(if key.code==Key::Down {1} else {10}),
                         _=>{
                             editor.key(key);
+                            if editor.text != home.drafts.text(peer) {
+                                feedback.edit(peer, editor.text.is_empty(), focus);
+                            }
                             edited(home, peer, &editor, &mut deadline);
                         }
                     }
@@ -348,6 +374,7 @@ pub(super) async fn run<S: AsyncRead + AsyncWrite + Unpin>(
             }
         }
     }
+    feedback.stop(client, vault, peer).await?;
     if quit {
         home.flush_drafts(client, vault).await?;
     } else {

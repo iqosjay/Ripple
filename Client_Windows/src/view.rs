@@ -589,11 +589,16 @@ impl App {
         } else {
             format!("ID  {r} · 端到端加密")
         };
+        let status = self.feedback.subtitle(r, Instant::now());
         c.text(
             Rect(a + 54., 39., text_width, 20.),
-            hint.unwrap_or(&subtitle),
+            hint.or(status.as_deref()).unwrap_or(&subtitle),
             12,
-            if hint.is_some() { p.accent } else { p.dim },
+            if hint.is_some() || status.is_some() {
+                p.accent
+            } else {
+                p.dim
+            },
         );
         self.tool(c, Rect(x + w - 57., 16., 40., 40.), "\u{E712}", More);
         let attachment = self.media.get(&r).map(|data| match data {

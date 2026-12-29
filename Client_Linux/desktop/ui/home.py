@@ -71,6 +71,9 @@ class Home(Chat):
         self.me = event["me"]
         self.rooms = {row["room"]: row for row in event["rooms"]}
         self.contacts = {row["id"]: row for row in event["contacts"]}
+        self.actions = {uid: item for uid, item in self.actions.items() if uid == 1 or self.is_friend(uid)}
+        if not self.is_friend(self.room):
+            self.stop_typing()
         pending = sum(row["state"] == "incoming" for row in self.contacts.values())
         self.tabs[1].set_label(f"联系人 {pending}" if pending else "联系人")
         for uid, row in self.rooms.items():
@@ -154,6 +157,7 @@ class Home(Chat):
                                               pixel_size=30), label(title, xalign=0.5), gap=10, style="dim placeholder"))
 
     def dispose(self):
+        self.clear_feedback()
         if self.dialog:
             self.dialog.close()
         if self.timer:

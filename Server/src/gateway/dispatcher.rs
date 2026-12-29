@@ -25,6 +25,7 @@ pub(super) fn request(
                     mail.clone(),
                     device,
                     gateway.peer.ok_or(ErrorCode::Internal)?,
+                    layer,
                 ));
             }
             context.layer = Some(layer);

@@ -101,6 +101,7 @@ pub(super) struct Home {
     pub notice: String,
     pub direct: direct::Thread,
     pub drafts: drafts::Drafts,
+    pub activities: std::collections::BTreeMap<i32, (rl::ChatAction, tokio::time::Instant)>,
     pub unread: std::collections::HashMap<i32, u64>,
 }
 
@@ -153,6 +154,7 @@ impl Home {
             notice: String::new(),
             direct: Default::default(),
             drafts: Default::default(),
+            activities: Default::default(),
             unread: Default::default(),
         }
     }

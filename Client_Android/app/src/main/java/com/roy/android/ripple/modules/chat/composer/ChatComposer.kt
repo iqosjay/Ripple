@@ -22,6 +22,7 @@ import androidx.core.view.updateLayoutParams
 import androidx.core.widget.doAfterTextChanged
 import com.google.android.material.color.MaterialColors
 import com.roy.android.ripple.R
+import com.roy.android.ripple.core.RippleClient.ChatAction
 import com.roy.android.ripple.modules.chat.ChatPresenter
 import com.roy.android.ripple.modules.chat.ChatState
 import com.roy.android.ripple.modules.chat.ChatTarget
@@ -74,6 +75,7 @@ internal class ChatComposer(
   }
   val covered get() = (camera.isInitialized() && camera.value.root.isVisible) || (overlay.isInitialized() && overlay.value.isVisible)
   private var state = ChatState(presenter.userId)
+  private var bindingDraft = false
   // Keep keystrokes local during typing. Leaving the room still flushes immediately.
   private val publishDraft = Runnable {
     val room = friendId ?: groupId?.let { -it } ?: return@Runnable
@@ -120,6 +122,7 @@ internal class ChatComposer(
       } else if (null != groupId && null == state.attachment) {
         presenter.groups.send(groupId)
       } else if (null != friendId && null == state.attachment) {
+        presenter.chatAction(friendId, ChatAction.IDLE)
         presenter.direct.send(friendId, presenter.userId)
       } else {
         playback.unbind(label)
@@ -186,8 +189,9 @@ internal class ChatComposer(
     this.doAfterTextChanged {
       val value = it.toString()
       removeCallbacks(publishDraft)
-      if (draft != value) {
+      if (!bindingDraft && draft != value) {
         draft = value
+        friendId?.let { peer -> presenter.chatAction(peer, if (value.isBlank()) { ChatAction.IDLE } else { ChatAction.TYPING }) }
         if (value.isNotEmpty()) {
           postDelayed(publishDraft, 1_100L)
         }
@@ -233,6 +237,14 @@ internal class ChatComposer(
 
   private val record = HoldToRecord(send, overlay, camera, presenter, ::canRecord, picker::chooseMedia).apply {
     this.onStart = ::beginRecording
+    this.onCapture = { video ->
+      val kind = when (video) {
+        true  -> ChatAction.VIDEO
+        false -> ChatAction.AUDIO
+        null  -> ChatAction.IDLE
+      }
+      friendId?.let { peer -> presenter.chatAction(peer, kind) }
+    }
     this.onMode = ::updateMode
     this.onClock = { elapsed -> label.text = context.getString(R.string.voice_elapsed, DateUtils.formatElapsedTime(elapsed / 1000L)) }
   }
@@ -351,8 +363,16 @@ internal class ChatComposer(
     state = next
     input.let {
       if (it.text.toString() != draft) {
-        it.setText(draft)
-        it.setSelection(it.length())
+        if (!record.active) {
+          friendId?.let { peer -> presenter.chatAction(peer, ChatAction.IDLE) }
+        }
+        bindingDraft = true
+        try {
+          it.setText(draft)
+          it.setSelection(it.length())
+        } finally {
+          bindingDraft = false
+        }
       }
     }
     if (previous.attachment !== next.attachment || previous.preparing != next.preparing || previous.sending != next.sending) {

@@ -40,7 +40,11 @@ python3 -B Client_Linux/package.py --desktop
 
 真人私聊的文字、附件和同步草稿由[共享核心加密](../../Docs/PrivateChats.md)。登录期间会话可恢复，重新使用密码登录会生成新的设备密钥，只能解密后续消息。Linux 桌面可以查看 Android 与 Windows 桌面产生的通话记录。
 
+私聊标题下方会短暂显示好友正在输入、录音或录制视频。输入状态只随真实编辑更新，恢复草稿不触发。状态不包含输入内容。Ripple Bot 等待模型回复时显示动态的 `Thinking...`。
+
 ## 隔离测试
+
+可先在 Linux 仓库根目录运行 `xvfb-run -a python3 -B Client_Linux/desktop/tests/feedback.py`，独立验证输入状态、失焦、草稿恢复及超时。该测试不连接服务器。
 
 WSL 先在同一目标目录执行 `cargo build --locked -p ripple-desktop-linux`，安装 `xvfb` 和 `xauth`。Windows 侧预先编译同一版本的服务程序和 rlc，准备 MySQL 8.4。下面命令使用临时目录、回环证书、模拟邮件与虚拟显示，要求 WSL 可以访问 Windows 回环地址。
 

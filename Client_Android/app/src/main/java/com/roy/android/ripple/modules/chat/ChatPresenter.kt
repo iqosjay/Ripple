@@ -1,9 +1,11 @@
 package com.roy.android.ripple.modules.chat
 
+import android.os.SystemClock
 import com.roy.android.ripple.R
 import com.roy.android.ripple.core.DirectReply
 import com.roy.android.ripple.core.GroupReply
 import com.roy.android.ripple.core.RippleClient
+import com.roy.android.ripple.core.RippleClient.ChatAction
 import com.roy.android.ripple.core.SessionController
 import com.roy.android.ripple.core.sqlite.SQLiteException
 import com.roy.android.ripple.modules.auth.LoginPresenter
@@ -28,6 +30,7 @@ import com.roy.android.ripple.modules.session.SessionVault
 import com.roy.android.ripple.modules.storage.ChatHistory
 import com.roy.android.ripple.modules.storage.HomeSnapshot
 import com.roy.android.ripple.modules.storage.MessageCache
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -38,6 +41,7 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -64,6 +68,7 @@ internal class ChatPresenter(
 ) : LoginPresenter.Session, AutoCloseable {
   interface View {
     fun render(state: ChatState)
+    fun chatAction(peer: Int, kind: Int) {}
   }
 
   private class Download(val peer: Int, val message: ChatMessage, var prefetch: Boolean) {
@@ -75,6 +80,8 @@ internal class ChatPresenter(
   private val wake = Channel<Unit>(Channel.CONFLATED)
   private var view: View? = null
   private var companionList: View? = null
+  private val actions = ChatActions()
+  private var actionExpiry: Job? = null
 
   // A tablet list observes updates without selecting a second active conversation.
   private fun renderViews(next: ChatState) {
@@ -123,6 +130,10 @@ internal class ChatPresenter(
         retry()
       }
       field = value
+      if (!value) {
+        stopChatAction(room)
+      }
+      showChatAction()
     }
   private var verifyProfiles = false
   private var refreshLists = false
@@ -255,11 +266,49 @@ internal class ChatPresenter(
   fun attach(view: View) {
     this.view = view
     view.render(state)
+    showChatAction()
   }
 
   fun detach(view: View) {
     if (this.view === view) {
+      stopChatAction(room)
+      actionExpiry?.cancel()
+      actionExpiry = null
       this.view = null
+    }
+  }
+
+  fun chatAction(peer: Int, kind: Int) {
+    if (ChatAction.IDLE == kind) {
+      stopChatAction(peer)
+    } else if (resumed && state.online && room == peer && peer != userId && accessible(peer) &&
+      actions.change(peer, kind, SystemClock.elapsedRealtime())) {
+      retry()
+    }
+  }
+
+  private fun stopChatAction(peer: Int) {
+    if (actions.stop(peer)) {
+      retry()
+    }
+  }
+
+  private fun showChatAction() {
+    actionExpiry?.cancel()
+    actionExpiry = null
+    val target = view ?: return
+    val peer = room
+    if (0 >= peer) {
+      return
+    }
+    val now = SystemClock.elapsedRealtime()
+    val active = if (resumed && state.online && accessible(peer)) { actions.current(peer, now) } else { null }
+    target.chatAction(peer, active?.kind ?: ChatAction.IDLE)
+    if (null != active) {
+      actionExpiry = scope.launch {
+        delay((active.until - now).milliseconds)
+        view?.chatAction(peer, ChatAction.IDLE)
+      }
     }
   }
 
@@ -313,6 +362,9 @@ internal class ChatPresenter(
   private fun busy(key: Int) = if (0 < key) { direct.sending } else { groups.sending(-key) }
 
   fun selectRoom(key: Int, anchor: Long = 0L, jump: Boolean = false) {
+    if (key != room || jump) {
+      stopChatAction(room)
+    }
     if (jump && room == key) {
       direct.select(0)
       room = 0
@@ -353,6 +405,7 @@ internal class ChatPresenter(
     if (!signedIn || null != pending || state.preparing || busy(peer) || !accessible(peer)) {
       return
     }
+    stopChatAction(peer)
     prepare(peer, sendWhenReady = sendWhenReady) { withContext(Dispatchers.IO) { load() } }
   }
 
@@ -497,6 +550,10 @@ internal class ChatPresenter(
   private fun publish(next: ChatState) {
     if (next != state) {
       state = next
+      if (!next.online) {
+        actions.clear()
+        showChatAction()
+      }
       renderViews(next)
     }
   }
@@ -636,11 +693,26 @@ internal class ChatPresenter(
     else                                                                                                   -> false
   }
 
+  private suspend fun sendChatAction(link: RippleClient): Int {
+    val change = actions.take(SystemClock.elapsedRealtime()) ?: return RippleClient.OK
+    val result = withContext(Dispatchers.IO) { link.setChatAction(change.peer, change.kind) }
+    // Permission changes or rate limits on transient feedback must not stall normal messages.
+    if (terminalActionError(result) || RippleClient.UNAVAILABLE == result || RippleClient.RATE_LIMITED == result) {
+      actions.stop(change.peer)
+      return RippleClient.OK
+    }
+    return result
+  }
+
   // Only this loop touches the authenticated link. Reuse the message UUID if the reply was lost.
   private suspend fun exchange(link: RippleClient, catchUp: Boolean): Int {
     val callResult = calls.exchange(link)
     if (RippleClient.OK != callResult) {
       return callResult
+    }
+    val actionResult = sendChatAction(link)
+    if (RippleClient.OK != actionResult) {
+      return actionResult
     }
     val message = pending
     if (null != message) {
@@ -686,7 +758,7 @@ internal class ChatPresenter(
     }
     val pendingHistory = !calls.active && refreshHistory.hasWork
     val poll = catchUp || null != message || null != request || groupWork || calls.hasWork || pendingHistory
-    val timeout = groups.timeoutMs
+    val timeout = actions.timeoutMs(groups.timeoutMs, SystemClock.elapsedRealtime())
     val result = withContext(Dispatchers.IO) {
       if (poll) {
         link.poll(0)
@@ -695,11 +767,24 @@ internal class ChatPresenter(
       }
     }
     if (RippleClient.OK == result) {
+      // The JNI drain only copies buffered updates. It never polls or touches the network.
+      val changes = link.takeChatActions()
+      if (null != changes) {
+        val now = SystemClock.elapsedRealtime()
+        changes.forEach { actions.receive(it.peer, it.kind, it.remainingMs, now) }
+      }
       val afterPoll = calls.exchange(link)
       if (RippleClient.OK != afterPoll) {
         return afterPoll
       }
       publish(state.copy(online = true, status = validation))
+      if (null != changes || catchUp) {
+        showChatAction()
+      }
+      val afterActions = sendChatAction(link)
+      if (RippleClient.OK != afterActions) {
+        return afterActions
+      }
       val verify = catchUp || verifyProfiles
       verifyProfiles = false
       profiles.consume(link)
@@ -792,8 +877,9 @@ internal class ChatPresenter(
       while (isActive) {
         if (null == switchRoot && null == background) {
           // End an active call and stop routing invitations to a background socket.
-          if (connected && calls.hasWork) {
-            val result = calls.exchange(link)
+          if (connected) {
+            val callResult = if (calls.hasWork) { calls.exchange(link) } else { RippleClient.OK }
+            val result = if (RippleClient.OK == callResult) { sendChatAction(link) } else { callResult }
             connected = RippleClient.OK == result
             if (!connected) {
               calls.disconnected()
@@ -921,6 +1007,9 @@ internal class ChatPresenter(
   }
 
   private fun release(logout: Boolean, eraseHistory: Boolean = false) {
+    actions.clear()
+    actionExpiry?.cancel()
+    actionExpiry = null
     calls.disconnected()
     preparations.values.forEach { it.cancel() }
     preparations.clear()

@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <string name="chat_action_typing">Typing…</string>
+  <string name="chat_action_audio">Recording audio…</string>
+  <string name="chat_action_video">Recording video…</string>
+  <string name="chat_action_thinking">Thinking…</string>
   <string name="chat_e2ee">End-to-end encrypted</string>
   <string name="chat_no_e2ee">Not end-to-end encrypted</string>
   <string name="chat_dialogs">Chats</string>

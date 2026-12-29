@@ -412,6 +412,7 @@ pub struct EmailChallenge {
 
 #[derive(Clone)]
 pub enum UserAction {
+    Typing(Room, bool, std::time::Instant),
     Call(CallAction),
     Remark(Room, String),
     Code(Verification, String),
@@ -459,6 +460,7 @@ pub enum Playback {
     Failed,
 }
 pub enum Event {
+    ChatAction(Room, rl::ChatAction, std::time::Instant),
     Call(Option<CallInfo>),
     RemarkSaved(Room, String),
     Settings(Settings),

@@ -80,6 +80,7 @@ internal class ActionbarContent(
   val titleInset = 56.dpi
   private val title = label(R.style.RippleBarTitle)
   private val subtitle = label(R.style.RippleBarSubtitle)
+  val activityDots = ActivityDots(subtitle, ::animationsEnabled)
   private val tools = LinearLayout(context).apply { this.orientation = LinearLayout.HORIZONTAL }
   private var actions = emptyList<ActionbarState.Action>()
   private var pop: ValueAnimator? = null
@@ -198,10 +199,11 @@ internal class ActionbarContent(
       it.text = owner.title
       it.setTextColor(foreground)
     }
+    val activity = owner.activitySubtitle
     subtitle.let {
-      it.text = detail
-      it.isVisible = !detail.isNullOrEmpty()
-      it.setTextColor(owner.colors.muted)
+      activityDots.bind(activity, detail)
+      it.isVisible = null != activity || !detail.isNullOrEmpty()
+      it.setTextColor(if (null == activity) { owner.colors.muted } else { owner.colors.primary })
     }
     trailing.let {
       it.isVisible = null != owner.action
@@ -536,6 +538,7 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
 
   private fun unbind() {
     suspendInput()
+    normal.activityDots.clear()
     avatar.clearProfileAction()
     trailing.let {
       TooltipCompat.setTooltipText(it, null)

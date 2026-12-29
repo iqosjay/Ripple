@@ -7,7 +7,7 @@ use super::RequestContext;
 use crate::common::valid_id;
 
 // A generated layout is not enabled for new connections until explicitly released.
-pub(super) const ENABLED_MAX_LAYER: u32 = 1;
+pub(super) const ENABLED_MAX_LAYER: u32 = 2;
 const _: () = assert!(ENABLED_MAX_LAYER >= 1 && ENABLED_MAX_LAYER <= LAYER);
 
 pub(super) fn check_envelope(

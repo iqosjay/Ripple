@@ -60,6 +60,8 @@ class Ripple(Gtk.Application):
     def focus(self, window, _spec):
         if self.home and window.is_active():
             self.home.read_visible()
+        elif self.home:
+            self.home.stop_typing()
 
     def keypress(self, controller, key, code, state):
         if not self.home:
@@ -108,6 +110,8 @@ class Ripple(Gtk.Application):
                 self.stack.set_visible_child(self.auth.widget)
                 self.auth.email.grab_focus()
             elif self.home:
+                if not self.ready:
+                    self.home.clear_feedback()
                 self.home.status.set_label("已连接" if self.ready else "连接中断，正在重试…")
             elif state in ("ready", "resuming"):
                 self.wait.set_label("正在同步会话…" if self.ready else "正在恢复登录…")
@@ -122,6 +126,8 @@ class Ripple(Gtk.Application):
                 self.stack.set_visible_child(self.home.widget)
                 self.home.layout()
             self.home.refresh(data)
+        elif kind == "chat_action" and self.ready and self.home:
+            self.home.receive_action(data)
         elif kind == "history" and self.home:
             self.home.history(data)
         elif kind == "avatar" and self.home:
@@ -133,6 +139,8 @@ class Ripple(Gtk.Application):
 
     def closing(self, *_):
         if self.home:
+            self.home.stop_typing()
+            self.home.clear_feedback()
             self.home.flush_draft()
         if self.bridge:
             self.bridge.close()

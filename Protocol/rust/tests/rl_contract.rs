@@ -5,6 +5,34 @@ use ripple_wire::{
 use rl_runtime::Wire;
 
 #[test]
+fn activity_rpc_and_push_require_the_negotiated_layer() {
+    use rl::frame::Packet;
+    let input = rl::SetChatActionRequest {
+        peer_id: 22,
+        action: rl::ChatAction::Typing as i32,
+    };
+    let event = rl::RlEventChatAction {
+        peer_id: 22,
+        action: input.action,
+        ttl_ms: 6000,
+    };
+    for (request_id, packet) in [
+        (1, Packet::Request(rl::rpc::SetChatAction::request(input))),
+        (
+            1,
+            Packet::Response(rl::Response::SetChatAction(rl::SetChatActionResponse {})),
+        ),
+        (0, Packet::Event(rl::Event::ChatAction(event))),
+    ] {
+        let frame = rl::Frame { request_id, packet };
+        assert!(codec::encode_at(&frame, 1).is_err());
+        let bytes = codec::encode_at(&frame, 2).unwrap();
+        assert!(codec::decode_body_at(&bytes[4..], 1).is_err());
+        assert_eq!(codec::decode_body_at(&bytes[4..], 2).unwrap(), frame);
+    }
+}
+
+#[test]
 fn typed_rpcs_share_method_ids_and_reject_unrelated_responses() {
     type Profile = rl::rpc::GetProfile;
     let input = Profile::request(rl::GetProfileRequest {});
@@ -66,7 +94,7 @@ fn malformed_frames_are_rejected_or_canonical() {
 
 #[test]
 fn public_profile_and_hints_match_the_layer_one_contract() {
-    assert_eq!(rl::LAYER, 1);
+    assert_eq!(rl::LAYER, 2);
     let user = rl::User {
         user_id: 56,
         nickname: "Kai".into(),

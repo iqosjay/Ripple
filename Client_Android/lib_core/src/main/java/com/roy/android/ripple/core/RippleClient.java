@@ -28,6 +28,24 @@ public final class RippleClient implements AutoCloseable {
   public static final int MAX_AVATAR_BYTES = 1024 * 1024;
   public static final int MAX_MESSAGE_IDS = 256;
 
+  public static final class ChatAction {
+    public static final int IDLE = 0;
+    public static final int TYPING = 1;
+    public static final int AUDIO = 2;
+    public static final int VIDEO = 3;
+    public static final int THINKING = 4;
+
+    public final int peer;
+    public final int kind;
+    public final int remainingMs;
+
+    private ChatAction(final int peer, final int kind, final int remainingMs) {
+      this.peer = peer;
+      this.kind = kind;
+      this.remainingMs = remainingMs;
+    }
+  }
+
   // Credentials are scoped to one accepted call and never enter the account cache.
   public static final class CallIce {
     private final String[] urls;
@@ -399,6 +417,29 @@ public final class RippleClient implements AutoCloseable {
   public synchronized boolean takeInboxChange() {
     return 0 != handle && nativeTakeInboxChange(handle);
   }
+
+  public synchronized int setChatAction(final int peer, final int kind) {
+    if (1 >= peer || ChatAction.IDLE > kind || ChatAction.VIDEO < kind) {
+      return INVALID;
+    }
+    return check(nativeSetChatAction(handle, peer, kind));
+  }
+
+  public synchronized ChatAction[] takeChatActions() {
+    final int[] data = 0 == handle ? null : nativeTakeChatActions(handle);
+    if (null == data || 0 != data.length % 3) {
+      return null;
+    }
+    final ChatAction[] actions = new ChatAction[data.length / 3];
+    for (int index = 0; index < actions.length; ++index) {
+      final int offset = index * 3;
+      actions[index] = new ChatAction(data[offset], data[offset + 1], data[offset + 2]);
+    }
+    return actions;
+  }
+
+  private static native int nativeSetChatAction(final long handle, final int peer, final int kind);
+  private static native int[] nativeTakeChatActions(final long handle);
 
   public synchronized ProfileChanges takeProfileChanges() {
     final long[] changes = 0 == handle ? null : nativeTakeProfileChanges(handle);

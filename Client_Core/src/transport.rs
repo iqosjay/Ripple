@@ -129,6 +129,7 @@ pub(crate) struct Link<S> {
     pub limit: usize,
     pub inbox: bool,
     pub profiles: ProfileChanges,
+    pub actions: crate::activity::PendingActions,
     pub groups: bool,
     pub calls: crate::calls::PendingCalls,
 }
@@ -192,6 +193,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Link<S> {
             limit: codec::MAX_FRAME_BYTES,
             inbox: false,
             profiles: Default::default(),
+            actions: Default::default(),
             groups: false,
             calls: Default::default(),
         }
@@ -202,6 +204,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Link<S> {
             return Err(Status::Protocol);
         }
         match event {
+            Event::ChatAction(v) => self.actions.record(v)?,
             Event::Call(event) => self.calls.push(event)?,
             Event::ProfileChanged(v) => self.profiles.record(v.user_id, v.revision)?,
             Event::ProfileAccessChanged(_) => self.profiles.invalidate(),
@@ -311,7 +314,12 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Link<S> {
         if !self.ready {
             return Err(Status::Io);
         }
-        if self.inbox || self.groups || !self.profiles.is_empty() || !self.calls.is_empty() {
+        if self.actions.take_wake()
+            || self.inbox
+            || self.groups
+            || !self.profiles.is_empty()
+            || !self.calls.is_empty()
+        {
             return Ok(false);
         }
         let signal = self.signal.clone();

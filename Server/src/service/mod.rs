@@ -1,6 +1,7 @@
 pub(crate) mod bot;
 mod call_service;
 mod change_events;
+mod chat_actions;
 mod contact_service;
 pub(crate) mod conversation_service;
 pub(crate) mod device_keys;

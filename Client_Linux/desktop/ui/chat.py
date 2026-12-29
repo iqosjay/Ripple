@@ -1,8 +1,12 @@
 """Chat timeline, visible-only read receipts and per-room drafts."""
 from datetime import datetime
+from time import monotonic
 
 from dialogs import choose, detail
 from widgets import Gdk, GLib, Gtk, box, button, clear, clock, column, icon, label, notify_later, portrait, scroll
+
+
+ACTION_TEXT = {1: "正在输入", 2: "正在录音", 3: "正在录制视频", 4: "Thinking"}
 
 
 class Chat:
@@ -13,6 +17,10 @@ class Chat:
         self.pending_reads = set()
         self.drafts = {}
         self.timer = 0
+        self.feedback_timer = 0
+        self.actions = {}
+        self.typing_sent = self.last_edit = None
+        self.default_subtitle = ""
         self.loading_older = False
         self.more = False
         self.sending = set()
@@ -34,6 +42,7 @@ class Chat:
         self.buffer = self.composer.get_buffer()
         self.setting = False
         self.buffer.connect("changed", self.modified)
+        self.composer.connect("notify::has-focus", self.composer_focus)
         keys = Gtk.EventControllerKey()
         keys.connect("key-pressed", self.keypress)
         self.composer.add_controller(keys)
@@ -50,8 +59,8 @@ class Chat:
         self.chat = column(header, self.timeline, footer, style="chat", hexpand=True, vexpand=True)
 
     def pick_emoji(self, _, text):
-        self.buffer.insert_at_cursor(text)
         self.composer.grab_focus()
+        self.buffer.insert_at_cursor(text)
 
     def keypress(self, widget, key, code, state):
         if key in (Gdk.KEY_Return, Gdk.KEY_KP_Enter) and not state & Gdk.ModifierType.SHIFT_MASK:
@@ -70,7 +79,8 @@ class Chat:
         caption += "    ·    端到端加密" if uid > 1 else "    ·    非端到端加密"
         if info.get("pending"):
             caption += f"    ·    {info['pending']} 条入群申请"
-        self.subtitle.set_label(caption)
+        self.default_subtitle = caption
+        self.paint_action()
         clear(self.picture)
         self.picture.append(portrait(uid, name, self.pictures, 42))
 
@@ -79,6 +89,7 @@ class Chat:
             if uid:
                 self.composer.grab_focus()
             return
+        self.stop_typing()
         self.flush_draft()
         self.room = uid
         self.send_button.set_label("发送中" if uid in self.sending else "发送")
@@ -97,6 +108,92 @@ class Chat:
             self.set_text(self.drafts.get(uid, self.rooms.get(uid, {}).get("draft", "")))
             self.composer.grab_focus()
 
+    def composer_focus(self, widget, _property):
+        if not widget.has_focus():
+            self.stop_typing()
+
+    def is_friend(self, uid):
+        return uid > 1 and self.contacts.get(uid, {}).get("state") == "friend"
+
+    def typing_allowed(self):
+        return (self.app.ready and self.app.window.is_active() and self.composer.has_focus()
+                and self.is_friend(self.room))
+
+    def report_edit(self, nonempty):
+        if not nonempty or not self.typing_allowed():
+            self.stop_typing()
+            return
+        self.last_edit = monotonic()
+        if self.typing_sent is None:
+            self.send_typing(self.last_edit)
+        self.start_feedback_timer()
+
+    def send_typing(self, now):
+        self.typing_sent = now
+        self.app.send("typing", lambda _: None, room=self.room, active=True)
+
+    def stop_typing(self):
+        if self.typing_sent is not None:
+            self.typing_sent = self.last_edit = None
+            if self.app.ready:
+                self.app.send("typing", lambda _: None, room=self.room, active=False)
+
+    def clear_feedback(self):
+        if self.feedback_timer:
+            GLib.source_remove(self.feedback_timer)
+            self.feedback_timer = 0
+        self.typing_sent = self.last_edit = None
+        self.actions.clear()
+        self.paint_action()
+
+    def receive_action(self, event):
+        uid, action = event["room"], event["action"]
+        now = monotonic()
+        expiry = event.get("received", now) + event["remaining_ms"] / 1000
+        if uid != 1 and not self.is_friend(uid):
+            return
+        if action not in ACTION_TEXT or expiry <= now:
+            self.actions.pop(uid, None)
+        else:
+            old = self.actions.get(uid)
+            started = old[1] if old and old[0] == action and old[2] > now else now
+            self.actions[uid] = (action, started, expiry)
+            self.start_feedback_timer()
+        if self.room == uid:
+            self.paint_action()
+
+    def paint_action(self):
+        item = self.actions.get(self.room)
+        now = monotonic()
+        if item and item[2] > now:
+            action, started, _ = item
+            dots = "." * (1 + int((now - started) / 0.32) % 3)
+            self.subtitle.set_label(ACTION_TEXT[action] + dots)
+            self.subtitle.set_css_classes(["small", "link"])
+        else:
+            self.subtitle.set_label(self.default_subtitle)
+            self.subtitle.set_css_classes(["small", "dim"])
+
+    def start_feedback_timer(self):
+        if not self.feedback_timer:
+            self.feedback_timer = GLib.timeout_add(320, self.feedback_tick)
+
+    def feedback_tick(self):
+        now = monotonic()
+        repaint = self.room in self.actions
+        self.actions = {uid: item for uid, item in self.actions.items() if item[2] > now}
+        if self.typing_sent is not None:
+            if not self.typing_allowed() or now - self.last_edit >= 4:
+                self.stop_typing()
+            elif self.last_edit > self.typing_sent and now - self.typing_sent >= 3:
+                self.send_typing(now)
+        if repaint:
+            self.paint_action()
+        if self.actions or self.typing_sent is not None:
+            return GLib.SOURCE_CONTINUE
+        self.feedback_timer = 0
+        return GLib.SOURCE_REMOVE
+
     def text(self):
         return self.buffer.get_text(*self.buffer.get_bounds(), False)
 
@@ -110,6 +207,7 @@ class Chat:
         if not self.room or self.setting:
             return
         text = self.text()
+        self.report_edit(bool(text.strip()))
         self.send_button.set_sensitive(bool(text.strip()) and self.room not in self.sending)
         self.drafts[self.room] = text
         if self.timer:
@@ -162,8 +260,10 @@ class Chat:
                 if reply["ok"]:
                     self.scroll_to_end()
         self.app.send("send", done, room=uid, text=value)
+        self.stop_typing()
 
     def attach(self):
+        self.stop_typing()
         uid = self.room
         def picked(path):
             if uid == self.room:

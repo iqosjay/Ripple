@@ -167,15 +167,43 @@ fn standalone_entry_and_directory_resolve_identical_protocols() {
 }
 
 #[test]
-fn layer_one_freezes_the_typed_contract_including_wire_equivalent_fields() {
+fn layers_freeze_the_typed_contract_including_wire_equivalent_fields() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Protocol/ripple/v1");
     let schema = Program::load(&dir).unwrap().schema();
-    let model: serde_json::Value = serde_json::from_str(&schema).unwrap();
-    assert_eq!(model["layer"], 1);
-    assert_eq!(model["constructors"].as_array().unwrap().len(), 197);
-    // Freeze ordered signatures, layers and typed field metadata together. A new
-    // layer must retain the published layer-one projection before extending this test.
-    assert_eq!(crc32fast::hash(schema.as_bytes()), 0x54a8b21c);
+    let mut model: serde_json::Value = serde_json::from_str(&schema).unwrap();
+    assert_eq!(model["layer"], 2);
+    assert_eq!(model["constructors"].as_array().unwrap().len(), 200);
+    assert_eq!(crc32fast::hash(schema.as_bytes()), 0xd2c3f1e3);
+    // Project away exactly the new feature. Even a wire-equivalent type change in
+    // any published member must still fail the original Layer 1 checksum.
+    model["layer"] = 1.into();
+    let constructors = model["constructors"].as_array_mut().unwrap();
+    constructors.retain(|c| c["since"] == 1);
+    assert_eq!(constructors.len(), 197);
+    let modules = model["modules"].as_array_mut().unwrap();
+    modules.retain(|m| m["name"] != "activity");
+    for module in modules {
+        module["imports"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|i| i != "activity");
+    }
+    let types = &mut model["types"];
+    for name in [
+        "SetChatActionRequest",
+        "SetChatActionResponse",
+        "ChatAction",
+        "RlEventChatAction",
+    ] {
+        assert!(types.as_object_mut().unwrap().remove(name).is_some());
+    }
+    for name in ["Request", "Response", "Event"] {
+        types[name]["members"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|m| m["name"] != "set_chat_action" && m["name"] != "chat_action");
+    }
+    assert_eq!(crc32fast::hash(format!("{model}\n").as_bytes()), 0x54a8b21c);
     let bytes = Program::compile(&[("sample.rl", "sample note:bytes = Sample;")]).unwrap();
     let text = Program::compile(&[("sample.rl", "sample note:string = Sample;")]).unwrap();
     assert_eq!(bytes.ids(), "sample#f2c105af  layer 1\n");

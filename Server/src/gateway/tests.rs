@@ -47,7 +47,7 @@ fn expect_error(reply: Reply, code: ErrorCode, close: bool) {
 }
 
 #[test]
-fn hello_negotiates_v1_and_ping_preserves_the_request_id() {
+fn hello_negotiates_latest_and_ping_preserves_the_request_id() {
     let mut state = RequestContext::default();
     let first = negotiate(&mut state, hello());
     assert!(!first.close);
@@ -109,6 +109,7 @@ fn layer_is_bound_to_one_connection_and_cannot_change_midstream() {
         Response::Hello(rl::HelloResponse { layer: 1, .. })
     ));
     negotiate(&mut b, hello());
+    assert_eq!(LAYER, 2);
     assert_eq!((a.layer(), b.layer()), (1, LAYER));
     expect_error(
         gateway

@@ -20,6 +20,7 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.color.MaterialColors
 import com.roy.android.ripple.R
 import com.roy.android.ripple.base.BaseActivity
+import com.roy.android.ripple.core.RippleClient.ChatAction
 import com.roy.android.ripple.modules.chat.composer.ChatComposer
 import com.roy.android.ripple.modules.chat.message.ChatItemAnimator
 import com.roy.android.ripple.modules.chat.message.ChatMessage
@@ -457,6 +458,7 @@ internal class ChatActivity(
   override fun onStop() {
     remember()
     started = false
+    actionbar.activitySubtitle = null
     browseHistory()
     leaving = false
     visible.stop()
@@ -486,6 +488,19 @@ internal class ChatActivity(
     preview?.close()
   }
 
+  override fun chatAction(peer: Int, kind: Int) {
+    if (!started || peer != friendId) {
+      return
+    }
+    actionbar.activitySubtitle = when (kind) {
+      ChatAction.TYPING   -> context.getString(R.string.chat_action_typing)
+      ChatAction.AUDIO    -> context.getString(R.string.chat_action_audio)
+      ChatAction.VIDEO    -> context.getString(R.string.chat_action_video)
+      ChatAction.THINKING -> context.getString(R.string.chat_action_thinking)
+      else                -> null
+    }
+  }
+
   override fun render(state: ChatState) {
     if (!online && state.online) {
       messages.retryVisibleMedia(list)
@@ -494,6 +509,9 @@ internal class ChatActivity(
     if (null != friendId) {
       val direct = presenter.direct
       val contact = presenter.contacts.friend(friendId)
+      if (null == contact || !state.online) {
+        actionbar.activitySubtitle = null
+      }
       val photo = presenter.profile(friendId)?.photo
       if (null != contact && (nickname != contact.nickname || actionbar.avatar?.photo !== photo)) {
         nickname = contact.nickname

@@ -32,7 +32,7 @@ pub(super) fn error(status: Status) -> &'static str {
     }
 }
 
-pub(super) struct Request(pub Value);
+pub(super) struct Request(pub Value, pub Instant);
 
 impl Drop for Request {
     fn drop(&mut self) {
@@ -94,7 +94,10 @@ pub(super) fn reader(wake: Wake) -> Receiver<Request> {
             {
                 break;
             }
-            let req = Request(serde_json::from_slice(&line).unwrap_or(Value::Null));
+            let req = Request(
+                serde_json::from_slice(&line).unwrap_or(Value::Null),
+                Instant::now(),
+            );
             let quit = req.op() == "quit";
             if tx.send(req).is_err() || quit {
                 break;

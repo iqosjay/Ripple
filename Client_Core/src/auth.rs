@@ -218,6 +218,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncClient<S> {
         self.link.inbox = false;
         self.link.groups = false;
         self.link.profiles = Default::default();
+        self.link.actions = Default::default();
         self.link.calls = Default::default();
     }
 

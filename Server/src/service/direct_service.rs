@@ -54,6 +54,7 @@ pub(super) fn request(
     events: &ChangeEvents,
     files: Option<&FileService>,
     bot: &super::bot::Bot,
+    actions: Option<&super::chat_actions::Watch>,
 ) -> Result<Response> {
     let uid = identity.key.user_id;
     let storage = || files.ok_or(ErrorCode::UnsupportedMethod);
@@ -139,9 +140,20 @@ pub(super) fn request(
                 None
             };
             let wake = matches!(answer, Some(super::bot::Reply::Question));
-            let sent = store.append(identity, r, answer)?.0;
-            if wake {
-                bot.wake();
+            let cancel = matches!(
+                answer,
+                Some(super::bot::Reply::Reset | super::bot::Reply::Stop)
+            );
+            let (sent, inserted) = store.append(identity, r, answer)?;
+            if inserted {
+                if wake || cancel {
+                    bot.changes.publish(&[uid]);
+                    if wake {
+                        bot.wake();
+                    }
+                } else if let Some(watch) = actions {
+                    watch.clear(chat.members[1 - chat.index(uid)?]);
+                }
             }
             Response::SendMessage(sent)
         }
@@ -160,6 +172,9 @@ pub(super) fn request(
                 return Err(ErrorCode::InvalidArgument);
             }
             store.clear_private_history(uid, &r)?;
+            if chat.members.contains(&super::bot::ID) {
+                bot.changes.publish(&[uid]);
+            }
             Response::ClearPrivateHistory(rl::ClearPrivateHistoryResponse {
                 conversation_id: chat.id,
                 through_message_id: r.through_message_id,
@@ -171,6 +186,9 @@ pub(super) fn request(
                 return Err(ErrorCode::InvalidArgument);
             }
             store.change(uid, &r.message_ids, Action::Delete(&r))?;
+            if chat.members.contains(&super::bot::ID) {
+                bot.changes.publish(&[uid]);
+            }
             Response::DeleteMessages(rl::DeleteMessagesResponse {
                 deleted_message_ids: r.message_ids,
             })

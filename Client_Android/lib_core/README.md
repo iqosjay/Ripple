@@ -61,6 +61,12 @@
 
 [SessionController](src/main/java/com/roy/android/ripple/core/SessionController.java) 的生命周期独立于网络连接。由 [ChatPresenter](../app/src/main/java/com/roy/android/ripple/modules/chat/ChatPresenter.kt) 控制恢复、刷新和重试。设备端与服务端的凭证处理见 [安全说明](../../Docs/Security.md)。
 
+## 私聊输入与录制状态
+
+Layer 2 的 `RippleClient.setChatAction(peer, kind)` 由 [ChatPresenter](../app/src/main/java/com/roy/android/ripple/modules/chat/ChatPresenter.kt) 的连接循环串行调用。仅向真人私聊发送输入、录音、录像或停止状态，不携带正文。录制成功启动后才上报，草稿恢复和跨设备草稿同步不触发输入状态。持续活动每 3 秒刷新，最后一次编辑后 4 秒停止输入提示。离开会话、应用进入后台或录制结束时停止上报。
+
+`takeChatActions()` 只取出共享核心已接收的状态，不主动发起网络请求。无变化时返回 `null`，其余情况按用户编号返回最新状态和剩余毫秒数。客户端使用单调时钟计算到期时间，收到停止通知或断线时立即清除提示。Ripple Bot 的思考状态只由服务端发出。上述状态不会写入本地历史、通知或会话凭据。
+
 ## 图片、音频和圆形视频
 
 [媒体传输](../../Client_Core/src/media.rs) 复用已鉴权的 TLS 连接，单个文件为 1 字节至 16 MiB，按 64 KiB 分块。历史页和实时推送均只包含消息及附件元数据。通过 `Message.isImage()`、`isAudio()` 和 `isVideo()` 区分媒体类型，`getIdFile()` 和 `getSha256()` 返回副本。

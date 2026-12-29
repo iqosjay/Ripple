@@ -129,7 +129,7 @@ def check_round_trips(schema):
 
 def check_compact(schema):
     check_integers()
-    assert schema.layer == 1
+    assert schema.layer == 2
     summary = dict(recipients=56, delivered=20, read=20)
     fixed = bytes.fromhex("b5c89219 38000000 14000000 14000000")
     compact = bytes.fromhex("4e96ad87 381414")

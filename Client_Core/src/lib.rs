@@ -3,6 +3,8 @@ pub use ripple_wire::{message_text, rl};
 use rl::{request::Payload as Input, response::Payload as Output};
 use tokio::runtime::{Builder, Runtime};
 
+mod activity;
+pub use activity::ChatActionUpdate;
 mod audio;
 pub use audio::mic_level;
 mod auth;

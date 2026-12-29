@@ -45,6 +45,8 @@ if prompt == "hang":
     time.sleep(60)
 if prompt == "throttle":
     sys.exit(2)
+if prompt in ("overloaded", "frequency", "quota"):
+    sys.exit({"overloaded": 4, "frequency": 5, "quota": 6}[prompt])
 if prompt == "invalid":
     sys.stdout.buffer.write(b"\x00")
 else:
@@ -235,12 +237,16 @@ def suite(server, connect, listener, *, binaries, folder, tls):
         assert history(first, room).count(LABELED) == 1
         assert "已开启" in history(peer, second)[-1]
         assert "超时" in history(*accounts[2])[-1]
-        assert "请求受限" in history(*accounts[3])[-1]
+        assert "智谱 AI 请求受限" in history(*accounts[3])[-1]
         assert "暂时不可用" in history(*accounts[4])[-1]
         assert len(requests(folder)) == 7
         assert all(len(turn) == 1 and turn[0]["content"] != "withdrawn" for turn in requests(folder))
         ask(folder, first, room, "continue", [question])
         ask(folder, *accounts[2], "after timeout")
+        for (client, chat), mode, message in zip(accounts[5:8], ("overloaded", "frequency", "quota"),
+                                                 ("模型当前繁忙", "请求频率受限", "服务额度已达上限")):
+            send(client, chat, mode)
+            wait_for(lambda: message in history(client, chat)[-1])
         print("Command routing, nonblocking sends, idempotency, limits, withdrawal and provider errors passed.")
         interrupted = operation()
         saved_device, access = last.device, last.access

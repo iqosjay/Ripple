@@ -67,6 +67,10 @@ impl ChangeEvents {
 }
 
 impl ChangeWatch {
+    pub(super) fn notify(&self) {
+        self.notice.notify_one();
+    }
+
     pub(super) async fn wait(&self) -> PendingChange<'_> {
         self.notice.notified().await;
         PendingChange(Some(&self.notice))

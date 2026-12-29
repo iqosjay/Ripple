@@ -98,6 +98,28 @@ impl MysqlMessages {
 }
 
 impl Job {
+    // Allow the provider's 24 second deadline plus completion after the maximum queue wait.
+    pub(crate) const THINKING_MS: i64 = MAX_WAIT_MS + 25_000;
+
+    pub(crate) fn owner(&self) -> i32 {
+        self.uid
+    }
+
+    // Never fetch the question text when resolving activity for another device.
+    pub(crate) fn pending(pool: &Pool, uid: i32) -> Result<Option<(i64, i64)>> {
+        let current: Option<(i64, i64)> = connection(pool)?
+            .exec_first(
+                "SELECT j.message_id,j.submitted_ms FROM ripple_bot_jobs j
+             JOIN ripple_bot_chats b ON b.user_id=j.user_id AND b.enabled
+             JOIN ripple_message_copies c ON c.conversation_id=j.conversation_id
+                AND c.message_id=j.message_id AND c.user_id=j.user_id
+             WHERE j.user_id=? AND j.state<>? AND c.deleted_at_ms IS NULL",
+                (uid, DONE),
+            )
+            .map_err(unavailable)?;
+        Ok(current.map(|(id, submitted)| (id, submitted.saturating_add(Self::THINKING_MS))))
+    }
+
     // One delivery loop owns the database. If interrupted after claiming, never submit twice.
     pub(crate) fn claim(pool: Pool) -> Result<Option<Self>> {
         let mut conn = connection(&pool)?;
