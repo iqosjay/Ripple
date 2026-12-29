@@ -21,8 +21,21 @@ fn login(role: &str, platform: Platform) -> Client {
 }
 
 fn receive(client: &mut Client, peer: i32, id: &[u8], kind: CallKind, update: Update) {
-    client.await_updates(0, 5000).unwrap();
-    let event = client.take_call_event().expect("Missing call event");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let event = loop {
+        if let Some(event) = client.take_call_event() {
+            break event;
+        }
+        // Membership, profile and signaling events share one transport.
+        client.take_profile_changes();
+        client.take_inbox_change();
+        client.take_group_change();
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        assert!(!remaining.is_zero(), "Missing call event");
+        client
+            .await_updates(0, remaining.as_millis().max(1) as i32)
+            .unwrap();
+    };
     assert_eq!(event.call_id, id);
     assert_eq!(event.peer_id, peer);
     assert_eq!(event.kind(), kind);

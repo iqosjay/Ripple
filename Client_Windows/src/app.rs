@@ -413,6 +413,11 @@ impl App {
         }
     }
 
+    pub fn foreground(&mut self) {
+        if self.home.uid() != 0 {
+            self.bridge.send(UserAction::Sync);
+        }
+    }
     pub fn events(&mut self) {
         while let Ok(event) = self.bridge.events.try_recv() {
             match event {
@@ -472,7 +477,7 @@ impl App {
                     self.pending.clear();
                     self.found = None;
                     self.members.clear();
-                    for i in MAIL..=SECOND {
+                    for i in MAIL..=GENDER {
                         self.input.set(i, "")
                     }
                     self.input.focus(MAIL);
@@ -534,6 +539,46 @@ impl App {
                     self.notice("验证码已发送，请查收邮件。");
                     self.input.focus(CODE)
                 }
+                Event::ProfilesInvalidated => {
+                    self.found = None;
+                    self.members.clear();
+                    self.avatars.clear();
+                    self.canvas = None;
+                    if self
+                        .preview
+                        .is_some_and(|(id, _)| id != PREVIEW && id != BRAND)
+                    {
+                        self.preview = None;
+                    }
+                    if self.pane == Pane::Remark {
+                        self.panel(Pane::None);
+                    }
+                }
+                Event::ProfilesChanged(revisions) => {
+                    let stale =
+                        |u: &rl::User| revisions.get(&u.user_id).is_some_and(|&r| r > u.revision);
+                    if self.found.as_ref().is_some_and(stale) {
+                        self.found = None;
+                    }
+                    self.members.retain(|m| !m.user.as_ref().is_some_and(stale));
+                }
+                Event::ProfileSaved(edit) if self.home.uid() == edit.owner => {
+                    // Preserve edits typed while this operation was in flight.
+                    if self.pane == Pane::Profile {
+                        if let Some(current) = &self.home.me {
+                            for (field, submitted, saved) in [
+                                (FIRST, edit.nickname, &current.nickname),
+                                (SECOND, edit.bio, &current.bio),
+                                (GENDER, edit.gender, &current.gender),
+                            ] {
+                                if submitted.is_some_and(|value| self.input.text(field) == value) {
+                                    self.input.set(field, saved);
+                                }
+                            }
+                        }
+                    }
+                    self.notice("个人资料已更新。");
+                }
                 Event::Home(new) => {
                     let first = self.home.uid() == 0;
                     let old = self.home.draft(self.room);
@@ -549,6 +594,7 @@ impl App {
                             for (field, before, after) in [
                                 (FIRST, &old.nickname, &fresh.nickname),
                                 (SECOND, &old.bio, &fresh.bio),
+                                (GENDER, &old.gender, &fresh.gender),
                             ] {
                                 if before != after && self.input.text(field) == *before {
                                     self.input.set(field, after);
@@ -582,10 +628,10 @@ impl App {
                         current == Some(version)
                     });
                 }
-                Event::Found(query, user) => {
-                    if self.pane == Pane::Add && self.input.text(FIRST).trim() == query {
-                        self.found = Some(user);
-                    }
+                Event::Found(query, user)
+                    if self.pane == Pane::Add && self.input.text(FIRST).trim() == query =>
+                {
+                    self.found = Some(user);
                 }
                 Event::Open(r) => self.open(r),
                 Event::History(r, page, earlier) if r == self.room => {
@@ -616,6 +662,14 @@ impl App {
                 }
                 Event::Members(r, items) if r == self.room => self.members = items,
                 Event::Avatar(id, version, photo) => {
+                    let expected = if id < 0 {
+                        self.home.group(id).map(|g| &g.avatar_file_id)
+                    } else {
+                        self.home.user(id).map(|u| &u.avatar_file_id)
+                    };
+                    if expected != Some(&version) {
+                        continue;
+                    }
                     if let Some(c) = self.canvas.as_ref() {
                         c.upload(id, &photo)
                     }
@@ -754,6 +808,7 @@ impl App {
         self.found = None;
         self.input.set(FIRST, "");
         self.input.set(SECOND, "");
+        self.input.set(GENDER, "");
         match pane {
             Pane::Manage => {
                 if let Some(g) = self.home.group(self.room) {
@@ -768,11 +823,16 @@ impl App {
                 self.input.focus(FIRST)
             }
             Pane::Profile => {
-                self.input.set(FIRST, &self.home.name(self.home.uid()));
+                self.input
+                    .set(FIRST, self.home.me.as_ref().map_or("", |u| &u.nickname));
                 self.input.cue(FIRST, "昵称");
                 self.input
                     .set(SECOND, self.home.me.as_ref().map_or("", |u| u.bio.as_str()));
-                self.input.cue(SECOND, "所有人可见，留空即可清除");
+                self.input.cue(SECOND, "留空保存即可清除");
+                self.input
+                    .set(GENDER, self.home.me.as_ref().map_or("", |u| &u.gender));
+                self.input
+                    .cue(GENDER, "未设置，可自由填写，留空保存即可清除");
                 self.input.focus(FIRST)
             }
             Pane::Add | Pane::Join => {
@@ -1269,11 +1329,13 @@ impl App {
             }
             Photo => {
                 if let Some(path) = file_dialog(self.hwnd, true, None) {
-                    self.bridge.send(UserAction::Profile {
+                    self.bridge.send(UserAction::Profile(ProfileEdit {
+                        owner: self.home.uid(),
                         nickname: None,
                         photo: Some(path),
                         bio: None,
-                    })
+                        gender: None,
+                    }))
                 }
             }
             SaveRemark => {
@@ -1291,18 +1353,16 @@ impl App {
             }
             Nickname => {
                 let Some(current) = &self.home.me else { return };
-                let name = self.input.text(FIRST).trim().to_owned();
-                let bio = self.input.text(SECOND).trim().to_owned();
-                if name.is_empty() || name.chars().count() > 32 {
-                    self.notice("昵称需要 1 到 32 个字符。");
-                } else if !ripple_client_core::valid_bio(&bio) {
-                    self.notice("个签最多 140 个字符，不能包含换行或控制字符。");
-                } else if name != current.nickname || bio != current.bio {
-                    self.bridge.send(UserAction::Profile {
-                        nickname: (name != current.nickname).then_some(name),
-                        bio: (bio != current.bio).then_some(bio),
-                        photo: None,
-                    });
+                let [Some(name), Some(bio), Some(gender)] =
+                    [FIRST, SECOND, GENDER].map(|field| self.input.profile_text(field))
+                else {
+                    self.notice("个人资料中含有无效字符，请检查输入。");
+                    return;
+                };
+                match ProfileEdit::text(current, name, bio, gender) {
+                    Ok(Some(edit)) => self.bridge.send(UserAction::Profile(edit)),
+                    Ok(None) => self.notice("个人资料没有变化。"),
+                    Err(message) => self.notice(message),
                 }
             }
             Theme | Silent | Previews | Tray => {
@@ -1387,7 +1447,7 @@ impl App {
                 Some(CHAT) => self.send(),
                 Some(MAIL) => self.input.focus(PASS),
                 Some(PASS | CODE) => self.submit(false),
-                Some(FIRST | SECOND) => match self.pane {
+                Some(FIRST | SECOND | GENDER) => match self.pane {
                     Pane::Profile => self.action(Action::Nickname),
                     Pane::Remark => self.action(Action::SaveRemark),
                     Pane::Manage => self.action(Action::RenameGroup),

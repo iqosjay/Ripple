@@ -188,6 +188,38 @@ fn render(mut app: App, id: &str, scale: f32, expected: Action) {
     }
 }
 #[test]
+fn profile_inputs_and_save_fit_the_smallest_desktop_window() {
+    for (dark, width, scale) in [(false, 420., 1.), (true, 420., 1.5), (false, 1100., 2.)] {
+        let mut app = scene(dark);
+        app.home.me = Some(person(10001, "示例"));
+        app.pane = Pane::Profile;
+        app.w = width;
+        app.h = 530.;
+        render_offscreen(
+            (app.w * scale) as u32,
+            (app.h * scale) as u32,
+            scale * 96.,
+            app.p.bg,
+            |c| app.paint(c),
+        )
+        .unwrap();
+        let mut bottom = 0.;
+        for index in [FIRST, SECOND, GENDER] {
+            let field = app.input.layout()[index].unwrap();
+            assert!(field.1 > bottom && field.0 >= 0. && field.0 + field.2 <= width);
+            bottom = field.1 + field.3;
+        }
+        let save = app
+            .hits
+            .iter()
+            .find(|(_, action)| *action == Action::Nickname)
+            .unwrap()
+            .0;
+        assert!(save.1 > bottom && save.1 + save.3 <= app.h);
+    }
+}
+
+#[test]
 fn inline_media_keeps_layout_and_hit_testing_stable() {
     use rl::message_body::Content;
     for (dark, width, scale) in [(false, 1140., 1.), (true, 420., 1.5)] {

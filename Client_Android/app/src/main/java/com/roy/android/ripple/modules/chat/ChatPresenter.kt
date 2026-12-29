@@ -117,6 +117,15 @@ internal class ChatPresenter(
   // onStop can be delayed by the launcher's exit animation. Match visible-message
   // tracking so messages arriving after onPause are neither read nor silenced.
   var resumed = false
+    set(value) {
+      if (!field && value && signedIn) {
+        verifyProfiles = true
+        retry()
+      }
+      field = value
+    }
+  private var verifyProfiles = false
+  private var refreshLists = false
   private var switchRoot: (() -> Unit)? = null
   val auth = LoginPresenter(servers::endpoint, this, vault.login)
   private var state = ChatState(vault.account)
@@ -143,7 +152,25 @@ internal class ChatPresenter(
     history.saveAttachment(peer, row, media.data)
   }) { renderViews(state) }
 
-  private fun newProfiles() = ProfileSync(history) { id -> id == state.userId || null != contacts.friend(id) }
+  private fun newProfiles() = ProfileSync(history, ::invalidateProfiles, ::profilesChanged) { id -> id == state.userId || null != contacts.friend(id) }
+
+  private fun profilesChanged(revisions: Map<Int, Long>) {
+    if (contacts.outdated(revisions) || groups.threads.values.any { room ->
+        room.memberProfiles.any { (id, profile) -> (revisions[id] ?: 0L) > profile.revision }
+      }) {
+      refreshLists = true
+    }
+  }
+
+  private fun invalidateProfiles(id: Int?) {
+    refreshLists = true
+    savedHome = null
+    contacts.invalidateProfiles(id)
+    groups.invalidateProfiles(id)
+    history.invalidateProfiles(id)
+    state = state.copy(profiles = profiles.state)
+    renderViews(state)
+  }
 
   private fun newContacts() = ContactSync(::retry, vault::seenRequests, vault::markRequests) { renderViews(state) }
 
@@ -154,11 +181,13 @@ internal class ChatPresenter(
   val userId get() = state.userId
   fun activeAddress() = servers.endpoint()?.let { "${it.ip}:${it.port}" }
   val accountEmail get() = profiles.accountEmail
+  val profileSession: Any get() = profiles
 
   fun profile(id: Int) = state.profiles.entries[id]
 
   fun previewProfile(profile: RippleClient.Profile) {
-    if (signedIn && profiles.preview(profile)) {
+    if (signedIn && (contacts.contacts.any { it.profile === profile } || contacts.found?.data === profile ||
+        groups.threads.values.any { it.memberProfiles[profile.id] === profile }) && profiles.preview(profile)) {
       retry()
     }
   }
@@ -170,8 +199,19 @@ internal class ChatPresenter(
     }
   }
 
-  fun updateProfile(id: Int, nickname: String? = null, avatar: ByteArray? = null, bio: String? = null): Boolean {
-    if (!signedIn || userId != id || !state.online || !(state.profiles.available ?: false) || !profiles.save(nickname, avatar, bio)) {
+  fun showProfile(id: Int) {
+    profiles.visible = id
+    refreshProfile(id)
+  }
+
+  fun hideProfile(id: Int) {
+    if (id == profiles.visible) {
+      profiles.visible = null
+    }
+  }
+
+  fun updateProfile(id: Int, nickname: String? = null, avatar: ByteArray? = null, bio: String? = null, gender: String? = null): Boolean {
+    if (!signedIn || userId != id || !state.online || !(state.profiles.available ?: false) || !profiles.save(nickname, avatar, bio, gender)) {
       return false
     }
     publish(state.copy(profiles = profiles.state))
@@ -234,6 +274,7 @@ internal class ChatPresenter(
     save(link, id, endpoint)
     controller.close()
     controller = SessionController(SessionController.AUTHENTICATED)
+    profiles.bind(id, endpoint)
     state = ChatState(id, online = true)
     auth.reset()
     switchRoot?.invoke()
@@ -556,6 +597,7 @@ internal class ChatPresenter(
       }
     }
     return if (SessionController.SYNCHRONIZE == action) {
+      profiles.bind(id, endpoint)
       RippleClient.OK
     } else {
       RippleClient.PROTOCOL_ERROR
@@ -597,7 +639,8 @@ internal class ChatPresenter(
       }
     }
     // Give new messages a turn between downloads, even with an entire screen of images to fetch.
-    val groupWork = history.drafts.dialogs.hasWork || groups.hasWork || contacts.hasWork || direct.hasWork || profiles.hasWork
+    val groupWork = history.drafts.dialogs.hasWork || groups.hasWork || contacts.hasWork || direct.hasWork ||
+      profiles.hasWork || verifyProfiles || refreshLists
     val request = if (calls.active || calls.hasWork) {
       null
     } else {
@@ -630,7 +673,15 @@ internal class ChatPresenter(
         return afterPoll
       }
       publish(state.copy(online = true, status = validation))
-      val refresh = link.takeInboxChange() || catchUp
+      val verify = catchUp || verifyProfiles
+      verifyProfiles = false
+      profiles.consume(link)
+      val refreshCards = verify || refreshLists
+      refreshLists = false
+      if (verify) {
+        contacts.revalidateSearch()
+      }
+      val refresh = link.takeInboxChange() || verify
       val dialogs = history.drafts.dialogs
       val updating = dialogs.hasWork
       val resultDialogs = dialogs.synchronize(link, refresh)
@@ -638,7 +689,7 @@ internal class ChatPresenter(
         return resultDialogs
       }
       val groupChanged = link.takeGroupChange() || updating || (null != message && 0 > message.room)
-      val groupResult = groups.synchronize(state.userId, catchUp || groupChanged) { call ->
+      val groupResult = groups.synchronize(state.userId, refreshCards || groupChanged, { profiles.consume(link) }) { call ->
         val reply = withContext(Dispatchers.IO) {
           link.group(
             call.method, call.id, call.operation, call.text, call.cursor, call.description, call.avatar, call.around, call.after,
@@ -653,10 +704,12 @@ internal class ChatPresenter(
       if (RippleClient.OK != groupResult) {
         return groupResult
       }
-      val status = contacts.synchronize(link, refresh)
+      profiles.consume(link)
+      val status = contacts.synchronize(link, refresh || refreshCards) { profiles.consume(link) }
       if (RippleClient.OK != status) {
         return status
       }
+      profiles.consume(link)
       if (contacts.loaded && groups.loaded) {
         history.retain(::accessible)
         cache.retain { peer, _ -> accessible(peer) }
@@ -673,10 +726,11 @@ internal class ChatPresenter(
       if (RippleClient.OK != synced) {
         return synced
       }
+      profiles.consume(link)
       background?.synced(this, resumed)
       saveHome()
       val previous = profile(state.userId)?.data
-      val saved = profiles.synchronize(link, state.userId, refresh)
+      val saved = profiles.synchronize(link, state.userId, verify)
       if (profiles.state != state.profiles) {
         publish(state.copy(profiles = profiles.state))
       }
@@ -854,7 +908,10 @@ internal class ChatPresenter(
     groups = GroupSync(::retry, history = history, outbox = outbox) { renderViews(state) }
     contacts = newContacts()
     direct = newDirect()
+    profiles.close()
     profiles = newProfiles()
+    verifyProfiles = false
+    refreshLists = false
     pending = null
     val old = client
     val job = work

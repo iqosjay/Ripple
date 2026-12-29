@@ -27,7 +27,7 @@ pub fn parse(schema: &mut Schema, tokens: &[Token]) -> Result<()> {
             p.expect("---")?;
         } else if p.eat("layer") {
             let at = p.current().clone();
-            let value = p.number()?;
+            let value = p.layer_number()?;
             if value == 0 || schema.layer.is_some() {
                 return Err(at.error(16, "expected one positive layer declaration"));
             }
@@ -43,7 +43,7 @@ pub fn parse(schema: &mut Schema, tokens: &[Token]) -> Result<()> {
             schema.fault = Some(ty);
             p.expect(";")?;
         } else {
-            schema.declarations.push(p.declaration(functions)?);
+            schema.sources.push(p.declaration(functions)?);
         }
     }
     Ok(())
@@ -93,11 +93,22 @@ impl Parser<'_> {
         self.pos += 1;
         Ok(n as u32)
     }
+    fn layer_number(&mut self) -> Result<u32> {
+        self.number().map_err(|_| {
+            self.current()
+                .error(16, "expected an unsigned 31-bit layer")
+        })
+    }
     fn enumeration(&mut self) -> Result<Definition> {
         let name = self.ident()?;
         self.expect("{")?;
         let mut members = vec![];
         while !self.eat("}") {
+            if self.next() == "@" {
+                return Err(self
+                    .current()
+                    .error(16, "enum values cannot have layer annotations"));
+            }
             let key = self.ident()?;
             self.expect("=")?;
             let tag = self.number()?;
@@ -117,7 +128,7 @@ impl Parser<'_> {
             layouts: vec![],
         })
     }
-    fn declaration(&mut self, function: bool) -> Result<Declaration> {
+    fn declaration(&mut self, function: bool) -> Result<SourceDeclaration> {
         let mut recode = false;
         let since = if self.eat("@") {
             recode = self.eat("recode");
@@ -125,7 +136,7 @@ impl Parser<'_> {
                 self.expect("since")?;
             }
             self.expect("(")?;
-            let n = self.number()?;
+            let n = self.layer_number()?;
             self.expect(")")?;
             n
         } else {
@@ -148,24 +159,63 @@ impl Parser<'_> {
         } else {
             None
         };
-        let mut parts = vec![name.text.clone()];
         let mut params = vec![];
-        let mut flags = false;
+        let mut flags = None;
+        let mut unnamed = false;
+        let mut annotated = false;
         while !self.eat("=") {
+            let field_since = if self.eat("@") {
+                let at = self.tokens[self.pos - 1].clone();
+                if !self.eat("since") || recode || explicit.is_some() || unnamed {
+                    return Err(at.error(16, format!(
+                        "field @since requires named fields and an automatic ID without @recode in '{}'",
+                        name.text
+                    )));
+                }
+                self.expect("(")?;
+                let layer = self.layer_number()?;
+                self.expect(")")?;
+                if self.next() == "@" {
+                    return Err(self.current().error(
+                        16,
+                        format!(
+                            "multiple annotations on a field of '{}' at layer {layer}",
+                            name.text
+                        ),
+                    ));
+                }
+                annotated = true;
+                Some((at, layer))
+            } else {
+                None
+            };
             let named = self.tokens.get(self.pos + 1).is_some_and(|t| t.text == ":");
             let key = if named {
                 let key = self.ident()?;
                 self.expect(":")?;
                 if self.eat("#") {
-                    if key.text != "flags" || flags || !params.is_empty() {
+                    if field_since.is_some()
+                        || key.text != "flags"
+                        || flags.is_some()
+                        || !params.is_empty()
+                    {
                         return Err(key.error(17, "flags:# must appear once before all fields"));
                     }
-                    flags = true;
-                    parts.push("flags:#".into());
+                    flags = Some(key);
                     continue;
                 }
                 key
             } else {
+                if annotated {
+                    return Err(self.current().error(
+                        16,
+                        format!(
+                            "field @since in '{}' requires every parameter to be named",
+                            name.text
+                        ),
+                    ));
+                }
+                unnamed = true;
                 self.current().renamed(format!("arg{}", params.len()))
             };
             let mut part = if named {
@@ -177,7 +227,7 @@ impl Parser<'_> {
             let tag = if optional {
                 self.expect(".")?;
                 let n = self.number()?;
-                if !flags || n >= 32 {
+                if flags.is_none() || n >= 32 {
                     return Err(key.error(17, "expected flags:# and a bit from 0 to 31"));
                 }
                 self.expect("?")?;
@@ -229,8 +279,7 @@ impl Parser<'_> {
             } else {
                 &raw.text
             });
-            parts.push(part);
-            params.push(Member {
+            let member = Member {
                 name: key,
                 ty: Ty {
                     name: raw.renamed(ty),
@@ -241,25 +290,31 @@ impl Parser<'_> {
                 },
                 tag,
                 boxed: false,
+            };
+            params.push(SourceField {
+                member,
+                signature: part,
+                since: field_since,
             });
         }
-        if flags && !params.iter().any(|p| p.ty.flagged()) {
-            return Err(name.error(17, "unused flags:#"));
+        if let Some(flags) = flags {
+            if !params.iter().any(|p| p.member.ty.flagged()) {
+                return Err(flags.error(17, "unused flags:#"));
+            }
+        }
+        if self.next() == "@" {
+            return Err(self
+                .current()
+                .error(16, "result types cannot have layer annotations"));
         }
         let output = self.ident()?;
         self.expect(";")?;
-        let signature = format!("{} = {}", parts.join(" "), output.text);
-        let id = explicit.unwrap_or_else(|| crc32fast::hash(signature.as_bytes()));
-        let layout = Layout {
+        Ok(SourceDeclaration {
             name,
-            id,
-            signature,
+            explicit,
             since,
             recode,
             fields: params,
-        };
-        Ok(Declaration {
-            layout,
             output,
             function,
         })

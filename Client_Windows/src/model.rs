@@ -110,6 +110,32 @@ pub fn stamp(ms: i64) -> String {
 }
 
 impl Snapshot {
+    pub fn set_profile(&mut self, user: rl::User) {
+        if self
+            .me
+            .as_ref()
+            .is_some_and(|old| old.user_id == user.user_id && old.revision <= user.revision)
+        {
+            self.me = Some(user);
+        }
+    }
+    pub fn replace_contacts(&mut self, mut contacts: Vec<rl::Contact>) {
+        let previous: std::collections::HashMap<_, _> = self
+            .contacts
+            .iter()
+            .filter_map(|entry| entry.peer.as_ref())
+            .map(|user| (user.user_id, user))
+            .collect();
+        for user in contacts.iter_mut().filter_map(|entry| entry.peer.as_mut()) {
+            if let Some(&newer) = previous
+                .get(&user.user_id)
+                .filter(|old| old.revision > user.revision)
+            {
+                user.clone_from(newer);
+            }
+        }
+        self.contacts = contacts;
+    }
     pub fn uid(&self) -> i32 {
         self.me.as_ref().map_or(0, |m| m.user_id)
     }
@@ -276,6 +302,51 @@ pub struct SendItem {
     pub media: Option<Attachment>,
 }
 #[derive(Clone)]
+pub struct ProfileEdit {
+    pub owner: i32,
+    pub nickname: Option<String>,
+    pub photo: Option<PathBuf>,
+    pub bio: Option<String>,
+    pub gender: Option<String>,
+}
+
+impl ProfileEdit {
+    pub fn text(
+        current: &rl::User,
+        nickname: String,
+        bio: String,
+        gender: String,
+    ) -> Result<Option<Self>, &'static str> {
+        if current.revision <= 0 {
+            return Err("正在读取个人资料，请稍后再保存。");
+        }
+        let name = nickname.trim();
+        if name.is_empty()
+            || nickname.chars().count() > 32
+            || !ripple_client_core::valid_bio(&nickname)
+        {
+            return Err("昵称需要 1 到 32 个字符，不能包含换行或控制字符。");
+        }
+        if !ripple_client_core::valid_bio(&bio) {
+            return Err("个签最多 140 个字符，不能包含换行或控制字符。");
+        }
+        if !ripple_client_core::valid_gender(&gender) {
+            return Err("性别最多 32 个字符，不能包含换行或控制字符。");
+        }
+        let edit = Self {
+            owner: current.user_id,
+            nickname: (name != current.nickname).then_some(nickname),
+            photo: None,
+            bio: (bio != current.bio).then_some(bio),
+            gender: (gender != current.gender).then_some(gender),
+        };
+        Ok(
+            (edit.nickname.is_some() || edit.bio.is_some() || edit.gender.is_some())
+                .then_some(edit),
+        )
+    }
+}
+#[derive(Clone)]
 pub enum UserAction {
     Call(CallAction),
     Remark(Room, String),
@@ -284,11 +355,7 @@ pub enum UserAction {
     Logout,
     Find(String),
     Contact(i32, i64, bool),
-    Profile {
-        nickname: Option<String>,
-        photo: Option<PathBuf>,
-        bio: Option<String>,
-    },
+    Profile(ProfileEdit),
     Create(String, String),
     Join(i32),
     GroupEdit(Room, String, Option<PathBuf>, Option<rl::JoinPolicy>),
@@ -331,6 +398,9 @@ pub enum Event {
     Online(bool),
     Code(u32),
     Home(Box<Snapshot>),
+    ProfileSaved(ProfileEdit),
+    ProfilesInvalidated,
+    ProfilesChanged(std::collections::BTreeMap<i32, i64>),
     Found(String, rl::User),
     Open(Room),
     History(Room, rl::GetHistoryResponse, bool),
@@ -352,6 +422,61 @@ pub enum Event {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn profile_edits_keep_missing_empty_and_raw_text_distinct() {
+        let current = rl::User {
+            user_id: 10000,
+            revision: 4,
+            nickname: "Kai".into(),
+            gender: "自由填写".into(),
+            ..Default::default()
+        };
+        let edit = |name: &str, gender: &str| {
+            ProfileEdit::text(&current, name.into(), String::new(), gender.into())
+        };
+        assert!(edit("Kai", "自由填写").unwrap().is_none());
+        let change = edit("Lee", "自由填写").unwrap().unwrap();
+        assert_eq!(change.nickname.as_deref(), Some("Lee"));
+        assert_eq!(change.gender, None);
+        assert_eq!(change.bio, None);
+        for gender in ["", "   ", "  自定义  ", &"🌊".repeat(32)] {
+            let change = edit("Kai", gender).unwrap().unwrap();
+            assert_eq!(change.gender.as_deref(), Some(gender));
+            assert_eq!(change.nickname, None);
+        }
+        for gender in ["a\nb", "\u{2066}", &"🌊".repeat(33)] {
+            assert!(edit("Kai", gender).is_err());
+        }
+        for name in ["", "   ", "a\tb", &"a".repeat(33)] {
+            assert!(edit(name, "").is_err());
+        }
+    }
+
+    #[test]
+    fn revoked_cards_disappear_and_older_replies_do_not_replace_profiles() {
+        let user = |user_id, revision| rl::User {
+            user_id,
+            revision,
+            ..Default::default()
+        };
+        let contact = |rev| rl::Contact {
+            peer: Some(user(10001, rev)),
+            ..Default::default()
+        };
+        let mut home = Snapshot {
+            me: Some(user(10000, 5)),
+            contacts: vec![contact(5)],
+            ..Default::default()
+        };
+        home.set_profile(user(10000, 4));
+        home.set_profile(user(10002, 9));
+        assert_eq!(home.me, Some(user(10000, 5)));
+        home.replace_contacts(vec![contact(4)]);
+        assert_eq!(home.user(10001), Some(&user(10001, 5)));
+        home.replace_contacts(vec![]);
+        assert_eq!(home.user(10001), None);
+    }
     #[test]
     fn voice_labels_only_show_seconds() {
         for (ms, expected) in [(80, "1″"), (2300, "3″"), (61000, "61″")] {

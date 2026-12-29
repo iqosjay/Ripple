@@ -15,6 +15,7 @@ pub(super) enum Action {
     Find(String),
     AddEmail(String),
     Bio(String),
+    Gender(String),
     Decide {
         peer: i32,
         application: i64,
@@ -36,6 +37,7 @@ pub(super) struct Contact {
     pub id: i32,
     pub nickname: String,
     pub bio: String,
+    pub gender: String,
     pub relation: Relation,
     application: i64,
 }
@@ -60,6 +62,7 @@ impl Contact {
             || other == uid
             || other != user.user_id
             || !ripple_client_core::valid_bio(&user.bio)
+            || !ripple_client_core::valid_gender(&user.gender)
             || c.application_id <= 0
         {
             return Err(unexpected());
@@ -67,6 +70,7 @@ impl Contact {
         Ok(Self {
             id: other,
             bio: user.bio,
+            gender: user.gender,
             nickname: if relation == Relation::Friend && other != 1 && !c.remark.trim().is_empty() {
                 clean(&c.remark)
             } else {
@@ -91,12 +95,21 @@ pub(super) struct Home {
     pub name: String,
     pub email: String,
     pub bio: String,
+    pub gender: String,
     pub contacts: Vec<Contact>,
     pub groups: Vec<rl::Group>,
     pub notice: String,
     pub direct: direct::Thread,
     pub drafts: drafts::Drafts,
     pub unread: std::collections::HashMap<i32, u64>,
+}
+
+pub(super) fn public_details(bio: &str, gender: &str) -> String {
+    if gender.is_empty() {
+        display_bio(bio).to_owned()
+    } else {
+        format!("{}  ·  性别 {}", display_bio(bio), gender)
+    }
 }
 
 pub(super) fn display_bio(bio: &str) -> &str {
@@ -134,6 +147,7 @@ impl Home {
             name: String::new(),
             email: String::new(),
             bio: String::new(),
+            gender: String::new(),
             contacts: vec![],
             groups: vec![],
             notice: String::new(),
@@ -169,6 +183,10 @@ impl Home {
                 let profile = account.profile.ok_or_else(unexpected)?;
                 self.name = clean(&profile.nickname);
                 self.bio = clean(&profile.bio);
+                if !ripple_client_core::valid_gender(&profile.gender) {
+                    return Err(unexpected());
+                }
+                self.gender = profile.gender;
                 self.email = clean(&account.email);
             }
             Response::ListGroups(reply) if tab == Tab::Groups => {
@@ -210,20 +228,32 @@ impl Home {
             self.flush_drafts(client, vault).await?;
         }
         let action = match action {
-            Action::Bio(bio) => {
-                let payload = Request::UpdateProfile(rl::UpdateProfileRequest {
+            Action::Bio(_) | Action::Gender(_) => {
+                let (bio, gender, label) = match action {
+                    Action::Bio(value) => (Some(value), None, "个签已更新"),
+                    Action::Gender(value) => (None, Some(value), "性别已更新"),
+                    _ => unreachable!(),
+                };
+                let patch = rl::UpdateProfileRequest {
                     operation_id: operation(),
-                    bio: Some(bio),
+                    bio,
+                    gender,
                     ..Default::default()
-                });
-                match client.authorized(vault, payload).await? {
+                };
+                vault.set_profile(self.uid, Some(&patch))?;
+                match client.send_profile(vault, self.uid).await? {
                     Response::UpdateProfile(reply) => {
                         let me = reply.profile.ok_or_else(unexpected)?;
-                        if me.user_id != self.uid || !ripple_client_core::valid_bio(&me.bio) {
+                        if me.user_id != self.uid
+                            || !ripple_client_core::valid_bio(&me.bio)
+                            || !ripple_client_core::valid_gender(&me.gender)
+                        {
                             return Err(unexpected());
                         }
                         self.bio = me.bio;
-                        self.notice = "个签已更新".into();
+                        self.gender = me.gender;
+                        self.name = clean(&me.nickname);
+                        self.notice = label.into();
                     }
                     Response::Error(error) => self.notice = message(&error),
                     _ => return Err(unexpected()),
@@ -243,6 +273,7 @@ impl Home {
                 };
                 if (user.user_id < 10000 && user.user_id != 1)
                     || !ripple_client_core::valid_bio(&user.bio)
+                    || !ripple_client_core::valid_gender(&user.gender)
                     || user_id(key).is_some_and(|expected| user.user_id != expected)
                 {
                     return Err(unexpected());
@@ -252,7 +283,7 @@ impl Home {
                         "#{}  {}  ·  {}",
                         user.user_id,
                         clean(&user.nickname),
-                        display_bio(&user.bio)
+                        public_details(&user.bio, &user.gender)
                     );
                     return Ok(false);
                 }
@@ -261,7 +292,9 @@ impl Home {
             other => other,
         };
         let payload = match action {
-            Action::Find(_) | Action::AddEmail(_) | Action::Bio(_) => unreachable!(),
+            Action::Find(_) | Action::AddEmail(_) | Action::Bio(_) | Action::Gender(_) => {
+                unreachable!()
+            }
             Action::Quit => return Ok(true),
             Action::Show(tab) => {
                 self.load(client, vault, tab).await?;
@@ -304,8 +337,12 @@ impl Home {
                 return Ok(true);
             }
             (Action::Add(peer), Response::RequestContact(reply)) => {
-                let sent = Contact::parse(self.uid, reply.contact.ok_or_else(unexpected)?)?;
-                if sent.relation != Relation::Outgoing || sent.id != peer {
+                let sent = reply.contact.ok_or_else(unexpected)?;
+                if sent.application_id <= 0
+                    || sent.applicant_id != self.uid
+                    || sent.target_id != peer
+                    || sent.state() != rl::ContactState::Pending
+                {
                     return Err(unexpected());
                 }
                 self.notice = format!("已向 #{peer} 发送申请");
@@ -343,8 +380,15 @@ impl Home {
     }
 
     pub fn command(&self, line: &str) -> Option<Action> {
-        let raw = line.trim().trim_start_matches('/');
+        let raw = line
+            .trim_end_matches(['\r', '\n'])
+            .trim_start()
+            .trim_start_matches('/');
         if let Some((verb, text)) = raw.split_once(char::is_whitespace) {
+            if verb.eq_ignore_ascii_case("gender") {
+                return ripple_client_core::valid_gender(text)
+                    .then(|| Action::Gender(text.to_owned()));
+            }
             if verb.eq_ignore_ascii_case("bio") {
                 let bio = text.trim();
                 return ripple_client_core::valid_bio(bio).then(|| Action::Bio(bio.to_owned()));
@@ -358,6 +402,7 @@ impl Home {
             ["c" | "contacts"] => Some(Action::Show(Tab::Contacts)),
             ["q" | "quit"] => Some(Action::Quit),
             ["l" | "logout"] => Some(Action::Logout),
+            ["clear-gender"] => Some(Action::Gender(String::new())),
             ["clear-bio"] => Some(Action::Bio(String::new())),
             ["find", key] => ripple_client_core::lookup(key).map(|_| Action::Find((*key).into())),
             ["a" | "add", email] if email.contains('@') => {
@@ -381,7 +426,7 @@ impl Home {
         vault: &mut Vault,
     ) -> io::Result<()> {
         const HELP: &str = concat!(
-            "P Profile | C Contacts | G Groups | /find <id|email> | /add <id|email> | /bio <text> | /clear-bio | accept <user-id> | ",
+            "P Profile | C Contacts | G Groups | /find <id|email> | /add <id|email> | /bio <text> | /clear-bio | /gender <public text> | /clear-gender | accept <user-id> | ",
             "decline <user-id> | /chat <user-id> | /group <group-id> | /draft [text] | /clear-draft | ",
             "/send [text] | /file <path> | /save <id> <path> | /back | Q Close | L Sign out"
         );
@@ -474,11 +519,16 @@ impl Home {
                     println!("  {}", self.notice);
                 }
                 match action {
-                    Action::Show(Tab::Me) | Action::Bio(_) => println!(
-                        "  {}  |  {}  |  {}",
+                    Action::Show(Tab::Me) | Action::Bio(_) | Action::Gender(_) => println!(
+                        "  {}  |  {}  |  {}  |  性别 {}",
                         self.name,
                         self.email,
-                        display_bio(&self.bio)
+                        display_bio(&self.bio),
+                        if self.gender.is_empty() {
+                            "未设置"
+                        } else {
+                            &self.gender
+                        }
                     ),
                     Action::Find(_) => {}
                     Action::Show(Tab::Groups) => {
@@ -495,7 +545,7 @@ impl Home {
                                 "  {}  [{:?}]  {}",
                                 c.nickname,
                                 c.relation,
-                                display_bio(&c.bio)
+                                public_details(&c.bio, &c.gender)
                             );
                         }
                     }

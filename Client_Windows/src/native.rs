@@ -33,7 +33,8 @@ pub const SEARCH: usize = 3;
 pub const CHAT: usize = 4;
 pub const FIRST: usize = 5;
 pub const SECOND: usize = 6;
-const N: usize = 7;
+pub const GENDER: usize = 7;
+const N: usize = GENDER + 1;
 const EM_SETBKGNDCOLOR: u32 = WM_USER + 67;
 const EM_SETCHARFORMAT: u32 = WM_USER + 68;
 const EM_SETTEXTMODE: u32 = WM_USER + 89;
@@ -53,7 +54,11 @@ struct CharFormat {
     face: [u16; 32],
 }
 
-thread_local! {static COLORS:Cell<(u32,u32)>=const{Cell::new((0,0xffffff))};}
+thread_local! {
+    // Win32's TLS macro expands to a lazy fallback even with a const initializer.
+    #[allow(clippy::missing_const_for_thread_local)]
+    static COLORS: Cell<(u32, u32)> = const { Cell::new((0, 0xffffff)) };
+}
 pub fn edit_color(dc: HDC) -> isize {
     let (fg, bg) = COLORS.get();
     unsafe {
@@ -492,24 +497,32 @@ impl Inputs {
     pub fn insert(&self, s: &str) {
         editor::insert(self.hwnd[CHAT], s);
     }
-    pub fn text(&self, i: usize) -> String {
+    fn units(&self, i: usize) -> Vec<u16> {
         #[cfg(test)]
         if self.hwnd[i].is_null() {
-            return String::new();
+            return Vec::new();
         }
         unsafe {
             let h = self.hwnd[i];
             let mut b = vec![0u16; (GetWindowTextLengthW(h) + 1).max(2) as usize];
             let n = GetWindowTextW(h, b.as_mut_ptr(), b.len() as i32);
-            let s = String::from_utf16_lossy(&b[..n.max(0) as usize]);
-            if i == PASS {
-                zeroize::Zeroize::zeroize(&mut b)
-            }
-            if i == CHAT {
-                s.replace("\r\n", "\n").replace('\r', "\n")
-            } else {
-                s
-            }
+            b.truncate(n.max(0) as usize);
+            b
+        }
+    }
+    pub fn profile_text(&self, i: usize) -> Option<String> {
+        String::from_utf16(&self.units(i)).ok()
+    }
+    pub fn text(&self, i: usize) -> String {
+        let mut b = self.units(i);
+        let s = String::from_utf16_lossy(&b);
+        if i == PASS {
+            zeroize::Zeroize::zeroize(&mut b)
+        }
+        if i == CHAT {
+            s.replace("\r\n", "\n").replace('\r', "\n")
+        } else {
+            s
         }
     }
     pub fn show(&mut self, i: usize, r: Rect) {

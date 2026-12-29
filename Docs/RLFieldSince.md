@@ -279,4 +279,4 @@ counted flags:# count:uint @since(2) note:flags.0?string = Counted;
 
 这里的输出一致只比较**同一个新契约的两种写法**。业务方若确认需要 Layer 2，先在隔离测试中证明第 1 层的请求和响应仍符合已发布的定义，再开放双层服务。
 
-**验证边界**　本提案独立复算示例签名，并用手工布局和 [Python 编解码器](../Protocol/tests/rl_codec.py) 核对固定字节。已覆盖资料补丁的 16 种位组合，包括结构可读但业务拒绝的全缺省补丁。新字段语法尚未实现，本轮未编译、未联调。
+**验证边界**　本提案独立复算示例签名，并用手工布局和 [Python 编解码器](../Protocol/tests/rl_codec.py) 核对固定字节。已覆盖资料补丁的 16 种位组合，包括结构可读但业务拒绝的全缺省补丁。提案评审阶段只验证了文档。后续实现见[编译器](../Language/README.md)、[分层回归](../Protocol/rust/tests/layers.rs)与[首版发布记录](Deployment.md)。

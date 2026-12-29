@@ -46,10 +46,15 @@ fn independent_sessions() {
     assert_eq!(android.account_email(), email);
     let op = operation();
     let bio = "涟音 🌊";
-    let saved = desktop.update_profile(&op, None, None, Some(bio)).unwrap();
+    let saved = desktop
+        .update_profile(&op, None, None, Some(bio), Some("  custom  "))
+        .unwrap();
     assert_eq!(saved.bio, bio);
+    assert_eq!(saved.gender, "custom");
     assert_eq!(
-        desktop.update_profile(&op, None, None, Some(bio)).unwrap(),
+        desktop
+            .update_profile(&op, None, None, Some(bio), Some("  custom  "))
+            .unwrap(),
         saved
     );
     assert_eq!(
@@ -65,7 +70,7 @@ fn independent_sessions() {
     ));
     let data = fs::read(env::var("RIPPLE_TEST_JPEG").unwrap()).unwrap();
     let avatar = desktop
-        .update_profile(&operation(), Some("Desktop QA"), Some(&data), None)
+        .update_profile(&operation(), Some("Desktop QA"), Some(&data), None, None)
         .unwrap()
         .avatar
         .unwrap();
@@ -86,9 +91,9 @@ fn independent_sessions() {
     );
     assert_eq!(android.find_user(uid).unwrap().bio, bio);
     let cleared = android
-        .update_profile(&operation(), None, None, Some(""))
+        .update_profile(&operation(), None, None, Some(""), Some(""))
         .unwrap();
-    assert!(cleared.bio.is_empty());
+    assert!(cleared.bio.is_empty() && cleared.gender.is_empty());
     assert_eq!(cleared.nickname, "Desktop QA");
     assert_eq!(cleared.avatar_file_id, avatar.file_id);
     assert_eq!(desktop.lookup_user(&email).unwrap(), cleared);
@@ -99,8 +104,23 @@ fn independent_sessions() {
         panic!()
     };
     assert!(!patch.conflict && patch.dialogs[0].pinned);
-    android.await_updates(0, 1500).unwrap();
-    assert!(android.take_inbox_change());
+    let (mut inbox, mut profile) = (false, false);
+    for _ in 0..12 {
+        android.await_updates(0, 750).unwrap();
+        inbox |= android.take_inbox_change();
+        let changes = android.take_profile_changes();
+        profile |= changes
+            .revisions
+            .get(&uid)
+            .is_some_and(|revision| *revision >= saved.revision);
+        if inbox && profile {
+            break;
+        }
+    }
+    assert!(
+        inbox && profile,
+        "both the inbox and profile subscriptions must reach Android"
+    );
     let Out::SyncDialogs(snapshot) = android.dialogs(0, 0, None, 0, 0, -2).unwrap() else {
         panic!()
     };

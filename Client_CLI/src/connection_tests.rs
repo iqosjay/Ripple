@@ -154,4 +154,28 @@ async fn partial_event_survives_input_and_pong_does_not_consume_changes() {
         assert!(client.take_group_change());
         assert!(!client.take_inbox_change() && !client.take_group_change());
     }
+    let logout = async {
+        let frame = read_frame(&mut server).await.unwrap().unwrap();
+        write_frame(
+            &mut server,
+            &notice(Event::ProfileChanged(rl::ProfileChanged {
+                user_id: 10001,
+                revision: 2,
+            })),
+        )
+        .await
+        .unwrap();
+        write_frame(
+            &mut server,
+            &rl::Frame {
+                packet: Packet::Response(Payload::Logout(rl::LogoutResponse {})),
+                ..frame
+            },
+        )
+        .await
+        .unwrap();
+    };
+    let (closed, ()) = tokio::join!(client.logout(), logout);
+    closed.unwrap();
+    assert!(client.take_profile_changes().is_empty());
 }

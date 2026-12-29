@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.os.SystemClock
 import com.roy.android.ripple.R
 import com.roy.android.ripple.core.RippleClient
+import com.roy.android.ripple.modules.connection.Endpoint
 import com.roy.android.ripple.modules.connection.newOperationId
 import com.roy.android.ripple.modules.media.ChatAttachment
 import com.roy.android.ripple.modules.storage.ChatHistory
@@ -32,6 +33,8 @@ internal fun validNickname(value: String): Boolean {
 
 internal fun validBio(value: String) = 140 >= value.codePointCount(0, value.length) && validProfileText(value)
 
+internal fun validGender(value: String) = 32 >= value.codePointCount(0, value.length) && validProfileText(value)
+
 private fun validProfileText(value: String): Boolean {
   var index = 0
   while (index < value.length) {
@@ -45,13 +48,41 @@ private fun validProfileText(value: String): Boolean {
   return true
 }
 
+// A reconnect may replace the socket and tokens, but never the account or trust boundary.
+internal class ProfileOwner(val account: Int, endpoint: Endpoint) {
+  private val ip = endpoint.ip
+  private val port = endpoint.port
+  private val ca = endpoint.ca.copyOf()
+
+  fun matches(other: ProfileOwner) = account == other.account && ip == other.ip && port == other.port && ca.contentEquals(other.ca)
+}
+
+internal class ProfileEdit(
+  val owner: ProfileOwner,
+  val nickname: String?,
+  avatar: ByteArray?,
+  val bio: String?,
+  val gender: String?
+) {
+  private val original = avatar?.copyOf()
+  private val operation = newOperationId()
+  val avatar get() = original?.copyOf()
+  val id get() = operation.copyOf()
+}
+
 // Kept for one authenticated presenter only. No profile may leak across logouts or endpoint changes.
 internal class ProfileSync(
   private val history: ChatHistory? = null,
+  private val invalidate: (Int?) -> Unit = {},
+  private val changed: (Map<Int, Long>) -> Unit = {},
   private val cacheProfile: (Int) -> Boolean = { false }
 ) {
-  private class Edit(val nickname: String?, val avatar: ByteArray?, val bio: String?, val operation: ByteArray = newOperationId())
-  private var edit: Edit? = null
+  private var owner: ProfileOwner? = null
+  var edit: ProfileEdit? = null
+    private set
+  private var visibility = 0L
+  private val minimum = mutableMapOf<Int, Long>()
+  var visible: Int? = null
   private var refreshedAt = 0L
   private val requested = linkedSetOf<Int>()
   private val previews = linkedMapOf<Int, RippleClient.Profile>()
@@ -60,6 +91,28 @@ internal class ProfileSync(
     private set
   var state = Profiles()
     private set
+
+  fun bind(account: Int, endpoint: Endpoint) {
+    val previous = owner
+    val active = ProfileOwner(account, endpoint)
+    if (null != previous && !previous.matches(active)) {
+      close()
+    }
+    owner = active
+  }
+
+  fun close() {
+    ++visibility
+    owner = null
+    edit = null
+    visible = null
+    accountEmail = null
+    refreshedAt = 0
+    requested.clear()
+    previews.clear()
+    minimum.clear()
+    state = Profiles()
+  }
 
   fun restore(entries: Map<Int, UserProfile>) {
     state = state.copy(entries = entries + state.entries)
@@ -70,7 +123,7 @@ internal class ProfileSync(
   // Contact replies already include the metadata. Only visible rows need their JPEG.
   fun preview(profile: RippleClient.Profile): Boolean {
     val cached = state.entries[profile.id]
-    if ((null == cached && !profile.hasAvatar()) || (null != cached && cached.data.revision >= profile.revision)) {
+    if (!current(profile) || (null == cached && !profile.hasAvatar()) || (null != cached && cached.data.revision >= profile.revision)) {
       return false
     }
     return null == previews.put(profile.id, profile)
@@ -80,35 +133,126 @@ internal class ProfileSync(
     requested.add(id)
   }
 
-  fun save(nickname: String?, avatar: ByteArray?, bio: String? = null): Boolean {
-    if (null != edit || (null == avatar && null == nickname && null == bio) ||
+  fun save(nickname: String?, avatar: ByteArray?, bio: String? = null, gender: String? = null): Boolean {
+    val active = owner ?: return false
+    if (null != edit || (null == avatar && null == nickname && null == bio && null == gender) ||
       (null != nickname && !validNickname(nickname)) || (null != bio && !validBio(bio)) ||
+      (null != gender && !validGender(gender)) ||
       (null != avatar && RippleClient.MAX_AVATAR_BYTES < avatar.size)) {
       return false
     }
-    edit = Edit(nickname, avatar, bio)
+    edit = ProfileEdit(active, nickname, avatar, bio, gender)
     state = state.copy(saving = true, error = 0)
     return true
   }
 
+  fun current(profile: RippleClient.Profile) = profile.revision >= maxOf(
+    minimum[profile.id] ?: 0L, state.entries[profile.id]?.data?.revision ?: 0L
+  )
+
+  fun consume(link: RippleClient): Boolean {
+    val batch = link.takeProfileChanges() ?: return false
+    changes(batch.accessChanged, batch.revisions)
+    return batch.accessChanged
+  }
+
+  fun changes(access: Boolean, revisions: Map<Int, Long>) {
+    val account = owner?.account ?: return
+    if (access) {
+      ++visibility
+      requested.clear()
+      previews.clear()
+      minimum.clear()
+      state = state.copy(entries = state.entries.filterKeys { account == it })
+      requested.add(account)
+      visible?.let(requested::add)
+      invalidate(null)
+      return
+    }
+    changed(revisions)
+    for ((id, revision) in revisions) {
+      val cached = state.entries[id]?.data
+      if (id != account && id != visible && null == cached && id !in requested && id !in previews) {
+        continue
+      }
+      if (revision > maxOf(cached?.revision ?: 0L, minimum[id] ?: 0L)) {
+        minimum[id] = revision
+        previews.remove(id)
+        if (id == visible || id == account) {
+          requested.add(id)
+        } else {
+          state = state.copy(entries = state.entries - id)
+        }
+      }
+    }
+  }
+
+  private fun denied(id: Int) {
+    state = state.copy(entries = state.entries - id)
+    previews.remove(id)
+    minimum.remove(id)
+    invalidate(id)
+  }
+
   private fun failed(code: Int) = when (code) {
     RippleClient.RATE_LIMITED, RippleClient.INVALID, RippleClient.NOT_FOUND, RippleClient.PERMISSION_DENIED, RippleClient.UNSUPPORTED -> true
-    else                                                                                          -> false
+    else                                                                                                                            -> false
+  }
+
+  suspend fun submit(
+    account: Int,
+    send: suspend (ProfileEdit) -> Int,
+    accepted: suspend (ProfileEdit) -> Int
+  ): Int {
+    val pending = edit ?: return RippleClient.OK
+    val session = owner ?: return RippleClient.PROTOCOL_ERROR
+    if (account != session.account || !pending.owner.matches(session)) {
+      return RippleClient.PROTOCOL_ERROR
+    }
+    val result = send(pending)
+    // A late response cannot clear a newer edit, even after reauthentication as the same user.
+    if (session !== owner || pending !== edit) {
+      return RippleClient.PROTOCOL_ERROR
+    }
+    if (RippleClient.OK != result && !failed(result)) {
+      return result
+    }
+    edit = null
+    state = state.copy(saving = false, error = if (RippleClient.OK == result) { 0 } else { R.string.profile_update_failed })
+    return if (RippleClient.OK == result) { accepted(pending) } else { RippleClient.OK }
   }
 
   suspend fun synchronize(link: RippleClient, account: Int, reconnect: Boolean): Int {
+    val session = owner ?: return RippleClient.PROTOCOL_ERROR
+    if (account != session.account || account != link.userId) {
+      return RippleClient.PROTOCOL_ERROR
+    }
+    consume(link)
     val now = SystemClock.elapsedRealtime()
+    if (reconnect) {
+      visible?.let(requested::add)
+      minimum.keys.removeAll { account != it && visible != it && !cacheProfile(it) }
+      state = state.copy(entries = state.entries.filterKeys { account == it || cacheProfile(it) })
+    }
     if (reconnect || 20.seconds.inWholeMilliseconds <= now - refreshedAt) {
       refreshedAt = now
       requested.add(account)
       if (null == accountEmail) {
-        accountEmail = withContext(Dispatchers.IO) { link.accountEmail.takeIf { it.isNotEmpty() } }
+        val email = withContext(Dispatchers.IO) { link.accountEmail.takeIf { it.isNotEmpty() } }
+        if (session !== owner) {
+          return RippleClient.PROTOCOL_ERROR
+        }
+        accountEmail = email
       }
     }
     if (!hasWork) {
       return RippleClient.OK
     }
-    if (!withContext(Dispatchers.IO) { link.supportsProfiles() }) {
+    val supported = withContext(Dispatchers.IO) { link.supportsProfiles() }
+    if (session !== owner) {
+      return RippleClient.PROTOCOL_ERROR
+    }
+    if (!supported) {
       edit = null
       requested.clear()
       previews.clear()
@@ -116,38 +260,38 @@ internal class ProfileSync(
       return RippleClient.OK
     }
     state = state.copy(available = true)
-    val pending = edit
-    if (null != pending) {
-      val result = withContext(Dispatchers.IO) {
-        link.updateProfile(pending.operation, pending.nickname, pending.avatar, pending.bio)
+    val saved = submit(account, { pending ->
+      withContext(Dispatchers.IO) {
+        link.updateProfile(pending.id, pending.nickname, pending.avatar, pending.bio, pending.gender)
       }
-      if (RippleClient.OK != result && !failed(result)) {
-        return result
-      }
-      edit = null
-      state = state.copy(saving = false, error = if (RippleClient.OK == result) { 0 } else { R.string.profile_update_failed })
-      if (RippleClient.OK == result) {
-        requested.remove(account)
-        val code = applyProfile(link, account, pending.avatar)
-        if (RippleClient.OK != code) {
-          return code
-        }
-      }
+    }) { pending -> applyProfile(link, session, account, pending.avatar) }
+    if (RippleClient.OK != saved) {
+      return saved
     }
     for (id in requested.toList()) {
       previews.remove(id)
-      requested.remove(id)
+      if (!requested.remove(id)) {
+        continue
+      }
+      val before = visibility
       val result = withContext(Dispatchers.IO) { link.findUser(id.toString()) }
+      if (session !== owner) {
+        return RippleClient.PROTOCOL_ERROR
+      }
+      consume(link)
+      if (visibility != before) {
+        break
+      }
       if (failed(result)) {
-        if (RippleClient.NOT_FOUND == result) {
-          state = state.copy(entries = state.entries - id)
+        if (RippleClient.NOT_FOUND == result || RippleClient.PERMISSION_DENIED == result) {
+          denied(id)
         }
         continue
       }
       if (RippleClient.OK != result) {
         return result
       }
-      val code = applyProfile(link, id)
+      val code = applyProfile(link, session, id)
       if (RippleClient.OK != code) {
         return code
       }
@@ -155,19 +299,24 @@ internal class ProfileSync(
     // Interleave a single thumbnail with pending chat work on the serialized connection.
     val source = previews.values.firstOrNull() ?: return RippleClient.OK
     previews.remove(source.id)
-    return accept(link, source, 160)
+    return accept(link, session, source, 160)
   }
 
-  private suspend fun applyProfile(link: RippleClient, id: Int, uploaded: ByteArray? = null): Int {
-    val profile = withContext(Dispatchers.IO) { link.profile } ?: return RippleClient.PROTOCOL_ERROR
+  private suspend fun applyProfile(link: RippleClient, session: ProfileOwner, id: Int, uploaded: ByteArray? = null): Int {
+    val profile = link.profile ?: return RippleClient.PROTOCOL_ERROR
     if (id != profile.id) {
       return RippleClient.PROTOCOL_ERROR
     }
-    return accept(link, profile, 512, uploaded)
+    return accept(link, session, profile, 512, uploaded)
   }
 
-  private suspend fun accept(link: RippleClient, profile: RippleClient.Profile, size: Int, uploaded: ByteArray? = null): Int {
+  private suspend fun accept(link: RippleClient, session: ProfileOwner, profile: RippleClient.Profile, size: Int, uploaded: ByteArray? = null): Int {
+    val before = visibility
     val id = profile.id
+    consume(link)
+    if (before != visibility || !current(profile)) {
+      return RippleClient.OK
+    }
     val cached = state.entries[id]
     // People outside the account cache have no local original to open from a thumbnail.
     val same = cached?.takeIf { profile.idAvatar.contentEquals(it.data.idAvatar) }
@@ -184,6 +333,13 @@ internal class ProfileSync(
           link.downloadAvatar(profile) to link.downloadStatus
         }
       }
+      if (session !== owner) {
+        return RippleClient.PROTOCOL_ERROR
+      }
+      consume(link)
+      if (before != visibility || !current(profile)) {
+        return RippleClient.OK
+      }
       if (null != bytes) {
         photo = withContext(Dispatchers.Default) {
           try {
@@ -192,12 +348,22 @@ internal class ProfileSync(
             null
           }
         }
-        if (null != photo && cacheProfile(id)) {
+        if (null != photo && session === owner && before == visibility && cacheProfile(id)) {
           history?.savePhoto(id, profile.idAvatar, bytes)
         }
+      } else if (RippleClient.PERMISSION_DENIED == status) {
+        denied(id)
+        return RippleClient.OK
       } else if (!failed(status) && RippleClient.OK != status) {
         return status
       }
+    }
+    if (session !== owner || before != visibility || !current(profile)) {
+      return RippleClient.OK
+    }
+    minimum.remove(id)
+    if (512 == size) {
+      requested.remove(id)
     }
     if (null == cached || cached.data.revision < profile.revision || (cached.data.revision == profile.revision && cached.photo !== photo)) {
       val thumbnail = if (null != same && same.photo === photo) { same.thumbnail } else { 160 == size }

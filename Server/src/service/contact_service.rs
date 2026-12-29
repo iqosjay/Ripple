@@ -10,18 +10,12 @@ use ripple_wire::rl::{
 
 const LIMIT: usize = 129;
 type Row = (i64, i32, i32, i32, i64, String);
-type Decision = (i32, i32, Option<Vec<u8>>, i64, String);
+type Decision = (i32, i32, Option<Vec<u8>>, i64);
 type Result<T> = std::result::Result<T, ErrorCode>;
 
 fn contact(
-    viewer: i32,
     (application_id, applicant_id, target_id, state, updated_at, remark): Row,
 ) -> rl::Contact {
-    let user_id = if viewer == applicant_id {
-        target_id
-    } else {
-        applicant_id
-    };
     rl::Contact {
         application_id,
         applicant_id,
@@ -33,10 +27,7 @@ fn contact(
         } else {
             String::new()
         },
-        peer: Some(rl::User {
-            user_id,
-            ..Default::default()
-        }),
+        peer: None,
     }
 }
 
@@ -86,8 +77,37 @@ fn list(tx: &mut Transaction<'_>, uid: i32, input: rl::ListContactsRequest) -> R
     } else {
         vec![]
     };
+    // Only the current list grants a profile read. An operation ID must not
+    // become a permanent lookup handle after an application was rejected.
+    let mut contacts: Vec<_> = rows.into_iter().map(contact).collect();
+    if !contacts.is_empty() {
+        let ids: Vec<_> = contacts
+            .iter()
+            .map(|c| {
+                if c.applicant_id == uid {
+                    c.target_id
+                } else {
+                    c.applicant_id
+                }
+            })
+            .collect();
+        let marks = vec!["?"; ids.len()].join(",");
+        let rows: Vec<(i32, Vec<u8>)> = tx
+            .exec(
+                format!("SELECT user_id,profile FROM ripple_profiles WHERE user_id IN ({marks})"),
+                ids.clone(),
+            )
+            .map_err(unavailable)?;
+        let mut map: std::collections::HashMap<_, _> = rows.into_iter().collect();
+        for (contact, id) in contacts.iter_mut().zip(ids) {
+            contact.peer = Some(crate::repository::profile_repository::decode(
+                id,
+                map.remove(&id),
+            )?);
+        }
+    }
     Ok(Response::ListContacts(rl::ListContactsResponse {
-        contacts: rows.into_iter().map(|row| contact(uid, row)).collect(),
+        contacts,
         page: Some(rl::PageInfo {
             has_more,
             next_cursor,
@@ -95,7 +115,11 @@ fn list(tx: &mut Transaction<'_>, uid: i32, input: rl::ListContactsRequest) -> R
     }))
 }
 
-fn submit(tx: &mut Transaction<'_>, uid: i32, input: rl::RequestContactRequest) -> Result<Row> {
+fn submit(
+    tx: &mut Transaction<'_>,
+    uid: i32,
+    input: rl::RequestContactRequest,
+) -> Result<(Row, bool)> {
     let peer = input.target_id;
     if peer == super::bot::ID {
         return Err(ErrorCode::PermissionDenied);
@@ -133,12 +157,15 @@ fn submit(tx: &mut Transaction<'_>, uid: i32, input: rl::RequestContactRequest) 
             return Err(ErrorCode::IdempotencyMismatch);
         }
         return Ok((
-            id,
-            uid,
-            target,
-            ContactState::Pending as i32,
-            time,
-            String::new(),
+            (
+                id,
+                uid,
+                target,
+                ContactState::Pending as i32,
+                time,
+                String::new(),
+            ),
+            false,
         ));
     }
     let active:Option<i64>=tx.exec_first(
@@ -172,16 +199,23 @@ fn submit(tx: &mut Transaction<'_>, uid: i32, input: rl::RequestContactRequest) 
         .and_then(|id| i64::try_from(id).ok())
         .ok_or(ErrorCode::Internal)?;
     Ok((
-        id,
-        uid,
-        peer,
-        ContactState::Pending as i32,
-        now,
-        String::new(),
+        (
+            id,
+            uid,
+            peer,
+            ContactState::Pending as i32,
+            now,
+            String::new(),
+        ),
+        true,
     ))
 }
 
-fn decide(tx: &mut Transaction<'_>, uid: i32, input: rl::DecideContactRequest) -> Result<Row> {
+fn decide(
+    tx: &mut Transaction<'_>,
+    uid: i32,
+    input: rl::DecideContactRequest,
+) -> Result<(Row, bool)> {
     let key = input.operation_id;
     let id = input.application_id;
     if !valid_id(&key) || id <= 0 {
@@ -192,9 +226,9 @@ fn decide(tx: &mut Transaction<'_>, uid: i32, input: rl::DecideContactRequest) -
     } else {
         ContactState::Rejected
     } as i32;
-    let (sender, state, prior, time, remark): Decision = tx
+    let (sender, state, prior, time): Decision = tx
         .exec_first(
-            "SELECT applicant_id,state,decision_id,updated_ms,target_remark FROM ripple_contacts
+            "SELECT applicant_id,state,decision_id,updated_ms FROM ripple_contacts
          WHERE application_id=? AND target_id=? FOR UPDATE",
             (id, uid),
         )
@@ -207,7 +241,7 @@ fn decide(tx: &mut Transaction<'_>, uid: i32, input: rl::DecideContactRequest) -
         if state != next {
             return Err(ErrorCode::IdempotencyMismatch);
         }
-        return Ok((id, sender, uid, state, time, remark));
+        return Ok(((id, sender, uid, state, time, String::new()), false));
     }
     let now = unix_millis();
     tx.exec_drop(
@@ -218,7 +252,7 @@ fn decide(tx: &mut Transaction<'_>, uid: i32, input: rl::DecideContactRequest) -
         mysql::Error::MySqlError(ref e) if e.code == 1062 => ErrorCode::IdempotencyMismatch,
         other => unavailable(other),
     })?;
-    Ok((id, sender, uid, next, now, String::new()))
+    Ok(((id, sender, uid, next, now, String::new()), true))
 }
 
 fn normalized_remark(value: &str) -> Result<&str> {
@@ -271,51 +305,42 @@ pub(super) fn set_remark(
     Ok(Response::SetContactRemark(rl::SetContactRemarkResponse {}))
 }
 
-pub(super) fn request(pool: &Pool, uid: i32, request: Request) -> Result<Response> {
+pub(super) fn request(
+    pool: &Pool,
+    uid: i32,
+    request: Request,
+    events: &super::change_events::ChangeEvents,
+) -> Result<Response> {
     let mut conn = connection(pool)?;
     let mut tx = conn
         .start_transaction(TxOpts::default())
         .map_err(unavailable)?;
-    let mut reply = match request {
-        Request::ListContacts(input) => list(&mut tx, uid, input)?,
-        Request::RequestContact(input) => Response::RequestContact(rl::RequestContactResponse {
-            contact: Some(contact(uid, submit(&mut tx, uid, input)?)),
-        }),
-        Request::DecideContact(input) => Response::DecideContact(rl::DecideContactResponse {
-            contact: Some(contact(uid, decide(&mut tx, uid, input)?)),
-        }),
+    let submit_request = matches!(request, Request::RequestContact(_));
+    let (row, changed) = match request {
+        Request::ListContacts(input) => {
+            let reply = list(&mut tx, uid, input)?;
+            tx.commit().map_err(unavailable)?;
+            return Ok(reply);
+        }
+        Request::RequestContact(input) => submit(&mut tx, uid, input)?,
+        Request::DecideContact(input) => decide(&mut tx, uid, input)?,
         _ => return Err(ErrorCode::UnsupportedMethod),
     };
-    // Fetch bounded contact pages in one query instead of one lookup per person.
-    let list: &mut [rl::Contact] = match &mut reply {
-        Response::ListContacts(page) => &mut page.contacts,
-        Response::RequestContact(r) => r.contact.as_mut_slice(),
-        Response::DecideContact(r) => r.contact.as_mut_slice(),
-        _ => unreachable!(),
-    };
-    if !list.is_empty() {
-        let ids: Vec<i32> = list
-            .iter()
-            .filter_map(|c| c.peer.as_ref().map(|p| p.user_id))
-            .collect();
-        let marks = vec!["?"; ids.len()].join(",");
-        let rows: Vec<(i32, Vec<u8>)> = tx
-            .exec(
-                format!("SELECT user_id,profile FROM ripple_profiles WHERE user_id IN ({marks})"),
-                ids,
-            )
-            .map_err(unavailable)?;
-        let mut map: std::collections::HashMap<_, _> = rows.into_iter().collect();
-        for row in list {
-            let id = row.peer.as_ref().ok_or(ErrorCode::Internal)?.user_id;
-            row.peer = Some(crate::repository::profile_repository::decode(
-                id,
-                map.remove(&id),
-            )?);
-        }
+    let record = contact(row);
+    let recipients = [record.applicant_id, record.target_id];
+    if changed {
+        crate::repository::profile_notifications::invalidate(&mut tx, &recipients)?;
     }
     tx.commit().map_err(unavailable)?;
-    Ok(reply)
+    if changed {
+        events.publish(&recipients);
+    }
+    let contact = Some(record);
+    Ok(if submit_request {
+        Response::RequestContact(rl::RequestContactResponse { contact })
+    } else {
+        Response::DecideContact(rl::DecideContactResponse { contact })
+    })
 }
 
 #[cfg(test)]

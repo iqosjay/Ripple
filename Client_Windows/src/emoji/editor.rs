@@ -107,6 +107,7 @@ unsafe extern "system" fn procedure(
             if !composing(h) && !down(VK_CONTROL) && !down(VK_SHIFT) && delete(h, msg == WM_CHAR) {
                 return 0;
             }
+            return DefSubclassProc(h, msg, w, l);
         }
         WM_PAINT | WM_PRINTCLIENT => {
             let spans = emoji::spans(&content(h));

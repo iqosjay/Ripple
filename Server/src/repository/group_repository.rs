@@ -542,7 +542,7 @@ impl Store<'_> {
                             client_message_id,
                             created_at,
                             body: Some(
-                                rl::MessageBody::decode(&*body).map_err(|_| ErrorCode::Internal)?,
+                                rl::MessageBody::decode(&body).map_err(|_| ErrorCode::Internal)?,
                             ),
                             ..Default::default()
                         })

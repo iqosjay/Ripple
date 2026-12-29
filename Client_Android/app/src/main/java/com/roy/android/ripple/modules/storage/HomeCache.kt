@@ -71,7 +71,7 @@ internal class HomeSnapshot(
 
   companion object {
     // Old display snapshots are disposable. Reject the old record layout before reading any rows.
-    const val FORMAT = 4
+    const val FORMAT = 5
 
     fun decode(bytes: ByteArray): HomeSnapshot = DataInputStream(ByteArrayInputStream(bytes)).use { input ->
       require(FORMAT == input.readUnsignedByte())
@@ -109,12 +109,13 @@ internal class HomeSnapshot(
       binary(value.sha256)
       writeInt(value.sizeBytes)
       writeUTF(value.bio)
+      writeUTF(value.gender)
     }
 
     private fun DataInputStream.profile(): RippleClient.Profile {
       val id = readInt()
       require(0 < id)
-      return RippleClient.Profile(id, readUTF().toByteArray(), readLong(), binary(), binary(), readInt(), readUTF().toByteArray())
+      return RippleClient.Profile(id, readUTF().toByteArray(), readLong(), binary(), binary(), readInt(), readUTF().toByteArray(), readUTF().toByteArray())
     }
   }
 }
@@ -244,6 +245,19 @@ internal class HomeCache(private val db: SQLiteDatabase, private val cipher: Sto
       versions.clear()
     }
     // Keep the digest so a routine sync cannot immediately recreate an identical cleared snapshot.
+  }
+
+  // The encrypted summary is one row. Discard it together with the affected user photos.
+  fun invalidateProfiles(id: Int?) {
+    db.transaction {
+      if (null == id) {
+        db.execute("DELETE FROM home WHERE item>=0")
+      } else {
+        db.execute("DELETE FROM home WHERE item=0 OR item=?", id.toLong())
+      }
+    }
+    digest = null
+    versions.keys.removeAll { 0 < it && (null == id || id == it) }
   }
 
   fun savePhoto(id: Int, version: ByteArray, jpeg: ByteArray) {

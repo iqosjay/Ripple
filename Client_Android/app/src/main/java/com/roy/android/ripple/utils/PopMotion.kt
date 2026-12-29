@@ -8,8 +8,8 @@ internal object PopMotion {
   const val RISE_MS = 96L
   const val DURATION_MS = RISE_MS + 64L
 
-  fun scale(elapsed: Long, index: Int): Float {
-    val local = elapsed - STEP_MS * index
+  fun scale(elapsed: Long, index: Int, stepMs: Long = STEP_MS): Float {
+    val local = elapsed - stepMs * index
     if (0L >= local) {
       return 0f
     }
@@ -24,9 +24,13 @@ internal object PopMotion {
     return 1.2f - 0.2f * t * t * (3f - 2f * t)
   }
 
-  fun clock(count: Int, draw: (Long) -> Unit): ValueAnimator {
-    require(0 < count)
-    val length = STEP_MS * (count - 1) + DURATION_MS
+  fun duration(count: Int, stepMs: Long = STEP_MS): Long {
+    require(0 < count && 0L <= stepMs)
+    return stepMs * (count - 1) + DURATION_MS
+  }
+
+  fun clock(count: Int, stepMs: Long = STEP_MS, draw: (Long) -> Unit): ValueAnimator {
+    val length = duration(count, stepMs)
     return ValueAnimator.ofFloat(0f, 1f).apply {
       this.duration = length
       this.interpolator = LinearInterpolator()

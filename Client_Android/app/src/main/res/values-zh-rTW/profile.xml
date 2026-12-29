@@ -24,6 +24,11 @@
   <string name="qr_failed_save">QR 碼儲存失敗，請重試</string>
   <string name="qr_write_permission">請允許寫入儲存空間以儲存 QR 碼</string>
   <string name="profile_view_photo">查看大頭照</string>
+  <string name="profile_edit_gender">編輯性別</string>
+  <string name="profile_gender">性別 · %1$s</string>
+  <string name="profile_gender_empty">未設定</string>
+  <string name="profile_gender_hint">能查看你個人資料的人都能看到。最多 32 個字元，留空即可清除。</string>
+  <string name="profile_gender_invalid">請輸入單行文字，最多 32 個字元，不含控制字元或文字方向符。</string>
   <string name="profile_edit_bio">編輯個人簽名</string>
   <string name="profile_bio_hint">所有人皆可見，最多 140 個字元。留空即可清除。</string>
   <string name="profile_bio_invalid">請輸入單行文字，最多 140 個字元，不含控制字元或文字方向符。</string>

@@ -7,6 +7,7 @@ import android.content.Intent
 import androidx.core.content.edit
 import com.roy.android.ripple.modules.chat.ChatPresenter
 import com.roy.android.ripple.modules.connection.ServerStore
+import com.roy.android.ripple.modules.session.SessionEnvelope
 import com.roy.android.ripple.modules.session.SessionVault
 import com.roy.android.ripple.modules.storage.ChatHistory
 
@@ -29,7 +30,7 @@ internal class InboxSession(private val app: Application) {
   fun acquire(): ChatPresenter {
     ++hosts
     return session ?: ChatPresenter(servers, SessionVault(app), ChatHistory {
-      app.noBackupFilesDir.resolve("rl").apply { this.mkdirs() }
+      app.noBackupFilesDir.resolve(SessionEnvelope.NAMESPACE).apply { this.mkdirs() }
     }).also { session = it }
   }
 

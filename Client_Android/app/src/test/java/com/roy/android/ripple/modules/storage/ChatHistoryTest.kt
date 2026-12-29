@@ -280,13 +280,33 @@ class ChatHistoryTest {
   private val jpeg = "synthetic-photo-bytes".toByteArray()
 
   private fun sample(): HomeSnapshot {
-    fun profile(id: Int) = RippleClient.Profile(id, "Test profile".toByteArray(), 31L, version, ByteArray(32), jpeg.size, "🌊".toByteArray())
+    fun profile(id: Int) = RippleClient.Profile(id, "Test profile".toByteArray(), 31L, version, ByteArray(32), jpeg.size, "🌊".toByteArray(), "自由 🌈".toByteArray())
     val contact = ContactReply.Contact(0L, profile(10011), false, false)
     val pending = ContactReply.Contact(19L, profile(10012), true, true)
     val last = ChatMessage(1234L, 1700000000000L, 10011, "sample-text-测试😀".toByteArray(), null, 0, 0, 0L, 0L, null, null, false)
     val room = GroupThread(10011, 10010, "Test group", revision = 9L, messages = listOf(last), avatarId = version)
     val dialog = DirectReply.Dialog(10011, 17L, 3, last)
     return HomeSnapshot(profile(10010), listOf(contact, pending), mapOf(10011 to dialog), mapOf(10011 to room))
+  }
+
+  @Test
+  fun accessChangeDiscardsStaleProfilesAndAllowsAnUnchangedSnapshotToBeRevalidated() = runBlocking {
+    val snapshot = sample()
+    history.saveHome(snapshot)
+    history.savePhoto(10010, version, jpeg)
+    history.savePhoto(10011, version, jpeg)
+    history.savePhoto(-10011, version, jpeg)
+    history.invalidateProfiles(10011)
+    assertNull(history.readHome())
+    assertNull(history.readPhoto(10011, version))
+    assertArrayEquals(jpeg, history.readPhoto(10010, version))
+    assertArrayEquals(jpeg, history.readPhoto(-10011, version))
+    history.saveHome(snapshot)
+    assertEquals("自由 🌈", history.readHome()?.self?.gender)
+    history.invalidateProfiles(null)
+    assertNull(history.readHome())
+    assertNull(history.readPhoto(10010, version))
+    assertArrayEquals(jpeg, history.readPhoto(-10011, version))
   }
 
   @Test
@@ -301,6 +321,8 @@ class ChatHistoryTest {
     assertEquals(10011, saved.contacts.single().id)
     assertEquals("🌊", saved.self?.bio)
     assertEquals("🌊", saved.contacts.single().profile.bio)
+    assertEquals("自由 🌈", saved.self?.gender)
+    assertEquals("自由 🌈", saved.contacts.single().profile.gender)
     val dialog = saved.dialogs.getValue(10011)
     assertEquals(3, dialog.unread)
     assertEquals("sample-text-测试😀", dialog.last.text)

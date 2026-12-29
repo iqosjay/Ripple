@@ -1,18 +1,7 @@
 module auth;
 import user;
 
-helloResponse
-  layer:uint
-  server_time:long
-  max_frame_bytes:uint
-  heartbeat_interval_ms:uint
-  // Legacy account-stream receipt and deletion events. Email accounts use inbox hints and explicit per-message RPCs.
-  supports_message_events:Bool
-  supports_profiles:Bool
-  supports_group_profiles:Bool
-= HelloResponse;
-
-@recode(3) helloResponse flags:#
+helloResponse flags:#
   layer:uint
   server_time:long
   max_frame_bytes:uint

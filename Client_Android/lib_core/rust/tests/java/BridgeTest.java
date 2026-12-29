@@ -70,6 +70,14 @@ public final class BridgeTest {
       require(-RippleClient.IO_ERROR == client.changeCall(empty, empty, 2));
       require(RippleClient.IO_ERROR == client.sendSignal(empty, 1L, 3, "v=0", "", -1));
       require(null == client.takeCallEvent());
+      require(null == client.takeProfileChanges());
+      final byte[] operation = new byte[16];
+      require(RippleClient.INVALID == client.updateProfile(operation, null, null, null, null));
+      require(RippleClient.INVALID == client.updateProfile(operation, null, null, null, "\ud800"));
+      require(RippleClient.INVALID == client.updateProfile(operation, null, null, null, "🌊".repeat(33)));
+      // A valid patch reaches the disconnected handle, including an explicit clear.
+      require(RippleClient.IO_ERROR == client.updateProfile(operation, null, null, null, ""));
+      require(RippleClient.IO_ERROR == client.updateProfile(operation, null, null, null, "🌊".repeat(32)));
       require(null == client.takeCallIce(new byte[16]));
       require(1f == RippleCore.micLevel(new byte[] {0, -128}, 1));
       require(0f == RippleCore.micLevel(new byte[] {0, -128}, 2));

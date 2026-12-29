@@ -65,6 +65,38 @@ class GroupSyncTest {
   }
 
   @Test
+  fun accessChangeDuringMemberReadRejectsEvenAnUnchangedRoster() = runBlocking {
+    val sync = GroupSync({}, { 100L }) {}
+    sync.select(7)
+    var revoked = false
+    suspend fun refresh(interrupt: Boolean) {
+      sync.synchronize(1, true, {
+        if (revoked) {
+          sync.invalidateProfiles(null)
+        }
+        revoked
+      }) { call ->
+        when (call.method) {
+          GroupReply.LIST    -> result().apply { this.groups.add(GroupReply.Group(7, 1, "Room", 1)) }
+          GroupReply.MEMBERS -> result().apply {
+            this.members[1] = "One"
+            revoked = interrupt
+          }
+          else               -> result()
+        }
+      }
+    }
+    refresh(false)
+    assertEquals("One", sync.threads.getValue(7).members[1])
+    refresh(true)
+    assertTrue(sync.threads.getValue(7).members.isEmpty())
+    assertFalse(sync.observe(7).first().hasAccess())
+    revoked = false
+    refresh(false)
+    assertTrue(sync.observe(7).first().hasAccess())
+  }
+
+  @Test
   fun onlyVisibleUnreadMessagesOfOtherMembersInTheActiveRoomAreReportedOnce() = runBlocking {
     val sync = GroupSync({}, { 100L }) {}
     val sent = mutableListOf<GroupCall>()

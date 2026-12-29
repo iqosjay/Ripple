@@ -55,9 +55,9 @@
 
 ## 个人资料
 
-服务端声明 `supports_profiles` 后，登录用户可用 `findUser(id)` 查询公开资料，或用 `updateProfile(operation, nickname, avatar)` 更新本人资料。成功后读取 `getProfile()`。昵称支持 1 至 32 个 Unicode 码点。传入 `null` 保持对应字段，空头像字节数组表示移除。头像使用独立的 `FILE_PURPOSE_USER_AVATAR`，仅接受不超过 1 MiB 的 JPEG。用 `downloadAvatar(profile)` 下载时每块以用户 ID 和当前头像文件 ID 鉴权，完整校验 SHA-256 后交给应用。
+服务端声明 `supports_profiles` 后，登录用户可用 `findUser(id)` 查询公开资料，或用 `updateProfile(operation, nickname, avatar, bio, gender)` 更新本人资料。成功后读取 `getProfile()`。昵称支持 1 至 32 个 Unicode 标量值，个签和性别分别最多 140 和 32 个。传入 `null` 保留对应字段，空头像字节数组表示移除，空个签或空性别字符串表示清空。JNI 区分空引用和零长度 UTF-8 数组。头像使用独立的 `FILE_PURPOSE_USER_AVATAR`，仅接受不超过 1 MiB 的 JPEG。用 `downloadAvatar(profile)` 下载时每块以用户 ID 和当前头像文件 ID 鉴权，完整校验 SHA-256 后交给应用。
 
-列表订阅通过变更通知触发刷新。重连后重新读取可见状态，消息、文件和资料均沿用当前会话的权限。
+`takeProfileChanges()` 取出连接上已合并的资料通知。没有通知时返回 `null`，否则提供访问范围失效标记和用户编号到最新版本的映射。接收方应在权限变化时丢弃失效视图，并在重连后重新读取可见状态。
 
 [SessionController](src/main/java/com/roy/android/ripple/core/SessionController.java) 的生命周期独立于网络连接。由 [ChatPresenter](../app/src/main/java/com/roy/android/ripple/modules/chat/ChatPresenter.kt) 控制恢复、刷新和重试。设备端与服务端的凭证处理见 [安全说明](../../Docs/Security.md)。
 

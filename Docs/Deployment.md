@@ -1,5 +1,12 @@
 # 正式服务部署记录
 
+## 2026-12-29 · 全新 Layer 1 上线
+
+- **服务**　12:20:37 切换 `ripple-email.service`，继续使用 TCP 7444。Linux x86_64 musl 程序 SHA-256 为 `f5b7a35abf36af9f291832b158948c31e7afaa301b4d0bf4688c3ded0e2eb2e4`，与运行进程一致。保留手动启动设置，主机重启后需执行 `sudo systemctl start ripple-email`。临时回环服务已停止，17444 未监听。
+- **数据**　专用新库 `ripple_layer1` 使用 [25 张表](../Server/migrations/mysql/0001_layer1.sql)和[逐表授权](../Server/deploy/mysql_layer1_grants.sql)。初始化时仅有系统账号，附件目录为 `/var/lib/ripple/email-media-layer1`。没有迁移用户、会话、聊天或附件。用户须重新注册。12:27:14 删除 `ripple_auth` 和 `ripple_auth_rl`，复核演示库 18 张表、其他库名和独立发信计数未变。未清理旧附件目录、旧备份或其他应用。魔塔、工资服务、Nginx 和 TURN 均在运行。
+- **验证**　Windows GNU 与 MSVC 两套发布程序分别完成六组临时 MySQL 8.4.13 联调，使用本地邮件替身。新版 Linux 服务在回环与公网用三种平台标识完成 TLS 1.3 握手、Layer 1 初始化、心跳、未登录读取拒绝，0、2、3 层均拒绝。删库后重复公网检查和 Windows CLI 探测。未使用个人账号或发送真实邮件。
+- **官网**　12:21:10 在 [Roy 空间下载区](https://www.stupidxp.icu/ripple/#downloads)原地更新七个包与页面，仅显示选包信息和下载入口。保留站点指向及两个符号链接。默认 DNS 解析超时后，通过公共 DNS 和服务器解析核实地址，指定主机地址并保留域名、HTTPS 证书验证，完整回读 7 个包和 10 个静态文件，169,805,326 字节与本机文件逐一核对大小和 SHA-256。Chrome 在 320、360、390、768、1024、1440 px 六档宽度核对布局、链接和包体大小。上传暂存已删除。
+
 ## 2026-12-28 · RL 第 3 层紧凑编码
 
 - **服务**　20:12:47 直接重启 `ripple-email.service`，沿用单实例 TCP 7444。运行进程和磁盘上的 Linux x86_64 musl 二进制 SHA-256 均为 `73b527ceedf00478f289b8c341e6c527d89fbdea3272a871899077431ea4fe63`。保持手动启动，主机重启后执行 `sudo systemctl start ripple-email`。TURN、Nginx、魔塔和工资服务均在运行。
@@ -72,7 +79,7 @@
 ## 2026-12-28 · 群管理、逐条已读与 Android 后台来电
 
 - 10:30:27 原子替换 `ripple-email.service` 程序并重启。已核对运行文件 SHA-256 为 `e77144861be445d7f0c3456aca66a5aa383921ce4353be792fb1d955f6f8e511`。保留手动启动方式。7444 正常监听，7443 关闭，`ripple-turn` 运行中，3478 的 TCP 和 UDP 监听正常。
-- 升级前在主机 `/var/backups/ripple/before-group-management-20261228-102808/` 保存旧程序、正式库逻辑备份、附件归档、升级脚本与摘要。已核对归档、全部原表和附件逐文件摘要。应用 [0015](../Server/migrations/mysql/0015_group_management.sql)，运行账号对申请表仅有 SELECT、INSERT、DELETE，对已读表仅有 SELECT、INSERT。原 21 张表行数未变，已有群仍开放。切换后已核对附件目录锁及已发布对象的存在和大小。
+- 升级前在主机 `/var/backups/ripple/before-group-management-20261228-102808/` 保存旧程序、正式库逻辑备份、附件归档、升级脚本与摘要。已核对归档、全部原表和附件逐文件摘要。应用 0015，运行账号对申请表仅有 SELECT、INSERT、DELETE，对已读表仅有 SELECT、INSERT。原 21 张表行数未变，已有群仍开放。切换后已核对附件目录锁及已发布对象的存在和大小。
 - Linux 服务端 29 项、协议 8 项与分帧 7 项通过。临时实例使用回环端口 17445，未占用正式附件目录。Android、Windows CLI 和桌面三种平台标识在回环和公网均通过 TLS 1.3、Hello、Ping 及 15 项未登录拒绝检查。临时服务和上传暂存已清理。未使用线上账号收发消息、发信或进行通话。
 - 10:30:50 覆盖安装四架构 Release 到 PJX110，签名与原安装包一致，首次安装时间未变。手机回读的 APK SHA-256 与本机一致，为 `c590b98b2121c4a5032984ba8efe74216db45c8a149ddce39fe5b43ea3f3ba59`。未变更通知权限、官网或下载区。
 
@@ -119,13 +126,13 @@
 ## 2026-12-26 23:15 · 通话和私有备注
 
 - `ripple-email.service` 在 23:15:35 切换到 `3a3450ac741ac0a6cf02f67a55ab3f355984e9724b3c4cbe6ad1d5e6e253e4e2`，复核运行进程摘要、端口 7444 监听和 7443 关闭。没有更改手动启动方式或防火墙。
-- `/var/backups/ripple/before-calls-20261226-231531/` 保存旧程序、数据库逻辑备份和 [0014](../Server/migrations/mysql/0014_contact_remarks.sql)，已核验程序摘要和压缩包。迁移保留所有原字段，为关系双方分别增加备注。回滚程序时保留新增列及用户数据。
+- `/var/backups/ripple/before-calls-20261226-231531/` 保存旧程序、数据库逻辑备份和 0014，已核验程序摘要和压缩包。迁移保留所有原字段，为关系双方分别增加备注。回滚程序时保留新增列及用户数据。
 - 服务器执行 26 项服务端测试、5 项协议测试、7 项帧测试。切换前仅绑定回环地址预检。切换后通过 Android、Windows CLI、Windows 桌面三种设备标识的公网 TLS 1.3、Hello、Ping 和每端 13 项未认证拒绝检查。未发送邮件或呼叫真实用户。
 
 ## 2026-12-26 21:01 · 独立桌面会话
 
 - 21:01:05 正式 `ripple-email.service` 切换到 SHA-256 `64a9659bd180bd79c2f46b8bc6a7509bcc2b3e199d5f458dac5cd2ecf0d5fd44`。已核对运行进程及监听状态。7444 开放，7443 关闭。沿用手动启动设置，机器重启后需要手动恢复服务。
-- 升级前检查 MySQL 8.4.11 约束名。在 `/var/backups/ripple/before-desktop-20261226-210042/` 保存旧程序、完整逻辑备份和迁移脚本，校验摘要及压缩包。应用 [0013](../Server/migrations/mysql/0013_windows_desktop.sql) 后复核 `platform IN (1,2,3)`。未清空会话或改写账号。若程序异常可恢复此目录旧程序并重启，保留扩展后的约束，避免丢失升级后的数据。
+- 升级前检查 MySQL 8.4.11 约束名。在 `/var/backups/ripple/before-desktop-20261226-210042/` 保存旧程序、完整逻辑备份和迁移脚本，校验摘要及压缩包。应用 0013 后复核 `platform IN (1,2,3)`。未清空会话或改写账号。若程序异常可恢复此目录旧程序并重启，保留扩展后的约束，避免丢失升级后的数据。
 - 30 项 Linux 测试通过。候选服务在回环端口以桌面身份通过预检。公网三种平台各完成 TLS 1.3、Hello、Ping 和 8 项未登录请求拒绝检查。真实登录替换与草稿验证仅用隔离库和本地邮件桩。
 
 ## 2026-12-26 19:59 · 双方私聊清空
@@ -142,7 +149,7 @@
 ## 2026-12-26 19:10 · 会话同步与 Ripple Bot
 
 - `ripple-email.service` 在 19:10:53 更新，运行文件 SHA-256 为 `6fd49fcaec093938b51fd588b4a46f42fa47c55d031955cd1c08cacf036a2f44`。服务仍为手动启动，公网 TCP 7444，7443 无监听。
-- 迁移前在 `/var/backups/ripple/before-dialogs-20261226-190925/` 保留原程序、完整逻辑备份和本次 SQL。校验旧程序、候选程序、迁移脚本及压缩包，应用 [0012](../Server/migrations/mysql/0012_dialogs.sql)。所有既有账号已补入机器人联系人，消息和文件总数未变。运行账号仅新增 `ripple_dialogs` 的 SELECT、INSERT、UPDATE。
+- 迁移前在 `/var/backups/ripple/before-dialogs-20261226-190925/` 保留原程序、完整逻辑备份和本次 SQL。校验旧程序、候选程序、迁移脚本及压缩包，应用 0012。所有既有账号已补入机器人联系人，消息和文件总数未变。运行账号仅新增 `ripple_dialogs` 的 SELECT、INSERT、UPDATE。
 - 云主机通过服务端 17 项、协议库 5 项和分帧 7 项测试。候选服务在 127.0.0.1:17445 验证后停止。公网替换后核对运行摘要、TLS 1.3、Hello、Ping 和 8 项未登录拒绝（含 `SyncDialogs`）。登录后的功能回归使用本地隔离库与邮件桩，未使用任何正式用户凭证。
 - 回退二进制时保留新表与账号记录。旧版 CLI 不识别机器人 ID，应配套升级客户端。旧程序运行期间注册的用户需要核对联系人锁和机器人关系，避免重复执行整份迁移。
 
@@ -157,7 +164,7 @@
 - `ripple-email.service` 监听 TCP 7444，沿用[公网 IPv4 覆盖配置](../Server/deploy/ripple-email.service.d/90-public-ipv4.conf)。服务已启动，仍需在主机重启后手动执行 `sudo systemctl start ripple-email`。
 - `ripple-demo.service` 已停止且禁用自启，确认 TCP 7443 无监听。旧数据库与附件保留，不再由客户端访问。本轮未调整云防火墙，原有 7443 放行规则可能仍存在。
 - 运行程序为 `/opt/ripple/ripple-server`，SHA-256 为 `ca28db099920c536e7164f684067354fe7606b9b7dab345ba0e15aa08437df8b`。更换前将原程序和正式库备份至主机 `/var/backups/ripple/before-0011-20261226-131147/`，已核对归档完整性。
-- 在已应用 0010 的正式库追加 [0011](../Server/migrations/mysql/0011_account_profiles.sql)，按[数据库说明](Database.md#初始化与启动)授予新表所需权限。候选版本先在回环测试，替换后核对运行程序摘要、账号和业务数据计数、发信限流计数。
+- 在已应用 0010 的正式库追加 0011，按[数据库说明](Database.md#初始化与启动)授予新表所需权限。候选版本先在回环测试，替换后核对运行程序摘要、账号和业务数据计数、发信限流计数。
 - 外部验证覆盖 TLS 1.3、Hello、Ping、个人和群资料能力、未登录请求拒绝。未在生产环境注册、修改资料或发送邮件。邮件上限仍为累计 100 次尝试，详见[邮件说明](Email.md#累计发送上限)。
 
 ## 维护与回退

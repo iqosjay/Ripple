@@ -276,6 +276,19 @@ internal class GroupSync(
     threads = emptyMap()
   }
 
+  fun invalidateProfiles(user: Int?) {
+    threads = threads.mapValues { (_, room) ->
+      if (null == user) {
+        room.copy(members = emptyMap(), memberProfiles = emptyMap(), applications = emptyList())
+      } else {
+        room.copy(members = room.members - user, memberProfiles = room.memberProfiles - user, applications = room.applications.filterNot { user == it.userId })
+      }
+    }
+    snapshots.value = snapshots.value.mapValues { (id, previous) -> threads[id]?.details(viewer) ?: previous }
+    refreshMembers = true
+    nextRefresh = 0L
+  }
+
   private fun update(next: Map<Int, GroupThread>) {
     if (threads == next) {
       return
@@ -369,6 +382,7 @@ internal class GroupSync(
   suspend fun synchronize(
     userId: Int,
     force: Boolean,
+    accessChanged: () -> Boolean = { false },
     request: suspend (GroupCall) -> GroupReply
   ): Int {
     viewer = userId
@@ -396,6 +410,9 @@ internal class GroupSync(
     unsupported = RippleClient.UNSUPPORTED == listing.status
     if (RippleClient.OK != listing.status) {
       nextRefresh = now() + 20_000
+      return RippleClient.OK
+    }
+    if (accessChanged()) {
       return RippleClient.OK
     }
     watching = listing.watching
@@ -513,6 +530,10 @@ internal class GroupSync(
         }
         next[id] = room
       }
+    }
+    // An access hint received during any member RPC invalidates the entire in-flight roster.
+    if (accessChanged()) {
+      return RippleClient.OK
     }
     this.loaded = true
     update(next.toMap())

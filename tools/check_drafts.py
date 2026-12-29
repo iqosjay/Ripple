@@ -7,7 +7,7 @@ import time
 import uuid
 
 from check_calls import main
-from check_email import register
+from check_email import register, take_notice
 
 
 def operation():
@@ -100,7 +100,7 @@ def suite(server, connect, listener, *, binaries, folder, tls):
             wanted = [(str(key), text.replace("\n", "↵")) for key, text in expected]
             assert actual == wanted, "Unexpected draft output"
             if expect_notice:
-                assert phone.read_packet().event.has("inbox_changed")
+                assert not vars(take_notice(phone, "inbox_changed"))
             rows = snapshot(phone)
             assert flags(rows[private]) == flags(private_row) and flags(rows[group]) == flags(group_row)
             assert snapshot(peer) == peer_original, "Changed another account's private state"
@@ -111,14 +111,15 @@ def suite(server, connect, listener, *, binaries, folder, tls):
         assert snapshot(phone) == {private: private_row, group: group_row}
         phone.call("list_contacts", watch_changes=True)
         peer.call("list_contacts", watch_changes=True)
-        previous_notices = len(peer.pushes)
+        previous_notices = sum(event.has("inbox_changed") for event in peer.pushes)
         direct_edit = "  CLI 私聊 📎  "
         group_edit = "CLI 群聊 ✨"
         rows = cli([chat, f"/draft {direct_edit}", "/back", room, f"/draft {group_edit}"],
                    [(member, direct_edit), (group, group_edit)], expect_notice=True)
         phone.call("list_contacts", watch_changes=False)
         peer.call("list_contacts", watch_changes=False)
-        assert len(peer.pushes) == previous_notices, "Draft notices must stay on the owner's account"
+        assert sum(event.has("inbox_changed") for event in peer.pushes) == previous_notices, (
+            "Draft notices must stay on the owner's account")
         assert rows[private].draft == direct_edit and rows[group].draft == group_edit
         assert rows[private].revision > private_row.revision and rows[group].revision > group_row.revision
         assert not history(peer, private) and not history(peer, group)

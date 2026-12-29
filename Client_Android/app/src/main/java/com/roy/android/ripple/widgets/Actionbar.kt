@@ -17,6 +17,7 @@ import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Build
 import android.os.SystemClock
+import android.provider.Settings
 import android.text.InputType
 import android.text.TextUtils
 import android.util.AttributeSet
@@ -66,10 +67,20 @@ internal class ActionbarContent(
   private val trailing: ActionIcon,
   private val button: () -> ActionIcon
 ) {
+  companion object {
+    const val SELECTION_STEP_MS = 30L
+
+    fun selectionScale(elapsed: Long, index: Int, count: Int, rtl: Boolean): Float {
+      // The tools and their trailing sibling both mirror in RTL. Keep the sweep physically left to right.
+      val position = if (rtl) { count - 1 - index } else { index }
+      return PopMotion.scale(elapsed, position, SELECTION_STEP_MS)
+    }
+  }
+
   val titleInset = 56.dpi
   private val title = label(R.style.RippleBarTitle)
   private val subtitle = label(R.style.RippleBarSubtitle)
-  private val tools = LinearLayout(context)
+  private val tools = LinearLayout(context).apply { this.orientation = LinearLayout.HORIZONTAL }
   private var actions = emptyList<ActionbarState.Action>()
   private var pop: ValueAnimator? = null
 
@@ -108,7 +119,14 @@ internal class ActionbarContent(
   }
 
   fun finishPop() {
-    pop?.cancel()
+    pop?.end()
+  }
+
+  private fun animationsEnabled(): Boolean {
+    if (Build.VERSION_CODES.O <= Build.VERSION.SDK_INT) {
+      return ValueAnimator.areAnimatorsEnabled()
+    }
+    return 0f < Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
   }
 
   private fun bindSelection(owner: ActionbarState, foreground: Int) {
@@ -135,7 +153,7 @@ internal class ActionbarContent(
         TooltipCompat.setTooltipText(it, action.description)
       }
     }
-    if (entering && owner.animated && toolbar.isLaidOut) {
+    if (entering && owner.animated && toolbar.isLaidOut && animationsEnabled()) {
       // A new selection count updates the existing buttons without replaying their entrance.
       val icons = buildList {
         for (index in next.indices) {
@@ -144,13 +162,16 @@ internal class ActionbarContent(
         add(trailing)
       }
       icons.forEach { it.pop = 0f }
-      val animation = PopMotion.clock(icons.size) { elapsed ->
-        icons.forEachIndexed { index, icon -> icon.pop = PopMotion.scale(elapsed, index) }
+      val rtl = View.LAYOUT_DIRECTION_RTL == contents.layoutDirection
+      val animation = PopMotion.clock(icons.size, SELECTION_STEP_MS) { elapsed ->
+        icons.forEachIndexed { index, icon -> icon.pop = selectionScale(elapsed, index, icons.size, rtl) }
       }
       pop = animation
       animation.doOnEnd {
-        icons.forEach { icon -> icon.pop = 1f }
-        pop = null
+        if (pop === animation) {
+          icons.forEach { icon -> icon.pop = 1f }
+          pop = null
+        }
       }
       animation.start()
     }
@@ -514,7 +535,6 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
   }
 
   private fun unbind() {
-    normal.finishPop()
     suspendInput()
     avatar.clearProfileAction()
     trailing.let {
@@ -533,6 +553,7 @@ internal class Actionbar(context: Context, attrs: AttributeSet?, style: Int, res
   }
 
   fun suspendInput() {
+    normal.finishPop()
     interactive = false
     cancelPendingInputEvents()
     importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS

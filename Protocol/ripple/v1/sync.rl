@@ -15,7 +15,6 @@ syncEventUpdate.deleted MessagesDeleted = SyncEventUpdate;
 syncEventUpdate.contact ContactChanged = SyncEventUpdate;
 syncEventUpdate.group GroupChanged = SyncEventUpdate;
 syncEventUpdate.conversation box<ConversationChanged> = SyncEventUpdate;
-syncEventUpdate.profile ProfileChanged = SyncEventUpdate;
 syncEventUpdate.suppressed Suppressed = SyncEventUpdate;
 
 suppressed = Suppressed;
@@ -32,5 +31,4 @@ getUpdatesResponse events:Vector<SyncEvent> through_seq:long has_more:Bool = Get
 
 beginSnapshot = BeginSnapshotResponse;
 
-getUpdates after_seq:long limit:uint = GetUpdatesResponse;
-@recode(3) getUpdates after_seq:long limit:varuint = GetUpdatesResponse;
+getUpdates after_seq:long limit:varuint = GetUpdatesResponse;

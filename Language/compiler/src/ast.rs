@@ -66,6 +66,25 @@ pub struct Layout {
     pub fields: Vec<Member>,
 }
 
+// Keep source spelling until every module (including the layer declaration) is loaded.
+#[derive(Debug)]
+pub struct SourceField {
+    pub member: Member,
+    pub signature: String,
+    pub since: Option<(Token, u32)>,
+}
+
+#[derive(Debug)]
+pub struct SourceDeclaration {
+    pub name: Token,
+    pub since: u32,
+    pub recode: bool,
+    pub explicit: Option<u32>,
+    pub fields: Vec<SourceField>,
+    pub output: Token,
+    pub function: bool,
+}
+
 #[derive(Debug)]
 pub struct Declaration {
     pub layout: Layout,
@@ -86,7 +105,7 @@ pub struct Rpc {
 pub struct Schema {
     pub definitions: Vec<Definition>,
     pub calls: Vec<Rpc>,
-    pub declarations: Vec<Declaration>,
+    pub sources: Vec<SourceDeclaration>,
     pub ids: Vec<Layout>,
     pub fault: Option<Token>,
     pub layer: Option<(Token, u32)>,

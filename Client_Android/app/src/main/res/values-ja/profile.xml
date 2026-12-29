@@ -24,6 +24,11 @@
   <string name="qr_failed_save">QR コードを保存できませんでした。もう一度お試しください</string>
   <string name="qr_write_permission">保存するにはストレージへのアクセスを許可してください</string>
   <string name="profile_view_photo">プロフィール写真を拡大</string>
+  <string name="profile_edit_gender">性別を編集</string>
+  <string name="profile_gender">性別 · %1$s</string>
+  <string name="profile_gender_empty">未設定</string>
+  <string name="profile_gender_hint">プロフィールを閲覧できる人に公開されます。32 文字以内で入力してください。空欄で削除できます。</string>
+  <string name="profile_gender_invalid">改行、制御文字、方向制御文字を含めず、32 文字以内で入力してください。</string>
   <string name="profile_edit_bio">自己紹介を編集</string>
   <string name="profile_bio_hint">全員に公開されます。140 文字以内で入力してください。空欄で削除できます。</string>
   <string name="profile_bio_invalid">改行、制御文字、方向制御文字を含めず、140 文字以内で入力してください。</string>

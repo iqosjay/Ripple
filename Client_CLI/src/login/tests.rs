@@ -18,6 +18,13 @@ fn vault_survives_restart_is_bound_to_ca_and_rejects_concurrent_writers() {
     assert!(Vault::at(&dir, host, b"ca").is_err());
     let device = v.device;
     v.save(10001, &operation(), &[9; 32], &[7; 32]).unwrap();
+    let patch = rl::UpdateProfileRequest {
+        operation_id: operation(),
+        gender: Some("  custom  ".into()),
+        ..Default::default()
+    };
+    v.set_profile(10001, Some(&patch)).unwrap();
+    assert!(v.set_profile(10001, Some(&patch)).is_err());
     let refresh_id = v.saved.as_ref().unwrap().operation.clone();
     drop(v);
     assert!(Vault::at(&dir, host, b"other").unwrap().saved.is_none());
@@ -26,6 +33,12 @@ fn vault_survives_restart_is_bound_to_ca_and_rejects_concurrent_writers() {
     let s = v.saved.as_ref().unwrap();
     assert_eq!(s.operation, refresh_id);
     assert_eq!(s.refresh, vec![7; 32]);
+    assert!(v.pending_profile(10002).is_err());
+    let id = s.id.clone();
+    v.save(10001, &id, &[3; 32], &[4; 32]).unwrap();
+    assert_eq!(v.pending_profile(10001).unwrap(), Some(patch));
+    v.save(10002, &operation(), &[3; 32], &[4; 32]).unwrap();
+    assert!(v.pending_profile(10002).unwrap().is_none());
     v.clear().unwrap();
     drop(v);
     assert!(Vault::at(&dir, host, b"ca").unwrap().saved.is_none());

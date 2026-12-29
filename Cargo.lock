@@ -1370,6 +1370,7 @@ dependencies = [
  "getrandom 0.4.4",
  "mysql",
  "ripple-wire",
+ "rl-compiler",
  "rl-runtime",
  "subtle",
  "tokio",
@@ -1384,6 +1385,7 @@ name = "ripple-wire"
 version = "0.1.0"
 dependencies = [
  "rl-compiler",
+ "rl-layer-fixture",
  "rl-runtime",
  "tokio",
  "tokio-rustls",
@@ -1396,6 +1398,14 @@ dependencies = [
  "crc32fast",
  "heck",
  "serde_json",
+]
+
+[[package]]
+name = "rl-layer-fixture"
+version = "0.1.0"
+dependencies = [
+ "rl-compiler",
+ "rl-runtime",
 ]
 
 [[package]]

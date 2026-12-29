@@ -1,7 +1,7 @@
 //! JNI entry points for Android. Java owns scheduling, Rust owns communication and storage.
 use jni::{
     objects::{JByteArray, JClass, JLongArray, JString},
-    sys::{jboolean, jbyteArray},
+    sys::{jboolean, jbyteArray, jlongArray},
     JNIEnv,
 };
 use ripple_client_core::{rl, Client, Signal, Status};
@@ -238,6 +238,21 @@ pub extern "system" fn ripple_take_inbox_change(
     handle: i64,
 ) -> jboolean {
     get(handle, |s| Ok(s.client.take_inbox_change().into()))
+}
+
+#[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativeTakeProfileChanges"]
+pub extern "system" fn ripple_take_profile_changes(
+    env: JNIEnv,
+    _class: JClass,
+    handle: i64,
+) -> jlongArray {
+    get(handle, |s| {
+        let changes = s.client.take_profile_changes();
+        if changes.is_empty() {
+            return Ok(std::ptr::null_mut());
+        }
+        Ok(projection::profile_changes(&env, changes)?.into_raw())
+    })
 }
 
 #[cfg(test)]

@@ -181,6 +181,16 @@ pub extern "system" fn ripple_find_user(
     })
 }
 
+pub(super) fn optional_text(
+    env: &JNIEnv,
+    value: JByteArray,
+    max_bytes: i32,
+) -> crate::Result<Option<String>> {
+    (!value.is_null())
+        .then(|| utf8(env, value, max_bytes))
+        .transpose()
+}
+
 #[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativeUpdateProfile"]
 pub extern "system" fn ripple_update_profile(
     env: JNIEnv,
@@ -190,14 +200,14 @@ pub extern "system" fn ripple_update_profile(
     nickname: JByteArray,
     avatar: JByteArray,
     bio: JByteArray,
+    gender: JByteArray,
 ) -> i32 {
     request(handle, |s| {
         s.profile = None;
         let op = bytes(&env, operation, 16)?;
-        let nickname = (!nickname.is_null())
-            .then(|| utf8(&env, nickname, 128))
-            .transpose()?;
-        let bio = (!bio.is_null()).then(|| utf8(&env, bio, 560)).transpose()?;
+        let nickname = optional_text(&env, nickname, 128)?;
+        let bio = optional_text(&env, bio, 560)?;
+        let gender = optional_text(&env, gender, 128)?;
         let avatar = (!avatar.is_null())
             .then(|| bytes(&env, avatar, 1024 * 1024))
             .transpose()?;
@@ -206,6 +216,7 @@ pub extern "system" fn ripple_update_profile(
             nickname.as_deref(),
             avatar.as_deref(),
             bio.as_deref(),
+            gender.as_deref(),
         )?);
         Ok(())
     })

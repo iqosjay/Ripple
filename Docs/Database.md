@@ -1,42 +1,60 @@
-# Ripple v1 服务端存储
+# Ripple Layer 1 服务端存储
 
-RL 第 3 层不改表结构。持久化写入使用当前构造器，读取按声明的 ID 识别布局。群资料和幂等响应等可能包含新构造器，旧二进制无法识别这些记录。发布前备份并验证回退，先升级服务端，再分发客户端。嵌套回执的标识仅在服务端发送阶段省略，不改变消息主键或回执存储。详见[紧凑编码](RLEncoding.md)。
-
-当前源码中的资料、消息、会话和幂等结果包含 RL 二进制数据。首次从 Protobuf 切换到 RL 时，为 Ripple 使用新建的独立业务库，按顺序初始化表结构。仅更新表结构无法转换原有二进制记录。详情见[分层与存储](../Language/README.md#分层与存储)。
-
-首次从旧协议切换时，先停止旧服务写入，同时备份业务库与附件。新库建表后，将 `ripple_accounts` 和 `ripple_groups` 的自增起点分别设到旧库对应表的下一个可用编号，避免旧二维码指向新用户或新群。新库使用单独的附件目录。独立维护的累计发信计数沿用原文件。
-
-## MySQL 8.4 群聊
-
-邮箱库执行 [0006_groups.sql](../Server/migrations/mysql/0006_groups.sql) 和 [0009_group_profiles.sql](../Server/migrations/mysql/0009_group_profiles.sql)。当前群头像直接保存在 `ripple_groups.avatar_jpeg`，与 `avatar_id` 同时为空或同时赋值，介绍最多占 1024 字节。群表权限、成员期、消息与重试处理见[群聊](Groups.md)。邮箱库还需应用 [0007_email_contacts.sql](../Server/migrations/mysql/0007_email_contacts.sql) 和 [0008_email_passwords.sql](../Server/migrations/mysql/0008_email_passwords.sql)。后者仅适用于已清空账号与旧挑战的邮箱库。授权见[邮箱联系人](Email.md#联系人与群聊)。
-
-## 邮箱好友私聊
-
-邮箱专用库使用 [0001 私聊](../Server/migrations/mysql/0001_private_chat.sql)、[0002 附件](../Server/migrations/mysql/0002_files.sql)、[0003 身份](../Server/migrations/mysql/0003_email_auth.sql)、[0004 回执与删除](../Server/migrations/mysql/0004_message_events.sql)、0006 至 0009 和 [0010 会话索引](../Server/migrations/mysql/0010_friend_chats.sql)。已执行 0003、0006 至 0009 的库按顺序补齐 0001、0002、0004、0010 和 0011，各脚本仅应用一次。授权在邮箱专用库内按表设置。
-
-| 表 | 应用账号权限 |
-| --- | --- |
-| `ripple_conversations`、`ripple_messages`、`ripple_message_copies` | SELECT、INSERT、UPDATE |
-| `ripple_message_events`、`ripple_delete_operations` | SELECT、INSERT |
-| `ripple_files` | SELECT、INSERT、UPDATE、DELETE |
-
-两名成员按用户 ID 升序锁定联系人记录，在同一事务内验证关系并追加消息或更新回执。会话 ID 由两个用户 ID 组成，消息编号仅在会话内唯一。附件目录与邮箱库一一对应，备份和恢复要同时处理两者。详见[邮箱部署](Email.md#好友私聊与媒体)。
-
-公开个签与昵称、头像一起序列化在 `ripple_profiles.profile` 中。空个签在 RL 中读取为空串。按邮箱查找复用 `ripple_accounts.email_key` 等值查询，不增加明文邮箱列或修改登录数据。
+本版使用 MySQL 8.4、独立的业务库和空附件目录。RL 从第 1 层开始。数据库中的资料、消息、文件声明、加密会话与部分幂等响应使用这套 RL 定义，不能导入其他版本的二进制记录。服务启动时检查表和密钥，不执行建库、改表或数据迁移。
 
 ## 初始化与启动
 
-1. 在 MySQL 8.4 新建专用空库。按顺序执行 [迁移目录](../Server/migrations/mysql/) 内的 0001、0002、0003、0004、0006、0007、0008、0009、0010、0011、0012、0013、0014、0015。编号 0005 已停用。脚本各执行一次，服务启动时不会自动迁移。
-2. 已执行到 0010 的库先追加 [0011](../Server/migrations/mysql/0011_account_profiles.sql)。`ripple_profiles` 在第一次编辑时写入资料，运行账号需要 SELECT、INSERT、UPDATE。`ripple_profile_operations` 用账号和操作 ID 记录请求摘要，需要 SELECT、INSERT。新表不复制邮箱或凭证。资料编辑只在账号表使用 `FOR SHARE`，使用资料表的主键行锁串行化并发写入。回归应使用与运行服务相同的表级权限，账号表仅授予 SELECT 和 INSERT，避免高权限账号掩盖锁权限问题。
-3. 分离迁移账号和应用账号。认证表、联系人表和群表权限分别见[邮件](Email.md)与[群聊](Groups.md)。在服务环境配置 `RIPPLE_MYSQL_URL`、`RIPPLE_AUTH_KEY_FILE`、`RIPPLE_EMAIL_MEDIA_DIR` 和[邮件服务参数](Email.md#服务端)。
-4. [文件仓库](../Server/src/repository/file_repository.rs) 以服务端生成的标识存储附件，当前容量共计 128 MiB。不要让多个服务同时写同一目录。旧头像撤销访问与物理回收是两件事。备份与恢复需同时保护数据库、附件目录和对应的应用密钥。
-5. 验证使用空白的本机 `*_test` 库，参见[联调说明](Connection.md)。当前 MySQL 消息与附件不提供端到端加密。以下 PostgreSQL 内容为设计资料。
+1. 用管理员创建专用空库 `ripple_layer1`，选中该库后执行一次 [0001_layer1.sql](../Server/migrations/mysql/0001_layer1.sql)。脚本建立 25 张 InnoDB 表、系统账号 1 和联系人锁。普通账号与群号的自增起点分别为 10000 和 100001。
+2. 单独创建仅限本机的运行账号 `'ripple_layer1'@'127.0.0.1'`，用管理员执行 [按表授权脚本](../Server/deploy/mysql_layer1_grants.sql)。库或账号名称有变时同步替换脚本中的对应名称。脚本不创建账号、不含密码，也不授予建表、改表或其他数据库权限。
+3. 按[邮件服务说明](Email.md#服务端)配置 `RIPPLE_MYSQL_URL`、`RIPPLE_AUTH_KEY_FILE` 和发信参数。连接地址限 `127.0.0.1`，指定上述库及运行账号。`RIPPLE_EMAIL_MEDIA_DIR` 取专用 `email-media-layer1` 目录的绝对路径。累计发信计数与业务库分开管理。
+4. 一个业务库与附件目录由一个服务进程负责。当前订阅表按进程维护，不能让多个实例竞争消费同一队列。备份和恢复同时保护数据库、附件目录及应用密钥。出现初始化失败时先排查选库、表、授权和密钥，不要直接重跑建库脚本。
+5. 本机回归使用独立 `*_test` 空库、临时附件目录和邮件桩。见[联调说明](Connection.md)和[隔离环境入口](../tools/check_calls.py)。测试以相同的表级权限运行服务，不需要真实账号或外部邮件。
 
-## 会话与机器人迁移
+### 运行账号权限
 
-正式库执行至 0011 后，备份再应用 [0012_dialogs.sql](../Server/migrations/mysql/0012_dialogs.sql)。预留 ID 1，迁移前确认没有冲突。迁移插入不可登录的系统身份、为老账号补联系人锁及已接受的机器人关系，再创建 `ripple_dialogs`。新注册账号在注册事务内完成相同初始化。运行账号新增该表 SELECT、INSERT、UPDATE，其他权限沿用上文。每个账号的对话状态按本人联系人锁分配递增修订号；空草稿也保留记录以传递清空动作。详见[会话同步](Dialogs.md)。
+以下表名都带 `ripple_` 前缀。授权脚本逐表指定权限，变动时同步修改脚本和联调。
 
-已有 0012 的部署先备份并核对 `SHOW CREATE TABLE ripple_sessions`，再应用 [0013_windows_desktop.sql](../Server/migrations/mysql/0013_windows_desktop.sql)。MySQL 8.4 上 0003 自动分配的 `ripple_sessions_chk_1` 由一个原子 ALTER 替换为命名约束 `ripple_sessions_platform`。若自建库改过约束名，先核实定义再匹配实际名称。保持 `(user_id, platform)` 主键，Android、Windows CLI、Windows 桌面依次为 1、2、3。相同平台登录替换旧会话，其余会话保持有效。升级数据库后再发布新服务。
+| 权限 | 表名后缀 |
+| --- | --- |
+| SELECT、INSERT | `accounts`、`profile_operations`、`message_events`、`delete_operations`、`group_messages`、`group_operations`、`group_reads` |
+| SELECT、INSERT、UPDATE | `auth_keys`、`contact_locks`、`contacts`、`profiles`、`profile_access`、`conversations`、`messages`、`message_copies`、`dialogs`、`group_actors`、`groups`、`group_periods` |
+| SELECT、INSERT、DELETE | `sessions`、`group_requests`、`profile_outbox` |
+| SELECT、INSERT、UPDATE、DELETE | `challenges`、`mail_limits`、`files` |
+
+### 公开资料与重试
+
+`ripple_profiles.profile` 保存 [RL User](../Protocol/ripple/v1/user.rl)。未编辑过的账号从版本 1 开始，个签与性别均为空串。登录邮箱保留在个人账号信息中，公开查找只返回资料。已登录用户可以按 ID 或完整邮箱精确查询，查询和未命中都计入同一限额。公开查找不会创建资料变动订阅。
+
+[资料校验](../Server/src/service/profile_service.rs)区分字段缺省和显式清空。补丁 bit 3 缺省时保留性别，置位时接受单行自由文本，先检查原文的 32 个 Unicode 标量上限、控制字符和方向控制符，再按 Rust `trim` 去掉首尾空白。空串和纯空格都清空。请求的四项全缺省时拒绝，任一项非法时整次修改失败。
+
+[资料事务](../Server/src/repository/profile_repository.rs)用以下顺序串行处理每个账号的编辑。
+
+1. 先验证当前登录和补丁格式。按字段编号 0 昵称、1 头像 ID、2 个签、3 性别收集实际提交的原始字节，包括显式提交的空值。通过 [独立的内部 RL v1 声明](../Server/internal/profile_edit_v1.rl) 编码并计算 SHA-256。摘要不含请求号、登录会话、网络层号或公开 RPC 的构造器 ID。
+2. 共享锁校验账号，通过资料主键的插入或原值更新获取排他锁，首次并发编辑也使用同一把锁。以账号、逻辑方法 `updateProfile`、操作 ID 查询 `ripple_profile_operations`。摘要相同返回当前资料，摘要不同返回 `IdempotencyMismatch`，未知摘要版本返回 `Internal`。已提交操作的摘要和规则版本在账号存续期间保留，不存原始补丁或旧资料快照。
+3. 只有首次提交才校验头像所有权与用途。使用本事务读取已发布附件的元数据，禁止嵌套借用数据库连接。写入资料、递增版本、保存摘要和待投递事件后，提交前再次锁定并检查会话，任何失败都回滚。
+4. 附件移除后，重放原操作仍返回当前资料，不能恢复旧头像。相同操作 ID 重试必须携带原始补丁。不要删除成功操作的摘要来控制容量，否则迟到的旧请求可能重新生效。
+
+### 资料通知与撤权
+
+`ripple_profile_outbox` 的每条记录只表示某账号的新版本，或某接收者需要重新检查访问范围。资料编辑、联系人申请和决定、实际入群、退群或解散分别在业务事务内入队。关系变更还按账号 ID 升序递增 `ripple_profile_access.generation`。该代次独立于资料版本。
+
+- [投递任务](../Server/src/service/profile_events.rs)启动时读取未完成记录，平时由提交唤醒，每 5 秒补查。投递失败后退避 1 至 30 秒再试，已投到连接队列的记录才确认删除。推送仍可能重复或因离线丢失。重连时主动取最新资料和访问范围。
+- `profileChanged` 仅向本人、待审与已通过联系人双方、当前同群成员发送用户 ID 和版本。拒绝申请或退出群后，若没有其他有效关系便停止订阅。`profileAccessChanged` 是空提示，要求接收者即使资料版本未变也要刷新可见范围。登录会话绑定独立队列，最多保留 256 个待发提示，同一用户合并为最高版本，溢出后改为要求完整复核的空提示。
+- [权限检查](../Server/src/repository/profile_notifications.rs)在排队时选择有效会话，写前复核登录与当前关系。联系人、成员与申请列表按读取前的权限代次校验，头像按当前引用校验。撤权后丢弃普通提示，拒绝发送失效视图。已开始写出的帧若超时或检测到撤权，关闭连接，不再追写错误帧。服务端无法撤回已发送字节。
+
+## 邮箱好友私聊
+
+新用户在注册事务内获得联系人锁和系统账号 1 的好友关系。联系人私有备注按关系双方分别保存，只投影当前账号的备注。`RequestContact` 和 `DecideContact` 仅确认原操作，省略 `peer` 且备注为空。拒绝申请后，重试原操作不能读取对方的新资料或恢复订阅。当前资料通过有效关系列表或限频精确查找获取。
+
+私聊按账号 ID 升序锁定联系人，在同一事务内验证关系并追加消息或更新回执。会话 ID 由两名成员的用户 ID 组成。消息号只在会话内唯一。逐条已读与同步进度分开维护。消息内嵌回执的键在发送时由所属消息提供，独立回执保留完整键。
+
+`ripple_sessions` 的主键为账号和平台。Android、Windows CLI、Windows 桌面的编号分别为 1、2、3，同平台新登录替换旧会话。`ripple_dialogs` 按本人联系人锁分配递增修订号，空草稿也保留记录以同步清空动作。详见[会话同步](Dialogs.md)。
+
+[文件仓库](../Server/src/repository/file_repository.rs)按服务端生成的标识存储附件，当前容量共计 128 MiB。头像撤销访问与文件物理回收分别处理。消息与附件未提供端到端加密。
+
+## MySQL 8.4 群聊
+
+`ripple_groups` 保存群设定与头像，省略入群策略时采用审批。群头像 JPEG 最多 256 KiB，介绍最多 1024 字节。`ripple_group_requests` 仅保留待审申请。`ripple_group_periods` 按成员期控制历史访问。`ripple_group_reads` 以群、消息、阅读者为主键保存首次已读时间。详见[群聊](Groups.md)。
 
 ## PostgreSQL 历史设计
 
@@ -87,11 +105,3 @@ RL 第 3 层不改表结构。持久化写入使用当前构造器，读取按�
 2. 同一账号两台设备跳读 101 和 103，102 保持未读，重复回执不增加人数。中途退群再加入无法获得缺席期间的正文或附件。
 3. 删除后使用旧快照、旧游标、重发请求、文件及缩略图下载逐一检查，均不能取回本人已删除的内容，其他收件人仍可查看。
 4. 中断上传后重传末块并重复完成，文件 ID 不变。回滚一次发送后，下次成功写入的消息号与账号事件序号仍连续。
-
-## 联系人备注迁移
-
-已有 0013 的库先备份，再执行 [0014_contact_remarks.sql](../Server/migrations/mysql/0014_contact_remarks.sql)。`ripple_contacts` 的双方分别使用 `applicant_remark` 与 `target_remark`，默认空串。`ListContacts` 只投影查询账号自己的备注，`SetContactRemark` 在事务中检查活跃好友关系。修改不更新共享时间戳，仅唤醒本人的其他连接。不在公开资料、消息和群成员信息中回传。服务启动会检查新列。
-
-## 群管理和逐条已读
-
-[0015_group_management.sql](../Server/migrations/mysql/0015_group_management.sql) 在 `ripple_groups` 增加 `join_policy`，已有群沿用开放规则。新建群由服务端写入所选策略，省略时采用审批。`ripple_group_requests` 仅存待审记录，对群和申请人设置唯一键。`ripple_group_reads` 以群、消息、阅读者为主键，保存首次已读时间。部署前按[群表授权](Groups.md#mysql-与验证)设置运行账号权限，启动检查会核对新增列和表。

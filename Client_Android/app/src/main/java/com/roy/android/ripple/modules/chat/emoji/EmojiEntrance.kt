@@ -39,7 +39,7 @@ internal class EmojiEntrance(private val grid: RecyclerView) : RecyclerView.OnCh
   }
 
   private fun animate() {
-    val animation = PopMotion.clock(cells.size, ::update)
+    val animation = PopMotion.clock(cells.size, draw = ::update)
     motion = animation
     animation.doOnEnd { reset() }
     animation.start()

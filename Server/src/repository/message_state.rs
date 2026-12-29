@@ -30,8 +30,10 @@ pub(crate) enum Action<'a> {
     Delete(&'a rl::DeleteMessagesRequest),
 }
 
+type Operation<'a> = (&'a [u8], [u8; 32]);
+
 impl Action<'_> {
-    pub(super) fn operation(&self) -> Result<Option<(&[u8], [u8; 32])>, ErrorCode> {
+    pub(super) fn operation(&self) -> Result<Option<Operation<'_>>, ErrorCode> {
         Ok(match self {
             Self::Delete(input) => Some((
                 &input.operation_id,

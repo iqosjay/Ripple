@@ -26,6 +26,11 @@
   <string name="qr_failed_save">Could not save the QR code. Try again.</string>
   <string name="qr_write_permission">Allow storage access to save this image.</string>
   <string name="profile_view_photo">View full-size profile photo</string>
+  <string name="profile_edit_gender">Edit gender</string>
+  <string name="profile_gender">Gender · %1$s</string>
+  <string name="profile_gender_empty">Not set</string>
+  <string name="profile_gender_hint">Anyone who can see your profile can see this. Use up to 32 characters. Leave blank to clear.</string>
+  <string name="profile_gender_invalid">Use one line of up to 32 characters, without control or direction marks.</string>
   <string name="profile_edit_bio">Edit bio</string>
   <string name="profile_bio_hint">Visible to everyone. Use up to 140 characters. Leave blank to clear.</string>
   <string name="profile_bio_invalid">Use one line of up to 140 characters, without control or direction marks.</string>

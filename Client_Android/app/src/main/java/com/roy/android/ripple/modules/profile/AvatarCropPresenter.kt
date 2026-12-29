@@ -31,6 +31,7 @@ internal class AvatarCropPresenter(
   data class State(val photo: AvatarPhoto? = null, val busy: Boolean = true, val error: Int = 0, val done: Boolean = false)
 
   private val scope = MainScope()
+  private val session = chat.profileSession
   private var submitted = false
   val state = MutableStateFlow(State())
 
@@ -51,7 +52,7 @@ internal class AvatarCropPresenter(
   fun submit() {
     val current = state.value
     val image = current.photo ?: return
-    if (current.busy || current.done || !chat.signedIn || owner != chat.userId) {
+    if (current.busy || current.done || !chat.signedIn || owner != chat.userId || session !== chat.profileSession) {
       return
     }
     val square = image.crop.square()
@@ -66,7 +67,7 @@ internal class AvatarCropPresenter(
         fail(R.string.media_invalid)
         return@launch
       }
-      if (!chat.signedIn || owner != chat.userId) {
+      if (!chat.signedIn || owner != chat.userId || session !== chat.profileSession) {
         return@launch
       }
       if (group) {
@@ -86,7 +87,7 @@ internal class AvatarCropPresenter(
 
   fun observe(status: ChatState) {
     val profiles = status.profiles
-    if (!submitted || owner != status.userId || profiles.saving) {
+    if (!submitted || owner != status.userId || session !== chat.profileSession || profiles.saving) {
       return
     }
     submitted = false

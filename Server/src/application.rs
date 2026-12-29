@@ -23,7 +23,10 @@ pub(crate) async fn run(config: Config) -> io::Result<()> {
         "Ripple listening on {} (TLS, {mode})",
         listener.local_addr()?
     );
-    network::serve(listener, acceptor, gateway, shutdown_signal()).await
+    tokio::select! {
+        result = network::serve(listener, acceptor, gateway.clone(), shutdown_signal()) => result,
+        () = gateway.deliver_profiles() => Err(io::Error::other("Profile delivery stopped")),
+    }
 }
 
 async fn shutdown_signal() -> io::Result<()> {

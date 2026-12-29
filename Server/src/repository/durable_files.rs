@@ -283,10 +283,19 @@ impl DurableFiles {
         &self,
         file_id: &[u8],
     ) -> Result<(PathBuf, i32, rl::FilePurpose, rl::FileInfo), ErrorCode> {
+        self.published_in(&mut connection(&self.pool)?, file_id)
+    }
+
+    // A profile edit already has a connection. Taking a second one here can exhaust the pool.
+    pub(crate) fn published_in(
+        &self,
+        conn: &mut impl Queryable,
+        file_id: &[u8],
+    ) -> Result<(PathBuf, i32, rl::FilePurpose, rl::FileInfo), ErrorCode> {
         identifier(file_id)?;
-        let (id, owner, encoded): (Vec<u8>, i32, Vec<u8>) = connection(&self.pool)?
+        let (id, owner, encoded): (Vec<u8>, i32, Vec<u8>) = conn
             .exec_first(
-                "SELECT upload_id, user_id, declaration FROM ripple_files WHERE file_id = ?",
+                "SELECT upload_id, user_id, declaration FROM ripple_files WHERE file_id = ? FOR SHARE",
                 (file_id,),
             )
             .map_err(unavailable)?

@@ -4,9 +4,7 @@
 
 [涟音官网与下载](https://www.stupidxp.icu/ripple) · [Roy 空间](https://www.stupidxp.icu/)
 
-> 正式服务、[官网下载](https://www.stupidxp.icu/ripple/#downloads)和 `Builds/` 已更新至 Ripple Language 第 3 层。已有 RL 账号可直接更新。一个服务进程同时支持第 1、2、3 层，详见[传输字节对比](Docs/RLBytes.md)。自建服务请先更新服务端，再发布客户端。
->
-> 从早期 Protobuf 版首次切换到 RL 的用户需用邮箱重新注册一次，原账号和聊天记录未迁移。自建服务从 Protobuf 切换时需使用全新业务库与独立附件目录。
+> [官网下载](https://www.stupidxp.icu/ripple/#downloads)提供 Android、Windows 桌面和 CLI。三端及服务端使用 [RL Layer 1](Docs/Protocol.md) 与[独立业务库](Docs/Database.md)。
 
 ## 开始使用
 
@@ -17,7 +15,7 @@
 | Windows x64 命令行 | 直接运行 [ripple-email.exe](Builds/Windows/ripple-email.exe)。按 R 注册，F3 选择联系人，Enter 开始聊天，F1 查看快捷键。 |
 | 自建服务 | 按[连接与运行](Docs/Connection.md)配置 MySQL、TLS 和发信服务，再启动 [Rust 服务端](Server/README.md)。首次切换至 RL 时请先核对[存储要求](Docs/Database.md)。 |
 
-`Builds/` 提供 MD3 版 Android 安装包、Windows 桌面便携包、命令行客户端和[服务端](Builds/Windows/ripple-server.exe)。自建服务需按[数据库说明](Docs/Database.md#初始化与启动)将表结构更新至 [0015](Server/migrations/mysql/0015_group_management.sql)。MD2 版保存在 `dev_m2`。
+`Builds/` 提供 MD3 版 Android 安装包、Windows 桌面便携包、命令行客户端和[服务端](Builds/Windows/ripple-server.exe)。自建服务需按[数据库说明](Docs/Database.md#初始化与启动)在空库中执行 [Layer 1 建表脚本](Server/migrations/mysql/0001_layer1.sql)。MD2 版保存在 `dev_m2`。
 
 若克隆后拿到的是只有几行文字的指针文件，请安装 [Git LFS](https://git-lfs.com/) 并在仓库根目录执行 `git lfs pull --include="Builds/**"`。
 
@@ -49,7 +47,7 @@
 
 ## 开发与自建
 
-接手开发请先读[开发交接](Docs/Handoff.md)和[工程约定](AGENTS.md)。服务端持久化授权历史，登录新设备可以恢复账号有权查看的消息。传输和本地缓存已加密，服务端可读取消息与同步的文字草稿。当前源码包含[群主编辑资料、入群审批及群消息已读统计](Docs/Groups.md)，需使用应用了 0015 的服务端。Android 在系统允许时支持[后台来电与消息提醒](Docs/Calls.md#android-后台接收)。公开下载版本以[部署记录](Docs/Deployment.md)为准。后续计划包括 @ 提及和逐条群已读名单。
+接手开发请先读[开发交接](Docs/Handoff.md)和[工程约定](AGENTS.md)。服务端持久化授权历史，登录新设备可以恢复账号有权查看的消息。传输和本地缓存已加密，服务端可读取消息与同步的文字草稿。当前源码包含[群主编辑资料、入群审批及群消息已读统计](Docs/Groups.md)，使用与客户端同一套 Layer 1 协议。Android 在系统允许时支持[后台来电与消息提醒](Docs/Calls.md#android-后台接收)。公开下载版本以[部署记录](Docs/Deployment.md)为准。后续计划包括 @ 提及和逐条群已读名单。
 
 Windows x64 首次打开 Android 工程前，在仓库根目录运行以下命令恢复 [SQLite 源码](Client_Android/lib_core/README.md#原生依赖快速恢复)。Rust 直接导出 JNI，静态链接官方 SQLite C 源码。每个架构仅生成一个自研 `libripple.so`，CameraX 自带库独立保留。默认 APK 包含 armeabi-v7a、arm64-v8a、x86 和 x86_64。
 
@@ -57,7 +55,7 @@ Windows x64 首次打开 Android 工程前，在仓库根目录运行以下命�
 powershell.exe -NoProfile -File .\Client_Android\tools\restore_native_deps.ps1
 ```
 
-从源码构建后，可使用 [launch_client_email.cmd](launch_client_email.cmd) 和 [launch_server.cmd](launch_server.cmd) 启动客户端及服务端。独立分发包的 `Ripple.exe` 与仓库内的 `ripple-email.exe` 对应。当前端口与升级说明见[部署记录](Docs/Deployment.md)。
+从源码构建后，可使用 [launch_client_email.cmd](launch_client_email.cmd) 和 [launch_server.cmd](launch_server.cmd) 启动客户端及服务端。独立分发包的 `Ripple.exe` 与仓库内的 `ripple-email.exe` 对应。当前端口与上线记录见[部署记录](Docs/Deployment.md)。
 
 ## 工程入口
 

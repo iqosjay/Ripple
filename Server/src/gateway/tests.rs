@@ -111,7 +111,7 @@ fn layer_is_bound_to_one_connection_and_cannot_change_midstream() {
     negotiate(&mut b, hello());
     assert_eq!((a.layer(), b.layer()), (1, LAYER));
     expect_error(
-        gateway.dispatch(&mut a, invoke(2, LAYER, hello())).unwrap(),
+        gateway.dispatch(&mut a, invoke(2, LAYER + 1, hello())).unwrap(),
         ErrorCode::Protocol,
         true,
     );

@@ -127,7 +127,7 @@ impl Groups {
                 if saved != hash.as_ref() {
                     return Err(ErrorCode::IdempotencyMismatch);
                 }
-                return rl::Response::decode(&*bytes).map_err(|_| ErrorCode::Internal);
+                return rl::Response::decode(&bytes).map_err(|_| ErrorCode::Internal);
             }
             // For departures capture the old roster before closing the intervals.
             let affected = match &request {
@@ -166,6 +166,23 @@ impl Groups {
                 }
                 Response::CreateGroup(_) | Response::SetMute(_) => recipients.push(uid),
                 _ => {}
+            }
+            let visibility_changed = match &response {
+                Response::LeaveGroup(_) | Response::DissolveGroup(_) => true,
+                Response::JoinGroup(r) => r
+                    .application
+                    .as_ref()
+                    .is_some_and(|a| a.state() == rl::JoinState::Accepted),
+                Response::DecideJoin(r) => r
+                    .application
+                    .as_ref()
+                    .is_some_and(|a| a.state() == rl::JoinState::Accepted),
+                _ => false,
+            };
+            if visibility_changed {
+                if let Store::Mysql(tx, 2) = store {
+                    crate::repository::profile_notifications::invalidate(tx, &recipients)?;
+                }
             }
             store.remember(uid, key, hash.as_ref().to_vec(), response.clone())?;
             Ok(response)

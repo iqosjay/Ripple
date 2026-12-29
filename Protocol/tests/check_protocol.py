@@ -45,8 +45,10 @@ def check_schema(schema):
     assert fields("PasswordLoginResponse") == dict(session="Session?")
     assert "email" not in fields("User")
     check("Account", profile="User?", email="string")
-    check("User", avatar_file_id="bytes", revision="i64", avatar="FileInfo?", bio="string")
-    check("UpdateProfileRequest", nickname="string?", avatar_file_id="bytes?", bio="string?")
+    check("User", avatar_file_id="bytes", revision="i64", avatar="FileInfo?", bio="string", gender="string")
+    check("UpdateProfileRequest", nickname="string?", avatar_file_id="bytes?", bio="string?", gender="string?")
+    check("ProfileChanged", user_id="i32", revision="i64")
+    assert not fields("ProfileAccessChanged")
     assert schema.enums["FilePurpose"]["FILE_PURPOSE_USER_AVATAR"] == 2
     assert choices("DownloadChunkRequestSource")["user_id"][1] == "i32"
     assert fields("MessageKey") == dict(conversation_id="i64", message_id="i64")

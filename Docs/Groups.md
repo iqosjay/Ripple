@@ -48,6 +48,6 @@
 
 ## MySQL 与验证
 
-邮箱库先执行 [0006_groups.sql](../Server/migrations/mysql/0006_groups.sql)，再按顺序应用 [0009_group_profiles.sql](../Server/migrations/mysql/0009_group_profiles.sql) 与 [0015_group_management.sql](../Server/migrations/mysql/0015_group_management.sql)，各一次。0015 保留既有群的开放设置。运行账号对 `ripple_group_requests` 需要 SELECT、INSERT、DELETE，对 `ripple_group_reads` 需要 SELECT、INSERT。完整顺序见[数据库](Database.md)和[邮箱](Email.md)。0009 给 `ripple_groups` 增加介绍、头像标识和图片，原群默认为空介绍且无头像。群表独立于私聊表，服务启动时不自动迁移。运行账号对 `ripple_group_actors`、`ripple_groups`、`ripple_group_periods` 需要 SELECT、INSERT、UPDATE 权限，对 `ripple_group_messages` 和 `ripple_group_operations` 需要 SELECT、INSERT 权限。消息正文为 RL 编码，未做应用层静态加密。
+用[统一脚本](../Server/migrations/mysql/0001_layer1.sql)初始化全新专用库，群表与账号、私聊、资料通知表一同建立。运行账户使用[逐表授权](../Server/deploy/mysql_layer1_grants.sql)。群消息正文为 RL 编码，未做应用层静态加密。详见[数据库](Database.md)。
 
 [隔离群聊测试](../tools/check_groups.py)覆盖群资料修改、默认审批、拒绝后重申、重复审批、按成员期过滤、逐条已读、整批拒绝、重入、双向分页、重启与通知。正式库不得用于回归。

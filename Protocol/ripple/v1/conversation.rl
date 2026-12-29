@@ -7,20 +7,6 @@ conversation flags:#
   conversation_id:long
   type:ConversationType
   peer:flags.0?ConversationPeer
-  muted:Bool
-  // Reads can skip messages, so the difference between two IDs is not an unread count.
-  unread_count:ulong
-  last_visible_message_id:long
-  updated_at:long
-  // Last private message, receipt or deletion event visible to this viewer.
-  revision:long
-  last_message:flags.1?ChatMessage
-= Conversation;
-
-@recode(3) conversation flags:#
-  conversation_id:long
-  type:ConversationType
-  peer:flags.0?ConversationPeer
   muted:flags.2?true
   unread_count:varulong
   last_visible_message_id:long
@@ -42,18 +28,7 @@ setMuteResponse flags:# conversation:flags.0?Conversation = SetMuteResponse;
 conversationChanged flags:# conversation:flags.0?Conversation = ConversationChanged;
 
 // Author-only state. This is never part of a peer's Conversation or message stream.
-dialogState
-  conversation_id:long
-  revision:long
-  draft:string
-  pinned:Bool
-  muted:Bool
-  archived:Bool
-  // -1 means visible. A higher message ID brings a dismissed dialog back.
-  hidden_through:long
-= DialogState;
-
-@recode(3) dialogState flags:#
+dialogState flags:#
   conversation_id:long
   revision:long
   draft:string
@@ -74,8 +49,7 @@ dialogPatch flags:#
   hidden_through:flags.4?long
 = DialogPatch;
 
-syncDialogsResponse dialogs:Vector<DialogState> more:Bool conflict:Bool = SyncDialogsResponse;
-@recode(3) syncDialogsResponse flags:# dialogs:Vector<DialogState> more:flags.0?true conflict:flags.1?true = SyncDialogsResponse;
+syncDialogsResponse flags:# dialogs:Vector<DialogState> more:flags.0?true conflict:flags.1?true = SyncDialogsResponse;
 
 ---functions---
 

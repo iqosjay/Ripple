@@ -157,6 +157,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncClient<S> {
         self.email.zeroize();
         self.link.inbox = false;
         self.link.groups = false;
+        self.link.profiles = Default::default();
         self.link.calls = Default::default();
     }
 

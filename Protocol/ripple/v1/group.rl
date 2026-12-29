@@ -30,19 +30,6 @@ group
   dissolved:Bool
   revision:long
   description:string
-  pending_count:uint
-  unread_count:uint
-= Group;
-
-@recode(3) group
-  group_id:int
-  owner_id:int
-  name:string
-  avatar_file_id:bytes
-  join_policy:JoinPolicy
-  dissolved:Bool
-  revision:long
-  description:string
   pending_count:varuint
   unread_count:varuint
 = Group;

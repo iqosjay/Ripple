@@ -52,6 +52,34 @@ internal class ContactSync(
 
   fun friend(id: Int) = contacts.firstOrNull { it.id == id && !it.pending }
 
+  fun revalidateSearch() {
+    val result = found ?: return
+    search(result.data.id.toString())
+  }
+
+  fun outdated(revisions: Map<Int, Long>): Boolean {
+    val profile = found?.data
+    if (null != profile && (revisions[profile.id] ?: 0L) > profile.revision) {
+      revalidateSearch()
+      return true
+    }
+    return contacts.any { (revisions[it.id] ?: 0L) > it.profile.revision }
+  }
+
+  fun invalidateProfiles(id: Int?) {
+    if (null == id) {
+      revalidateSearch()
+    } else if (found?.data?.id == id) {
+      found = null
+    }
+    if (null == id || contacts.any { it.id == id }) {
+      contacts = if (null == id) { emptyList() } else { contacts.filterNot { it.id == id } }
+      // A temporarily empty list must not evict message history while permissions are being checked.
+      loaded = false
+      refreshAt = 0L
+    }
+  }
+
   fun review(active: Boolean) {
     reviewing = active
     if (active) {
@@ -131,7 +159,7 @@ internal class ContactSync(
     else        -> 0
   }
 
-  suspend fun synchronize(link: RippleClient, force: Boolean): Int {
+  suspend fun synchronize(link: RippleClient, force: Boolean, accessChanged: () -> Boolean): Int {
     val edit = remark
     if (null != edit) {
       val code = withContext(Dispatchers.IO) { link.setContactRemark(edit.id, edit.text) }
@@ -183,6 +211,9 @@ internal class ContactSync(
         RippleClient.IO_ERROR, RippleClient.TIMEOUT, RippleClient.TLS_ERROR,
         RippleClient.PROTOCOL_ERROR, RippleClient.REJECTED -> return code
       }
+      if (accessChanged()) {
+        return RippleClient.OK
+      }
       // A new query, clearing the field or leaving search invalidates the old reply.
       if (query === lookup) {
         lookup = null
@@ -203,6 +234,9 @@ internal class ContactSync(
       return RippleClient.OK
     }
     val result = withContext(Dispatchers.IO) { link.contacts(ContactReply.LIST, 0, byteArrayOf(), false) }
+    if (RippleClient.OK == result.status && accessChanged()) {
+      return RippleClient.OK
+    }
     refreshAt = SystemClock.elapsedRealtime() + 15_000
     listUnavailable = RippleClient.UNAVAILABLE == result.status
     when (result.status) {

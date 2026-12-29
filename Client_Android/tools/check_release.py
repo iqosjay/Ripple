@@ -28,7 +28,7 @@ JAVA_TYPES = {
 RUST_TYPES = {
     "": "V", "i32": "I", "jint": "I", "i64": "J", "jlong": "J", "jboolean": "Z", "jdouble": "D", "f32": "F",
     "JString": "Ljava/lang/String;", "jstring": "Ljava/lang/String;",
-    "JByteArray": "[B", "jbyteArray": "[B", "JLongArray": "[J", "JObject": "L;", "jobject": "L;",
+    "JByteArray": "[B", "jbyteArray": "[B", "JLongArray": "[J", "jlongArray": "[J", "JObject": "L;", "jobject": "L;",
 }
 # (ELF class, machine) per Android ABI.
 ABI_HEADERS = {"armeabi-v7a": (1, 40), "arm64-v8a": (2, 183), "x86": (1, 3), "x86_64": (2, 62)}
@@ -44,7 +44,7 @@ GROUP_CALLBACKS = {
 CONSTRUCTORS = {
     "RippleClient$CallIce": "([Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
     "RippleClient$CallEvent": "([BIIIJI[B[BI)V",
-    "RippleClient$Profile": "(I[BJ[B[BI[B)V",
+    "RippleClient$Profile": "(I[BJ[B[BI[B[B)V",
     "RippleClient$Message": "(JJI[B[BIIJJ[B[BZZ[BII)V",
     "sqlite/SQLiteException": "(I)V",
 }

@@ -66,18 +66,33 @@ cargo build --locked -p rl-compiler
 
 ## 分层与存储
 
-[Telegram 的分层机制](https://core.telegram.org/api/invoking)将客户端支持的层与初始化关联。Ripple 将层号绑定到当前 TLS 连接。每次连接或重连只在首个 `invokeWithLayer` 中发送层号和 `hello`。服务端成功后固定该连接的层，后续 RPC 和推送复用它。不同连接可以同时使用不同层。新连接必须重新初始化。当前源码支持第 1 至 3 层。
+[Telegram 的分层机制](https://core.telegram.org/api/invoking)将客户端支持的层与初始化关联。Ripple 将层号绑定到当前 TLS 连接。每次连接或重连只在首个 `invokeWithLayer` 中发送层号和 `hello`。服务端成功后固定该连接的层，后续 RPC 和推送复用它。不同连接可以同时使用不同层。新连接必须重新初始化。正式协议只开放新 Layer 1。每个客户端用同一份协议生成代码。
 
-[common.rl](../Protocol/ripple/v1/common.rl) 声明当前层。[user.rl](../Protocol/ripple/v1/user.rl) 同时保留两套真实签名。`@since(2)` 为 `user` 增加个签，也为 `updateProfile` 增加可选个签。新读端可解码旧构造器，缺少的字段使用 Rust 默认值。旧客户端更新昵称时不传个签，服务端保留原值。写入数据库始终使用当前布局，按连接分层仅影响网络。
+[common.rl](../Protocol/ripple/v1/common.rl) 声明当前层。[user.rl](../Protocol/ripple/v1/user.rl) 中的 `user#fd531b53` 始终带有字符串 `gender`。未设置时使用空串。`updateProfile#2130ed9e` 用 bit 3 区分保留原值、清空和赋值。bit 2 仍用于个签。可用[资料样例](../Docs/RLFieldSince.md)核对字节。
 
-| 声明 | 第 1 层 | 第 2 层 |
-| --- | --- | --- |
-| user | `691d074d` | `b9ea4cbe` |
-| updateProfile | `cf20f0f2` | `e26bb486` |
+### 字段级 @since
 
-`@since(n)` 仍只允许在已有布局尾部追加字段。`@recode(n)` 专用于重编码，要求已有低层布局，字段数量、顺序、名称、值类型和可选性不变，已占用并沿用的标志位不得改号。它会按新签名生成独立 ID，写入时按层选择布局，读取时按 ID 分派并校验最低层。JSON 的 `types.*.members` 描述当前字段，每个 `layouts[].members` 单独描述对应层的 `encoding`、位号和类型。示例见[紧凑编码](../Docs/RLEncoding.md)。
+以下是独立教学协议，标注只作用于紧随其后的一个具名字段。
 
-重排、改值类型或移除字段需要新构造器和明确的业务处理。新增分支要确保旧层不会收到它。分层只覆盖 RL。此前 Protobuf 版本的客户端、缓存、会话和数据库记录需要一起更换，见[存储边界](../Docs/Database.md)。
+```rl
+layer 3;
+counted flags:# count:uint @since(2) note:flags.0?string = Counted;
+@recode(3) counted flags:# count:varuint note:flags.0?string = Counted;
+```
+
+- 第一条声明在第 1 层生成 `counted count:uint = Counted;`，第 2 层加上 flags 头与 note。只有该布局定义了标记字段才写 flags。第 2 层没有传值时仍有 4 字节的零。第 3 层只改变 count 的编码。
+- 声明从 D 层开始，默认第 1 层。无标注字段继承 D。字段起始层必须非递减，且在 D 与协议最高层之间。同层追加多个字段时每个字段都要标注。保留零字段基础布局。显式 ID、无名参数和 `@recode` 声明请使用完整写法。
+- 同名构造器按原始声明检查起始层到最后一个字段起始层的区间，重叠会报错。展开保留源码顺序，按每个布局的实际字段重新计算签名与 ID。完整写法仍可使用声明级 `@since(n)` 追加字段。重编码使用完整 `@recode(n)`，保留所有字段的顺序、名称、值类型、可选性与沿用的位号。
+- 追加字段可以是可选值、状态位、列表，或零值有业务含义的标量与枚举。新增单个对象或联合字段必须可选，包括装箱对象。编译器在各变更层递归检查所有可用分支、RPC 输入、成功返回和 `fault`，列表或可选对象的元素类型也须在该层可用。
+- 写端按连接层选择最新可用布局。读端按构造器 ID 分派，缺少的字段补 Rust 默认值。嵌套对象继续使用连接层。历史函数 ID 先解码成 `Request`，再用 `request_method` 取得逻辑方法。发送端要提前检查目标层能否表达写入意图或选定的联合分支。
+- JSON 的 `types.*.members` 描述当前对象，`layouts[].members` 保留每层的实际编码、位号与原始类型。新增层前先按首版基线核对签名、原始类型、层号和固定字节。仅检查 ID 会遗漏 `bytes` 和 `string` 的语义变化。
+
+[独立测试协议](../Protocol/rust/tests/layer-fixture/fields.rl)与[完整展开式](../Protocol/rust/tests/layer-fixture/expanded.rl)逐字节比较三种输出，测试绑定仅进入测试依赖，在 Cargo 的 `OUT_DIR` 生成。运行以下命令即可检查编译器与各层实际编解码。
+
+```powershell
+cargo test --locked -p rl-compiler
+cargo test --locked -p ripple-wire --test layers
+```
 
 ## 验证
 

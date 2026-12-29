@@ -1,19 +1,23 @@
-"""Offline Windows login test. Use an empty loopback *_test schema migrated through 0015."""
+"""Offline Windows login test. Use a fresh loopback *_test schema initialized for RL Layer 1."""
 
 import argparse
 import hashlib
 import wave
 from contextlib import closing, contextmanager
+from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
 import re
 import secrets
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid
+from urllib.parse import urlsplit
 
 from check_mysql import single_pixel_jpeg, ROOT, Sender, bindings, expect_error, prepare_tls
 
@@ -48,6 +52,241 @@ def register(client, listener):
     reply = client.call("password_login", email=email, password=password)
     client.access = reply.session.access_token
     return reply.session.account.profile.user_id, email.encode(), password
+
+
+def take_notice(client, name):
+    # A push may already have arrived while Sender.call was awaiting the matching RPC.
+    for _ in range(64):
+        for index, event in enumerate(client.pushes):
+            if event.has(name):
+                client.pushes.pop(index)
+                return getattr(event, name)
+        assert client.read_packet().has("event")
+    raise AssertionError(f"No {name} in bounded notification window")
+
+
+def revision_notice(client, user_id, revision):
+    hint = take_notice(client, "profile_changed")
+    assert vars(hint) == {"user_id": user_id, "revision": revision}
+
+
+def raw_request(client, method, fields):
+    client.counter += 1
+    body = client.frames.encode("Frame", dict(request_id=client.counter, request={method: fields}))
+    return struct.pack(">I", len(body)) + body
+
+
+@contextmanager
+def pause_profile_write(mysql_bin, url, viewer):
+    # Only the disposable local fixture passes mysql_bin. Neither credentials nor
+    # statement text from another session should appear on a process command line.
+    address = urlsplit(url)
+    assert address.hostname == "127.0.0.1" and address.path == "/ripple_calls_test"
+    assert isinstance(viewer, int) and viewer >= 10000
+    args = [mysql_bin / "mysql.exe", "--no-defaults", "--no-login-paths", "--protocol=TCP",
+            "--host=127.0.0.1", f"--port={address.port}", f"--user={address.username}",
+            "--database=ripple_calls_test", "--ssl-mode=REQUIRED", "--connect-timeout=2",
+            "--batch", "--skip-column-names", "--unbuffered"]
+    env = dict(os.environ, MYSQL_PWD=address.password)
+    with subprocess.Popen(args, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL) as lock:
+        deadline = threading.Timer(15, lock.kill)
+        deadline.start()
+        try:
+            sql = f"START TRANSACTION; SELECT user_id FROM ripple_profiles WHERE user_id={viewer} FOR UPDATE;\n"
+            lock.stdin.write(sql.encode("ascii"))
+            lock.stdin.flush()
+            assert lock.stdout.readline().strip() == str(viewer).encode("ascii")
+
+            def wait_for_writer():
+                # Observe only whether our own test account has reached its serialized upsert.
+                query = ("SELECT COUNT(*) FROM information_schema.processlist WHERE id<>CONNECTION_ID() "
+                         "AND info LIKE 'INSERT INTO ripple_profiles(%'")
+                deadline = time.monotonic() + 3
+                while time.monotonic() < deadline:
+                    if subprocess.check_output([*args, "--execute=" + query], env=env, timeout=3).strip() == b"1":
+                        return
+                    time.sleep(0.025)
+                raise AssertionError("Profile write did not reach the held row")
+
+            yield wait_for_writer
+        finally:
+            deadline.cancel()
+            if lock.poll() is None:
+                try:
+                    lock.communicate(b"ROLLBACK;\n", timeout=3)
+                except subprocess.TimeoutExpired:
+                    lock.kill()
+                    lock.wait(timeout=3)
+
+
+def profile_lifecycle(server, connect, listener, mysql_bin, url):
+    def operation():
+        return uuid.uuid4().bytes
+
+    with server() as port, connect(port) as first, connect(port) as outsider:
+        error = first.frames.errors
+        assert first.layer == 1
+        expect_error(first, "update_profile", error.ERROR_CODE_UNAUTHENTICATED,
+                     operation_id=operation(), gender="test")
+        uid, email, password = register(first, listener)
+        viewer, _, _ = register(outsider, listener)
+        initial = first.call("get_profile").account.profile
+        assert initial.gender == "" and initial.revision == 1
+        assert outsider.call("find_user", user_id=uid).user == initial
+        expect_error(first, "update_profile", error.ERROR_CODE_INVALID_ARGUMENT, operation_id=operation())
+        expect_error(first, "update_profile", error.ERROR_CODE_INVALID_ARGUMENT, operation_id=b"bad", gender="X")
+        device, access = first.device, first.access
+        with connect(port, device) as parallel:
+            parallel.call("resume_session", access_token=access)
+            barrier = threading.Barrier(2, timeout=10)
+            shared = dict(operation_id=operation(), gender="  自 定义　")
+
+            def edit(client):
+                barrier.wait()
+                return client.call("update_profile", **shared).profile
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                a, b = pool.map(edit, (first, parallel))
+            assert a == b and a.revision == 2 and a.gender == "自 定义"
+            for client in first, parallel:
+                revision_notice(client, uid, 2)
+            scratch = outsider.call("update_profile", **shared).profile
+            # The viewer's own event is a barrier after the earlier commit. Searching
+            # a public profile confers no subscription, and keys are scoped by account.
+            revision_notice(outsider, viewer, 2)
+            assert scratch.user_id == viewer and scratch.revision == 2
+            assert not outsider.pushes
+            op_a = dict(operation_id=operation(), gender="自定义")
+            parallel.connection.write(raw_request(parallel, "update_profile", op_a))
+            parallel.connection.flush()
+            # The other connection proves commitment. Deliberately discard the reply.
+            revision_notice(first, uid, 3)
+        saved = first.call("get_profile").account.profile
+        assert saved.revision == 3 and saved.gender == op_a["gender"]
+
+    with server() as port, connect(port, device) as first, connect(port) as outsider:
+        assert first.call("resume_session", access_token=access).account.profile == saved
+        other_id, _, _ = register(outsider, listener)
+        assert first.call("update_profile", **op_a).profile == saved
+        for gender in ("", " 自定义 "):
+            expect_error(first, "update_profile", error.ERROR_CODE_IDEMPOTENCY_MISMATCH, **dict(op_a, gender=gender))
+        for invalid in ("x" * 33, "🌊" * 33, "A\nB", "\u0000", "\u061c", "\u2028", "\u202e", "\u206f"):
+            expect_error(first, "update_profile", error.ERROR_CODE_INVALID_ARGUMENT,
+                         **dict(op_a, nickname="Must roll back", gender=invalid))
+        assert first.call("get_profile").account.profile == saved
+        renamed = first.call("update_profile", operation_id=operation(), nickname="Layer 1").profile
+        assert renamed.gender == saved.gender and renamed.revision == 4
+        revision_notice(first, uid, 4)
+        cleared = first.call("update_profile", operation_id=operation(), gender="").profile
+        assert cleared.gender == "" and cleared.revision == 5 and cleared.nickname == renamed.nickname
+        revision_notice(first, uid, 5)
+        assert first.call("update_profile", **op_a).profile == cleared
+        for text in ("🌊" * 32, "　 ", "A e\u0301 B"):
+            updated = first.call("update_profile", operation_id=operation(), gender=text).profile
+            assert updated.gender == text.strip()
+            revision_notice(first, uid, updated.revision)
+        # Invalid record shapes are framing errors. None may reach the profile transaction.
+        for flags, suffix in ((0, bytes(4)), (8, b""), (16, b""), (8, b"\x01\xff\0\0")):
+            with connect(port, device) as invalid:
+                invalid.call("resume_session", access_token=access)
+                body = raw_request(invalid, "update_profile", dict(operation_id=operation(), gender=""))[4:]
+                start = body.index(bytes.fromhex("9eed3021")) + 4
+                broken = body[:start] + struct.pack("<I", flags) + body[start+4:-4] + suffix
+                invalid.connection.write(struct.pack(">I", len(broken)) + broken)
+                invalid.connection.flush()
+                try:
+                    assert invalid.connection.read(1) == b""
+                except ConnectionResetError:
+                    pass
+        assert first.call("get_profile").account.profile == updated
+        print("Layer 1 concurrent first edit, lost reply, restart replay, validation and raw patch masks passed.")
+        submit = dict(target_id=other_id, operation_id=operation())
+        request = first.call("request_contact", **submit).contact
+        assert request.peer is None and not request.remark
+        for client in first, outsider:
+            assert not vars(take_notice(client, "profile_access_changed"))
+        # A push while the server is halfway through the next request must not lose the prefix.
+        read = raw_request(outsider, "get_profile", {})
+        outsider.connection.write(read[:2])
+        outsider.connection.flush()
+        pending = first.call("update_profile", operation_id=operation(), gender="pending").profile
+        revision_notice(outsider, uid, pending.revision)
+        outsider.connection.write(read[2:])
+        outsider.connection.flush()
+        reply = outsider.read_packet()
+        assert reply.request_id == outsider.counter and reply.response.get_profile.account.profile.user_id == other_id
+        assert next(c for c in outsider.call("list_contacts").contacts if c.peer.user_id == uid).peer == pending
+        decline = dict(application_id=request.application_id, operation_id=operation(), accept=False)
+        decision = outsider.call("decide_contact", **decline).contact
+        assert decision.peer is None and not decision.remark
+        for client in first, outsider:
+            assert not vars(take_notice(client, "profile_access_changed"))
+        first.call("update_profile", operation_id=operation(), gender="after refusal")
+        marker = outsider.call("update_profile", operation_id=operation(), gender="marker").profile
+        revision_notice(outsider, other_id, marker.revision)
+        assert not outsider.pushes
+        # A rejected operation is an acknowledgement, never an unmetered profile lookup.
+        assert first.call("request_contact", **submit).contact == request
+        assert outsider.call("decide_contact", **decline).contact == decision
+        for client in first, outsider:
+            assert all(c.peer.user_id == 1 for c in client.call("list_contacts").contacts)
+        assert outsider.call("find_user", user_id=uid).user.gender == "after refusal"
+        print("Contact replays after rejection returned no profile and restored no subscription.")
+        group = first.call("create_group", operation_id=operation(), name="Scope", join_policy="JOIN_POLICY_OPEN").group
+        outsider.call("join_group", group_id=group.group_id, operation_id=operation())
+        assert not vars(take_notice(outsider, "profile_access_changed"))
+        inside = first.call("update_profile", operation_id=operation(), gender="shared").profile
+        revision_notice(outsider, uid, inside.revision)
+        members = outsider.call("list_members", group_id=group.group_id).members
+        assert next(m.user for m in members if m.user.user_id == uid) == inside
+        if mysql_bin:
+            # Hold one viewer connection inside its RPC. A separate connection for
+            # the same session confirms fan-out and then revokes the queued grant.
+            with connect(port, outsider.device) as peer:
+                peer.call("resume_session", access_token=outsider.access)
+                with pause_profile_write(mysql_bin, url, other_id) as wait_for_writer:
+                    queued = dict(operation_id=operation(), gender="blocked editor")
+                    outsider.connection.write(raw_request(outsider, "update_profile", queued))
+                    outsider.connection.flush()
+                    wait_for_writer()
+                    changed = first.call("update_profile", operation_id=operation(), gender="queued").profile
+                    revision_notice(peer, uid, changed.revision)
+                    peer.call("leave_group", group_id=group.group_id, operation_id=operation())
+                    assert not vars(take_notice(peer, "profile_access_changed"))
+                result = outsider.read_packet()
+                assert result.request_id == outsider.counter
+                own = result.response.update_profile.profile
+                assert own.user_id == other_id and own.gender == queued["gender"]
+                revision_notice(outsider, other_id, own.revision)
+                print("Queued profile hint rechecked after group access was revoked.")
+        else:
+            outsider.call("leave_group", group_id=group.group_id, operation_id=operation())
+        assert not vars(take_notice(outsider, "profile_access_changed"))
+        expect_error(outsider, "list_members", error.ERROR_CODE_NOT_MEMBER, group_id=group.group_id)
+        final = first.call("update_profile", operation_id=operation(), gender="after exit").profile
+        marker = outsider.call("update_profile", operation_id=operation(), gender="marker 2").profile
+        revision_notice(outsider, other_id, marker.revision)
+        assert not outsider.pushes
+        with connect(port) as replacement, ThreadPoolExecutor(max_workers=1) as pool:
+            if mysql_bin:
+                # Replace the session after initial authentication, before commit.
+                with pause_profile_write(mysql_bin, url, uid) as wait_for_writer:
+                    expired = pool.submit(expect_error, first, "update_profile", error.ERROR_CODE_SESSION_REPLACED,
+                                          operation_id=operation(), gender="must roll back")
+                    wait_for_writer()
+                    current = replacement.call("password_login", email=email.decode(), password=password).session
+                expired.result(timeout=10)
+                assert replacement.call("get_profile").account.profile == final
+                print("In-flight profile edit rolled back when the session was replaced.")
+            else:
+                current = replacement.call("password_login", email=email.decode(), password=password).session
+                expect_error(first, "update_profile", error.ERROR_CODE_SESSION_REPLACED, **op_a)
+            assert current.account.profile == final
+            assert replacement.call("update_profile", **op_a).profile == final
+            replacement.call("logout")
+            expect_error(replacement, "update_profile", error.ERROR_CODE_UNAUTHENTICATED, **op_a)
+        print("Profile hint audience, access invalidation, partial frame, group exit and revoked session passed.")
 
 
 def group_media(first, second, room, voice, movie, error):
@@ -107,21 +346,6 @@ def social(first, second, listener, binaries, folder, port, tls, connect):
     update = dict(operation_id=uuid.uuid4().bytes, bio="🌊" * 140)
     public = first.call("update_profile", **update).profile
     assert public.bio == update["bio"] and public.nickname == edited.nickname
-    with connect(port, layer=2) as current:
-        viewer, _, _ = register(current, listener)
-        current.call("update_profile", operation_id=uuid.uuid4().bytes, bio="visible in layer 2")
-    with connect(port, current.device, layer=1) as base:
-        base.call("resume_session", access_token=current.access)
-        renamed = base.call("update_profile", operation_id=uuid.uuid4().bytes, nickname="Base layer").profile
-        assert renamed.nickname == "Base layer" and "bio" not in vars(renamed)
-        # The first account separately exercises the exact lookup rate limit below.
-        updated = second.call("find_user", user_id=viewer).user
-        assert updated.nickname == renamed.nickname and updated.bio == "visible in layer 2"
-        legacy = base.call("find_user", user_id=owner).user
-        assert legacy.nickname == public.nickname and "bio" not in vars(legacy)
-        assert first.call("get_profile").account.profile.bio == public.bio
-        assert base.call("find_user", user_id=owner).user == legacy
-    print("Profile constructors, omission and edits passed across layers 1, 2 and 3.")
     assert first.call("update_profile", **update).profile == public
     expect_error(first, "update_profile", error.ERROR_CODE_IDEMPOTENCY_MISMATCH, **dict(update, bio=""))
     assert second.call("find_user", email=f" {left[1].decode().upper()} ").user == public
@@ -178,7 +402,7 @@ def social(first, second, listener, binaries, folder, port, tls, connect):
     expect_error(first, "send_message", error.ERROR_CODE_PERMISSION_DENIED, **message)
     second.call("list_contacts", watch_changes=True)
     cli(left, f"/find {right[1].decode()}\n/add {right[1].decode()}\n/accept {member}", f"#{member}".encode(), b"[Outgoing]", login=True)
-    assert second.read_packet().event.has("inbox_changed")
+    take_notice(second, "inbox_changed")
     expect_error(first, "send_message", error.ERROR_CODE_PERMISSION_DENIED, **message)
     expect_error(second, "get_history", error.ERROR_CODE_PERMISSION_DENIED, conversation_id=direct)
     pending, = human_contacts(second)
@@ -197,6 +421,12 @@ def social(first, second, listener, binaries, folder, port, tls, connect):
     cli(left, "/bio Hello Ripple", b"Hello Ripple")
     assert human_contacts(second)[0].peer.bio == "Hello Ripple"
     cli(right, "/contacts", b"Hello Ripple")
+    cli(left, "/gender custom text")
+    profile = human_contacts(second)[0].peer
+    assert profile.gender == "custom text" and profile.bio == "Hello Ripple"
+    cli(right, "/contacts", b"custom text")
+    cli(left, "/clear-gender")
+    assert human_contacts(second)[0].peer.gender == ""
     cli(left, "/clear-bio")
     assert not human_contacts(second)[0].peer.bio
     before, = human_contacts(second)
@@ -209,7 +439,7 @@ def social(first, second, listener, binaries, folder, port, tls, connect):
     assert not first.call("get_history", conversation_id=direct).messages
     second.call("list_contacts", watch_changes=True)
     sent = first.call("send_message", **message)
-    assert second.read_packet().event.has("inbox_changed")
+    take_notice(second, "inbox_changed")
     second.call("list_contacts")
     assert first.call("send_message", **message) == sent
     expect_error(first, "send_message", error.ERROR_CODE_IDEMPOTENCY_MISMATCH,
@@ -289,7 +519,7 @@ def social(first, second, listener, binaries, folder, port, tls, connect):
     assert listing.watching and listing.groups[0].description == "🌊" * 256
     assert second.call("get_group", group_id=room.group_id, include_avatar=True).avatar_jpeg == single_pixel_jpeg()
     first.call("send_message", conversation_id=room.group_id, client_message_id=uuid.uuid4().bytes, body={"text": {"text": "test"}})
-    assert second.read_packet().event.has("group_list_changed")
+    take_notice(second, "group_list_changed")
     message, = second.call("get_history", conversation_id=room.group_id).messages
     assert message.sender_id == owner and message.body.text.text == "test"
     print("Offline email registration, contact approval, group notification and message history passed.")
@@ -370,7 +600,7 @@ def social(first, second, listener, binaries, folder, port, tls, connect):
     print("ID and email lookups share one viewer quota, including misses.")
 
 
-def run(folder, binaries, url, listener, replacement, social_only=False, suite=None):
+def run(folder, binaries, url, listener, replacement, social_only=False, suite=None, *, mysql_bin=None):
     frames = bindings(binaries)
     error = frames.errors
     tls = prepare_tls(folder)
@@ -380,7 +610,7 @@ def run(folder, binaries, url, listener, replacement, social_only=False, suite=N
     config.write_text(str(listener.getsockname()[1]), encoding="ascii")
     env = dict(os.environ, RIPPLE_MYSQL_URL=url, RIPPLE_AUTH_KEY_FILE=str(key),
                RIPPLE_SES_SCRIPT=str(helper), RIPPLE_SES_CONFIG=str(config),
-               RIPPLE_SES_PYTHON=sys.executable, RIPPLE_EMAIL_MEDIA_DIR=str(folder / "email-media"))
+               RIPPLE_SES_PYTHON=sys.executable, RIPPLE_EMAIL_MEDIA_DIR=str(folder / "email-media-layer1"))
 
     @contextmanager
     def server():
@@ -391,7 +621,7 @@ def run(folder, binaries, url, listener, replacement, social_only=False, suite=N
             line = process.stderr.readline()
             match = re.search(rb"Ripple listening on 127\.0\.0\.1:(\d+)", line)
             if not match:
-                raise RuntimeError("Email service startup failed. Check the isolated DB, migrations through 0015 and key.")
+                raise RuntimeError("Email service startup failed. Check the isolated Layer 1 schema, grants and key.")
             yield int(match[1])
         finally:
             process.kill()
@@ -412,6 +642,7 @@ def run(folder, binaries, url, listener, replacement, social_only=False, suite=N
         suite(server, connect, listener, binaries=binaries, folder=folder, tls=tls)
         return
     if social_only:
+        profile_lifecycle(server, connect, listener, mysql_bin, url)
         with server() as port, connect(port) as first, connect(port) as second:
             social(first, second, listener, binaries, folder, port, tls, connect)
         return
@@ -543,7 +774,7 @@ def main(suite=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binaries", type=Path, default=ROOT / "target/release")
     parser.add_argument("--replacement", action="store_true", help="wait for a fresh code and check duplicate registration and replacement")
-    parser.add_argument("--social-only", action="store_true", help="use isolated email accounts with migrations 0001 through 0004 and 0006 through 0015")
+    parser.add_argument("--social-only", action="store_true", help="exercise profiles, contacts and messaging on an empty Layer 1 schema")
     args = parser.parse_args()
     url = os.environ.pop("RIPPLE_MYSQL_URL", "")
     if not __debug__ or not re.fullmatch(r"mysql://[^@\s/?#\\]+@127\.0\.0\.1:[1-9][0-9]{0,4}/[A-Za-z0-9_]+_test", url):

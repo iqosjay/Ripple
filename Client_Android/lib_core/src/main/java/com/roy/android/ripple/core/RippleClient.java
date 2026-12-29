@@ -2,6 +2,8 @@ package com.roy.android.ripple.core;
 
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 
 // Blocking calls, including close(), belong on the same worker. Reopen after a transport failure.
@@ -69,19 +71,36 @@ public final class RippleClient implements AutoCloseable {
     }
   }
 
+  public static final class ProfileChanges {
+    public final boolean accessChanged;
+    public final Map<Integer, Long> revisions = new HashMap<>();
+
+    ProfileChanges(final long[] changes) {
+      accessChanged = 0 != changes[0];
+      for (int index = 1; index < changes.length; index += 2) {
+        revisions.put((int) changes[index], changes[index + 1]);
+      }
+    }
+  }
+
   public static final class Profile {
     public final int id;
     public final String nickname;
     public final String bio;
+    public final String gender;
     public final long revision;
     private final byte[] idAvatar;
     private final byte[] sha256;
     private final int sizeBytes;
 
-    public Profile(final int id, final byte[] nickname, final long revision, final byte[] idAvatar, final byte[] sha256, final int sizeBytes, final byte[] bio) {
+    public Profile(
+      final int id, final byte[] nickname, final long revision, final byte[] idAvatar, final byte[] sha256, final int sizeBytes,
+      final byte[] bio, final byte[] gender
+    ) {
       this.id = id;
       this.nickname = new String(nickname, StandardCharsets.UTF_8);
       this.bio = new String(bio, StandardCharsets.UTF_8);
+      this.gender = new String(gender, StandardCharsets.UTF_8);
       this.revision = revision;
       this.idAvatar = idAvatar.clone();
       this.sha256 = sha256.clone();
@@ -347,6 +366,11 @@ public final class RippleClient implements AutoCloseable {
     return 0 != handle && nativeTakeInboxChange(handle);
   }
 
+  public synchronized ProfileChanges takeProfileChanges() {
+    final long[] changes = 0 == handle ? null : nativeTakeProfileChanges(handle);
+    return null == changes ? null : new ProfileChanges(changes);
+  }
+
   public synchronized DialogReply dialogs(
     final int room, final long revision, final String draft, final int mask, final int flags, final long hiddenThrough
   ) {
@@ -461,9 +485,9 @@ public final class RippleClient implements AutoCloseable {
     return check(nativeFindUser(handle, query.getBytes(StandardCharsets.UTF_8)));
   }
 
-  // Null preserves a field. Empty values clear the avatar or bio.
-  public synchronized int updateProfile(final byte[] idOperation, final String nickname, final byte[] avatar, final String bio) {
-    if ((null == nickname && null == avatar && null == bio) || (null != avatar && MAX_AVATAR_BYTES < avatar.length)) {
+  // Null preserves a field. An empty array explicitly clears the avatar, bio or gender.
+  public synchronized int updateProfile(final byte[] idOperation, final String nickname, final byte[] avatar, final String bio, final String gender) {
+    if ((null == nickname && null == avatar && null == bio && null == gender) || (null != avatar && MAX_AVATAR_BYTES < avatar.length)) {
       return INVALID;
     }
     if (null != nickname && (nickname.isEmpty() || 32 < nickname.codePointCount(0, nickname.length()) || !StandardCharsets.UTF_8.newEncoder().canEncode(nickname))) {
@@ -472,8 +496,11 @@ public final class RippleClient implements AutoCloseable {
     if (null != bio && (140 < bio.codePointCount(0, bio.length()) || !StandardCharsets.UTF_8.newEncoder().canEncode(bio))) {
       return INVALID;
     }
+    if (null != gender && (32 < gender.codePointCount(0, gender.length()) || !StandardCharsets.UTF_8.newEncoder().canEncode(gender))) {
+      return INVALID;
+    }
     return check(nativeUpdateProfile(handle, idOperation, null == nickname ? null : nickname.getBytes(StandardCharsets.UTF_8),
-      avatar, null == bio ? null : bio.getBytes(StandardCharsets.UTF_8)));
+      avatar, null == bio ? null : bio.getBytes(StandardCharsets.UTF_8), null == gender ? null : gender.getBytes(StandardCharsets.UTF_8)));
   }
 
   public synchronized Profile getProfile() {
@@ -589,6 +616,7 @@ public final class RippleClient implements AutoCloseable {
   private static native int nativeOpen(final long[] connection, final byte[] ip, final int port, final byte[] pemCA, final byte[] idDevice);
   private static native boolean nativeValidEmail(final byte[] address);
   private static native boolean nativeTakeInboxChange(final long handle);
+  private static native long[] nativeTakeProfileChanges(final long handle);
   private static native int nativeDialogs(
     final long handle, final int room, final long revision, final byte[] draft, final int mask, final int flags, final long hiddenThrough, final DialogReply reply
   );
@@ -625,7 +653,7 @@ public final class RippleClient implements AutoCloseable {
   private static native boolean nativeSupportsProfiles(final long handle);
   private static native byte[] nativeAccountEmail(final long handle);
   private static native int nativeFindUser(final long handle, final byte[] query);
-  private static native int nativeUpdateProfile(final long handle, final byte[] idOperation, final byte[] nickname, final byte[] avatar, final byte[] bio);
+  private static native int nativeUpdateProfile(final long handle, final byte[] idOperation, final byte[] nickname, final byte[] avatar, final byte[] bio, final byte[] gender);
   private static native Profile nativeProfile(final long handle);
   private static native int nativeSendMedia(
     final long handle,

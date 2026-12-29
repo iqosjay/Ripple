@@ -10,7 +10,22 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ContactRemarkTest {
-  private fun profile(id: Int) = RippleClient.Profile(id, "Dana".toByteArray(), 4L, byteArrayOf(), byteArrayOf(), 0, byteArrayOf())
+  private fun profile(id: Int) = RippleClient.Profile(id, "Dana".toByteArray(), 4L, byteArrayOf(), byteArrayOf(), 0, byteArrayOf(), byteArrayOf())
+
+  @Test
+  fun accessChangesRemoveCachedContactsEvenAtTheSameProfileRevision() {
+    val sync = ContactSync({}, { emptySet() }, {}) {}
+    val contact = ContactReply.Contact(0L, profile(10011), false, false)
+    val snapshot = HomeSnapshot(null, listOf(contact), emptyMap(), emptyMap())
+    sync.restore(snapshot)
+    assertFalse(sync.outdated(mapOf(10011 to 4L)))
+    assertTrue(sync.outdated(mapOf(10011 to 5L)))
+    sync.invalidateProfiles(10012)
+    assertEquals(contact, sync.friend(10011))
+    sync.invalidateProfiles(null)
+    assertNull(sync.friend(10011))
+    assertFalse(sync.loaded)
+  }
 
   @Test
   fun nameAndSearchArePrivateToEachAccount() {

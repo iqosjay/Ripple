@@ -1,9 +1,6 @@
 use std::{collections::HashSet, io};
 
-use ripple_wire::{
-    rl::{self, frame::Packet},
-    LAYER,
-};
+use ripple_wire::rl::{self, frame::Packet};
 
 const MAX_REQUEST_IDS: usize = 65_536;
 
@@ -17,8 +14,18 @@ pub(crate) struct RequestContext {
 }
 
 impl RequestContext {
+    pub(crate) fn write_permit(
+        &self,
+        packet: &rl::FramePacket,
+    ) -> io::Result<Option<crate::service::email_auth::WritePermit>> {
+        match &self.email {
+            Some(client) => client.write_permit(packet),
+            None => Ok(None),
+        }
+    }
+
     pub(crate) fn layer(&self) -> u32 {
-        self.layer.unwrap_or(LAYER)
+        self.layer.unwrap_or(super::middleware::ENABLED_MAX_LAYER)
     }
 
     pub(super) fn register(&mut self, request_id: u64) -> bool {

@@ -13,7 +13,7 @@ internal class StorageCipher(private val key: SecretKey, purpose: String, accoun
     const val TAG_SIZE = 16
   }
 
-  // Keep the original session binding byte-for-byte compatible with pre-cache installations.
+  // Bind each sealed record to its purpose, account, endpoint and device.
   private val binding = MessageDigest.getInstance("SHA-256").run {
     require(0 < account && 16 == endpoint.device.size)
     update("$purpose:$account:${endpoint.ip}:${endpoint.port}:".toByteArray())

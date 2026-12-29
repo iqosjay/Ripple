@@ -3,10 +3,7 @@ import common;
 import transfer;
 
 // Public profiles never expose the sign-in email.
-user flags:# user_id:int nickname:string avatar_file_id:bytes revision:long avatar:flags.0?FileInfo = User;
-
-// Layer 2 adds a public bio. Older readers still receive the base constructor.
-@since(2) user flags:#
+user flags:#
   user_id:int
   nickname:string
   avatar_file_id:bytes
@@ -15,6 +12,7 @@ user flags:# user_id:int nickname:string avatar_file_id:bytes revision:long avat
   avatar:flags.0?FileInfo
   // Empty means unset. Fallback text is local to the client.
   bio:string
+  gender:string
 = User;
 
 account flags:# profile:flags.0?User email:string = Account;
@@ -28,7 +26,9 @@ findUserRequestQuery.email string = FindUserRequestQuery;
 
 findUserResponse flags:# user:flags.0?User = FindUserResponse;
 
-profileChanged flags:# user:flags.0?User = ProfileChanged;
+// A hint never contains a profile or identifies a revoked subject.
+profileChanged user_id:int revision:long = ProfileChanged;
+profileAccessChanged = ProfileAccessChanged;
 
 device device_id:bytes platform:Platform = Device;
 
@@ -40,13 +40,8 @@ updateProfile flags:#
   operation_id:bytes
   nickname:flags.0?string
   avatar_file_id:flags.1?bytes
-= UpdateProfileResponse;
-
-@since(2) updateProfile flags:#
-  operation_id:bytes
-  nickname:flags.0?string
-  avatar_file_id:flags.1?bytes
   bio:flags.2?string
+  gender:flags.3?string
 = UpdateProfileResponse;
 
 // Scans and manual input share the same authenticated exact lookup and rate limit.

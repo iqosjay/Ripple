@@ -1,12 +1,12 @@
 # Ripple Language 紧凑编码
 
-2026-12-28 · 第 3 层已上线 · [请求、响应与完整往返字节对比](RLBytes.md) · [部署记录](Deployment.md)
+2026-12-29 · Layer 1 · [请求、响应与完整往返字节对比](RLBytes.md) · [部署记录](Deployment.md)
 
 **保持业务值不变，按字段选择传输编码。** [编译器](../Language/compiler/src/generator.rs)为每个布局生成读写逻辑，双方通过同一份 [RL 声明](../Protocol/ripple/v1/) 约定编码。层号在连接初始化时绑定。4 B 大端长度头、构造器与枚举 ID、时间戳、消息键、附件分片偏移和字符串补齐规则不变。参见 [RL 语言定义](../Language/README.md)、[通信协议](Protocol.md)与[存储边界](Database.md)。
 
 ## 1. 实际采用的字段
 
-| 声明 | 第 3 层改动 | 依据 |
+| 声明 | Layer 1 布局 | 依据 |
 | --- | --- | --- |
 | [receiptSummary](../Protocol/ripple/v1/receipt.rl) | 三个计数改为 `varuint` | [私聊](../Server/src/repository/message_state.rs)均为 0 或 1。[群聊](../Server/src/repository/group_management.rs)按发送时的成员期排除作者，当前上限 127 |
 | [pageRequest](../Protocol/ripple/v1/common.rl)、[getUpdates](../Protocol/ripple/v1/sync.rl) | `limit:varuint` | 常用 40、64 各占 1 B，128、129 各占 2 B |
@@ -17,7 +17,7 @@
 
 ### 回执键只发送一次
 
-[服务端发送](../Server/src/network/receipts.rs)在写入第 3 层连接之前核对嵌套回执键与父消息键一致，随后省略嵌套键。每条收到的消息省下 4 B 构造器与两个 8 B 标识。作用范围包括私聊和群聊历史、会话预览、同步响应与推送。第 1、2 层仍带完整键。独立已读、送达及回执变更继续携带完整键。
+[服务端发送](../Server/src/network/receipts.rs)在写入连接之前核对嵌套回执键与父消息键一致，随后省略嵌套键。每条收到的消息省下 4 B 构造器与两个 8 B 标识。作用范围包括私聊和群聊历史、会话预览、同步响应与推送。独立已读、送达及回执变更继续携带完整键。
 
 [三端共用校验](../Client_Core/src/validation.rs)检查父消息的会话号、消息号、作者和收件人，拒绝嵌套回执重复携带键。已读响应逐条匹配请求的消息号、会话和用户，拒绝遗漏或重复。省略嵌套键只影响发送副本，数据库中的身份信息不变。
 
@@ -25,10 +25,10 @@
 
 ```text
 receiptSummary recipients:uint delivered:uint read:uint = ReceiptSummary;
-@recode(3) receiptSummary recipients:varuint delivered:varuint read:varuint = ReceiptSummary;
+receiptSummary recipients:varuint delivered:varuint read:varuint = ReceiptSummary;
 ```
 
-取 recipients = 56、delivered = 20、read = 20。CRC32 按规范化签名计算，不包含层注解和末尾分号。第 1、2 层与第 3 层分别编码如下。
+取 recipients = 56、delivered = 20、read = 20。CRC32 按规范化签名计算，不包含层注解和末尾分号。上行是定长参考布局，下行是实际使用的紧凑布局。
 
 ```text
 B5 C8 92 19 | 38 00 00 00 | 14 00 00 00 | 14 00 00 00
@@ -41,7 +41,7 @@ B5 C8 92 19 | 38 00 00 00 | 14 00 00 00 | 14 00 00 00
 
 [合成样本](../Protocol/tests/check_compact.py)使用 12 字节 UTF-8 正文、16 字节客户端消息标识、空游标、已送达且已读的回执，无提及或附件。会话列表含 64 条预览，收发各半，未读数为 0 至 63。计入长度头和 RPC 外层，不计 TLS、TCP 和 IP。数值来自独立 Python 编解码，未采集用户数据。
 
-| 场景 | 第 2 层 | 第 3 层 | 降幅 |
+| 场景 | 定长参考 | Layer 1 | 降幅 |
 | --- | ---: | ---: | ---: |
 | 64 条私聊，全部收到 | 9,524 B | 8,244 B | 13.44% |
 | 64 条私聊，收发各半 | 8,500 B | 7,572 B | 10.92% |
@@ -120,6 +120,5 @@ u64::MAX     → FF FF FF FF FF FF FF FF FF 01
 
 - `@since(n)` 继续只允许在尾部追加字段。`@recode(n)` 要求同名低层布局已经存在，只改变序列化方式，不能改变字段值类型、可选性、顺序或原有存在位编号。新签名必须有独立 ID。每个布局使用自己的 [JSON 字段描述](../Language/compiler/src/generator.rs)。
 - [运行库](../Language/runtime/src/)在写入时检查总长度，读取时检查末组上限、最短表示和截断。保留 1 MiB 网络帧上限、列表数量上限和现有分配预算。普通 Rust `u32`、`u64` 的 Wire 实现保持定长。
-- **契约**　复算 193 个 ID，原有 185 个不变，新增 8 个无冲突。使用 Release 版 rlc 生成的描述运行 [Python 契约检查](../Protocol/tests/check_protocol.py)，覆盖三层 47 对 RPC、[12 组双向帧大小](RLBytes.md)、位图、三态补丁与非法变长整数。[服务端测试](../Server/src/network/receipts.rs)独立核对混合私聊历史的响应大小。
-- **运行**　Rust 工作区、[运行库边界](../Language/runtime/src/varint_tests.rs)、[协议测试](../Protocol/rust/tests/compact.rs)和六组隔离 MySQL 联调通过。回环与公网 7444 均验证三个平台标识各自使用三层协议的初始化、心跳和未登录拒绝。见[部署记录](Deployment.md)。
-- **待测性能**　固定设备、构建参数与合成数据，分别比较第 2、3 层的编码与解码 P50、P95 和分配次数。体积降幅不能推导客户端响应速度。
+- **契约**　[Python 契约检查](../Protocol/tests/check_protocol.py)覆盖 Layer 1 的 47 对 RPC、[12 组双向帧大小](RLBytes.md)、位图、三态补丁与非法变长整数。[服务端测试](../Server/src/network/receipts.rs)独立核对混合私聊历史的响应大小。
+- **未来扩展**　字段级 `@since` 和 `@recode` 由[独立夹具](../Protocol/rust/tests/layers.rs)验证。正式协议只含 Layer 1，不接收定长参考布局。

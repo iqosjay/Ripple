@@ -1,10 +1,14 @@
 # Ripple v1 通信协议
 
-契约入口是 [frame.rl](../Protocol/ripple/v1/frame.rl)，编译器和二进制格式详见 [Ripple Language](../Language/README.md)。目录 `v1` 表示协议家族，当前源码默认请求 RL 第 3 层。Android、Windows 桌面、Windows CLI 和服务端共用 Rust 协议定义和编解码器。
+契约入口是 [frame.rl](../Protocol/ripple/v1/frame.rl)，编译器和二进制格式详见 [Ripple Language](../Language/README.md)。目录 `v1` 表示协议家族，当前源码默认请求 RL 第 1 层。Android、Windows 桌面、Windows CLI 和服务端共用 Rust 协议定义和编解码器。
 
 ## 公开资料与查找
 
 [User](../Protocol/ripple/v1/user.rl) 的 `bio` 是公开单行个签，最多 140 个 Unicode 码点，拒绝控制字符、行分隔符和双向文字控制符。服务端去掉首尾空白后保存，空字符串表示未设置。`UpdateProfileRequest.bio` 有独立存在性，省略保留原值，传空串清除。个签与昵称、头像共用记录版本和操作 ID。读者可以是未加好友的已登录用户。
+
+`User.gender` 是自由填写的公开单行字符串，最多 32 个 Unicode 标量值，未设置为 `""`。按原始输入校验并计算摘要，存储时去掉首尾空白。补丁 bit 3 省略保留，空串清除，bit 2 继续用于个签。四项全部省略为无效请求。资料及补丁 ID 分别为 `fd531b53`、`2130ed9e`，见[字节样例](RLFieldSince.md)。
+
+资料修改产生独立的 `Event.profileChanged`，仅带用户 ID、资料版本。关系变化发送无载荷的 `Event.profileAccessChanged`，终端重新核对可见资料。精确查找不会创建长期订阅。详见[权限和去重](Database.md#公开资料与重试)。
 
 `FindUserRequest.query` 二选一，`userId` 或 `email` 构造器。邮箱复用登录时的规范化与精确索引，结果只包含公开 User。查询不自动建立关系，后续申请仍传用户 ID。详见[查询限制与隐私](Email.md#按用户-id-或邮箱查找与申请)。
 
@@ -33,8 +37,8 @@ Ping 的请求号为 1 时，依次写入大端长度 20、`frame` ID、8 字节
 
 ## 分派规则
 
-- 首帧的 packet 必须为 `invokeWithLayer`，携带客户端层号和 `hello`。握手校验设备 ID、平台及客户端版本。层号超出 1–3 时返回 UNSUPPORTED_VERSION 并关闭连接。每条连接只初始化一次，重新连接时再次声明。`helloResponse.layer` 确认所用层。协商值不能提高本地帧上限。
-- 第 3 层的[紧凑编码](RLEncoding.md)用于回执汇总、分页、同步、群计数、会话与握手能力。帧长可以是任意合法字节数，不补齐整帧。会话状态位直接表示开关，补丁仍用存在位和显式 Bool。
+- 首帧的 packet 必须为 `invokeWithLayer`，携带客户端层号和 `hello`。握手校验设备 ID、平台及客户端版本。层号不为 1 时返回 UNSUPPORTED_VERSION 并关闭连接。每条连接只初始化一次，重新连接时再次声明。`helloResponse.layer` 确认所用层。协商值不能提高本地帧上限。
+- 第 1 层的[紧凑编码](RLEncoding.md)用于回执汇总、分页、同步、群计数、会话与握手能力。帧长可以是任意合法字节数，不补齐整帧。会话状态位直接表示开关，补丁仍用存在位和显式 Bool。
 - `frame` 由请求号和具体数据包组成。服务端事件使用请求号 0，其余都使用非零请求号。客户端一次请求使用唯一编号。业务重试使用新请求号，保留同一操作 ID。响应及 Pong 必须匹配请求号。
 - `packet.request` 中直接读取函数构造器。`packet.response` 读取函数返回类型的构造器或统一的 `Error`。调用方在分派前验证响应是否属于当前函数。未知构造器、非法 flags、截断、尾随数据和方向不符都会被拒绝。已知但服务未开放的请求返回 UNSUPPORTED_METHOD。
 - `packet.event` 载荷由 `Event` 的构造器确定。可补发的账号事件走 SyncEvent，设备会话失效与通话信令独立推送。
@@ -47,7 +51,7 @@ Ping 的请求号为 1 时，依次写入大端长度 20、`frame` ID、8 字节
 
 ### 邮箱私聊
 
-- 第 3 层的 `ChatMessage.my_receipt` 省略 `key`，只使用所属消息的 `key`。服务端发送前核对两个标识一致，客户端校验父消息、会话、收件人和回执类型。私聊和群聊的历史、会话预览、同步与推送遵循同一规则。第 1、2 层仍携带嵌套标识。独立的 `ReportRead`、`ReportDelivered` 与回执事件始终携带完整标识。
+- 第 1 层的 `ChatMessage.my_receipt` 省略 `key`，只使用所属消息的 `key`。服务端发送前核对两个标识一致，客户端校验父消息、会话、收件人和回执类型。私聊和群聊的历史、会话预览、同步与推送遵循同一规则。独立的 `ReportRead`、`ReportDelivered` 与回执事件始终携带完整标识。
 - [ListContactsRequest.watch_changes](../Protocol/ripple/v1/contact.rl) 订阅联系人和好友私聊变动。重新绑定会话后重新订阅。`event.inboxChanged` 是不含业务数据的合并通知。收到后刷新联系人和会话，需要时再取历史。
 - [Conversation](../Protocol/ripple/v1/conversation.rl) 的 `revision` 表示本人视角的最新变更序号。`last_message` 是最近可见消息的预览，媒体按类型给出图标。会话列表最多 129 项，包含机器人。已读按实际可见消息 ID 单独上报。
 - [SyncDialogs](Dialogs.md#syncdialogs) 按账号读写文字草稿、置顶、免打扰、归档和列表删除位置。变更由本人收件箱事件唤醒，修订号与消息进度独立。

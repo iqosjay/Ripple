@@ -83,7 +83,12 @@ fn layouts(group: &mut [Declaration]) -> Result<Vec<Layout>> {
     for d in group.iter() {
         let mut bits = HashMap::new();
         for field in d.layout.fields.iter().filter(|m| m.ty.flagged()) {
-            unique(&mut bits, field.tag, &field.name, "flag bit")?;
+            unique(&mut bits, field.tag, &field.name, "flag bit").map_err(|reason| {
+                format!(
+                    "{reason}\n  = bit {} of '{}' at layer {} ({})",
+                    field.tag, d.layout.name.text, d.layout.since, d.layout.name
+                )
+            })?;
         }
     }
     for pair in group.windows(2) {
@@ -114,19 +119,20 @@ fn layouts(group: &mut [Declaration]) -> Result<Vec<Layout>> {
 
 // One result type may have several distinct constructors. Successive layouts
 // of the same constructor share one Rust representation.
-fn lower(schema: &mut Schema) -> Result<()> {
+fn lower(schema: &mut Schema, declarations: Vec<Declaration>) -> Result<()> {
     let mut ids = HashMap::new();
     let mut names = HashMap::new();
     let mut functions = std::collections::BTreeMap::<String, Vec<Declaration>>::new();
     let mut families = std::collections::BTreeMap::<String, Vec<Declaration>>::new();
-    let layer = schema.layer.as_ref().map_or(1, |(_, n)| *n);
-    for decl in std::mem::take(&mut schema.declarations) {
+    for decl in declarations {
         let at = &decl.layout.name;
         let id = decl.layout.id;
         if matches!(id, 0 | 0x997275b5 | 0xbc799737 | 0x1cb5c415) {
             return Err(at.error(21, "reserved constructor ID"));
         }
-        unique(&mut ids, id, at, "constructor ID")?;
+        unique(&mut ids, id, at, "constructor ID").map_err(|reason| {
+            format!("{reason}\n  = ID {id:08x} at layer {}", decl.layout.since)
+        })?;
         schema.ids.push(decl.layout.clone());
         if !at
             .text
@@ -134,9 +140,6 @@ fn lower(schema: &mut Schema) -> Result<()> {
             .all(|s| s.starts_with(|c: char| c.is_ascii_lowercase()))
         {
             return Err(at.error(10, "constructor names must start in lowercase"));
-        }
-        if decl.layout.since == 0 || decl.layout.since > layer {
-            return Err(at.error(16, "constructor outside the declared layer range"));
         }
         if let Some(prev) = names.insert(at.text.clone(), (decl.output.text.clone(), decl.function))
         {
@@ -318,9 +321,9 @@ fn check_modules(schema: &Schema) -> Result<()> {
     Ok(())
 }
 
-pub fn check(schema: &mut Schema) -> Result<()> {
+pub fn check(schema: &mut Schema, declarations: Vec<Declaration>) -> Result<()> {
     check_modules(schema)?;
-    lower(schema)?;
+    lower(schema, declarations)?;
     let declared = schema.definitions.len();
     expand(schema)?;
     let mut owners = HashMap::new();
@@ -382,7 +385,7 @@ pub fn check(schema: &mut Schema) -> Result<()> {
     for def in &schema.definitions {
         visit(def, &defs, &mut HashSet::new(), &mut done)?;
     }
-    Ok(())
+    crate::layers::check(schema, &defs, declared)
 }
 
 // RL 1 only permits finite, acyclic types. Bound the stack before generating decoders.

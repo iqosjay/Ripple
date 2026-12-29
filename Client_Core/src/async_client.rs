@@ -183,6 +183,10 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncClient<S> {
     pub fn take_inbox_change(&mut self) -> bool {
         std::mem::take(&mut self.link.inbox)
     }
+    pub fn take_profile_changes(&mut self) -> crate::ProfileChanges {
+        std::mem::take(&mut self.link.profiles)
+    }
+
     pub fn take_group_change(&mut self) -> bool {
         std::mem::take(&mut self.link.groups)
     }

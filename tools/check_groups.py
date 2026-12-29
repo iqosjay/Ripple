@@ -4,7 +4,7 @@ import secrets
 import time
 import uuid
 
-from check_email import main, receive
+from check_email import main, receive, take_notice
 from check_mysql import expect_error, single_pixel_jpeg
 
 
@@ -18,11 +18,6 @@ def send(client, group_id, text):
     assert reply.key.conversation_id == group_id
     assert client.call("send_message", **fields) == reply
     return reply.key.message_id
-
-
-def check_notice(client):
-    event = client.read_packet().event
-    assert event.has("group_list_changed") and not vars(event.group_list_changed)
 
 
 def exercise(server, connect, listener, **_):
@@ -113,7 +108,7 @@ def exercise(server, connect, listener, **_):
         assert not visible.messages
         start = time.monotonic()
         assert send(a, group_id, "line one\n🌊") == 2
-        check_notice(b)
+        assert not vars(take_notice(b, "group_list_changed"))
         latest = b.call("get_history", conversation_id=group_id)
         assert len(latest.messages) == 1 and latest.messages[0].body.text.text == "line one\n🌊"
         elapsed = (time.monotonic() - start) * 1000

@@ -17,8 +17,9 @@ internal class Credentials(
 
 internal class SessionEnvelope(key: SecretKey, account: Int, endpoint: Endpoint) {
   companion object {
-    // All RL layers share a namespace separate from pre-RL credentials.
-    const val ALIAS = "ripple.rl.session"
+    // This identifies the new service generation, independent of future negotiated layers.
+    const val NAMESPACE = "rl1"
+    const val ALIAS = "ripple.$NAMESPACE.session"
     private const val TOKEN_SIZE = 32
     private const val SESSION_SIZE = 2 * TOKEN_SIZE + 16
     private const val KEY_SIZE = 32

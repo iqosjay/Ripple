@@ -2,7 +2,7 @@
 use crate::{
     media,
     model::*,
-    storage::{endpoint, Settings, Storage},
+    storage::{Settings, Storage},
 };
 use ripple_client_core::{
     operation,
@@ -22,6 +22,8 @@ use std::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
 #[path = "calls.rs"]
 mod calls;
+#[path = "profile.rs"]
+mod profile;
 
 pub const DATA: u32 = WM_APP + 4;
 type Rpc<T = ()> = Result<T, Status>;
@@ -81,6 +83,7 @@ impl Bridge {
                 synced: Instant::now(),
                 groups_refreshed: Instant::now(),
                 observed: false,
+                profiles_dirty: false,
                 calls: calls::Calls::default(),
             };
             if w.db.id.uid > 0 {
@@ -179,6 +182,7 @@ struct Worker {
     synced: Instant,
     groups_refreshed: Instant,
     observed: bool,
+    profiles_dirty: bool,
     calls: calls::Calls,
 }
 fn message(s: Status) -> &'static str {
@@ -214,6 +218,8 @@ impl Worker {
                 }),
                 ..Default::default()
             });
+        // A new connection must establish visibility before showing other people's cards.
+        self.home.contacts.clear();
         let now = Instant::now();
         self.drafts.0.clear();
         for &room in self.home.unsynced.keys() {
@@ -241,6 +247,7 @@ impl Worker {
         self.home = Default::default();
         self.drafts.0.clear();
         self.observed = false;
+        self.profiles_dirty = false;
         self.challenge = None;
         self.room = 0;
         self.avatars.clear();
@@ -250,12 +257,11 @@ impl Worker {
         self.notify.send(Event::Login)
     }
     fn connect(&mut self) -> Rpc<Client> {
-        let (server, ca, _) = endpoint().map_err(|_| Status::Invalid)?;
-        let (ip, port) = server.split_once(':').ok_or(Status::Invalid)?;
+        let (ip, port) = self.db.server.split_once(':').ok_or(Status::Invalid)?;
         let mut c = Client::open(
             ip,
             port.parse().map_err(|_| Status::Invalid)?,
-            &ca,
+            &self.db.ca,
             &self.db.id.device,
             rl::Platform::WindowsDesktop,
         )?;
@@ -366,6 +372,13 @@ impl Worker {
                     }
                     continue;
                 }
+                Some(Profile(edit)) => {
+                    if let Err(reason) = self.save_edit(edit) {
+                        self.notify.send(Event::Info(reason));
+                        self.notify.send(Event::Ready);
+                        continue;
+                    }
+                }
                 Some(Call(_)) if client.is_none() || self.db.id.uid == 0 => {
                     self.notify.send(Event::Info("连接已断开，无法通话。"));
                     continue;
@@ -413,6 +426,8 @@ impl Worker {
                 Some(Send(item)) => Some(item.op.clone()),
                 _ => None,
             };
+            let editing = matches!(request, Some(Profile(_)));
+            let opening = client.is_none();
             let result = (|| -> Rpc {
                 if client.is_none() {
                     let c = self.connect()?;
@@ -422,8 +437,10 @@ impl Worker {
                     client = Some(c);
                     if self.db.id.uid > 0 {
                         let c = client.as_mut().unwrap();
+                        self.submit_edit(c)?;
                         self.load_profile(c)?;
                         self.sync(c, true, true)?;
+                        self.refresh_members(c, self.room)?;
                         self.calls.watch(c)?;
                         self.notify.send(Event::Online(true));
                     }
@@ -436,6 +453,9 @@ impl Worker {
                 }
                 self.calls.drain(c, &self.notify)
             })();
+            if let Some(c) = client.as_mut() {
+                self.profile_changes(c);
+            }
             match result {
                 Ok(()) => {
                     delay = 1;
@@ -454,7 +474,9 @@ impl Worker {
                             | Status::Tls
                             | Status::Protocol
                             | Status::Rejected
-                    ) || implicit
+                    ) || opening
+                        || implicit
+                        || editing
                         || self.db.id.uid == 0
                     {
                         self.calls.disconnect(&self.notify);
@@ -462,6 +484,9 @@ impl Worker {
                         client = None;
                         retry = Instant::now() + Duration::from_secs(delay);
                         delay = (delay * 2).min(30);
+                        if self.db.id.uid > 0 {
+                            self.invalidate_profiles();
+                        }
                         self.notify.send(Event::Online(false));
                     }
                     if !implicit || e == Status::Rejected {
@@ -481,16 +506,8 @@ impl Worker {
         });
     }
     fn load_profile(&mut self, c: &mut Client) -> Rpc {
-        let R::GetProfile(p) = c.call(Q::GetProfile(Default::default()))? else {
-            return Err(Status::Protocol);
-        };
-        self.home.me = p
-            .account
-            .and_then(|a| a.profile)
-            .filter(|p| p.user_id == self.db.id.uid);
-        if self.home.me.is_none() {
-            return Err(Status::Protocol);
-        }
+        let user = c.find_user(self.db.id.uid)?;
+        self.home.set_profile(user);
         Ok(())
     }
     fn advance_thumbnail(&mut self, c: &mut Client) -> Rpc {
@@ -512,6 +529,11 @@ impl Worker {
         Ok(())
     }
     fn idle(&mut self, c: &mut Client) -> Rpc {
+        if std::mem::take(&mut self.profiles_dirty) {
+            self.load_profile(c)?;
+            self.sync(c, true, false)?;
+            return self.refresh_members(c, self.room);
+        }
         let due = self.drafts.next(Instant::now());
         if let Some((r, Duration::ZERO)) = due {
             if let Some(text) = self.home.unsynced.get(&r).cloned() {
@@ -591,7 +613,10 @@ impl Worker {
         else {
             return Err(Status::Protocol);
         };
-        self.home.contacts = contacts.contacts;
+        if self.profile_changes(c) {
+            return Ok(());
+        }
+        self.home.replace_contacts(contacts.contacts);
         let R::ListConversations(list) = c.direct(
             Method::ListConversations as i32,
             0,
@@ -639,6 +664,9 @@ impl Worker {
             if !update.more {
                 break;
             }
+        }
+        if self.profile_changes(c) {
+            return Ok(());
         }
         if self.observed {
             for row in &self.home.conversations {
@@ -704,12 +732,20 @@ impl Worker {
                         data
                     }
                     Err(Status::PermissionDenied | Status::NotFound | Status::Invalid) => {
-                        return Ok(())
+                        // A missing avatar must not trigger a tight refresh/download loop.
+                        self.avatars.remove(&r);
+                        if self.db.clear_avatar(r).is_err() {
+                            self.notify.send(Event::Info("本机头像缓存清理失败。"));
+                        }
+                        return Ok(());
                     }
                     Err(e) => return Err(e),
                 }
             }
         };
+        if self.profile_changes(c) {
+            return Ok(());
+        }
         if let Some(photo) = media::pixels(&data, 192, true) {
             self.avatars.insert(r, f.file_id.clone());
             self.notify.send(Event::Avatar(r, f.file_id, photo))
@@ -724,6 +760,9 @@ impl Worker {
             if let R::ListMembers(m) =
                 c.group(Method::ListMembers as i32, -r, &[], "", &[], "", &[], 0, 0)?
             {
+                if self.profile_changes(c) {
+                    return Ok(());
+                }
                 self.notify.send(Event::Members(r, m.members))
             }
             if let R::GetGroup(g) =
@@ -820,6 +859,9 @@ impl Worker {
                 return Ok(());
             }
             Auth(email, password, code) => {
+                if self.db.id.uid != 0 {
+                    return Err(Status::Rejected);
+                }
                 if let Some(code) = code {
                     let (_, challenge, op) = self
                         .challenge
@@ -841,7 +883,9 @@ impl Worker {
             _ if self.db.id.uid == 0 => return Err(Status::Rejected),
             Find(query) => {
                 let user = c.lookup_user(&query)?;
-                self.notify.send(Event::Found(query, user));
+                if !self.profile_changes(c) {
+                    self.notify.send(Event::Found(query, user));
+                }
                 return Ok(());
             }
             Contact(method, id, accept) => {
@@ -865,23 +909,7 @@ impl Worker {
                 self.notify.send(Event::RemarkSaved(peer, remark));
                 return Ok(());
             }
-            Profile {
-                nickname,
-                photo,
-                bio,
-            } => {
-                let data = photo
-                    .map(|p| media::avatar(&p).ok_or(Status::Invalid))
-                    .transpose()?;
-                self.home.me = Some(c.update_profile(
-                    &operation(),
-                    nickname.as_deref(),
-                    data.as_deref(),
-                    bio.as_deref(),
-                )?);
-                self.publish();
-                self.notify.send(Event::Info("个人资料已更新。"));
-            }
+            Profile(_) => self.submit_edit(c)?,
             Create(name, about) => {
                 let R::CreateGroup(g) = c.group(
                     Method::CreateGroup as i32,
@@ -943,7 +971,9 @@ impl Worker {
                 else {
                     return Err(Status::Protocol);
                 };
-                self.notify.send(Event::Applications(r, page.applications));
+                if !self.profile_changes(c) {
+                    self.notify.send(Event::Applications(r, page.applications));
+                }
                 return Ok(());
             }
             DecideGroup(r, application, accept) => {
@@ -1137,8 +1167,12 @@ impl Worker {
                 return Ok(());
             }
             Sync => {
+                self.invalidate_profiles();
                 self.load_profile(c)?;
+                self.sync(c, true, true)?;
+                self.refresh_members(c, self.room)?;
                 self.notify.send(Event::Online(true));
+                return Ok(());
             }
             _ => return Ok(()),
         }

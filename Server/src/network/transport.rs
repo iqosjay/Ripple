@@ -1,6 +1,12 @@
 use std::{fs, io, path::Path, sync::Arc, time::Duration};
 
-use ripple_wire::{read_frame_at, rl::Frame, tls::server_config, write_frame_at};
+use crate::gateway::RequestContext;
+use ripple_wire::{
+    read_frame_at,
+    rl::{self, Frame},
+    tls::server_config,
+    write_frame_at,
+};
 use tokio::{
     io::{AsyncRead, AsyncWrite, AsyncWriteExt},
     net::TcpStream,
@@ -37,15 +43,49 @@ pub(super) async fn read(
         .map_err(|_| io::ErrorKind::TimedOut)?
 }
 
-pub(super) async fn write(
+pub(super) async fn send(
     writer: &mut (impl AsyncWrite + Unpin),
     frame: &mut Frame,
-    layer: u32,
+    context: &RequestContext,
 ) -> io::Result<()> {
+    let layer = context.layer();
     super::receipts::project(frame, layer)?;
-    timeout(WRITE_TIMEOUT, write_frame_at(writer, frame, layer))
-        .await
-        .map_err(|_| io::ErrorKind::TimedOut)?
+    let permit = context.write_permit(&frame.packet)?;
+    timeout(WRITE_TIMEOUT, async {
+        let Some(permit) = permit else {
+            return write_frame_at(writer, frame, layer).await;
+        };
+        if let Err(code) = permit.verify().await? {
+            if matches!(frame.packet, rl::FramePacket::Event(_)) {
+                return Ok(());
+            }
+            if matches!(
+                code,
+                rl::ErrorCode::SessionReplaced | rl::ErrorCode::Unauthenticated
+            ) {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+            frame.packet = rl::FramePacket::Response(rl::Response::Error(rl::Error {
+                code: code as i32,
+                ..Default::default()
+            }));
+            return write_frame_at(writer, frame, layer).await;
+        }
+        // Only stalled writes need repeated checks. Never append a fault to a partial frame.
+        tokio::select! {
+            result = write_frame_at(writer, frame, layer) => result,
+            revoked = async {
+                loop {
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                    if permit.verify().await?.is_err() {
+                        return Err(io::ErrorKind::PermissionDenied.into());
+                    }
+                }
+            } => revoked,
+        }
+    })
+    .await
+    .map_err(|_| io::ErrorKind::TimedOut)?
 }
 
 pub(super) async fn close(stream: &mut (impl AsyncWrite + Unpin)) {

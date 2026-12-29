@@ -103,6 +103,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, MediaP
     var debug: DebugPresenter? = null
     var draft: LoginDraft? = null
     var crop: AvatarCropPresenter? = null
+    var avatarSession: Any? = null
 
     fun clearCrop() {
       crop?.close()
@@ -141,7 +142,8 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, MediaP
   private var avatarRoute: String? = null
   private var capture: String? = null
   private val shot get() = capture?.let { File(File(cacheDir, "avatar"), it) }
-  private fun avatarTarget() = chat.signedIn && chat.userId == avatarOwner && activityLayout.currentActivity?.route == avatarRoute
+  private fun avatarTarget() = chat.signedIn && presenters.avatarSession === chat.profileSession &&
+    chat.userId == avatarOwner && activityLayout.currentActivity?.route == avatarRoute
   private val cameraPhoto = registerForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
     val file = shot ?: return@registerForActivityResult
     capture = null
@@ -734,6 +736,8 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, MediaP
       stage.post { checkNotifications() }
     }
     imageActivity = null
+    presenters.avatarSession = null
+    presenters.clearCrop()
     reveal.cancel()
     WindowCompat.getInsetsController(window, activityLayout).hide(WindowInsetsCompat.Type.ime())
     adaptive.reset()
@@ -783,6 +787,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, MediaP
       return
     }
     avatarOwner = chat.userId
+    presenters.avatarSession = chat.profileSession
     avatarRoute = activity.route
     if (activity is GroupCreateActivity) {
       galleryAvatar()

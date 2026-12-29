@@ -28,8 +28,8 @@ fn update(event: &mut rl::SyncEvent) -> io::Result<()> {
 }
 
 pub(super) fn project(frame: &mut rl::Frame, layer: u32) -> io::Result<()> {
-    if layer < 3 {
-        return Ok(());
+    if layer != ripple_wire::LAYER {
+        return Err(rl_runtime::invalid("unsupported receipt layer"));
     }
     match &mut frame.packet {
         Packet::Response(Response::GetHistory(page)) => {
@@ -118,12 +118,10 @@ mod tests {
             page: Some(rl::PageInfo::default()),
             has_newer: false,
         }));
-        for (layer, size) in [(1, 8500), (2, 8500), (3, 7572)] {
-            project(&mut frame, layer).unwrap();
-            let bytes = codec::encode_at(&frame, layer).unwrap();
-            assert_eq!(bytes.len(), size);
-            assert_eq!(codec::decode_body_at(&bytes[4..], layer).unwrap(), frame);
-        }
+        project(&mut frame, 1).unwrap();
+        let bytes = codec::encode_at(&frame, 1).unwrap();
+        assert_eq!(bytes.len(), 7572);
+        assert_eq!(codec::decode_body_at(&bytes[4..], 1).unwrap(), frame);
     }
 
     #[test]
@@ -135,11 +133,11 @@ mod tests {
                 update: Some(Update::Message(Box::new(incoming()))),
             })),
         };
-        let before = codec::encode_at(&frame, 3).unwrap();
-        project(&mut frame, 3).unwrap();
-        let after = codec::encode_at(&frame, 3).unwrap();
+        let before = codec::encode_at(&frame, 1).unwrap();
+        project(&mut frame, 1).unwrap();
+        let after = codec::encode_at(&frame, 1).unwrap();
         assert_eq!(before.len() - after.len(), 20);
-        assert_eq!(codec::decode_body_at(&after[4..], 3).unwrap(), frame);
+        assert_eq!(codec::decode_body_at(&after[4..], 1).unwrap(), frame);
     }
 
     #[test]
@@ -160,16 +158,12 @@ mod tests {
             reply(Response::GetHistory(history)),
             reply(Response::ListConversations(inbox)),
         ] {
-            let original = frame.clone();
-            for layer in [1, 2] {
-                project(&mut frame, layer).unwrap();
-                assert_eq!(frame, original);
-            }
-            let before = codec::encode_at(&frame, 3).unwrap();
-            project(&mut frame, 3).unwrap();
-            let after = codec::encode_at(&frame, 3).unwrap();
+            assert!(project(&mut frame, 2).is_err());
+            let before = codec::encode_at(&frame, 1).unwrap();
+            project(&mut frame, 1).unwrap();
+            let after = codec::encode_at(&frame, 1).unwrap();
             assert_eq!(before.len() - after.len(), 20);
-            assert_eq!(codec::decode_body_at(&after[4..], 3).unwrap(), frame);
+            assert_eq!(codec::decode_body_at(&after[4..], 1).unwrap(), frame);
         }
     }
 
@@ -183,7 +177,7 @@ mod tests {
         let receipts = vec![incoming().my_receipt.unwrap()];
         let mut frame = reply(Response::ReportRead(rl::ReportReadResponse { receipts }));
         let expected = frame.clone();
-        project(&mut frame, 3).unwrap();
+        project(&mut frame, 1).unwrap();
         assert_eq!(frame, expected);
     }
 }

@@ -10,10 +10,12 @@
 - [transport.rs](src/transport.rs) 负责 TLS、四字节大端长度帧、读写和等待。等待被本地操作唤醒后，继续在同一连接处理后续请求。半帧不能交给 RL 解码。
 - [auth.rs](src/auth.rs)、[chat.rs](src/chat.rs) 和 [media.rs](src/media.rs) 封装鉴权、聊天和附件。平台在已有操作重试时沿用同一个操作标识。临时连接故障不能清除会话。草稿同步、已读状态和历史同步进度具有不同语义，参见[会话约定](../Docs/Dialogs.md)。
 - 服务端推送只用于提示有变更。`await_updates` 等待更新，`poll` 发送带游标的 GetUpdates 请求，当前仅接受空事件列表。实际内容由会话和历史接口同步。不能仅凭收到提示就推进游标。
+- `take_profile_changes()` 返回本连接积累的资料变化。相同用户只保留最高版本，超过 256 个用户或收到权限变更时，清空明细并要求全量复核。处理一次唤醒后检查通话、会话、群和资料四类事件，不假设它们按固定顺序到达。退出时清除全部待处理提示。
+- `update_profile` 最后一项是可选性别。未修改传 `None`，清空传 `Some("")`。所有重试沿用同一个操作 ID 和原始补丁。
 - 新增协议应先更新 [RL 契约](../Protocol/ripple/v1/)，再核对平台适配、服务端实现、错误映射和测试。Android 桥接入口见 [lib_core](../Client_Android/lib_core/README.md)，桌面接入见 [Client_Windows](../Client_Windows/README.md)。
 
 ## 验证
 
 Cargo 自动构建仓库内的 RL 编译器。核心单测运行 `cargo test --locked -p ripple-client-core`。Android 宿主桥接测试还需 JDK 和可加载的 JVM。
 
-Windows 的 `py -3 tools/check_desktop.py` 启动隔离服务和本地邮件替身，运行真实 CLI、桌面工作线程和 Android 平台连接，检查会话隔离及草稿同步。先准备 `target/release` 下的 `ripple-server.exe`、`ripple-cli.exe`、`rlc.exe` 和空的本地测试库，按[数据库说明](../Docs/Database.md)应用到 0015。`RIPPLE_MYSQL_URL` 仅指向 `127.0.0.1` 上带显式端口、名称以 `_test` 结尾的专用库。不要把测试连接串写入版本库。
+Windows 下用 `py -3 -B tools/check_desktop.py --mysql-bin <MySQL-8.4-bin> --binaries target/release` 启动隔离服务、临时库和本地邮件替身。先构建 `ripple-server.exe`、`ripple-cli.exe` 和 `rlc.exe`。套件用真实 CLI、桌面工作线程和 Android 平台连接验证会话隔离与草稿同步，结束后销毁测试库。完整联调入口为 [check_rl.py](../tools/check_rl.py)。

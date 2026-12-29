@@ -51,7 +51,7 @@ pub fn valid_chat_message(m: &rl::ChatMessage, viewer: i32, id: i64, private: bo
     } else {
         (!private || conversation(viewer, m.sender_id) == id)
             && m.author_summary.is_none()
-            // The validated parent key is the only identity on a layer 3 embedded receipt.
+            // The validated parent key is the only identity on an embedded receipt.
             && m.my_receipt
                 .is_some_and(|r| r.user_id == viewer && r.key.is_none())
     }

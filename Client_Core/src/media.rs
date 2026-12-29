@@ -60,6 +60,7 @@ pub(crate) fn valid_card(user: &rl::User) -> bool {
     user.revision > 0
         && nickname(&user.nickname)
         && valid_bio(&user.bio)
+        && valid_gender(&user.gender)
         && match &user.avatar {
             Some(f) => {
                 descriptor(f)
@@ -111,6 +112,7 @@ impl Client {
         name: Option<&str>,
         avatar: Option<&[u8]>,
         bio: Option<&str>,
+        gender: Option<&str>,
     ) -> Result<rl::User> {
         if !self.supports_profiles() {
             return Err(Status::Unsupported);
@@ -118,8 +120,9 @@ impl Client {
         ensure(
             self.user_id() >= 10000
                 && valid_uuid(op)
-                && (name.is_some() || avatar.is_some() || bio.is_some())
+                && (name.is_some() || avatar.is_some() || bio.is_some() || gender.is_some())
                 && bio.is_none_or(valid_bio)
+                && gender.is_none_or(valid_gender)
                 && name.is_none_or(nickname),
         )?;
         let avatar_file_id = match avatar {
@@ -136,6 +139,7 @@ impl Client {
             nickname: name.map(String::from),
             avatar_file_id,
             bio: bio.map(String::from),
+            gender: gender.map(String::from),
         }))? {
             Output::UpdateProfile(v) => profile(v.profile, self.user_id()),
             _ => Err(Status::Protocol),

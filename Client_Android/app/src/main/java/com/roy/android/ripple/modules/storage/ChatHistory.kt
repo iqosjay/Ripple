@@ -152,6 +152,10 @@ internal class ChatHistory(private val directory: () -> File) {
     }
   }
 
+  fun invalidateProfiles(id: Int?) {
+    executor.submit { home?.invalidateProfiles(id) }
+  }
+
   fun saveHome(snapshot: HomeSnapshot) {
     executor.submit {
       home?.save(snapshot)

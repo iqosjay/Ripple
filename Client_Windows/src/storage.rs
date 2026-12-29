@@ -18,14 +18,15 @@ pub fn endpoint() -> Stored<(String, Vec<u8>, PathBuf)> {
         let port = port.to_str().ok_or("port")?.parse::<u16>()?;
         let ca = std::fs::read(std::env::var_os("RIPPLE_TEST_CA").ok_or("ca")?)?;
         let root = PathBuf::from(std::env::var_os("RIPPLE_TEST_HOME").ok_or("root")?);
-        return Ok((format!("127.0.0.1:{port}"), ca, root));
+        return Ok((format!("127.0.0.1:{port}"), ca, root.join("Layer1")));
     }
     Ok((
         SERVER.to_string(),
         CA.to_vec(),
         PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("AppData")?)
             .join("Ripple")
-            .join("Desktop"),
+            .join("Desktop")
+            .join("Layer1"),
     ))
 }
 
@@ -58,6 +59,9 @@ rl_runtime::record! {
 pub struct Storage {
     db: Connection,
     key: LessSafeKey,
+    pub server: String,
+    pub ca: Vec<u8>,
+    pub service: Vec<u8>,
     pub id: Identity,
 }
 type Stored<T> = Result<T, Box<dyn std::error::Error>>;
@@ -96,7 +100,7 @@ impl Storage {
         std::fs::create_dir_all(&path)?;
         let binding = digest(
             &SHA256,
-            &[b"Ripple.Desktop.rl/", server.as_bytes(), ca.as_slice()].concat(),
+            &[b"Ripple.Desktop.Layer1/", server.as_bytes(), ca.as_slice()].concat(),
         );
         let name: String = binding
             .as_ref()
@@ -122,6 +126,9 @@ impl Storage {
         let mut s = Self {
             db,
             key,
+            server,
+            ca,
+            service: binding.as_ref().to_vec(),
             id: Identity::default(),
         };
         s.id = s.get("session")?.unwrap_or_else(|| {
@@ -144,9 +151,31 @@ impl Storage {
         Ok(())
     }
     pub fn sign_out(&mut self) -> Stored<()> {
-        self.db.execute("DELETE FROM store WHERE k='session'", [])?;
+        self.db.execute(
+            "DELETE FROM store WHERE k IN ('session', 'profile_edit') OR k LIKE ?1",
+            [format!("{}.avatar.%", self.id.uid)],
+        )?;
         self.id = Identity::default();
         self.id.device = operation();
+        Ok(())
+    }
+    pub fn clear_profile_edit(&self) -> Stored<()> {
+        self.db
+            .execute("DELETE FROM store WHERE k='profile_edit'", [])?;
+        Ok(())
+    }
+    pub fn clear_avatars(&self) -> Stored<()> {
+        self.db.execute(
+            "DELETE FROM store WHERE k LIKE ?1",
+            [format!("{}.avatar.%", self.id.uid)],
+        )?;
+        Ok(())
+    }
+    pub fn clear_avatar(&self, id: i32) -> Stored<()> {
+        self.db.execute(
+            "DELETE FROM store WHERE k=?1",
+            [format!("{}.avatar.{id}", self.id.uid)],
+        )?;
         Ok(())
     }
     pub fn purge(&self) -> Stored<()> {

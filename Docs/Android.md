@@ -2,7 +2,7 @@
 
 最低支持 Android 7.0（API 24）。`app` 提供标准 Material Design 3 界面，`lib_ktv` 管理虚拟页面，`lib_common` 提供通用列表，`lib_core` 通过 Java 与 JNI 接入 [Rust 共享通信核心](../Client_Core/) 和本机 SQLite。正式邮箱账号支持私聊、群聊、媒体消息、资料编辑及会话恢复。
 
-从旧协议升级至 RL 可以保留应用数据覆盖安装。RL 使用独立的 Keystore 别名、会话及登录预填设置，历史、附件缓存和草稿使用 `noBackupFilesDir/rl/`。旧文件留在本机，新版不会加载它们。原用户在任一新版客户端重新注册后即可在其他设备登录。后续支持的 RL 层共用这套存储。
+新服务从 **RL Layer 1** 开始，Android 的握手层号由共享核心读取生成的契约。新安装和覆盖安装都使用独立的 `ripple.rl1.session` Keystore 别名和会话设置、`ripple.rl1.login.prefill` 登录预填设置，以及 `noBackupFilesDir/rl1/` 下的历史、附件缓存和草稿。旧账号数据不读取、不迁移。服务地址、手动指定的 CA 和设备 UUID 属于安装设置，仍按用户选择生效。将来同一服务升级协议层时沿用新命名空间。
 
 ## Release 构建和签名
 
@@ -121,6 +121,9 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 - 回归时用同一页依次点击第三行、第三行、第一行、第二行，每次返回后再点击。检查头像是否从对应位置移动和缩放，返回动画中立即再点一次同一行。长列表另测滚动复用后进入，隐藏目标和群成员消失时应使用普通返回。
 
 - 本人资料页可复制用户 ID。登录后可修改昵称、编辑公开个签、更换或移除头像。个签留空可清除，最多 140 个 Unicode 码点。联系人列表副标题和查找结果展示个签，待处理申请优先显示处理状态。简体中文的空个签显示「这家伙很懒，什么东西都没有留下~」。占位文案只在显示时读取本地化资源，不写进编辑框、加密快照或服务器。昵称去除首尾空白后为 1–32 个 Unicode 码点，拒绝控制字符和双向文本控制符。查看他人资料时没有编辑入口。
+- 本人资料的「编辑性别」使用单行自由输入框，提示可见范围和清空方式。原文最多 32 个 Unicode 标量值，拒绝控制符、非法代理项和指定的方向控制符。未修改时不发送该字段，留空提交空字符串，全空格由服务端清空。保持原文提交，服务端校验后去掉首尾空白。空值只在本人资料页显示本地化的「未设置」，查看他人时隐藏整行。新首页快照包含本人和已确认联系人的实际性别值。
+- [ProfileSync](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/profile/ProfileSync.kt) 在当前登录期间将一次资料编辑的原始字段、头像副本和操作 ID 保存在内存中。同一服务地址、端口、CA 与同一账号重新认证后可以重试，退出、切换账号或服务时丢弃。进程被回收时未确认的编辑不会自动续发，下次登录先同步当前资料。
+- [资料通知](RLServerLayers.md)只携带用户编号与新版本，或提示重新检查可见范围。Android 比对版本，刷新本人、打开的资料、联系人及当前群成员。收到权限变更时先失效其他人的资料、查找结果、成员快照及加密首页摘要，再向服务端重新获取。资料读取或头像下载明确被拒绝时清除相应资料。登录、重连和回到前台也会主动核对，已失效会话的回复不能写回新账号。
 - 更换头像可使用相机拍照或从相册选图。相机通过仅限头像缓存目录的 FileProvider 写入临时文件。读取上限为 16 MiB，选图后进入独立的 [AvatarCropActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/profile/AvatarCropActivity.kt)。校正 EXIF 方向，支持拖动、双指缩放、重置和圆形预览。保存时从原始图片选区生成 512 × 512 的 JPEG，移除原始元数据，最大 1 MiB。本人头像在裁剪页提交，收到服务端确认后返回，资料页及侧栏复用同步后的头像。群创建时裁剪结果仅回填表单。移除头像需要再次确认。
 - [ProfileSync](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/profile/ProfileSync.kt) 通过已鉴权连接同步资料和可见头像。文件标识未变时复用内存缩略图。更换头像或退出账号后不沿用旧图。登录用户可以读取当前公开头像，头像移除后旧文件不再可通过用户 ID 下载。
 
@@ -215,7 +218,9 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 [MainDrawer](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/main/MainDrawer.kt) 的模态侧栏从窗口顶部延伸至底部，覆盖主页顶栏。宽度上限 360 dp，并给另一侧至少留出 64 dp。末端两个圆角半径 16 dp，遮罩不透明度为 32%。侧栏和主内容分别处理状态栏、屏幕缺口与底部安全距离。资料区最小高度 176 dp，菜单项最小高度 56 dp。保留屏幕中间右滑跟手、头像共享元素和返回时保持侧栏关闭的交互。
 
-[MenuDrawable](../Client_Android/app/src/main/java/com/roy/android/ripple/widgets/MenuDrawable.kt) 统一绘制三横线、返回箭头和叉号。用返回与关闭两个权重插值三笔的端点、旋转角和中线长度，两个权重都为零时显示菜单。侧栏跟手拖动和页面切换直接传入进度。长按进入选择时从当前形状变为叉号，退出恢复原形。完整过渡 200 ms，中途反向按剩余距离缩短。右侧四个按钮独立使用 [PopMotion](../Client_Android/app/src/main/java/com/roy/android/ripple/utils/PopMotion.kt) 的同一个动画时钟，多选数量变化不会重播。下拉归档与删除范围见[会话操作](Dialogs.md#android-操作)。
+[MenuDrawable](../Client_Android/app/src/main/java/com/roy/android/ripple/widgets/MenuDrawable.kt) 统一绘制三横线、返回箭头和叉号。用返回与关闭两个权重插值三笔的端点、旋转角和中线长度，两个权重都为零时显示菜单。侧栏跟手拖动和页面切换直接传入进度。长按进入选择时从当前形状变为叉号，退出恢复原形。完整过渡 200 ms，中途反向按剩余距离缩短。下拉归档与删除范围见[会话操作](Dialogs.md#android-操作)。
+
+长按会话进入多选时，[顶栏](../Client_Android/app/src/main/java/com/roy/android/ripple/widgets/Actionbar.kt) 按屏幕从左到右展开四个操作图标。常规布局依次是置顶、免打扰、归档、删除，镜像布局仍从屏幕左侧开始。四项在 0、30、60、90 ms 启动，各用 96 ms 放大到 1.2 倍，再用 64 ms 回到原尺寸，共 250 ms。只改变图标绘制，48 dp 点击区始终可用。增减选择不重播，快速退出、切页或暂停时结束动画，系统关闭动画时直接显示终态。表情面板的 [PopMotion](../Client_Android/app/src/main/java/com/roy/android/ripple/utils/PopMotion.kt) 仍使用 10 ms 间隔。[单测](../Client_Android/app/src/test/java/com/roy/android/ripple/widgets/SelectionPopTest.kt) 检查两个布局方向、每个图标的起点与终点和两套间隔。
 
 首页连接中、断线和恢复均只更新 Actionbar 标题。断开时点标题重试，恢复后显示应用名称。顶栏占用高度固定，会话列表不让位。侧栏列表图标取主题强调色并校正对比度，菜单和返回图标沿用顶栏配色。退出登录使用普通列表项样式并保留确认框。
 
@@ -264,7 +269,7 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 ## 邮箱登录与缓存
 
-注册挑战绑定账号、设备及服务。更换服务后不复用挑战。旧内置地址只有在未手动指定 CA 时才切换到当前 7444 入口。保留原 Android Keystore 别名以读取既有正式会话。
+注册挑战绑定账号、设备及服务。更换服务后不复用挑战。新服务的 Android Keystore 别名与旧会话隔离。切换服务器时仅在退出登录后启用待切换的地址。
 
 ### 聊天阅读位置
 

@@ -1,5 +1,6 @@
 //! One private Windows session per server address and CA. No email or password is persisted.
 use aws_lc_rs::digest::{digest, SHA256};
+use ripple_client_core::rl::UpdateProfileRequest;
 use rl_runtime::Wire;
 use std::{
     env,
@@ -30,12 +31,15 @@ rl_runtime::record! {
         pub refresh: Vec<u8>,
         // A retry after a crash must use the operation paired with this refresh token.
         pub operation: Vec<u8>,
+        // This single-flight operation belongs to the enclosing protected identity.
+        profile_edit: Vec<u8>,
     }
 }
 impl Drop for Saved {
     fn drop(&mut self) {
         self.access.zeroize();
         self.refresh.zeroize();
+        self.profile_edit.zeroize();
     }
 }
 
@@ -100,12 +104,12 @@ impl Vault {
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())
             .ok_or_else(|| io::Error::other("Windows local app data is unavailable"))?;
-        Self::at(&base.join("Ripple").join("CLI"), server, ca)
+        Self::at(&base.join("Ripple").join("CLI").join("layer1"), server, ca)
     }
 
     pub(super) fn at(dir: &Path, server: SocketAddr, ca: &[u8]) -> io::Result<Self> {
         fs::create_dir_all(dir)?;
-        let mut context = format!("ripple-windows-rl/{server}/").into_bytes();
+        let mut context = format!("ripple-windows-layer1/{server}/").into_bytes();
         context.extend_from_slice(ca);
         let binding = digest(&SHA256, &context).as_ref().to_vec();
         let name: String = binding.iter().map(|byte| format!("{byte:02x}")).collect();
@@ -165,6 +169,12 @@ impl Vault {
             access: access.to_vec(),
             refresh: refresh.to_vec(),
             operation: Uuid::new_v4().as_bytes().to_vec(),
+            profile_edit: self
+                .saved
+                .as_ref()
+                .filter(|old| old.user_id == user_id && old.id == id)
+                .map(|old| old.profile_edit.clone())
+                .unwrap_or_default(),
         };
         if saved.access.len() != 32
             || saved.refresh.len() != 32
@@ -173,6 +183,12 @@ impl Vault {
         {
             return Err(super::unexpected());
         }
+        self.write(&saved)?;
+        self.saved = Some(saved);
+        Ok(())
+    }
+
+    fn write(&self, saved: &Saved) -> io::Result<()> {
         let record = Zeroizing::new(saved.encode_to_vec()?);
         let bytes = protect(&record, &self.binding, true)?;
         let temp = self.path.with_extension(format!("{}.tmp", Uuid::new_v4()));
@@ -201,8 +217,42 @@ impl Vault {
             let _ = fs::remove_file(temp);
             return Err(e);
         }
-        self.saved = Some(saved);
         Ok(())
+    }
+
+    pub(super) fn pending_profile(&self, uid: i32) -> io::Result<Option<UpdateProfileRequest>> {
+        let saved = self
+            .saved
+            .as_ref()
+            .filter(|s| s.user_id == uid)
+            .ok_or_else(super::unexpected)?;
+        if saved.profile_edit.is_empty() {
+            return Ok(None);
+        }
+        UpdateProfileRequest::decode(&saved.profile_edit).map(Some)
+    }
+
+    pub(super) fn set_profile(
+        &mut self,
+        uid: i32,
+        edit: Option<&UpdateProfileRequest>,
+    ) -> io::Result<()> {
+        let bytes = edit
+            .map(Wire::encode_to_vec)
+            .transpose()?
+            .unwrap_or_default();
+        let mut saved = self.saved.take().ok_or_else(super::unexpected)?;
+        if saved.user_id != uid || (edit.is_some() && !saved.profile_edit.is_empty()) {
+            self.saved = Some(saved);
+            return Err(super::unexpected());
+        }
+        let old = std::mem::replace(&mut saved.profile_edit, bytes);
+        let result = self.write(&saved);
+        if result.is_err() {
+            saved.profile_edit = old;
+        }
+        self.saved = Some(saved);
+        result
     }
 
     pub(super) fn clear(&mut self) -> io::Result<()> {

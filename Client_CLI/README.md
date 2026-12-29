@@ -6,6 +6,8 @@
 
 ## 邮箱账号
 
+本地凭据和待确认的资料修改由 Windows DPAPI 共同保护，位于当前 Windows 用户的 `Ripple/CLI/layer1` 目录。服务地址与 CA 隔离凭据。网络中断后，下次使用同一身份恢复时重试原补丁和操作 ID。退出登录时移除待发补丁。
+
 发布给用户时使用独立邮箱版。先执行 `cargo build --release --locked -p ripple-cli --bin ripple-email`，再执行 `python -B tools/package_email.py`。`dist/Ripple-Email-Windows-x64.zip` 仅含 `Ripple.exe`、[简明说明](Release.txt) 和许可证。解压双击启动，地址和公开 CA 内置。账号会话仅保存在当前 Windows 用户配置中。
 
 在 Windows Terminal 运行 `launch_client_email.cmd`。首次使用按 R 注册，输入自己的邮箱、两次相同密码和收到的注册验证码。密码为 15 至 128 个字符，不能全为空白或包含控制字符。注册后回到登录界面，核对邮箱，按 Enter 登录。已有账号直接按 Enter 输入邮箱和密码。
@@ -20,7 +22,8 @@
 | 文字草稿 | 暂停输入后自动同步。Ctrl+U 清空草稿。列表中带有「草稿」标记的聊天可继续编辑。 |
 | 私聊发送附件 | Ctrl+O 选图片、音频、MP4 视频。选择完成后发送，单个文件上限 16 MiB。 |
 | 预览附件 | F6 选最近附件，↑↓ 切换，Enter 弹出 Windows 原生提示。确认后下载、校验文件并交给默认查看器或播放器，Esc 回到输入。 |
-| 查找与添加联系人 | 输入 `/find 用户ID` 或 `/find 完整邮箱` 查看 ID、昵称和个签。按 A，填对方的 ID 或邮箱，按 Enter 核对，再按 Enter 发送。 |
+| 查找与添加联系人 | 输入 `/find 用户ID` 或 `/find 完整邮箱` 查看 ID、昵称、个签和已填写的性别。按 A，填对方的 ID 或邮箱，按 Enter 核对，再按 Enter 发送。 |
+| 公开性别 | `/gender 内容` 设置，`/clear-gender` 清除。最多 32 个 Unicode 标量值，随个人资料公开。 |
 | 公开个签 | `/bio 内容` 设置，`/clear-bio` 清除。最多 140 个字符，所有登录用户都可见。 |
 | 同意或拒绝 | F3 选中「收到申请」，按 Y 同意或 N 拒绝，Enter 确认。Esc 可取消。 |
 | 帮助与刷新 | F1 查看帮助，F5 刷新当前栏目。浏览时定时刷新联系人。 |

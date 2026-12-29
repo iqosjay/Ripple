@@ -26,9 +26,10 @@ pub(super) async fn handle(
         _ = stop.changed() => return Ok(()),
         accepted = transport::accept(socket, acceptor, deadline) => accepted?,
     };
-    let result = exchange(&mut tls, &mut stop, deadline, gateway).await;
+    // A failed or revoked write can leave sensitive bytes in the TLS buffer.
+    exchange(&mut tls, &mut stop, deadline, gateway).await?;
     transport::close(&mut tls).await;
-    result
+    Ok(())
 }
 
 async fn exchange<S>(
@@ -53,7 +54,7 @@ where
                 result = &mut incoming => break result?,
                 event = context.next_event() => {
                     let mut frame = event?;
-                    transport::write(&mut writer, &mut frame, layer).await?;
+                    transport::send(&mut writer, &mut frame, &context).await?;
                 }
             }
         };
@@ -62,7 +63,7 @@ where
         };
         let (updated, mut reply) = gateway.handle(context, frame).await?;
         context = updated;
-        transport::write(&mut writer, &mut reply.frame, context.layer()).await?;
+        transport::send(&mut writer, &mut reply.frame, &context).await?;
         if reply.close {
             return Ok(());
         }

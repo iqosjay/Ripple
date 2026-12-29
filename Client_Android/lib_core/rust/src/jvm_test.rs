@@ -47,6 +47,35 @@ fn history(messages: Vec<rl::ChatMessage>) -> Payload {
 }
 
 fn fixtures(env: &mut JNIEnv, test: &JObject) -> Result<()> {
+    let absent = JByteArray::from(JObject::null());
+    assert_eq!(auth::optional_text(env, absent, 128)?, None);
+    for value in ["", "  自由 🌊  "] {
+        let bytes = env.byte_array_from_slice(value.as_bytes())?;
+        assert_eq!(
+            auth::optional_text(env, bytes, 128)?.as_deref(),
+            Some(value)
+        );
+    }
+    let changes = projection::profile_changes(
+        env,
+        ripple_client_core::ProfileChanges {
+            access_changed: false,
+            revisions: [(37, 4_294_967_297)].into(),
+        },
+    )?;
+    let access = projection::profile_changes(
+        env,
+        ripple_client_core::ProfileChanges {
+            access_changed: true,
+            ..Default::default()
+        },
+    )?;
+    env.call_method(
+        test,
+        "verifyChanges",
+        "([J[J)V",
+        &[(&changes).into(), (&access).into()],
+    )?;
     let call = calls::project(
         env,
         rl::CallEvent {
@@ -142,6 +171,7 @@ fn fixtures(env: &mut JNIEnv, test: &JObject) -> Result<()> {
         user_id: 37,
         nickname: text.into(),
         bio: "个签 🌊".into(),
+        gender: "自由 🌊".into(),
         revision: 17,
         avatar_file_id: vec![3; 16],
         avatar: Some(file("image/jpeg")),

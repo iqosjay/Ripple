@@ -2,9 +2,18 @@
 use crate::rl::find_user_request::Query;
 
 pub const BIO_LIMIT: usize = 140;
+pub const GENDER_LIMIT: usize = 32;
 
 pub fn valid_bio(value: &str) -> bool {
-    value.chars().count() <= BIO_LIMIT && !value.chars().any(|c| {
+    valid_line(value, BIO_LIMIT)
+}
+
+pub fn valid_gender(value: &str) -> bool {
+    valid_line(value, GENDER_LIMIT)
+}
+
+fn valid_line(value: &str, limit: usize) -> bool {
+    value.chars().count() <= limit && !value.chars().any(|c| {
         c.is_control() || matches!(c, '\u{061c}' | '\u{200e}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{206f}')
     })
 }
@@ -58,6 +67,18 @@ mod tests {
         assert!(!valid_bio(&"🌊".repeat(141)));
         for bad in ["\n", "abc\r", "a\0b", "\u{2028}", "\u{202e}", "\u{2066}"] {
             assert!(!valid_bio(bad));
+        }
+    }
+
+    #[test]
+    fn gender_counts_scalars_before_trimming() {
+        assert!(valid_gender(""));
+        assert!(valid_gender(&"\u{1f30a}".repeat(32)));
+        assert!(!valid_gender(&format!(" {}", "x".repeat(32))));
+        for c in [
+            '\n', '\r', '\0', '\u{85}', '\u{61c}', '\u{200f}', '\u{2028}', '\u{206f}',
+        ] {
+            assert!(!valid_gender(&format!("x{c}")));
         }
     }
 

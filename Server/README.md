@@ -9,7 +9,8 @@ Rust 和 Tokio 实现 TCP、TLS 1.3 和 [RL RPC](../Docs/Protocol.md)。不带 `
 - [SyncDialogs 与 Ripple Bot](../Docs/Dialogs.md) 支持私有文字草稿、会话管理和内置机器人。回复逻辑由 `ReplyProvider` 提供，当前仅启用 `Echo`。
 - [群聊](../Docs/Groups.md)按成员期过滤消息。支持群资料、文字、图片、语音和圆形视频。每个下载分块重新验证成员身份、消息可见性及文件引用。支持群主修改群名和头像、切换入群审批、处理申请，以及按成员期计算逐条已读和未读数。
 - 支持联系人私有备注及[一对一通话信令](../Docs/Calls.md)，媒体使用 WebRTC，支持直连和[可选的 TURN 中继](../Docs/Calls.md#部署-turn)。
-- [数据库](../Docs/Database.md)需应用至 [0015](migrations/mysql/0015_group_management.sql)。附件目录由 `RIPPLE_EMAIL_MEDIA_DIR` 指定，当前附件总容量上限 128 MiB。详见[部署记录](../Docs/Deployment.md)。
+- 新版 RL 从 Layer 1 开始。按[初始化说明](../Docs/Database.md#初始化与启动)在空库 `ripple_layer1` 执行[一次性建库脚本](migrations/mysql/0001_layer1.sql)，再配置[运行权限](deploy/mysql_layer1_grants.sql)。`RIPPLE_EMAIL_MEDIA_DIR` 指向独立的 `email-media-layer1` 目录，附件总容量上限 128 MiB。每套库和附件由一个服务进程负责。
+- 公开资料支持单行自由填写性别。修改时省略保留原值，空串清空。[资料事务](../Docs/Database.md#公开资料与重试)将资料、操作摘要和变动提示一起提交。登录即订阅有权接收的资料变更，断线后需重新核对可见范围和当前版本。
 
 ## 代码入口
 
@@ -18,7 +19,7 @@ Rust 和 Tokio 实现 TCP、TLS 1.3 和 [RL RPC](../Docs/Protocol.md)。不带 `
 | 启动与配置 | [main](src/main.rs)、[config](src/config.rs)、[application](src/application.rs) |
 | 网络与分派 | [连接](src/network/connection.rs)、[网关](src/gateway/gateway.rs)、[分派](src/gateway/dispatcher.rs)、[帧](../Protocol/rust/src/frame.rs) |
 | 认证与会话 | [注册和登录](src/service/email_auth.rs)、[邮件](src/service/mailer.rs)、[持久化会话](src/session/durable.rs) |
-| 消息与资料 | [好友私聊](src/service/direct_service.rs)、[变更通知](src/service/change_events.rs)、[个人资料](src/service/profile_service.rs)、[群聊](src/service/group_service.rs) |
+| 消息与资料 | [好友私聊](src/service/direct_service.rs)、[变更通知](src/service/change_events.rs)、[个人资料](src/service/profile_service.rs)、[资料通知](src/service/profile_events.rs)、[群聊](src/service/group_service.rs) |
 | 存储 | [历史分页](src/repository/history.rs)、[私聊](src/repository/mysql_messages.rs)、[群聊](src/repository/group_repository.rs)、[资料](src/repository/profile_repository.rs)、[附件](src/repository/file_repository.rs) |
 
 ## 验证

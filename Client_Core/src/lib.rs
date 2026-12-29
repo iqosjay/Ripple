@@ -15,7 +15,7 @@ mod async_client;
 mod transport;
 mod validation;
 pub use async_client::AsyncClient;
-pub use transport::Signal;
+pub use transport::{ProfileChanges, Signal};
 pub use validation::{valid_chat_message, valid_read_receipts};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,7 +51,7 @@ pub fn valid_uuid(id: &[u8]) -> bool {
     id.len() == 16 && id[6] & 0xf0 == 0x40 && id[8] & 0xc0 == 0x80
 }
 
-pub use ripple_wire::profile::{lookup, normalized_email, valid_bio, valid_email};
+pub use ripple_wire::profile::{lookup, normalized_email, valid_bio, valid_email, valid_gender};
 
 pub fn conversation(viewer: i32, peer: i32) -> i64 {
     if viewer <= 0 || peer <= 0 || viewer == peer {
@@ -131,6 +131,10 @@ impl Client {
     pub fn take_inbox_change(&mut self) -> bool {
         self.inner.take_inbox_change()
     }
+    pub fn take_profile_changes(&mut self) -> ProfileChanges {
+        self.inner.take_profile_changes()
+    }
+
     pub fn take_group_change(&mut self) -> bool {
         self.inner.take_group_change()
     }

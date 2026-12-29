@@ -3,6 +3,7 @@ package com.roy.android.ripple.modules.auth
 import android.content.Context
 import android.util.Base64
 import com.roy.android.ripple.modules.connection.Endpoint
+import com.roy.android.ripple.modules.session.SessionEnvelope
 import com.roy.android.ripple.modules.storage.StorageCipher
 import java.nio.ByteBuffer
 import java.nio.CharBuffer
@@ -22,7 +23,7 @@ internal class LoginMemory(context: Context, private val key: (Boolean) -> Secre
     const val SECRET = "secret"
   }
 
-  private val storage = context.getSharedPreferences("ripple.rl.login.prefill", Context.MODE_PRIVATE)
+  private val storage = context.getSharedPreferences("ripple.${SessionEnvelope.NAMESPACE}.login.prefill", Context.MODE_PRIVATE)
 
   fun forgetPassword() {
     storage.edit().remove(SECRET).apply()

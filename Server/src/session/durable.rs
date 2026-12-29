@@ -44,7 +44,7 @@ impl DurableSessions {
         let store = Self { pool, keys };
         store
             .check()
-            .map_err(|_| io::Error::other("Check the application key and MySQL auth migration"))?;
+            .map_err(|_| io::Error::other("Check the application key and MySQL Layer 1 schema"))?;
         Ok(store)
     }
 
@@ -208,8 +208,17 @@ impl DurableSessions {
     }
 
     pub(crate) fn authorize(&self, identity: &Identity) -> Result<(), ErrorCode> {
-        let expires: i64 = connection(&self.pool)?.exec_first(
-            "SELECT expires_ms FROM ripple_sessions WHERE user_id = ? AND platform = ? AND session_id = ?",
+        Self::verify_session(&mut connection(&self.pool)?, identity)
+    }
+
+    // A current locking read prevents a successful logout or replacement between
+    // the final authorization check and the profile transaction's commit.
+    pub(crate) fn verify_session(
+        conn: &mut impl Queryable,
+        identity: &Identity,
+    ) -> Result<(), ErrorCode> {
+        let expires: i64 = conn.exec_first(
+            "SELECT expires_ms FROM ripple_sessions WHERE user_id = ? AND platform = ? AND session_id = ? FOR SHARE",
             (identity.key.user_id, identity.key.platform, &identity.session_id),
         ).map_err(unavailable)?.ok_or(ErrorCode::SessionReplaced)?;
         if expires <= unix_millis() {

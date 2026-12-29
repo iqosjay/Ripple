@@ -3,25 +3,41 @@
 use crate::Result;
 use jni::objects::JValueGen::{Bool, Int, Long, Object};
 use jni::{
-    objects::{JByteArray, JObject},
+    objects::{JByteArray, JLongArray, JObject},
     JNIEnv,
 };
 use ripple_client_core::{
     conversation,
     rl::{self, conversation::Peer, message_body::Content, response::Payload},
-    Status,
+    ProfileChanges, Status,
 };
+
+pub fn profile_changes<'local>(
+    env: &JNIEnv<'local>,
+    changes: ProfileChanges,
+) -> Result<JLongArray<'local>> {
+    // One local reference for the entire bounded batch. The first word is the access flag.
+    let mut data = Vec::with_capacity(1 + 2 * changes.revisions.len());
+    data.push(i64::from(changes.access_changed));
+    for (id, revision) in changes.revisions {
+        data.extend([i64::from(id), revision]);
+    }
+    let array = env.new_long_array(i32::try_from(data.len()).map_err(|_| Status::Protocol)?)?;
+    env.set_long_array_region(&array, 0, &data)?;
+    Ok(array)
+}
 
 pub fn profile<'local>(env: &mut JNIEnv<'local>, user: &rl::User) -> Result<JObject<'local>> {
     let nickname = env.byte_array_from_slice(user.nickname.as_bytes())?;
     let bio = env.byte_array_from_slice(user.bio.as_bytes())?;
+    let gender = env.byte_array_from_slice(user.gender.as_bytes())?;
     let id = env.byte_array_from_slice(&user.avatar_file_id)?;
     let size = user.avatar.as_ref().map_or(0, |f| f.size_bytes);
     let digest =
         env.byte_array_from_slice(user.avatar.as_ref().map_or(&[], |f| f.sha256.as_slice()))?;
     Ok(env.new_object(
         "com/roy/android/ripple/core/RippleClient$Profile",
-        "(I[BJ[B[BI[B)V",
+        "(I[BJ[B[BI[B[B)V",
         &[
             Int(user.user_id),
             Object(&nickname),
@@ -30,6 +46,7 @@ pub fn profile<'local>(env: &mut JNIEnv<'local>, user: &rl::User) -> Result<JObj
             Object(&digest),
             Int(i32::try_from(size).map_err(|_| Status::Protocol)?),
             Object(&bio),
+            Object(&gender),
         ],
     )?)
 }

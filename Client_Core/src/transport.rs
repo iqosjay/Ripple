@@ -87,6 +87,38 @@ impl Reader {
     }
 }
 
+/// Connection-local invalidations. A full refresh supersedes any individual revisions.
+#[derive(Default, Debug, PartialEq, Eq)]
+pub struct ProfileChanges {
+    pub access_changed: bool,
+    pub revisions: std::collections::BTreeMap<i32, i64>,
+}
+
+impl ProfileChanges {
+    pub fn is_empty(&self) -> bool {
+        !self.access_changed && self.revisions.is_empty()
+    }
+
+    fn invalidate(&mut self) {
+        self.revisions.clear();
+        self.access_changed = true;
+    }
+
+    fn record(&mut self, id: i32, revision: i64) -> Result<()> {
+        if id <= 0 || revision <= 0 {
+            return Err(Status::Protocol);
+        }
+        if !self.access_changed {
+            let current = self.revisions.entry(id).or_default();
+            *current = revision.max(*current);
+            if self.revisions.len() > 256 {
+                self.invalidate();
+            }
+        }
+        Ok(())
+    }
+}
+
 pub(crate) struct Link<S> {
     stream: S,
     reader: Reader,
@@ -96,6 +128,7 @@ pub(crate) struct Link<S> {
     pub signal: Signal,
     pub limit: usize,
     pub inbox: bool,
+    pub profiles: ProfileChanges,
     pub groups: bool,
     pub calls: crate::calls::PendingCalls,
 }
@@ -154,6 +187,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Link<S> {
             signal: Default::default(),
             limit: codec::MAX_FRAME_BYTES,
             inbox: false,
+            profiles: Default::default(),
             groups: false,
             calls: Default::default(),
         }
@@ -165,6 +199,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Link<S> {
         }
         match event {
             Event::Call(event) => self.calls.push(event)?,
+            Event::ProfileChanged(v) => self.profiles.record(v.user_id, v.revision)?,
+            Event::ProfileAccessChanged(_) => self.profiles.invalidate(),
             Event::InboxChanged(_) => self.inbox = true,
             Event::GroupListChanged(_) => self.groups = true,
             Event::Revoked(v) if v.session_id == self.session => return Err(Status::Rejected),
@@ -269,7 +305,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Link<S> {
         if !self.ready {
             return Err(Status::Io);
         }
-        if self.inbox || self.groups || !self.calls.is_empty() {
+        if self.inbox || self.groups || !self.profiles.is_empty() || !self.calls.is_empty() {
             return Ok(false);
         }
         let signal = self.signal.clone();
@@ -326,5 +362,28 @@ mod tests {
             Err(Status::Protocol)
         );
         assert!(reader.body.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod profile_tests {
+    use super::*;
+
+    #[test]
+    fn invalidation_supersedes_revisions_and_bounds_the_pending_set() {
+        let mut hints = ProfileChanges::default();
+        assert_eq!(hints.record(0, 1), Err(Status::Protocol));
+        assert_eq!(hints.record(7, -1), Err(Status::Protocol));
+        for value in [4, 3, 6, 6, 2] {
+            hints.record(7, value).unwrap();
+        }
+        assert_eq!(hints.revisions[&7], 6);
+        for id in 1..=257 {
+            hints.record(id, 1).unwrap();
+        }
+        hints.record(7, 15).unwrap();
+        assert!(hints.access_changed && hints.revisions.is_empty());
+        let _ = std::mem::take(&mut hints);
+        assert!(hints.is_empty());
     }
 }

@@ -15,13 +15,18 @@ use windows_sys::{
 #[derive(Default, Copy, Clone)]
 struct Deferred {
     data: bool,
-    edits: [bool; SECOND + 1],
+    edits: [bool; GENDER + 1],
     repaint: bool,
 }
 
 thread_local! {
+    // Win32's TLS macro expands to a lazy fallback even with const initializers.
+    #[allow(clippy::missing_const_for_thread_local)]
     static STATE: RefCell<Option<App>> = const { RefCell::new(None) };
-    static DEFERRED: Cell<Deferred> = Cell::default();
+    #[allow(clippy::missing_const_for_thread_local)]
+    static DEFERRED: Cell<Deferred> = const { Cell::new(Deferred {
+        data: false, edits: [false; GENDER + 1], repaint: false,
+    }) };
 }
 
 // Native dialogs run their own message pump while the caller still borrows App. Coalesce
@@ -74,7 +79,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: usize, l: isize) -> isize {
         WM_COMMAND => {
             let id = w & 65535;
             let code = (w >> 16) as u32;
-            if code == EN_CHANGE && (100..107).contains(&id) {
+            if code == EN_CHANGE && (100..=100 + GENDER).contains(&id) {
                 if id == 100 + CHAT && l != 0 {
                     invalidate(l as HWND);
                 }
@@ -115,6 +120,9 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: usize, l: isize) -> isize {
         }
         WM_SETTINGCHANGE | WM_THEMECHANGED => {
             handle(|a| a.configure());
+        }
+        WM_ACTIVATEAPP if w != 0 => {
+            handle(App::foreground);
         }
         WM_ACTIVATE => invalidate(h),
         WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_RBUTTONUP => {
@@ -172,7 +180,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: usize, l: isize) -> isize {
         crate::player::FAILED => {
             handle(|a| a.player_failed(w));
         }
-        EDIT if w <= SECOND => {
+        EDIT if w <= GENDER => {
             if handle(|a| a.changed(w)).is_none() {
                 defer(|pending| pending.edits[w] = true);
             }

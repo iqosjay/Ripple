@@ -25,6 +25,13 @@ pub(crate) struct Reply {
 }
 
 impl Gateway {
+    pub(crate) async fn deliver_profiles(&self) {
+        match &self.email {
+            Some(service) => service.deliver_profiles().await,
+            None => std::future::pending().await,
+        }
+    }
+
     pub(crate) fn email() -> io::Result<Self> {
         Ok(Self {
             email: Some(EmailAuth::load()?),
@@ -68,6 +75,10 @@ impl Gateway {
         let mut close = context.request_limit_reached();
         let frame = match input.packet {
             request @ (Packet::Request(_) | Packet::InvokeWithLayer(_)) => {
+                let method = match &request {
+                    Packet::Request(input) => ripple_wire::request_method(input),
+                    _ => rl::Method::Hello,
+                };
                 let result = checked.and_then(|()| dispatcher::request(self, context, request));
                 let payload = match result {
                     Ok(payload) => payload,
@@ -79,6 +90,9 @@ impl Gateway {
                         })
                     }
                 };
+                if !method.accepts(&payload) {
+                    return Err(io::Error::other("Unexpected RPC response"));
+                }
                 rl::Frame {
                     request_id: input.request_id,
                     packet: Packet::Response(payload),

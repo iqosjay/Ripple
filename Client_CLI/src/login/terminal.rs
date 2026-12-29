@@ -182,7 +182,7 @@ impl Screen {
                 format!(
                     "{kind}    {}{badge}{label}   ·   {}",
                     c.nickname,
-                    display_bio(&c.bio)
+                    super::home::public_details(&c.bio, &c.gender)
                 )
             }),
             Tab::Me => None,
@@ -263,6 +263,7 @@ impl Screen {
                     "F5 刷新    Q 保留登录并关闭    L 退出登录",
                     "/find ID或邮箱    /add ID或邮箱",
                     "/bio 个签（最多 140 字）    /clear-bio",
+                    "/gender 公开性别（最多 32 字）    /clear-gender",
                     "/accept 用户ID",
                     "/decline 用户ID    /contacts    /groups",
                     "申请和决定需要按 Enter 确认",
@@ -277,6 +278,8 @@ impl Screen {
             Mode::Confirm(action) => {
                 let text = match action {
                     Action::AddEmail(email) => format!("向 {email} 发送好友申请？"),
+                    Action::Gender(value) if value.is_empty() => "清除公开性别？".into(),
+                    Action::Gender(value) => format!("性别（与个人资料一同公开）  {value}"),
                     Action::Bio(bio) if bio.is_empty() => "清除公开个签？".into(),
                     Action::Bio(bio) => format!("公开个签（所有人可见）  {bio}"),
                     Action::Add(id) => format!("向 #{id} 发送好友申请？"),
@@ -326,7 +329,13 @@ impl Screen {
                 p.line(7, INK, BG, &format!("ID     {}", home.uid))?;
                 p.line(9, INK, BG, &format!("邮箱   {}", home.email))?;
                 p.line(11, INK, BG, &format!("个签   {}", display_bio(&home.bio)))?;
-                "/bio 编辑个签    /clear-bio 清除    L 退出登录    Q 关闭"
+                let gender = if home.gender.is_empty() {
+                    "未设置"
+                } else {
+                    &home.gender
+                };
+                p.line(12, INK, BG, &format!("性别   {gender}"))?;
+                "/gender 公开性别    /clear-gender 清除    /bio 个签    F1 帮助"
             }
             _ => {
                 let contacts = self.tab == Tab::Contacts;
@@ -393,6 +402,16 @@ pub(super) async fn run<S: AsyncRead + AsyncWrite + Unpin>(
     let mut timer = interval_at(Instant::now() + interval, interval);
     timer.set_missed_tick_behavior(MissedTickBehavior::Skip);
     loop {
+        if std::mem::take(&mut client.access_changed) {
+            home.notice.clear();
+            if matches!(screen.mode, Mode::Details) {
+                screen.mode = Mode::Browse;
+            }
+        }
+        if std::mem::take(&mut client.profile_dirty) {
+            home.load(client, vault, Tab::Me).await?;
+            home.load(client, vault, Tab::Contacts).await?;
+        }
         if client.inbox_dirty && matches!(screen.mode, Mode::Browse) {
             client.inbox_dirty = false;
             screen.refresh(client, vault, home).await?;
@@ -560,6 +579,17 @@ mod tests {
             home.command("/bio Hello 🌊"),
             Some(Action::Bio("Hello 🌊".into()))
         );
+        assert_eq!(
+            home.command("/gender  X y  "),
+            Some(Action::Gender(" X y  ".into()))
+        );
+        assert_eq!(
+            home.command("/clear-gender"),
+            Some(Action::Gender(String::new()))
+        );
+        assert!(home
+            .command(&format!("/gender {}", "🌊".repeat(33)))
+            .is_none());
         assert_eq!(home.command("/clear-bio"), Some(Action::Bio(String::new())));
         assert!(home.command("/find test@").is_none());
         assert!(home

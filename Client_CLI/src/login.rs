@@ -55,6 +55,8 @@ fn read_secret() -> io::Result<String> {
 struct Client<'a, S> {
     core: &'a mut AsyncClient<S>,
     inbox_dirty: bool,
+    profile_dirty: bool,
+    access_changed: bool,
     watching: bool,
     heartbeat: Duration,
 }
@@ -65,6 +67,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
         Client {
             core,
             inbox_dirty: false,
+            profile_dirty: false,
+            access_changed: false,
             watching: false,
             heartbeat,
         }
@@ -80,6 +84,10 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
     fn collect_changes(&mut self) {
         self.inbox_dirty |= self.core.take_inbox_change();
         self.inbox_dirty |= self.core.take_group_change();
+        let profiles = self.core.take_profile_changes();
+        self.inbox_dirty |= !profiles.is_empty();
+        self.profile_dirty |= !profiles.is_empty();
+        self.access_changed |= profiles.access_changed;
     }
 
     async fn receive_event(&mut self) -> io::Result<()> {
@@ -296,7 +304,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
             .await
             .map_err(connection_error)?;
         if matches!(&response, Response::Error(e) if revoked(e)) {
-            if self.recover(vault, true).await?.is_none() {
+            let expected = self.core.user_id();
+            if self.recover(vault, true).await? != Some(expected) {
                 return Err(io::Error::other("Session revoked. Please sign in again."));
             }
             // Retry the exact operation, including its idempotency key.
@@ -306,7 +315,37 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
         Ok(response)
     }
 
+    async fn send_profile(&mut self, vault: &mut Vault, uid: i32) -> io::Result<Response> {
+        if self.core.user_id() != uid {
+            return Err(unexpected());
+        }
+        let patch = vault.pending_profile(uid)?.ok_or_else(unexpected)?;
+        let response = self
+            .authorized(vault, Request::UpdateProfile(patch))
+            .await?;
+        if self.core.user_id() != uid {
+            return Err(unexpected());
+        }
+        match &response {
+            Response::UpdateProfile(v) if v.profile.as_ref().is_some_and(|p| p.user_id == uid) => {}
+            Response::Error(e) if e.retryable => {
+                return Err(io::Error::other(
+                    "Profile edit saved for retry on next sign-in.",
+                ))
+            }
+            Response::Error(_) => {}
+            _ => return Err(unexpected()),
+        }
+        vault.set_profile(uid, None)?;
+        Ok(response)
+    }
+
     async fn home(&mut self, vault: &mut Vault, uid: i32) -> io::Result<()> {
+        if vault.pending_profile(uid)?.is_some() {
+            if let Response::Error(e) = self.send_profile(vault, uid).await? {
+                eprintln!("Profile edit rejected: {}", e.code().as_str_name());
+            }
+        }
         let mut home = home::Home::new(uid);
         home.load(self, vault, home::Tab::Me).await?;
         if io::stdin().is_terminal() && io::stdout().is_terminal() {

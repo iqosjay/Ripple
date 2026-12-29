@@ -9,6 +9,14 @@ fn display_bio(user: &rl::User) -> &str {
     }
 }
 
+fn public_profile(user: &rl::User) -> String {
+    if user.gender.is_empty() {
+        display_bio(user).to_owned()
+    } else {
+        format!("性别  ·  {}\n{}", user.gender, display_bio(user))
+    }
+}
+
 impl App {
     pub(super) fn split(&self) -> f32 {
         if self.w < 780. {
@@ -918,11 +926,18 @@ impl App {
                 self.button(c, full(394.), "保存备注", SaveRemark, true);
             }
             Pane::Profile | Pane::Detail => {
-                let avatar = Rect(x + w / 2. - 36., 80., 72., 72.);
+                let editing = self.pane == Pane::Profile;
+                let avatar = if editing {
+                    Rect(x + w / 2. - 32., 70., 64., 64.)
+                } else {
+                    Rect(x + w / 2. - 36., 80., 72., 72.)
+                };
                 self.avatar(c, r, avatar);
                 self.hitbox(avatar, Portrait(r));
-                c.center(full(158.), &self.home.name(r), 19, p.text);
-                let id = full(191.);
+                if !editing {
+                    c.center(full(158.), &self.home.name(r), 19, p.text);
+                }
+                let id = full(if editing { 137. } else { 191. });
                 self.hitbox(id, CopyId(r));
                 c.center(
                     id,
@@ -936,9 +951,9 @@ impl App {
                 );
                 let shift = if self.pane == Pane::Detail {
                     if let Some(user) = self.home.user(r) {
-                        let text = display_bio(user);
-                        let height = c.measure(text, 14, bw).1.ceil().max(21.);
-                        c.body(Rect(left, 238., bw, height), text, 14, p.dim);
+                        let text = public_profile(user);
+                        let height = c.measure(&text, 14, bw).1.ceil().max(21.);
+                        c.body(Rect(left, 238., bw, height), &text, 14, p.dim);
                         height + 12.
                     } else {
                         0.
@@ -948,10 +963,21 @@ impl App {
                 };
                 let full = |y| Rect(left, y + shift, bw, 42.);
                 if self.pane == Pane::Profile {
-                    self.button(c, full(238.), "更换头像", Photo, false);
-                    self.field(c, full(316.), FIRST, "昵称");
-                    self.field(c, full(396.), SECOND, "个签 · 所有人可见，最多 140 个字符");
-                    self.button(c, full(456.), "保存更改", Nickname, true);
+                    self.button(c, full(182.), "更换头像", Photo, false);
+                    self.field(c, full(258.), FIRST, "昵称");
+                    self.field(
+                        c,
+                        full(334.),
+                        SECOND,
+                        "个签 · 与个人资料一同公开，最多 140 个字符",
+                    );
+                    self.field(
+                        c,
+                        full(410.),
+                        GENDER,
+                        "性别 · 与个人资料一同公开，最多 32 个字符",
+                    );
+                    self.button(c, full(472.), "保存更改", Nickname, true);
                 } else if let Some(contact) = self.home.contact(r).filter(|v| v.state == 1) {
                     if contact.target_id == self.home.uid() {
                         self.button(c, full(251.), "接受好友申请", Decide(true), true);
@@ -1071,9 +1097,9 @@ impl App {
                             17,
                             p.text,
                         );
-                        let text = display_bio(u);
-                        let height = c.measure(text, 14, bw).1.ceil().max(21.);
-                        c.body(Rect(left, 330., bw, height), text, 14, p.dim);
+                        let text = public_profile(u);
+                        let height = c.measure(&text, 14, bw).1.ceil().max(21.);
+                        c.body(Rect(left, 330., bw, height), &text, 14, p.dim);
                         let button = full(352. + height);
                         if id == self.home.uid() {
                             c.center(button, "这是你自己", 14, p.dim)

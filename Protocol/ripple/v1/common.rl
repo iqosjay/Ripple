@@ -1,5 +1,5 @@
 module common;
-layer 3;
+layer 1;
 
 // Use Unix milliseconds in UTC and 16-byte UUIDs in network byte order.
 enum Platform {
@@ -19,8 +19,7 @@ enum ConversationType {
 messageKey conversation_id:long message_id:long = MessageKey;
 
 // Bind opaque cursors to the viewer and filters. An empty cursor starts the first page.
-pageRequest cursor:bytes limit:uint = PageRequest;
-@recode(3) pageRequest cursor:bytes limit:varuint = PageRequest;
+pageRequest cursor:bytes limit:varuint = PageRequest;
 
 pageInfo next_cursor:bytes has_more:Bool = PageInfo;
 

@@ -5,4 +5,5 @@ pub(crate) mod group_repository;
 pub(crate) mod history;
 pub(crate) mod message_state;
 pub(crate) mod mysql_messages;
+pub(crate) mod profile_notifications;
 pub(crate) mod profile_repository;

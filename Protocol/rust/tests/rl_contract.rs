@@ -65,43 +65,69 @@ fn malformed_frames_are_rejected_or_canonical() {
 }
 
 #[test]
-fn old_and_new_profile_constructors_are_dispatched_by_id() {
-    let current = rl::User {
-        user_id: 7,
-        nickname: "sample".into(),
-        bio: "public".into(),
+fn public_profile_and_hints_match_the_layer_one_contract() {
+    assert_eq!(rl::LAYER, 1);
+    let user = rl::User {
+        user_id: 56,
+        nickname: "Kai".into(),
+        revision: 1,
+        bio: "Hi".into(),
+        gender: "女".into(),
         ..Default::default()
     };
-    let base = current.encode_layer(512, &[], 1).unwrap();
-    let latest = current.encode_to_vec().unwrap();
-    assert_eq!(&base[..4], &0x691d074du32.to_le_bytes());
-    assert_eq!(&latest[..4], &0xb9ea4cbeu32.to_le_bytes());
-    assert_eq!(rl::User::decode(&latest).unwrap(), current);
+    let mut data = user.encode_to_vec().unwrap();
     assert_eq!(
-        rl::User::decode(&base).unwrap(),
-        rl::User {
-            bio: String::new(),
-            ..current
-        }
+        data,
+        [
+            0x53, 0x1b, 0x53, 0xfd, 0, 0, 0, 0, 56, 0, 0, 0, 3, 75, 97, 105, 0, 0, 0, 0, 1, 0, 0,
+            0, 0, 0, 0, 0, 2, 72, 105, 0, 3, 0xe5, 0xa5, 0xb3,
+        ]
     );
-    assert!(rl::User::decode_layer(&latest, 1).is_err());
-    let mut invalid = latest;
-    invalid[7] = 0x80;
-    assert!(rl::User::decode(&invalid).is_err());
-    assert!(rl::Account::decode(&base).is_err());
+    assert_eq!(rl::User::decode(&data).unwrap(), user);
+    data[4] = 2;
+    assert!(rl::User::decode(&data).is_err());
+    for (hint, branch, payload, size) in [
+        (
+            rl::Event::ProfileChanged(rl::ProfileChanged {
+                user_id: 56,
+                revision: 1,
+            }),
+            0xb8a68086u32,
+            0x44975563u32,
+            20,
+        ),
+        (
+            rl::Event::ProfileAccessChanged(rl::ProfileAccessChanged {}),
+            0x48d1a7b2,
+            0xee9cd383,
+            8,
+        ),
+    ] {
+        let bytes = hint.encode_to_vec().unwrap();
+        assert_eq!(bytes.len(), size);
+        assert_eq!(bytes[..4], branch.to_le_bytes());
+        assert_eq!(bytes[4..8], payload.to_le_bytes());
+        assert_eq!(rl::Event::decode(&bytes).unwrap(), hint);
+    }
 }
 
 #[test]
-fn changing_a_function_signature_keeps_its_previous_decoder() {
-    let update = rl::Request::UpdateProfile(rl::UpdateProfileRequest {
-        nickname: Some("updated".into()),
-        ..Default::default()
-    });
-    let old = update.encode_layer(512, &[], 1).unwrap();
-    let latest = update.encode_layer(512, &[], 2).unwrap();
-    assert_eq!(&old[..4], &0xcf20f0f2u32.to_le_bytes());
-    assert_eq!(&latest[..4], &0xe26bb486u32.to_le_bytes());
-    assert_eq!(rl::Request::decode_layer(&old, 1).unwrap(), update);
-    assert_eq!(rl::Request::decode_layer(&old, 2).unwrap(), update);
-    assert!(rl::Request::decode_layer(&latest, 1).is_err());
+fn every_profile_edit_mask_round_trips_through_method_dispatch() {
+    for mask in 0..16u32 {
+        let request = rl::Request::UpdateProfile(rl::UpdateProfileRequest {
+            operation_id: vec![0, 1, 2, 3, 4, 5, 0x46, 7, 0x88, 9, 10, 11, 12, 13, 14, 15],
+            nickname: (mask & 1 != 0).then(|| "Kai".into()),
+            avatar_file_id: (mask & 2 != 0).then(Vec::new),
+            bio: (mask & 4 != 0).then(String::new),
+            gender: (mask & 8 != 0).then(|| "女".into()),
+        });
+        let mut bytes = request.encode_to_vec().unwrap();
+        assert_eq!(bytes[..4], 0x2130ed9eu32.to_le_bytes());
+        assert_eq!(bytes[4..8], mask.to_le_bytes());
+        assert_eq!(bytes.len(), 28 + mask.count_ones() as usize * 4);
+        assert_eq!(rl::Request::decode_layer(&bytes, 1).unwrap(), request);
+        assert_eq!(rl::request_method(&request), rl::rpc::UpdateProfile::METHOD);
+        bytes[4] |= 16;
+        assert!(rl::Request::decode(&bytes).is_err());
+    }
 }

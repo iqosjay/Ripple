@@ -154,7 +154,10 @@ impl Client {
                                 rl::ContactState::Accepted | rl::ContactState::Pending
                             )
                             && c.peer.as_ref().is_some_and(|u| {
-                                u.user_id == peer && nickname(&u.nickname) && valid_bio(&u.bio)
+                                u.user_id == peer
+                                    && nickname(&u.nickname)
+                                    && valid_bio(&u.bio)
+                                    && valid_gender(&u.gender)
                             })
                     })
             }

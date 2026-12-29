@@ -85,8 +85,17 @@ impl FileService {
         Ok(stored)
     }
 
-    pub(super) fn avatar(&self, owner: i32, file_id: &[u8]) -> Result<rl::FileInfo, ErrorCode> {
-        self.completed(owner, file_id, rl::FilePurpose::UserAvatar)
+    pub(super) fn avatar(
+        &self,
+        tx: &mut mysql::Transaction<'_>,
+        owner: i32,
+        file_id: &[u8],
+    ) -> Result<rl::FileInfo, ErrorCode> {
+        let (_, actual_owner, purpose, file) = self.0.published_in(tx, file_id)?;
+        if owner != actual_owner || purpose != rl::FilePurpose::UserAvatar {
+            return Err(ErrorCode::PermissionDenied);
+        }
+        Ok(file)
     }
 
     fn validate_file(

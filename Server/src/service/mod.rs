@@ -10,6 +10,7 @@ mod file_service;
 mod group_service;
 mod mailer;
 mod password;
+mod profile_events;
 mod profile_service;
 mod receipt_service;
 use crate::repository::group_repository::Groups;

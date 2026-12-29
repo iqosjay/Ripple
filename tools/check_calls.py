@@ -23,12 +23,14 @@ def temporary_database(bin_dir, folder):
         reservation.bind(("127.0.0.1", 0))
         port = reservation.getsockname()[1]
     password = secrets.token_hex(32)
+    runtime_password = secrets.token_hex(32)
     init = folder / "bootstrap.sql"
     init.write_text(
         "ALTER USER 'root'@'localhost' ACCOUNT LOCK;\n"
         "CREATE DATABASE ripple_calls_test;\n"
         f"CREATE USER 'fixture'@'127.0.0.1' IDENTIFIED BY '{password}';\n"
-        "GRANT ALL ON ripple_calls_test.* TO 'fixture'@'127.0.0.1';\n"
+        f"CREATE USER 'ripple_layer1'@'127.0.0.1' IDENTIFIED BY '{runtime_password}';\n"
+        "GRANT ALL ON ripple_calls_test.* TO 'fixture'@'127.0.0.1' WITH GRANT OPTION;\n"
         "GRANT SHUTDOWN ON *.* TO 'fixture'@'127.0.0.1';\n", encoding="ascii")
     daemon = [bin_dir / "mysqld.exe", "--no-defaults", f"--basedir={bin_dir.parent}",
               f"--datadir={data}", "--skip-log-bin", "--mysqlx=OFF", "--secure-file-priv=NULL",
@@ -56,9 +58,11 @@ def temporary_database(bin_dir, folder):
         if not verified:
             raise RuntimeError("Private MySQL 8.4 instance failed to start")
         init.unlink()
-        for migration in sorted((ROOT / "Server/migrations/mysql").glob("*.sql")):
-            subprocess.run(mysql, input=migration.read_bytes(), cwd=folder, env=env, check=True, timeout=30)
-        yield f"mysql://fixture:{password}@127.0.0.1:{port}/ripple_calls_test"
+        schema = (ROOT / "Server/migrations/mysql/0001_layer1.sql").read_bytes()
+        grants = (ROOT / "Server/deploy/mysql_layer1_grants.sql").read_bytes()
+        for sql in (schema, grants.replace(b"ripple_layer1.", b"ripple_calls_test.")):
+            subprocess.run(mysql, input=sql, cwd=folder, env=env, check=True, timeout=30)
+        yield f"mysql://ripple_layer1:{runtime_password}@127.0.0.1:{port}/ripple_calls_test"
     finally:
         try:
             if verified and process.poll() is None:
@@ -101,7 +105,8 @@ def run_isolated(mysql_bin, binaries, suite=None, *, replacement=False, social_o
             os.environ.update(RIPPLE_TURN_SECRET_FILE=str(secret_file),
                               RIPPLE_TURN_URLS="turn:example.test:3478?transport=udp,turn:example.test:3478?transport=tcp")
         with temporary_database(mysql_bin, folder) as url:
-            run(folder, binaries, url, listener, replacement, social_only=social_only, suite=suite)
+            run(folder, binaries, url, listener, replacement, social_only=social_only, suite=suite,
+                mysql_bin=mysql_bin)
 
 
 def arguments(description):

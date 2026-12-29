@@ -34,7 +34,7 @@
     public <init>(long, long, int, byte[], byte[], int, int, long, long, byte[], byte[], boolean, boolean, byte[], int, int);
 }
 -keep class com.roy.android.ripple.core.RippleClient$Profile {
-    public <init>(int, byte[], long, byte[], byte[], int, byte[]);
+    public <init>(int, byte[], long, byte[], byte[], int, byte[], byte[]);
 }
 -keep class com.roy.android.ripple.core.SessionController {
     private static native <methods>;

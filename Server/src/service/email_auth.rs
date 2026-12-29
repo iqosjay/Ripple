@@ -11,6 +11,8 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use super::mailer::Mailer;
+use super::profile_events::{ProfileEvents, Watch};
+use crate::repository::profile_notifications::Scope;
 use crate::repository::profile_repository as profiles;
 use crate::{
     common::{clock::unix_millis, valid_id},
@@ -26,8 +28,9 @@ pub(crate) struct EmailAuth {
     store: DurableSessions,
     bot: Box<dyn super::bot::ReplyProvider>,
     groups: super::Groups,
-    group_events: super::change_events::ChangeEvents,
-    inbox_events: super::change_events::ChangeEvents,
+    pub(super) group_events: super::change_events::ChangeEvents,
+    pub(super) inbox_events: super::change_events::ChangeEvents,
+    pub(super) profile_events: ProfileEvents,
     calls: super::call_service::Calls,
     files: Option<super::file_service::FileService>,
     mailer: Mailer,
@@ -40,7 +43,24 @@ pub(crate) struct EmailClient {
     bound: Option<(Identity, rl::Account)>,
     group_watch: Option<super::change_events::ChangeWatch>,
     inbox_watch: Option<super::change_events::ChangeWatch>,
+    profile_watch: Option<Watch>,
+    reply_scope: Option<Scope>,
     calls: Option<super::call_service::Endpoint>,
+}
+
+pub(crate) struct WritePermit {
+    pool: mysql::Pool,
+    identity: Identity,
+    scope: Scope,
+}
+
+impl WritePermit {
+    pub(crate) async fn verify(&self) -> io::Result<Result<(), ErrorCode>> {
+        let pool = self.pool.clone();
+        let identity = self.identity.clone();
+        let scope = self.scope.clone();
+        database::run(move || Ok(scope.verify(&pool, &identity))).await
+    }
 }
 
 fn random_code() -> Result<String, ErrorCode> {
@@ -87,29 +107,34 @@ type Issued = (Vec<u8>, Vec<u8>, i32, Vec<u8>, i64, bool);
 type Challenge = (Vec<u8>, Vec<u8>, u8, Option<Vec<u8>>);
 
 impl EmailAuth {
+    pub(crate) async fn deliver_profiles(self: &Arc<Self>) {
+        self.profile_events.run(self.clone()).await;
+    }
+
     pub(super) fn sessions(&self) -> &DurableSessions {
         &self.store
     }
 
     pub(crate) fn load() -> io::Result<Arc<Self>> {
         let mailer = Mailer::load()?;
-        let store = DurableSessions::open(database::open()?)?;
-        let mut conn = store
-            .pool
+        let pool = database::open()?;
+        let mut conn = pool
             .get_conn()
             .map_err(|_| io::Error::other("Cannot connect to local MySQL"))?;
+        // Reject a wrong schema before writing even the key verifier.
         conn.query_drop(
-            "SELECT a.user_id, a.password_hash, c.registration_operation, l.uses_count
-             FROM ripple_accounts a, ripple_challenges c, ripple_mail_limits l LIMIT 0",
+            "SELECT a.user_id,a.password_hash,c.registration_operation,l.uses_count,
+                    p.profile,o.method,o.digest_version,o.request_digest,v.generation,
+                    e.event_id,e.subject_id,e.revision,e.viewer_id,d.revision,
+                    t.applicant_remark,t.target_remark,g.join_policy,r.read_ms,j.requested_ms
+             FROM ripple_accounts a,ripple_challenges c,ripple_mail_limits l,
+                  ripple_profiles p,ripple_profile_operations o,ripple_profile_access v,
+                  ripple_profile_outbox e,ripple_dialogs d,ripple_contacts t,ripple_groups g,
+                  ripple_group_reads r,ripple_group_requests j LIMIT 0",
         )
-        .map_err(|_| io::Error::other("Apply MySQL email migrations 0003 and 0008"))?;
-        conn.query_drop("SELECT p.profile,o.request_digest FROM ripple_profiles p, ripple_profile_operations o LIMIT 0").map_err(|_|io::Error::other("Apply account profiles 0011"))?;
-        conn.query_drop("SELECT revision FROM ripple_dialogs LIMIT 0")
-            .map_err(|_| io::Error::other("Apply dialog migration 0012"))?;
-        conn.query_drop("SELECT applicant_remark,target_remark FROM ripple_contacts LIMIT 0")
-            .map_err(|_| io::Error::other("Apply contact remarks migration 0014"))?;
-        conn.query_drop("SELECT g.join_policy,r.read_ms,a.requested_ms FROM ripple_groups g, ripple_group_reads r, ripple_group_requests a LIMIT 0")
-            .map_err(|_| io::Error::other("Apply group management migration 0015"))?;
+        .map_err(|_| io::Error::other("Check the fresh MySQL Layer 1 schema and grants"))?;
+        drop(conn);
+        let store = DurableSessions::open(pool)?;
         let groups = super::Groups::mysql(store.pool.clone(), true);
         let files = std::env::var_os("RIPPLE_EMAIL_MEDIA_DIR")
             .map(|path| {
@@ -128,6 +153,7 @@ impl EmailAuth {
             groups,
             group_events: Default::default(),
             inbox_events: Default::default(),
+            profile_events: Default::default(),
             calls: super::call_service::Calls::load()?,
         }))
     }
@@ -460,11 +486,14 @@ impl EmailClient {
             bound: None,
             group_watch: None,
             inbox_watch: None,
+            profile_watch: None,
+            reply_scope: None,
             calls: None,
         }
     }
 
     pub(crate) fn request(&mut self, request: Request) -> Result<Response, ErrorCode> {
+        self.reply_scope = None;
         match request {
             Request::RegistrationCode(input) if self.bound.is_none() => {
                 self.service.issue(&self.device, self.peer, input)
@@ -518,6 +547,7 @@ impl EmailClient {
                     self.bound = None;
                     self.group_watch = None;
                     self.inbox_watch = None;
+                    self.profile_watch = None;
                     return Ok(Response::Logout(rl::LogoutResponse {}));
                 }
                 self.service.store.authorize(identity)?;
@@ -525,6 +555,7 @@ impl EmailClient {
                 if uid == super::bot::ID {
                     return Err(ErrorCode::PermissionDenied);
                 }
+                self.reply_scope = Scope::capture(&self.service.store.pool, uid, &other)?;
                 if let Request::SyncDialogs(input) = other {
                     return super::dialog_service::sync(
                         &self.service.store.pool,
@@ -562,13 +593,23 @@ impl EmailClient {
                 }
                 if super::group_service::handles(&other) {
                     let user = profiles::get(&mut connection(&self.service.store.pool)?, uid)?;
-                    return self.service.groups.request(
+                    let reply = self.service.groups.request(
                         &user,
                         other,
                         &self.service.group_events,
                         &mut self.group_watch,
                         self.service.files.as_ref(),
-                    );
+                    )?;
+                    if matches!(
+                        reply,
+                        Response::JoinGroup(_)
+                            | Response::DecideJoin(_)
+                            | Response::LeaveGroup(_)
+                            | Response::DissolveGroup(_)
+                    ) {
+                        self.service.profile_events.wake();
+                    }
+                    return Ok(reply);
                 }
                 match other {
                     Request::SetContactRemark(input) => super::contact_service::set_remark(
@@ -594,20 +635,21 @@ impl EmailClient {
                         } else if self.inbox_watch.is_none() {
                             self.inbox_watch = Some(self.service.inbox_events.subscribe(uid));
                         }
-                        super::contact_service::request(&self.service.store.pool, uid, other)
+                        super::contact_service::request(
+                            &self.service.store.pool,
+                            uid,
+                            other,
+                            &self.service.inbox_events,
+                        )
                     }
                     Request::RequestContact(_) | Request::DecideContact(_) => {
-                        let reply =
-                            super::contact_service::request(&self.service.store.pool, uid, other)?;
-                        let record = match &reply {
-                            Response::RequestContact(r) => r.contact.as_ref(),
-                            Response::DecideContact(r) => r.contact.as_ref(),
-                            _ => None,
-                        }
-                        .ok_or(ErrorCode::Internal)?;
-                        self.service
-                            .inbox_events
-                            .publish(&[record.applicant_id, record.target_id]);
+                        let reply = super::contact_service::request(
+                            &self.service.store.pool,
+                            uid,
+                            other,
+                            &self.service.inbox_events,
+                        )?;
+                        self.service.profile_events.wake();
                         Ok(reply)
                     }
                     Request::GetProfile(_) => {
@@ -621,16 +663,15 @@ impl EmailClient {
                         }))
                     }
                     Request::UpdateProfile(input) => {
-                        let change = super::profile_service::update(
+                        let profile = super::profile_service::update(
                             &self.service.store.pool,
                             self.service.files.as_ref(),
-                            uid,
+                            identity,
                             input,
                         )?;
-                        self.service.inbox_events.publish(&change.contacts);
-                        self.service.group_events.publish(&change.members);
+                        self.service.profile_events.wake();
                         Ok(Response::UpdateProfile(rl::UpdateProfileResponse {
-                            profile: Some(change.profile),
+                            profile: Some(profile),
                         }))
                     }
                     Request::GetUpdates(input) if input.after_seq == 0 && input.limit <= 256 => {
@@ -641,6 +682,39 @@ impl EmailClient {
                 }
             }
         }
+    }
+
+    pub(crate) fn write_permit(&self, packet: &rl::FramePacket) -> io::Result<Option<WritePermit>> {
+        let scope = match packet {
+            rl::FramePacket::Event(rl::Event::ProfileChanged(change)) => {
+                Scope::Audience(change.user_id)
+            }
+            rl::FramePacket::Event(rl::Event::ProfileAccessChanged(_)) => Scope::Session,
+            rl::FramePacket::Response(Response::Error(_)) => return Ok(None),
+            rl::FramePacket::Response(_) if self.reply_scope.is_some() => self
+                .reply_scope
+                .clone()
+                .ok_or(io::ErrorKind::PermissionDenied)?,
+            rl::FramePacket::Response(
+                Response::PasswordLogin(_)
+                | Response::ResumeSession(_)
+                | Response::RefreshSession(_)
+                | Response::FindUser(_)
+                | Response::GetProfile(_)
+                | Response::UpdateProfile(_)
+                | Response::RequestContact(_)
+                | Response::DecideContact(_)
+                | Response::JoinGroup(_)
+                | Response::DecideJoin(_),
+            ) => Scope::Session,
+            _ => return Ok(None),
+        };
+        let (identity, _) = self.bound.as_ref().ok_or(io::ErrorKind::PermissionDenied)?;
+        Ok(Some(WritePermit {
+            pool: self.service.store.pool.clone(),
+            identity: identity.clone(),
+            scope,
+        }))
     }
 
     pub(crate) async fn next_event(&self) -> io::Result<rl::event::Payload> {
@@ -656,6 +730,12 @@ impl EmailClient {
             }
         }
         let (notice, event) = tokio::select! {
+            profile = async {
+                match &self.profile_watch {
+                    Some(watch) => watch.next().await,
+                    None => std::future::pending().await,
+                }
+            } => return Ok(profile),
             call = async {
                 match &self.calls {
                     Some(endpoint) => endpoint.event(&self.service, identity).await,
@@ -680,7 +760,9 @@ impl EmailClient {
         self.group_watch = None;
         self.inbox_watch = None;
         let account = session.current.account.clone().ok_or(ErrorCode::Internal)?;
-        self.bound = Some((session.identity()?, account));
+        let identity = session.identity()?;
+        self.profile_watch = Some(self.service.profile_events.subscribe(&identity));
+        self.bound = Some((identity, account));
         Ok(())
     }
 }

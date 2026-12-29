@@ -23,11 +23,14 @@ class HistoryRecordsTest {
   private val cipher = StorageCipher(key, "positions.v1", account, endpoint)
 
   @Test
-  fun rejectsPreRlCredentialsAndEnvelopesWithoutHistoryKeys() {
+  fun newServiceRejectsBothEarlierCredentialNamespacesAndEnvelopesWithoutHistoryKeys() {
     val payload = access + refresh + newOperationId()
-    val previous = StorageCipher(key, "ripple.demo.session.v1", account, endpoint)
+    assertNotEquals("rl", SessionEnvelope.NAMESPACE)
     val current = StorageCipher(key, SessionEnvelope.ALIAS, account, endpoint)
-    assertThrows(BadPaddingException::class.java) { envelope.load(previous.seal(payload + key.encoded)) }
+    for (name in listOf("ripple.demo.session.v1", "ripple.rl.session")) {
+      val previous = StorageCipher(key, name, account, endpoint)
+      assertThrows(BadPaddingException::class.java) { envelope.load(previous.seal(payload + key.encoded)) }
+    }
     assertThrows(IllegalArgumentException::class.java) { envelope.load(current.seal(payload)) }
   }
 

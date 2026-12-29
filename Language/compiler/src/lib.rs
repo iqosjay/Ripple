@@ -2,7 +2,9 @@
 mod ast;
 mod checker;
 mod diagnostic;
+mod expansion;
 mod generator;
+mod layers;
 mod lexer;
 mod parser;
 use std::{collections::BTreeSet, fs, path::Path};
@@ -65,10 +67,10 @@ impl Program {
         schema
             .definitions
             .sort_by(|a, b| a.name.path.cmp(&b.name.path));
-        schema
-            .declarations
-            .sort_by(|a, b| a.layout.name.path.cmp(&b.layout.name.path));
-        checker::check(&mut schema)?;
+        schema.sources.sort_by(|a, b| a.name.path.cmp(&b.name.path));
+        let max = schema.layer.as_ref().map_or(1, |(_, n)| *n);
+        let declarations = expansion::expand(std::mem::take(&mut schema.sources), max)?;
+        checker::check(&mut schema, declarations)?;
         Ok(Self(schema))
     }
 
