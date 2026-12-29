@@ -1,5 +1,28 @@
 # 正式服务部署记录
 
+## 2026-12-29 · Linux CLI 上线与终端密码反馈
+
+- **服务**　14:43:56 切换 `ripple-email.service`。运行进程与 `/opt/ripple/ripple-server` 的 Linux x86_64 musl 发布程序 SHA-256 均为 `f01f7e6c3a83ec9c96b84e595eae9f52958946617692fbc6b2cdc7a0aba265c6`。继续使用 TCP 7444、Layer 1 和手动启动设置。主机重启后执行 `sudo systemctl start ripple-email`。
+- **数据**　MySQL 8.4.11 在同一条 ALTER TABLE 中替换 `ripple_layer1.ripple_sessions` 的 `ripple_sessions_platform` 约束，允许 Android 1、Windows CLI 2、Windows 桌面 3 和 Linux CLI 4。切换前后均为 3 个账号、2 个会话、1 条资料，独立发信计数未变。
+- **验证**　本机 Linux musl 通过 93 项测试，两个终端均验证星号反馈、退格和验证码不回显。预检进程曾与正式服务争用附件目录独占锁，随后改为只在回环 17444 验证握手和心跳。切换后在回环与公网分别用四种平台标识验证 TLS 1.3、Layer 1 握手、心跳及拒绝未登录读取。服务重启计数为零。未登录个人账号、发送真实邮件或操作手机。
+- **官网**　14:44:27 在 [Roy 空间](https://www.stupidxp.icu/ripple/#downloads)更新下载页及样式，替换 Windows CLI，新增 Linux CLI。保留 Windows 桌面版、五个 Android 包与站点链接。Chrome 在 320、360、390、768、1024、1440、1920 px 七档宽度核对布局、链接及可见与无障碍包体说明。两个终端均已连接正式服并进入登录菜单。
+- **复核**　8 个发布包和 10 个静态文件共 176,425,821 字节。服务器文件与公网 HTTPS 回读的 SHA-256 均与本地一致。Windows CLI 下载中断后重试成功，另用 HTTP 范围请求完整回读，拼接结果与本地逐字节一致。上传暂存已清理。
+
+| 本轮下载文件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| `Ripple-CLI-Linux-x86_64.tar.gz` | 6,712,850 | `1ff82c958b445b38a8b63ffae9564bd62d680dee24bd4975abca7204b792199a` |
+| `ripple-email.exe` | 5,740,032 | `4a0fc7ccebdbbfeba930065c6d48d47a1adb8b4b321c562757afc88508d485e8` |
+
+### 查看正式服务日志
+
+SSH 登录后，以下命令分别查看服务状态、跟踪最近 100 条及后续日志、查看当天日志。按 Ctrl+C 结束跟踪，服务继续运行。
+
+```sh
+sudo systemctl status ripple-email.service --no-pager
+sudo journalctl -u ripple-email.service -n 100 -f
+sudo journalctl -u ripple-email.service --since today --no-pager
+```
+
 ## 2026-12-29 · 邮箱重设密码与 Windows 富文本表情
 
 - **服务**　13:57:53 切换 `ripple-email.service`。运行进程与 Linux x86_64 musl 发布程序的 SHA-256 均为 `aa13906ca3aeb0fe2808f3e02190e53cce8adb94cf9ddc99e89e1342b857b2da`。继续使用 TCP 7444、Layer 1 和手动启动设置。主机重启后需执行 `sudo systemctl start ripple-email`。

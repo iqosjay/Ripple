@@ -29,6 +29,15 @@ fn independent_sessions() {
     desktop.login(&email, password.as_bytes()).unwrap();
     let uid = desktop.user_id();
     assert_eq!(uid, android.user_id());
+    let mut linux = open(&device, Platform::LinuxCli);
+    linux.login(&email, password.as_bytes()).unwrap();
+    assert_eq!(linux.user_id(), uid);
+    assert_eq!(linux.watch_calls(true), Err(Status::PermissionDenied));
+    // An identical device UUID must not make either CLI's credentials portable to the other.
+    let linux_access = linux.token(false).to_vec();
+    let mut windows_cli = open(&device, Platform::WindowsCli);
+    assert_eq!(windows_cli.resume(&linux_access), Err(Status::Rejected));
+    drop(windows_cli);
     let access = desktop.token(false).to_vec();
     let refresh = desktop.token(true).to_vec();
     drop(desktop);
@@ -241,5 +250,11 @@ fn independent_sessions() {
     let mut stale = open(&device, Platform::WindowsDesktop);
     assert_eq!(stale.resume(&old), Err(Status::Rejected));
     replacement.logout().unwrap();
+    assert_eq!(linux.find_user(uid).unwrap().user_id, uid);
+    let mut next_linux = open(&operation(), Platform::LinuxCli);
+    next_linux.login(&email, password.as_bytes()).unwrap();
+    let mut stale_linux = open(&device, Platform::LinuxCli);
+    assert_eq!(stale_linux.resume(&linux_access), Err(Status::Rejected));
+    next_linux.logout().unwrap();
     assert_eq!(android.find_user(uid).unwrap().user_id, uid);
 }

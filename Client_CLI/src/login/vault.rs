@@ -1,25 +1,28 @@
-//! One private Windows session per server address and CA. No email or password is persisted.
+//! One private CLI session per server address and CA. No email or password is persisted.
 use aws_lc_rs::digest::{digest, SHA256};
 use ripple_client_core::rl::UpdateProfileRequest;
 use rl_runtime::Wire;
 use std::{
-    env,
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
     net::SocketAddr,
-    os::windows::ffi::OsStrExt,
-    path::{Path, PathBuf},
-    ptr,
+    path::PathBuf,
 };
 use uuid::Uuid;
-use windows_sys::Win32::{
-    Foundation::LocalFree,
-    Security::Cryptography::{
-        CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
-    },
-    Storage::FileSystem::{MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH},
-};
 use zeroize::{Zeroize, Zeroizing};
+
+#[cfg(target_os = "linux")]
+#[path = "vault/linux.rs"]
+mod platform;
+#[cfg(windows)]
+#[path = "vault/windows.rs"]
+mod platform;
+
+struct Directories {
+    sessions: PathBuf,
+    #[cfg(target_os = "linux")]
+    keys: PathBuf,
+}
 
 rl_runtime::record! {
     #[derive(Default, Debug)]
@@ -47,98 +50,70 @@ pub(crate) struct Vault {
     pub device: Uuid,
     pub(super) saved: Option<Saved>,
     path: PathBuf,
+    #[cfg(target_os = "linux")]
+    key_path: PathBuf,
     binding: Vec<u8>,
     _lock: File,
 }
 
-fn protect(data: &[u8], binding: &[u8], encrypt: bool) -> io::Result<Zeroizing<Vec<u8>>> {
-    let blob = |bytes: &[u8]| CRYPT_INTEGER_BLOB {
-        cbData: bytes.len() as u32,
-        pbData: bytes.as_ptr().cast_mut(),
-    };
-    let mut out = CRYPT_INTEGER_BLOB::default();
-    // DPAPI borrows the inputs synchronously. The returned buffer belongs to LocalFree.
-    unsafe {
-        let ok = if encrypt {
-            CryptProtectData(
-                &blob(data),
-                ptr::null(),
-                &blob(binding),
-                ptr::null(),
-                ptr::null(),
-                CRYPTPROTECT_UI_FORBIDDEN,
-                &mut out,
-            )
-        } else {
-            CryptUnprotectData(
-                &blob(data),
-                ptr::null_mut(),
-                &blob(binding),
-                ptr::null(),
-                ptr::null(),
-                CRYPTPROTECT_UI_FORBIDDEN,
-                &mut out,
-            )
-        };
-        if ok == 0 {
-            return Err(io::Error::last_os_error());
-        }
-        if out.pbData.is_null() {
-            return Err(super::unexpected());
-        }
-        let bytes = std::slice::from_raw_parts_mut(out.pbData, out.cbData as usize);
-        let result = Zeroizing::new(bytes.to_vec());
-        bytes.zeroize();
-        LocalFree(out.pbData.cast());
-        Ok(result)
-    }
-}
-
-fn wide(path: &Path) -> Vec<u16> {
-    path.as_os_str().encode_wide().chain(Some(0)).collect()
-}
-
 impl Vault {
     pub(crate) fn open(server: SocketAddr, ca: &[u8]) -> io::Result<Self> {
-        let base = env::var_os("LOCALAPPDATA")
-            .map(PathBuf::from)
-            .filter(|p| p.is_absolute())
-            .ok_or_else(|| io::Error::other("Windows local app data is unavailable"))?;
-        Self::at(&base.join("Ripple").join("CLI").join("layer1"), server, ca)
+        Self::load(platform::directories()?, server, ca)
     }
 
-    pub(super) fn at(dir: &Path, server: SocketAddr, ca: &[u8]) -> io::Result<Self> {
-        fs::create_dir_all(dir)?;
-        let mut context = format!("ripple-windows-layer1/{server}/").into_bytes();
+    #[cfg(test)]
+    pub(super) fn at(dir: &std::path::Path, server: SocketAddr, ca: &[u8]) -> io::Result<Self> {
+        Self::load(
+            Directories {
+                sessions: dir.to_owned(),
+                #[cfg(target_os = "linux")]
+                keys: dir.to_owned(),
+            },
+            server,
+            ca,
+        )
+    }
+
+    fn load(dirs: Directories, server: SocketAddr, ca: &[u8]) -> io::Result<Self> {
+        platform::prepare(&dirs.sessions)?;
+        #[cfg(target_os = "linux")]
+        platform::prepare(&dirs.keys)?;
+        let mut context = format!("{}/{server}/", platform::DOMAIN).into_bytes();
         context.extend_from_slice(ca);
         let binding = digest(&SHA256, &context).as_ref().to_vec();
         let name: String = binding.iter().map(|byte| format!("{byte:02x}")).collect();
-        let path = dir.join(name).with_extension("session");
-        let lock = OpenOptions::new()
+        let path = dirs.sessions.join(&name).with_extension("session");
+        let lock = private_options()
             .create(true)
             .truncate(false)
             .read(true)
             .write(true)
             .open(path.with_extension("lock"))?;
+        #[cfg(target_os = "linux")]
+        crate::linux::check_file(&lock)?;
         lock.try_lock()
             .map_err(|_| io::Error::other("Another Ripple CLI is using this email session"))?;
         let mut vault = Self {
             device: Uuid::new_v4(),
             saved: None,
             path,
+            #[cfg(target_os = "linux")]
+            key_path: dirs.keys.join(name).with_extension("key"),
             binding,
             _lock: lock,
         };
-        match File::open(&vault.path) {
+        match private_options().read(true).open(&vault.path) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => return Err(e),
             Ok(f) => {
+                #[cfg(target_os = "linux")]
+                crate::linux::check_file(&f)?;
                 let mut data = vec![];
                 f.take(8193).read_to_end(&mut data)?;
                 if data.is_empty() || data.len() > 8192 {
                     return Err(super::unexpected());
                 }
-                let record = protect(&data, &vault.binding, false)?;
+                let record = vault.unseal(&data)?;
                 let saved = Saved::decode(record.as_slice()).map_err(|_| super::unexpected())?;
                 if saved.id.len() != 16
                     || saved.user_id < 10000
@@ -190,28 +165,14 @@ impl Vault {
 
     fn write(&self, saved: &Saved) -> io::Result<()> {
         let record = Zeroizing::new(saved.encode_to_vec()?);
-        let bytes = protect(&record, &self.binding, true)?;
+        let bytes = self.seal(&record)?;
         let temp = self.path.with_extension(format!("{}.tmp", Uuid::new_v4()));
         let replace = || -> io::Result<()> {
-            let mut f = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&temp)?;
+            let mut f = private_options().write(true).create_new(true).open(&temp)?;
             f.write_all(&bytes)?;
             f.sync_all()?;
             drop(f);
-            // Both paths are on the same volume. Never delete the previous record before replacement.
-            if unsafe {
-                MoveFileExW(
-                    wide(&temp).as_ptr(),
-                    wide(&self.path).as_ptr(),
-                    MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
-                )
-            } == 0
-            {
-                return Err(io::Error::last_os_error());
-            }
-            Ok(())
+            self.replace(&temp)
         };
         if let Err(e) = replace() {
             let _ = fs::remove_file(temp);
@@ -262,6 +223,19 @@ impl Vault {
             }
         }
         self.saved = None;
+        #[cfg(target_os = "linux")]
+        self.forget_key()?;
         Ok(())
+    }
+}
+
+fn private_options() -> OpenOptions {
+    #[cfg(target_os = "linux")]
+    {
+        crate::linux::private_options()
+    }
+    #[cfg(windows)]
+    {
+        OpenOptions::new()
     }
 }

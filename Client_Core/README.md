@@ -1,10 +1,10 @@
 # Ripple Rust 通信核心
 
-`ripple-client-core` 供 Android 原生桥接层、Windows 桌面和 CLI 使用。三端共用 TLS、握手、心跳、鉴权、请求匹配与事件接收。平台只把网络操作交给核心，界面、凭据持久化、缓存、后台任务与通知由各自客户端管理。
+`ripple-client-core` 供 Android 原生桥接层、Windows 桌面和两种 CLI 使用。四端共用 TLS、握手、心跳、鉴权、请求匹配与事件接收。平台只把网络操作交给核心，界面、凭据持久化、缓存、后台任务与通知由各自客户端管理。
 
 ## 调用约定
 
-- CLI 在已有的 Tokio 运行时中调用 [AsyncClient::open](src/async_client.rs)，使用 `WindowsCli` 身份。终端输入与 `receive_event` 并发等待，操作期间插入的收件箱和群组提示由核心分别合并，交互层在安全时机刷新。
+- CLI 在已有的 Tokio 运行时中调用 [AsyncClient::open](src/async_client.rs)，按编译目标使用 `WindowsCli` 或 `LinuxCli` 身份。终端输入与 `receive_event` 并发等待，操作期间插入的收件箱和群组提示由核心分别合并，交互层在安全时机刷新。
 - Android 和 Windows 桌面用 `Client::open` 传入 IP、端口、可信 CA、设备 UUID 和平台。每个连接由一个工作线程持有，界面线程不执行阻塞 RPC。跨线程唤醒使用 `Signal`。阻塞接口复用同一个异步客户端实现。
 - 只有测试依赖启用 `test-transport`，它使用 Tokio 内存双工流模拟对端。发布版连接始终验证 TLS 证书。
 - [transport.rs](src/transport.rs) 负责 TLS、四字节大端长度帧、读写和等待。等待被本地操作唤醒后，继续在同一连接处理后续请求。半帧不能交给 RL 解码。

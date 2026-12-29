@@ -1,6 +1,6 @@
 //! Send only files explicitly selected by the operator. Do not publish a local path.
 use std::{
-    fs::File,
+    fs::OpenOptions,
     io::{Cursor, Read},
     path::Path,
 };
@@ -13,10 +13,9 @@ use ripple_client_core::rl::{
     response::Payload as Response,
 };
 use rl::message_body::Content;
-use std::{
-    fs::OpenOptions,
-    io::{self, Write},
-};
+use std::io::{self, Write};
+#[cfg(target_os = "linux")]
+use std::os::unix::fs::OpenOptionsExt;
 use uuid::Uuid;
 
 const MAX: u64 = 16 * 1024 * 1024;
@@ -70,7 +69,14 @@ fn picture(data: &[u8]) -> Prepared {
 }
 
 fn prepare(path: &Path) -> Prepared {
-    let file = File::open(path).map_err(|_| "无法打开本地文件")?;
+    let mut options = OpenOptions::new();
+    // A named pipe must not stall the chat before the regular-file check.
+    #[cfg(target_os = "linux")]
+    options.custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY);
+    let file = options
+        .read(true)
+        .open(path)
+        .map_err(|_| "无法打开本地文件")?;
     let meta = file.metadata().map_err(|_| "无法读取文件信息")?;
     if !meta.is_file() || !(1..=MAX).contains(&meta.len()) {
         return Err("请选择不超过 16 MiB 的非空文件");
@@ -245,9 +251,12 @@ pub(crate) fn describe(content: Content) -> io::Result<(rl::FileInfo, String)> {
     Ok((file, label))
 }
 
-// The sender's file name is never interpreted as a Windows path.
+// The sender's file name is never interpreted as a local path.
 pub(crate) fn write_new(path: &Path, data: &[u8]) -> io::Result<()> {
-    let mut output = OpenOptions::new().write(true).create_new(true).open(path)?;
+    let mut options = OpenOptions::new();
+    #[cfg(target_os = "linux")]
+    options.mode(0o600);
+    let mut output = options.write(true).create_new(true).open(path)?;
     if let Err(error) = output.write_all(data).and_then(|_| output.flush()) {
         drop(output);
         let _ = std::fs::remove_file(path);

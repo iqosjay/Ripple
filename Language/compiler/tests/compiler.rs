@@ -172,10 +172,10 @@ fn layer_one_freezes_the_typed_contract_including_wire_equivalent_fields() {
     let schema = Program::load(&dir).unwrap().schema();
     let model: serde_json::Value = serde_json::from_str(&schema).unwrap();
     assert_eq!(model["layer"], 1);
-    assert_eq!(model["constructors"].as_array().unwrap().len(), 185);
+    assert_eq!(model["constructors"].as_array().unwrap().len(), 189);
     // Freeze ordered signatures, layers and typed field metadata together. A new
     // layer must retain the published layer-one projection before extending this test.
-    assert_eq!(crc32fast::hash(schema.as_bytes()), 0x821a06b4);
+    assert_eq!(crc32fast::hash(schema.as_bytes()), 0x5e631b94);
     let bytes = Program::compile(&[("sample.rl", "sample note:bytes = Sample;")]).unwrap();
     let text = Program::compile(&[("sample.rl", "sample note:string = Sample;")]).unwrap();
     assert_eq!(bytes.ids(), "sample#f2c105af  layer 1\n");

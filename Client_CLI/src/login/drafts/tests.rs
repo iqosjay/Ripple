@@ -100,7 +100,7 @@ async fn group_edit_conflict_and_send_use_text_only_patches_on_the_authenticated
     let mut vault = Vault::at(&dir, "127.0.0.1:7444".parse().unwrap(), b"ca").unwrap();
     let (stream, mut server) = tokio::io::duplex(4096);
     let (core, ()) = tokio::join!(
-        AsyncClient::open_test_stream(stream, vault.device.as_bytes(), rl::Platform::WindowsCli),
+        AsyncClient::open_test_stream(stream, vault.device.as_bytes(), crate::PLATFORM),
         crate::connection_tests::handshake(&mut server, false)
     );
     let mut core = core.unwrap();

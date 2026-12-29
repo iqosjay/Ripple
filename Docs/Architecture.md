@@ -12,7 +12,7 @@
 | [Client_Core](../Client_Core/) | Rust 共享通信层，使用 ripple-wire 编解码和 TLS 配置，按连接管理 RPC、凭证、通知、同步和附件。 |
 | [Android `lib_core`](../Client_Android/lib_core/README.md) | 保留 Java 接口，Rust 直接导出 JNI，负责通信、会话控制、调试密码校验与本地数据库访问。官方 SQLite C 源码随 Rust 核心编入同一个 `libripple.so`。 |
 | [Windows 桌面](../Client_Windows/) | Win32 原生编辑框和窗口、Direct2D / DirectWrite 绘制，独立工作线程访问共享核心。 |
-| Windows CLI | Rust，使用 `ripple-wire`。`probe` 检查连接，`login` 提供邮箱登录和好友私聊，`ripple-email` 用于独立分发。 |
+| [Windows CLI](../Client_CLI/) 与 [Linux CLI](../Client_Linux/) | 共用 Rust 异步通信核心和终端界面，分别管理会话保护与附件交互。`probe` 检查连接，`login` 提供邮箱登录和好友私聊，`ripple-email` 用于独立分发。 |
 | Rust 服务端 | Tokio 管理连接，按账号和平台维护在线路由。校验身份与权限、提交业务事务、通知在线会话、提供历史分页。 |
 | MySQL 8.4 | 保存账号、会话、资料、联系人、私聊、回执、授权副本、群成员期、群消息与附件元数据。 |
 | 文件存储 | 首版使用独立目录和服务端生成的对象键，抽象为写块、完成、读区间、删除接口。不得将上传文件名作为路径。 |

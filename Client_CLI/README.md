@@ -1,16 +1,18 @@
-# Ripple Windows CLI
+# Ripple CLI · Windows 与 Linux
 
 ## 通信与登录位置
 
-独立邮箱程序和 `ripple-cli` 的 `probe`、`login` 都使用 [Client_Core](../Client_Core/README.md) 的异步接口。终端独立管理按键、文件选择、草稿交互和本机加密凭据。CLI 继续以 `WindowsCli` 身份连接，同一账号可同时使用 Android 和 Windows 桌面。
+独立邮箱程序和 `ripple-cli` 的 `probe`、`login` 都使用 [Client_Core](../Client_Core/README.md) 的异步接口。终端独立管理按键、文件选择、草稿交互和本机加密凭据。Windows 使用 `WindowsCli`，Linux 使用 `LinuxCli`。两端分别保持登录，可同时使用 Android 和 Windows 桌面。Linux 安装、会话安全与终端操作详见 [Linux CLI](../Client_Linux/README.md)。
 
 ## 邮箱账号
 
-本地凭据和待确认的资料修改由 Windows DPAPI 共同保护，位于当前 Windows 用户的 `Ripple/CLI/layer1` 目录。服务地址与 CA 隔离凭据。网络中断后，下次使用同一身份恢复时重试原补丁和操作 ID。退出登录时移除待发补丁。
+Windows 本地凭据和待确认的资料修改由 DPAPI 共同保护，位于当前 Windows 用户的 `Ripple/CLI/layer1` 目录。服务地址与 CA 隔离凭据。网络中断后，下次使用同一身份恢复时重试原补丁和操作 ID。退出登录时移除待发补丁。
 
-发布给用户时使用独立邮箱版。先执行 `cargo build --release --locked -p ripple-cli --bin ripple-email`，再执行 `python -B tools/package_email.py`。`dist/Ripple-Email-Windows-x64.zip` 仅含 `Ripple.exe`、[简明说明](Release.txt) 和许可证。解压双击启动，地址和公开 CA 内置。账号会话仅保存在当前 Windows 用户配置中。
+Windows 发布给用户时使用独立邮箱版。先执行 `cargo build --release --locked -p ripple-cli --bin ripple-email`，再执行 `python -B tools/package_email.py`。`dist/Ripple-Email-Windows-x64.zip` 仅含 `Ripple.exe`、[简明说明](Release.txt) 和许可证。解压双击启动，地址和公开 CA 内置。账号会话仅保存在当前 Windows 用户配置中。
 
 在 Windows Terminal 运行 `launch_client_email.cmd`。首次使用按 R 注册，输入自己的邮箱、两次相同密码和收到的注册验证码。密码为 15 至 128 个字符，不能全为空白或包含控制字符。注册后回到登录界面，核对邮箱，按 Enter 登录。已有账号直接按 Enter 输入邮箱和密码。
+
+Windows 和 Linux 终端在登录、注册和重设密码时使用星号反馈，退格同步擦除。验证码和管道输入无反馈。
 
 在登录菜单按 F 选择「Reset password」。输入注册邮箱和两次相同的新密码，再填写重设邮件中的六位验证码。注册验证码不能用于重设密码。成功后所有设备的旧会话失效，CLI 保留邮箱并等待重新输入新密码登录。新密码或验证码留空按 Enter 可返回登录菜单。
 
@@ -22,8 +24,8 @@
 | 选择与查看 | ↑ ↓ 选择，I 查看群聊详情，Esc 返回。 |
 | 发送文字 | F3 选已通过的好友，或 F2 选已加入的群聊，Enter 打开。Enter 发送，Ctrl+J 换行，Esc 返回。 |
 | 文字草稿 | 暂停输入后自动同步。Ctrl+U 清空草稿。列表中带有「草稿」标记的聊天可继续编辑。 |
-| 私聊发送附件 | Ctrl+O 选图片、音频、MP4 视频。选择完成后发送，单个文件上限 16 MiB。 |
-| 预览附件 | F6 选最近附件，↑↓ 切换，Enter 弹出 Windows 原生提示。确认后下载、校验文件并交给默认查看器或播放器，Esc 回到输入。 |
+| 私聊发送附件 | Ctrl+O 选图片、音频、MP4 视频。Windows 用文件选择器，Linux 在独立输入框中输入路径并回车发送，单个文件上限 16 MiB。 |
+| 预览附件 | F6 选最近附件，↑↓ 切换，Enter 请求打开，Windows 使用系统弹窗，Linux 按 Y 确认后使用 xdg-open。Linux 还可按 S 另存。下载后校验文件，Esc 返回。 |
 | 查找与添加联系人 | 输入 `/find 用户ID` 或 `/find 完整邮箱` 查看 ID、昵称、个签和已填写的性别。按 A，填对方的 ID 或邮箱，按 Enter 核对，再按 Enter 发送。 |
 | 公开性别 | `/gender 内容` 设置，`/clear-gender` 清除。最多 32 个 Unicode 标量值，随个人资料公开。 |
 | 公开个签 | `/bio 内容` 设置，`/clear-bio` 清除。最多 140 个字符，所有登录用户都可见。 |

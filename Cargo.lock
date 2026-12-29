@@ -1309,6 +1309,7 @@ dependencies = [
  "clap",
  "crossterm",
  "image",
+ "libc",
  "lofty",
  "ripple-client-core",
  "ripple-wire",

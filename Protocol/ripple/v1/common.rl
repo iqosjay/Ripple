@@ -7,6 +7,7 @@ enum Platform {
   android = 1
   windows_cli = 2
   windows_desktop = 3
+  linux_cli = 4
 };
 
 enum ConversationType {

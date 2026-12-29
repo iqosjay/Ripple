@@ -115,12 +115,13 @@ def reset_lifecycle(server, connect, listener, folder):
         expect_error(client, "reset_password", error.ERROR_CODE_INVALID_CODE, **registration)
 
         sessions = []
-        for platform in ("PLATFORM_ANDROID", "PLATFORM_WINDOWS_CLI", "PLATFORM_WINDOWS_DESKTOP"):
+        for platform in ("PLATFORM_ANDROID", "PLATFORM_WINDOWS_CLI", "PLATFORM_WINDOWS_DESKTOP", "PLATFORM_LINUX_CLI"):
             active = stack.enter_context(platform_client(client.frames, folder, port, platform))
             session = active.call("password_login", email=address, password=old).session
             rotate = dict(refresh_token=session.refresh_token, operation_id=operation())
             current = active.call("refresh_session", **rotate).session
             sessions.append((active, current, rotate))
+        assert len({current.session_id for _, current, _ in sessions}) == 4
         profile = sessions[0][0].call("update_profile", operation_id=operation(), nickname="Reset test").profile
         assert all(active.call("get_profile").account.profile == profile for active, _, _ in sessions)
 
@@ -167,7 +168,7 @@ def reset_lifecycle(server, connect, listener, folder):
         expect_error(client, "password_login", error.ERROR_CODE_UNAUTHENTICATED, email=address, password=old)
         fresh = client.call("password_login", email=address, password=password).session
         assert fresh.account.email == address and fresh.account.profile == profile
-    print("Challenge purpose and device binding, concurrent reset, three-platform revocation and profile retention passed.")
+    print("Challenge purpose and device binding, concurrent reset, four-platform revocation and profile retention passed.")
 
     with server() as port, connect(port, device) as signed_in, connect(port, device) as retry:
         assert signed_in.call("resume_session", access_token=fresh.access_token).session_id == fresh.session_id

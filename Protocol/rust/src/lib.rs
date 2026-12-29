@@ -25,3 +25,12 @@ pub mod tls;
 pub use codec::MAX_FRAME_BYTES;
 pub use frame::{read_frame, read_frame_at, write_frame, write_frame_at};
 pub use rl::LAYER;
+
+impl rl::Platform {
+    pub fn supports_hello(self) -> bool {
+        matches!(
+            self,
+            Self::Android | Self::WindowsCli | Self::WindowsDesktop | Self::LinuxCli
+        )
+    }
+}

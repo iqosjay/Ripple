@@ -73,7 +73,16 @@ def check_schema(schema):
     for name, ty in (("message", "ChatMessage"), ("receipt", "ReceiptChanged"),
                      ("deleted", "MessagesDeleted"), ("suppressed", "Suppressed")):
         assert choices("SyncEventUpdate")[name][1] == ty
-    check("HelloRequest", supports_message_events="bool")
+    check("HelloRequest", device="Device?", supports_message_events="bool")
+    assert fields("Device") == dict(device_id="bytes", platform="Platform")
+    device_id = bytes.fromhex("000102030405460788090a0b0c0d0e0f")
+    # The Layer 1 Device constructor and UUID bytes are identical across platforms.
+    prefix = bytes.fromhex("c30085ed 10") + device_id + bytes(3)
+    for number, name in enumerate(("ANDROID", "WINDOWS_CLI", "WINDOWS_DESKTOP", "LINUX_CLI"), start=1):
+        device = dict(device_id=device_id, platform="PLATFORM_" + name)
+        encoded = schema.encode("Device", device, 1)
+        assert encoded == prefix + number.to_bytes(4, "little")
+        assert vars(schema.decode("Device", encoded, 1)) == dict(device_id=device_id, platform=number)
     check("HelloResponse", supports_message_events="bool", supports_profiles="bool", supports_group_profiles="bool")
     check("Group", description="string")
     assert "avatar_jpeg" not in fields("Group")

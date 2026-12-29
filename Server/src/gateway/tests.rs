@@ -182,11 +182,26 @@ fn password_reset_requires_hello_and_the_email_service() {
 }
 
 #[test]
-fn desktop_negotiates_independently_of_cli() {
-    assert_eq!(rl::Platform::WindowsCli as i32, 2);
-    assert_eq!(rl::Platform::WindowsDesktop as i32, 3);
-    let mut request = hello();
-    request.device.as_mut().unwrap().platform = rl::Platform::WindowsDesktop as i32;
-    let reply = negotiate(&mut RequestContext::default(), request);
-    assert!(matches!(payload(reply), Response::Hello(_)));
+fn hello_accepts_only_assigned_platform_ids() {
+    for (platform, id) in [
+        (rl::Platform::Android, 1),
+        (rl::Platform::WindowsCli, 2),
+        (rl::Platform::WindowsDesktop, 3),
+        (rl::Platform::LinuxCli, 4),
+    ] {
+        assert_eq!(platform as i32, id);
+        let mut request = hello();
+        request.device.as_mut().unwrap().platform = id;
+        let reply = negotiate(&mut RequestContext::default(), request);
+        assert!(matches!(payload(reply), Response::Hello(_)));
+    }
+    for id in [-1, 0, 5] {
+        let mut request = hello();
+        request.device.as_mut().unwrap().platform = id;
+        expect_error(
+            negotiate(&mut RequestContext::default(), request),
+            ErrorCode::InvalidArgument,
+            true,
+        );
+    }
 }

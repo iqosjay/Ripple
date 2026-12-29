@@ -25,10 +25,8 @@ pub(super) fn validate_hello(layer: u32, hello: rl::HelloRequest) -> Result<rl::
         return Err(ErrorCode::UnsupportedVersion);
     }
     let device = hello.device.ok_or(ErrorCode::InvalidArgument)?;
-    if !matches!(
-        device.platform(),
-        rl::Platform::Android | rl::Platform::WindowsCli | rl::Platform::WindowsDesktop
-    ) || !valid_id(&device.device_id)
+    if !device.platform().supports_hello()
+        || !valid_id(&device.device_id)
         || hello.client_version.trim().is_empty()
     {
         return Err(ErrorCode::InvalidArgument);

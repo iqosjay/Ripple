@@ -258,7 +258,10 @@ impl Screen {
                 for (i, s) in [
                     "Enter 进入聊天    群聊按 I 查看详情",
                     "输入时自动同步文字草稿    Ctrl+U 清空",
+                    #[cfg(windows)]
                     "私聊 Ctrl+O 发送附件    F6 选择附件",
+                    #[cfg(target_os = "linux")]
+                    "私聊 Ctrl+O 输入路径    F6 预览或另存",
                     "A 输入 ID 或邮箱    Y 同意    N 拒绝",
                     "F5 刷新    Q 保留登录并关闭    L 退出登录",
                     "/find ID或邮箱    /add ID或邮箱",

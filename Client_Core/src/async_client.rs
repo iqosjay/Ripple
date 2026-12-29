@@ -40,13 +40,7 @@ impl AsyncClient {
 }
 
 fn validate_device(device: &[u8], platform: rl::Platform) -> Result<()> {
-    ensure(
-        valid_uuid(device)
-            && matches!(
-                platform,
-                rl::Platform::Android | rl::Platform::WindowsCli | rl::Platform::WindowsDesktop
-            ),
-    )
+    ensure(valid_uuid(device) && platform.supports_hello())
 }
 
 #[cfg(any(test, feature = "test-transport"))]
@@ -87,7 +81,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncClient<S> {
                     platform: platform as i32,
                 }),
                 client_version: match platform {
-                    rl::Platform::WindowsCli => "0.1.1",
+                    rl::Platform::WindowsCli | rl::Platform::LinuxCli => "0.1.1",
                     _ => env!("CARGO_PKG_VERSION"),
                 }
                 .into(),

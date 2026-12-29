@@ -1,6 +1,6 @@
 # Ripple v1 通信协议
 
-契约入口是 [frame.rl](../Protocol/ripple/v1/frame.rl)，编译器和二进制格式详见 [Ripple Language](../Language/README.md)。目录 `v1` 表示协议家族，当前源码默认请求 RL 第 1 层。Android、Windows 桌面、Windows CLI 和服务端共用 Rust 协议定义和编解码器。
+契约入口是 [frame.rl](../Protocol/ripple/v1/frame.rl)，编译器和二进制格式详见 [Ripple Language](../Language/README.md)。目录 `v1` 表示协议家族，当前源码默认请求 RL 第 1 层。Android、Windows 桌面、Windows CLI、Linux CLI 和服务端共用 Rust 协议定义和编解码器。
 
 ## 邮箱重设密码
 
@@ -35,7 +35,7 @@ Ping 的请求号为 1 时，依次写入大端长度 20、`frame` ID、8 字节
 
 [Rust 编解码器](../Protocol/rust/src/codec.rs) 实现帧边界与载荷校验。[服务端帧读写](../Protocol/rust/src/frame.rs) 保留完整帧读取任务。Android、Windows 桌面与 CLI 通过[共享传输层](../Client_Core/src/transport.rs) 在连接中保存读偏移和首字节起算的期限。半帧期间可以独立发送，唤醒空闲等待不会重置已读取的内容。客户端核对初始化结果中的层号，不匹配时终止连接。
 
-[平台标识](../Protocol/ripple/v1/common.rl) 中 Android 为 1、Windows CLI 为 2、Windows 桌面为 3。Hello 必须传入对应平台。同一账号在三个平台可同时在线，每个平台独立替换本平台的旧会话。
+[平台标识](../Protocol/ripple/v1/common.rl) 中 Android 为 1、Windows CLI 为 2、Windows 桌面为 3、Linux CLI 为 4。Hello 必须传入对应平台。同一账号可在四个平台同时在线，每个平台独立替换本平台的旧会话。两个 CLI 都不订阅来电。平台枚举扩展保持 Device 的字段布局、构造器 ID 与层号不变，服务端握手和会话表都须允许新编号。
 
 未来浏览器接入允许使用 WebSocket 所需的 HTTP 握手。握手完成后仍由 Ripple 处理 Hello、鉴权与业务 RPC。详见[握手范围和二进制消息封装建议](Connection.md#websocket-握手约定)。
 

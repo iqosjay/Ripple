@@ -4,7 +4,19 @@ use crate::console::{clock, wrap};
 use time::UtcOffset;
 use tokio::time::sleep_until;
 
+#[cfg(target_os = "linux")]
+mod attachment_prompt;
+#[cfg(target_os = "linux")]
+use attachment_prompt::{Choice, Prompt};
+
 const IDLE: Duration = Duration::from_millis(1100);
+
+#[derive(Default)]
+struct Attachments {
+    selected: Option<i64>,
+    #[cfg(target_os = "linux")]
+    prompt: Option<Prompt>,
+}
 
 fn edited(home: &mut Home, room: i32, editor: &Editor, deadline: &mut Option<Instant>) {
     if editor.text != home.drafts.text(room) {
@@ -24,8 +36,9 @@ fn draw(
     home: &Home,
     edit: &Editor,
     skip: &mut usize,
-    selected: Option<i64>,
+    attachments: &Attachments,
 ) -> io::Result<(Vec<i64>, bool)> {
+    let selected = attachments.selected;
     let (w, h) = terminal::size()?;
     let mut p = Canvas::new(w, h);
     let mut ids = vec![];
@@ -126,6 +139,12 @@ fn draw(
                 line,
             )?;
         }
+        #[cfg(target_os = "linux")]
+        if let Some(prompt) = &attachments.prompt {
+            prompt.draw(&mut p, &home.notice)?;
+            p.flush()?;
+            return Ok((ids, top));
+        }
         p.input(edit)?;
         if !home.notice.is_empty() {
             p.line(h - 2, WARN, BG, &home.notice)?;
@@ -138,7 +157,9 @@ fn draw(
             h - 1,
             MUTED,
             PANEL,
-            if selected.is_some() {
+            if selected.is_some() && cfg!(target_os = "linux") {
+                "↑↓ 选择   Enter 预览   S 另存   Esc 返回"
+            } else if selected.is_some() {
                 "↑↓ 选择附件   Enter 打开   Esc 返回输入"
             } else if peer < 0 {
                 "Enter 发送    Ctrl+J 换行    Esc 返回"
@@ -165,7 +186,7 @@ pub(super) async fn run<S: AsyncRead + AsyncWrite + Unpin>(
     let mut quit = false;
     let mut focus = true;
     let mut skip = 0usize;
-    let mut selected = None;
+    let mut attachments = Attachments::default();
     let mut timer = interval_at(Instant::now() + client.heartbeat, client.heartbeat);
     timer.set_missed_tick_behavior(MissedTickBehavior::Skip);
     while home.direct.peer == peer {
@@ -183,16 +204,14 @@ pub(super) async fn run<S: AsyncRead + AsyncWrite + Unpin>(
         if !home.drafts.dirty(peer) {
             deadline = None;
         }
-        if selected.is_some_and(|id| {
-            !home
-                .direct
-                .rows
-                .iter()
-                .any(|row| row.id == id && row.file.is_some())
-        }) {
-            selected = None;
+        if attachments
+            .selected
+            .is_some_and(|id| home.attachment(id).is_none())
+        {
+            attachments.selected = None;
         }
-        let (visible, top) = draw(home, &editor, &mut skip, selected)?;
+        let selected = attachments.selected;
+        let (visible, top) = draw(home, &editor, &mut skip, &attachments)?;
         if focus && !visible.is_empty() {
             home.read_visible(client, vault, visible).await?;
         }
@@ -216,6 +235,12 @@ pub(super) async fn run<S: AsyncRead + AsyncWrite + Unpin>(
                     focus=true;
                     client.inbox_dirty=true;
                 }
+                #[cfg(target_os = "linux")]
+                Event::Paste(text) if attachments.prompt.is_some()=>{
+                    if let Some(prompt) = &mut attachments.prompt {
+                        prompt.paste(&text, &mut home.notice);
+                    }
+                }
                 Event::Paste(text) if selected.is_none()=>{
                     editor.insert(&text.replace("\r\n","\n"));
                     edited(home, peer, &editor, &mut deadline);
@@ -223,17 +248,43 @@ pub(super) async fn run<S: AsyncRead + AsyncWrite + Unpin>(
                 Event::Key(key) if key.kind!=KeyEventKind::Release=>{
                     home.notice.clear();
                     match key.code {
-                        Key::Esc if selected.is_some()=>{selected=None;skip=0;}
+                        Key::F(10)=>{quit=true;break;},
+                        Key::Char('c') if key.modifiers.contains(Mods::CONTROL)=>{quit=true;break;},
+                        #[cfg(target_os = "linux")]
+                        _ if attachments.prompt.is_some() => {
+                            let choice = attachments.prompt.as_mut().and_then(|p| p.key(key, home));
+                            match choice {
+                                Some(Choice::Upload(path)) => {
+                                    home.attach(client, vault, &path).await?;
+                                    if home.notice.is_empty() {
+                                        attachments = Attachments::default();
+                                        skip = 0;
+                                    }
+                                }
+                                Some(Choice::Download(id, save)) => {
+                                    attachments.prompt = None;
+                                    home.download(client, vault, id, save).await?;
+                                }
+                                Some(Choice::Cancel) => attachments.prompt = None,
+                                None => {}
+                            }
+                        }
+                        Key::Esc if selected.is_some()=>{attachments.selected=None;skip=0;}
                         Key::Esc=>break,
                         Key::F(6) if peer > 0 && key.kind==KeyEventKind::Press=>{
-                            selected=home.direct.rows.iter().rev().find(|r|r.file.is_some()).map(|r|r.id);
-                            if selected.is_none(){home.notice="当前已加载的消息中没有附件，可向上滚动加载更早消息".into();}
+                            attachments.selected=home.direct.rows.iter().rev().find(|r|r.file.is_some()).map(|r|r.id);
+                            if attachments.selected.is_none(){home.notice="当前已加载的消息中没有附件，可向上滚动加载更早消息".into();}
                         }
                         Key::Char('o') if peer > 0 && key.modifiers.contains(Mods::CONTROL) && key.kind==KeyEventKind::Press=>{
                             home.save_draft(client, vault, peer).await?;
+                            #[cfg(target_os = "linux")]
+                            {
+                                attachments.prompt = Some(Prompt::Upload(Editor::from("")));
+                            }
+                            #[cfg(windows)]
                             if let Some(path)=client.dialog(crate::viewer::pick).await? {
                                 home.attach(client,vault,&path).await?;
-                                selected=None;
+                                attachments.selected=None;
                                 skip=0;
                             }
                         }
@@ -243,16 +294,33 @@ pub(super) async fn run<S: AsyncRead + AsyncWrite + Unpin>(
                                 if !home.direct.rows.iter().any(|r|r.id<id&&r.file.is_some()) && !home.direct.cursor.is_empty() {
                                     home.history(client,vault,true).await?;
                                 }
-                                selected=home.direct.rows.iter().rev().find(|r|r.id<id&&r.file.is_some()).map(|r|r.id).or(selected);
+                                attachments.selected=home.direct.rows.iter().rev().find(|r|r.id<id&&r.file.is_some()).map(|r|r.id).or(selected);
                             } else {
-                                selected=home.direct.rows.iter().find(|r|r.id>id&&r.file.is_some()).map(|r|r.id).or(selected);
+                                attachments.selected=home.direct.rows.iter().find(|r|r.id>id&&r.file.is_some()).map(|r|r.id).or(selected);
+                            }
+                        }
+                        #[cfg(target_os = "linux")]
+                        Key::Char('s' | 'S') if selected.is_some() && key.kind == KeyEventKind::Press
+                            && !key.modifiers.intersects(Mods::CONTROL | Mods::ALT) => {
+                            if let Some(id) = selected {
+                                if let Some(file) = home.attachment(id) {
+                                    attachments.prompt = Some(Prompt::Save(id, file.clone(), Editor::from("")));
+                                }
                             }
                         }
                         Key::Enter if selected.is_some() && key.kind==KeyEventKind::Press=>{
+                            #[cfg(windows)]
                             if let Some(id)=selected {home.download(client,vault,id,None).await?;}
+                            #[cfg(target_os = "linux")]
+                            if let Some(id) = selected {
+                                if let Some(file) = home.attachment(id) {
+                                    match crate::viewer::check_preview(&file.mime_type) {
+                                        Ok(()) => attachments.prompt = Some(Prompt::Preview(id, file.clone())),
+                                        Err(error) => home.notice = error.to_string(),
+                                    }
+                                }
+                            }
                         }
-                        Key::F(10)=>{quit=true;break;},
-                        Key::Char('c') if key.modifiers.contains(Mods::CONTROL)=>{quit=true;break;},
                         _ if selected.is_some()=>{}
                         Key::Enter if key.modifiers.is_empty()=>{
                             if key.kind==KeyEventKind::Press && !editor.text.trim().is_empty() {

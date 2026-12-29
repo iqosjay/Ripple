@@ -12,8 +12,15 @@ mod attachment;
 #[cfg(test)]
 mod connection_tests;
 mod console;
+#[cfg(target_os = "linux")]
+mod linux;
 mod login;
 mod viewer;
+
+#[cfg(windows)]
+const PLATFORM: rl::Platform = rl::Platform::WindowsCli;
+#[cfg(target_os = "linux")]
+const PLATFORM: rl::Platform = rl::Platform::LinuxCli;
 
 #[derive(Parser)]
 #[command(version, about = "Ripple command line client")]
@@ -33,7 +40,7 @@ enum Command {
         #[arg(long)]
         ca: PathBuf,
     },
-    /// Register or sign in with email. Restore this Windows user’s saved session.
+    /// Register or sign in with email. Restore the current user's saved session.
     Login {
         /// Server IP address and port, for example 192.168.1.10:7444.
         #[arg(long)]
@@ -94,7 +101,7 @@ async fn connect(server: SocketAddr, ca: &[u8], mode: Mode) -> io::Result<()> {
         server.port(),
         ca,
         device.as_bytes(),
-        rl::Platform::WindowsCli,
+        PLATFORM,
     )
     .await
     .map_err(connection_error)?;

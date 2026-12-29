@@ -16,7 +16,10 @@ pub(crate) async fn handshake(server: &mut tokio::io::DuplexStream, wrong_id: bo
     let device = hello.device.unwrap();
     assert_eq!(hello.client_version, "0.1.1");
     assert!(hello.supports_message_events);
+    #[cfg(windows)]
     assert_eq!(device.platform(), rl::Platform::WindowsCli);
+    #[cfg(target_os = "linux")]
+    assert_eq!(device.platform(), rl::Platform::LinuxCli);
     assert_eq!(
         Uuid::from_slice(&device.device_id)
             .unwrap()
@@ -61,7 +64,7 @@ async fn negotiates_cli_identity_and_correlates_pong() {
         let (stream, mut server) = duplex(4096);
         let device = Uuid::new_v4();
         let (result, ()) = tokio::join!(
-            AsyncClient::open_test_stream(stream, device.as_bytes(), rl::Platform::WindowsCli),
+            AsyncClient::open_test_stream(stream, device.as_bytes(), crate::PLATFORM),
             handshake(&mut server, wrong_id)
         );
         if wrong_id {
@@ -81,7 +84,7 @@ async fn partial_event_survives_input_and_pong_does_not_consume_changes() {
     let (stream, mut server) = duplex(4096);
     let device = operation();
     let (client, ()) = tokio::join!(
-        AsyncClient::open_test_stream(stream, &device, rl::Platform::WindowsCli),
+        AsyncClient::open_test_stream(stream, &device, crate::PLATFORM),
         handshake(&mut server, false)
     );
     let mut client = client.unwrap();

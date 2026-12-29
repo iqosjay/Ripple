@@ -68,7 +68,7 @@ def suite(server, connect, listener, *, binaries, folder, tls):
                             "--", "--ignored", "--exact", "restore_encrypted_session"], cwd=ROOT, env=env, check=True, timeout=240)
         assert phone.call("get_profile").account.profile.user_id == uid
         assert phone.call("sync_dialogs").dialogs[0].draft == "Desktop draft"
-        print("Android, CLI and desktop coexist. Desktop replacement and logout preserve the CLI session. CLI logout preserves Android.")
+        print("Android, Windows CLI, desktop and Linux CLI slots coexist. Replacement and logout stay within each platform.")
 
 
 if __name__ == "__main__":

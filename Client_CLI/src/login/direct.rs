@@ -240,6 +240,14 @@ impl Home {
         Ok(())
     }
 
+    pub(super) fn attachment(&self, id: i64) -> Option<&rl::FileInfo> {
+        self.direct
+            .rows
+            .iter()
+            .find(|row| row.id == id)
+            .and_then(|row| row.file.as_ref())
+    }
+
     pub async fn download<S: AsyncRead + AsyncWrite + Unpin>(
         &mut self,
         client: &mut Client<'_, S>,
@@ -247,16 +255,11 @@ impl Home {
         id: i64,
         save: Option<String>,
     ) -> io::Result<()> {
-        let Some(file) = self
-            .direct
-            .rows
-            .iter()
-            .find(|row| row.id == id)
-            .and_then(|row| row.file.clone())
-        else {
+        let Some(file) = self.attachment(id).cloned() else {
             self.notice = "当前消息没有可用的附件".into();
             return Ok(());
         };
+        #[cfg(windows)]
         if save.is_none() {
             let info = file.clone();
             if !client.dialog(move || crate::viewer::confirm(&info)).await? {

@@ -1,5 +1,14 @@
 # 涟音 Ripple · 开发交接
 
+## 2026-12-29 · Linux 终端客户端
+
+- **范围**　用户选择先做 [Linux CLI](../Client_Linux/README.md)。与 Windows 复用 `Client_CLI`、`Client_Core` 和现有终端交互。Linux 独立登录，支持无桌面环境，使用 XDG 目录保存受保护的会话。暂不开发 Linux 桌面端。
+- **交互**　Windows 和 Linux CLI 在登录、注册和重设密码时按输入字符显示 `*`，退格同步删除星号。密码明文和验证码均不回显。
+- **本机验证**　Ubuntu 26.04 WSL 下 GNU 和 musl 各通过 26 项 CLI 单测，Windows CLI 通过 17 项。两端 Clippy 和伪终端密码交互回归通过。49 组 RPC、四平台重设撤销、独立会话、通话权限和联系人媒体回归通过。协议快照共 189 个构造器。
+- **发布包验证**　Linux x86_64 静态 musl 包重复打包结果一致。解包后用[终端回归](../Client_CLI/tests/check_linux.py)连接隔离 MySQL、回环 TLS 和模拟邮件，验证注册、重设、重启恢复、与 Windows 同账号并存、跨端草稿、私聊、群聊、Ctrl+O 发音频、F6 另存和禁止覆盖。
+- **上线**　14:43 正式服务和 MySQL 会话表启用 [Layer 1](Protocol.md) 的 `linux_cli = 4`，保留原平台 1–3 及账号、会话。14:44 [官网](https://www.stupidxp.icu/ripple/#downloads)新增 Linux 包并替换 Windows CLI。四平台公网握手通过，两个 CLI 均可进入正式服登录菜单。详见[部署记录](Deployment.md)。
+- **运行与边界**　本机 Ubuntu WSL 已安装官网包，新终端执行 `ripple`，当前终端也可执行 `~/.local/bin/ripple`。本轮未用真实账号登录、发邮件或操作手机。后续可在带桌面环境的 Linux 上验证默认播放器。
+
 ## 2026-12-29 · 邮箱重设密码与 Windows 富文本输入
 
 - **范围**　保持 Layer 1。服务端和三端增加[邮箱重设密码](Email.md)，直接采用新建库脚本和新权限，不处理旧库兼容。重设只修改密码并注销该账号全部会话，之后须主动登录。注册与重设分别验证，共用发信限额。

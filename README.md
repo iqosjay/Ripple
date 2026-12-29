@@ -1,10 +1,10 @@
 # 涟音 · Ripple
 
-涟音是一款支持自建服务的即时通信应用。Android、Windows 桌面端和 Windows 命令行客户端使用同一个 Rust 服务端，支持好友申请、私聊、群聊和逐条已读。客户端通过 TLS 保护的 TCP 连接发送 [Ripple Language](Language/README.md) 定义的 RPC。
+涟音是一款支持自建服务的即时通信应用。Android、Windows 桌面和 Windows / Linux 命令行客户端使用同一个 Rust 服务端，支持好友申请、私聊、群聊和逐条已读。客户端通过 TLS 保护的 TCP 连接发送 [Ripple Language](Language/README.md) 定义的 RPC。
 
 [涟音官网与下载](https://www.stupidxp.icu/ripple) · [Roy 空间](https://www.stupidxp.icu/)
 
-> [官网下载](https://www.stupidxp.icu/ripple/#downloads)提供 Android、Windows 桌面和 CLI。三端及服务端使用 [RL Layer 1](Docs/Protocol.md) 与[独立业务库](Docs/Database.md)。
+> [官网下载](https://www.stupidxp.icu/ripple/#downloads)提供 Android、Windows 桌面、Windows CLI 和 Linux CLI。四端及服务端使用 [RL Layer 1](Docs/Protocol.md) 与[独立业务库](Docs/Database.md)。
 
 ## 开始使用
 
@@ -13,13 +13,14 @@
 | Android 7.0 及以上 | 不确定设备架构时，下载[兼容包](Builds/Android/Ripple.apk)。也可单独安装 [arm64-v8a](Builds/Android/Ripple-arm64-v8a.apk)、[armeabi-v7a](Builds/Android/Ripple-armeabi-v7a.apk)、[x86_64](Builds/Android/Ripple-x86_64.apk) 或 [x86](Builds/Android/Ripple-x86.apk)。 |
 | Windows x64 桌面 | 解压 [RippleDesktop.zip](Builds/Windows/RippleDesktop.zip)，运行 `RippleDesktop.exe`。可与手机、CLI 同时登录。详见[桌面说明](Client_Windows/README.md)。 |
 | Windows x64 命令行 | 直接运行 [ripple-email.exe](Builds/Windows/ripple-email.exe)。按 R 注册，F3 选择联系人，Enter 开始聊天，F1 查看快捷键。 |
+| Linux x86_64 命令行 | 解压 [Linux 终端包](Builds/Linux/Ripple-CLI-Linux-x86_64.tar.gz)，进入 `Ripple-CLI` 目录运行 `./ripple-email`。支持纯终端和 WSL，见[使用说明](Client_Linux/README.md)。 |
 | 自建服务 | 按[连接与运行](Docs/Connection.md)配置 MySQL、TLS 和发信服务，再启动 [Rust 服务端](Server/README.md)。首次切换至 RL 时请先核对[存储要求](Docs/Database.md)。 |
 
-`Builds/` 提供 MD3 版 Android 安装包、Windows 桌面便携包、命令行客户端和[服务端](Builds/Windows/ripple-server.exe)。自建服务需按[数据库说明](Docs/Database.md#初始化与启动)在空库中执行 [Layer 1 建表脚本](Server/migrations/mysql/0001_layer1.sql)。MD2 版保存在 `dev_m2`。
+`Builds/` 提供 MD3 版 Android 安装包、Windows 桌面便携包、Windows 与 Linux 命令行客户端和[服务端](Builds/Windows/ripple-server.exe)。自建服务需按[数据库说明](Docs/Database.md#初始化与启动)在空库中执行 [Layer 1 建表脚本](Server/migrations/mysql/0001_layer1.sql)。MD2 版保存在 `dev_m2`。
 
 若克隆后拿到的是只有几行文字的指针文件，请安装 [Git LFS](https://git-lfs.com/) 并在仓库根目录执行 `git lfs pull --include="Builds/**"`。
 
-三个客户端默认连接正式服务，内置公开 CA。首次注册需要邮箱验证码，之后使用邮箱和密码登录。重启客户端会自动尝试恢复会话。
+官网提供的客户端默认连接正式服务，内置公开 CA。首次注册需要邮箱验证码，之后使用邮箱和密码登录。重启客户端会自动尝试恢复会话。
 
 在 Android 或 Windows 桌面登录页选择[重设密码](Docs/Email.md#重设密码)，CLI 登录菜单按 F。重设成功后，所有设备都需要使用新密码重新登录。
 
@@ -66,11 +67,12 @@ powershell.exe -NoProfile -File .\Client_Android\tools\restore_native_deps.ps1
 | [Language](Language/README.md) | 自研 RL 编译器、二进制运行库及示例 |
 | [Protocol](Protocol/) | RL 契约、Rust 共享帧编解码、TLS 和互通检查 |
 | [Server](Server/) | Rust/Tokio 服务端、邮箱认证、消息与会话同步、机器人及 MySQL 8.4 存储 |
-| [Client_Core](Client_Core/) | Android、Windows 桌面和 Windows CLI 共享的 Rust 通信核心 |
+| [Client_Core](Client_Core/) | Android、Windows 桌面及两种 CLI 共享的 Rust 通信核心 |
 | [Client_Android](Client_Android/) | Android 7.0 起，标准 Material Design 3、MVP、Kotlin 布局和 Java/JNI 桥接 |
 | [Client_CLI](Client_CLI/) | Rust 命令行客户端，提供 `probe` 连接检查、`login` 邮箱账号和 `ripple-email` 独立分发入口 |
+| [Client_Linux](Client_Linux/) | Linux x86_64 终端版的打包脚本和使用说明，复用 Client_CLI |
 | [Client_Windows](Client_Windows/) | 原生 Rust 桌面端，Win32、Direct2D、DirectWrite 和系统输入框 |
-| [Builds](Builds/) | Git LFS 托管的四架构 Android Release APK 和 Windows 版桌面、CLI 和服务端程序 |
+| [Builds](Builds/) | Git LFS 托管的四架构 Android Release APK、Windows 桌面、CLI 和服务端程序及 Linux CLI 压缩包 |
 | [Website](Website/) | Roy 空间、涟音官网及[下载发布说明](Docs/Website.md) |
 | [Docs](Docs/) | 交接、设计、验收和已确认的产品决策 |
 

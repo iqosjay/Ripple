@@ -67,6 +67,17 @@ fn read_secret() -> io::Result<String> {
     }
 }
 
+fn read_password() -> io::Result<String> {
+    // Only interactive passwords get feedback. Keep OTPs and piped input silent.
+    if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
+        return read_secret();
+    }
+    let config = rpassword::ConfigBuilder::new()
+        .password_feedback_mask('*')
+        .build();
+    rpassword::read_password_with_config(config)
+}
+
 struct Client<'a, S> {
     core: &'a mut AsyncClient<S>,
     inbox_dirty: bool,
@@ -118,6 +129,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
     }
 
     // Native Windows dialogs may stay open longer than a heartbeat interval.
+    #[cfg(windows)]
     async fn dialog<T: Send + 'static>(
         &mut self,
         show: impl FnOnce() -> T + Send + 'static,
@@ -161,7 +173,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
     async fn new_password(&mut self) -> io::Result<Option<Zeroizing<String>>> {
         loop {
             let first = Zeroizing::new(
-                self.prompt("New password (15-128 characters): ", read_secret)
+                self.prompt("New password (15-128 characters): ", read_password)
                     .await?,
             );
             if first.is_empty() {
@@ -171,7 +183,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
                 eprintln!("Use 15-128 characters, including a non-space character and no control characters.");
                 continue;
             }
-            let second = Zeroizing::new(self.prompt("Confirm password: ", read_secret).await?);
+            let second = Zeroizing::new(self.prompt("Confirm password: ", read_password).await?);
             if first == second {
                 return Ok(Some(first));
             }
@@ -307,7 +319,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
             }
             let password = match prefilled {
                 Some(value) => value,
-                None => Zeroizing::new(self.prompt("Password: ", read_secret).await?),
+                None => Zeroizing::new(self.prompt("Password: ", read_password).await?),
             };
             if password.is_empty() {
                 continue;

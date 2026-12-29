@@ -12,9 +12,11 @@ Hello 的能力字段用于协商。读取联系人、聊天、资料与文件�
 
 默认删除影响本账号的服务器副本及同账号其他设备。只有作者能为双方撤回自己的私聊消息。已登录用户可用 ID 或完整邮箱精确查询公开昵称、个签与当前头像。响应不含对方邮箱，但命中可表明该邮箱已注册，按发起账号限流。个人二维码默认只含 ID，主动选择邮箱码后，扫码者和持有图片的人都能读取邮箱。只有本人能编辑资料，旧头像引用在替换或移除后失效。
 
-## Windows CLI
+## Windows 与 Linux CLI
 
 [正式入口](../launch_client_email.cmd)使用内置地址和公开 CA。设备会话由当前 Windows 用户的 DPAPI 保护，并按服务器和 CA 隔离。附件下载后校验大小和摘要。行命令不应使用不可信输入。
+
+[Linux CLI](../Client_Linux/README.md) 支持无桌面环境。会话文件由 AWS-LC 的 AES-256-GCM 保护，关联数据绑定服务器和 CA，密钥和密文分别放在用户配置目录和状态目录。私有目录与文件仅授予本人权限。能同时读取两处文件的同一用户进程或管理员也能读取会话，备份和分发需排除两者。退出登录会删除当前会话及对应密钥。
 
 ## Android 会话
 
@@ -30,7 +32,7 @@ Android Keystore 保护 AES-256-GCM 密钥，令牌与下一次刷新操作 ID �
 
 ## 登录与免登录
 
-邮箱注册成功时在事务内消费挑战并保存 Argon2id 密码校验值。验证码仅用于注册。登录独立验证密码，按收件人、来源和全局限流。Windows CLI 的邮箱会话用当前用户的 DPAPI 加密并按服务地址与 CA 隔离，注册回填不保存密码。验证码短时有效、限制发送频率和失败次数，日志和响应不得泄露验证码。登录成功后加密保存账号、平台、设备标识、会话及凭证。
+邮箱注册成功时在事务内消费挑战并保存 Argon2id 密码校验值。注册与重设密码使用不同用途的验证码。登录独立验证密码，按收件人、来源和全局限流。Windows CLI 的邮箱会话用当前用户的 DPAPI 加密并按服务地址与 CA 隔离，注册回填不保存密码。验证码短时有效、限制发送频率和失败次数，日志和响应不得泄露验证码。登录成功后加密保存账号、平台、设备标识、会话及凭证。
 
 Android 的[登录预填](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/auth/LoginMemory.kt)只在成功登录后保存加密邮箱。勾选「记住密码」的设备还保存一份独立加密的可回填密码，退出后仍可使用。取消勾选即移除密码密文。共用设备请保持关闭。登录预填不会延长会话有效期。
 
@@ -59,14 +61,14 @@ Android 的 [SessionController](../Client_Android/lib_core/src/main/java/com/roy
 2. Hello 成功时调用 `onTransportReady()`。按照返回的 `RESUME` 或 `REFRESH` 发送一次 RPC，捕获 `getAttempt()`。收到对应响应时检查当前账号、连接、尝试号和会话，丢弃旧回调。刷新成功的凭证必须在发布为当前状态前安全写入。
 3. 把结果映射为 `ACCEPTED`、`CREDENTIAL_REJECTED`、`TEMPORARY_FAILURE`，调用 `onReply(attempt, result)`。只有明确的最终凭证拒绝映射为 `CREDENTIAL_REJECTED`。断线调用 `onTransportLost()`，同一时刻只保留一个重试定时器。续期临时失败后仍重试续期，不重新要求输入登录凭据。
 4. SessionRevoked 只作用于匹配的 session_id，调用 `onRevoked()`。收到 `RETRY_LATER` 后按照退避策略重新建立连接或重试。收到 `SYNCHRONIZE` 后开始同步，收到 `CLEAR_SESSION` 后删除本机凭证并隔离账号缓存。用户退出调用 `onLogout()`，不要等待服务器响应。
-5. Android、Windows CLI 与 Windows 桌面各允许一个有效会话。服务端按账号和平台原子替换旧会话，旧凭证不能再换取新凭证。续期的重复请求必须考虑响应丢失，在同一个 operation_id 下安全完成，不能意外踢掉正常设备。
+5. Android、Windows CLI、Windows 桌面和 Linux CLI 各允许一个有效会话。服务端按账号和平台原子替换旧会话，旧凭证不能再换取新凭证。续期的重复请求必须考虑响应丢失，在同一个 operation_id 下安全完成，不能意外踢掉正常设备。
 
 ## 连接与本地持久化
 
 - TCP 上使用 TLS 1.3 和 TLS_AES_256_GCM_SHA384，校验证书链、有效期和连接身份。设置页输入 IP 时必须匹配证书中的 IP SAN。局域网联调使用受信任的开发 CA，禁止跳过验证或降级明文。禁止在 TLS 早期数据中发送写操作。
 - Android 兼容 API 24，由共享 Rust 核心使用 [rustls](../Protocol/rust/src/tls.rs) 和 ring 实现 TLS 1.3。使用成熟库，不自行封装 RSA 密钥分发或 CBC 加密流程。不得混用网络密钥与本地存储密钥。
 - Android 沿用 Reader 的 Java 接口，经 [Rust JNI](../Client_Android/lib_core/rust/src/jni_sqlite.rs) 调用官方 SQLite。将敏感字段加密为 BLOB，使用 Android Keystore 保护密钥。AES-256-GCM 同密钥下每次加密使用唯一 nonce，并持久化版本、nonce、密文和认证标签。将账号、记录标识和字段用途绑定到关联数据。验证失败不展示内容。
-- 附件、缩略图、草稿、搜索索引、通知预览、缓存及系统备份均要单独控制。不能依靠字段加密隐藏表结构或索引。不同账号与不同服务器的凭证、游标和数据应隔离。Windows CLI 目前不保存可恢复的登录凭证。未来如需持久化凭证，应使用操作系统保护。
+- 附件、缩略图、草稿、搜索索引、通知预览、缓存及系统备份均要单独控制。不能依靠字段加密隐藏表结构或索引。不同账号与不同服务器的凭证、游标和数据应隔离。登录凭据仅由各平台的会话存储管理。
 - 服务端有能力处理明文。数据库可检索元数据与加密正文的边界见 [Database.md](Database.md)。密钥、证书私钥和令牌不能入库到项目仓库或出现在交接、日志和崩溃报告中。
 
 设计依据包括 [TLS 1.3](https://www.rfc-editor.org/rfc/rfc8446.html)、[服务身份校验](https://www.rfc-editor.org/rfc/rfc9525.html)、[Android TLS 支持范围](https://developer.android.com/reference/javax/net/ssl/SSLSocket)、[Android Keystore](https://developer.android.com/privacy-and-security/keystore) 和 [AES-GCM](https://csrc.nist.gov/pubs/sp/800/38/d/final)。

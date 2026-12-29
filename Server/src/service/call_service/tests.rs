@@ -2,7 +2,7 @@ use super::*;
 use rl::{
     call_event::Update,
     CallState::*,
-    Platform::{self, Android, WindowsCli, WindowsDesktop},
+    Platform::{self, Android, LinuxCli, WindowsCli, WindowsDesktop},
 };
 use tokio::time::{timeout, Duration, Instant};
 
@@ -96,10 +96,12 @@ fn setup() -> (Calls, Endpoint, Endpoint, Uuid) {
 #[test]
 fn only_supported_subscribers_and_friends_can_reach_an_endpoint() {
     let calls = Calls::default();
-    assert_eq!(
-        calls.watch(&mut None, &identity(ALICE, WindowsCli), true),
-        Err(ErrorCode::PermissionDenied)
-    );
+    for platform in [WindowsCli, LinuxCli] {
+        assert_eq!(
+            calls.watch(&mut None, &identity(ALICE, platform), true),
+            Err(ErrorCode::PermissionDenied)
+        );
+    }
     let a = subscribe(&calls, ALICE, Android);
     let id = Uuid::new_v4();
     assert_eq!(rpc(&a, start(id, ALICE)), Err(ErrorCode::InvalidArgument));
