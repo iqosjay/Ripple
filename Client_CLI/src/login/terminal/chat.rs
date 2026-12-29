@@ -180,8 +180,7 @@ impl Chat {
                             .find(|r| r.file.is_some())
                             .map(|r| r.id);
                         if self.attachments.selected.is_none() {
-                            home.notice =
-                                "当前已加载的消息中没有附件，可向上滚动加载更早消息".into();
+                            home.notice = t::no_files().into();
                         }
                     }
                     Key::Char('o')
@@ -349,7 +348,7 @@ pub(super) async fn run<S: AsyncRead + AsyncWrite + Unpin>(
             if peer != 0 {
                 if !home.can_chat(peer) {
                     home.direct = Default::default();
-                    home.notice = "此会话已不可用".into();
+                    home.notice = t::unavailable().into();
                 } else if chat.skip == 0 && chat.attachments.selected.is_none() {
                     home.history(client, vault, false).await?;
                 }
@@ -357,7 +356,7 @@ pub(super) async fn run<S: AsyncRead + AsyncWrite + Unpin>(
         }
         if home.direct.peer != peer {
             chat.feedback.stop(client, vault, peer).await?;
-            workspace.activate(0);
+            workspace.close_room();
             chat = Chat::new(home);
             continue;
         }
@@ -465,6 +464,22 @@ pub(super) async fn run<S: AsyncRead + AsyncWrite + Unpin>(
         }
         let event = match intent {
             Intent::None => continue,
+            Intent::Edit(event) => {
+                let Mode::Edit(dialog) = &mut tools.mode else {
+                    continue;
+                };
+                if dialog.progress(&event) {
+                    let mut busy = Canvas::new(width, height);
+                    workspace.compose(&mut busy, &tools, home, |_, _| unreachable!())?;
+                    busy.flush()?;
+                }
+                if let Mode::Edit(dialog) = &mut tools.mode {
+                    if dialog.handle(event, home, client, vault).await? {
+                        tools.mode = Mode::Browse;
+                    }
+                }
+                continue;
+            }
             Intent::Open(room) => {
                 if switching {
                     home.notice.clear();
@@ -505,7 +520,7 @@ pub(super) async fn run<S: AsyncRead + AsyncWrite + Unpin>(
             .await?;
         if home.direct.peer != peer {
             chat.feedback.stop(client, vault, peer).await?;
-            workspace.activate(0);
+            workspace.close_room();
             chat = Chat::new(home);
         }
     }

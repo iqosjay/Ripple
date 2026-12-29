@@ -74,10 +74,10 @@ impl Feedback {
         }
         self.incoming = home.activities.get(&peer).copied();
         match self.incoming.map(|(action, _)| action) {
-            Some(ChatAction::Typing) => "正在输入…",
-            Some(ChatAction::RecordingAudio) => "正在录音…",
-            Some(ChatAction::RecordingVideo) => "正在录制视频…",
-            Some(ChatAction::Thinking) => "Thinking…",
+            Some(ChatAction::Typing) => t::typing(),
+            Some(ChatAction::RecordingAudio) => t::recording(),
+            Some(ChatAction::RecordingVideo) => t::filming(),
+            Some(ChatAction::Thinking) => t::thinking(),
             _ => "",
         }
     }
@@ -115,7 +115,7 @@ impl Feedback {
                 self.edited = None;
                 Ok(true)
             }
-            Response::Error(_) => Err(io::Error::other("Session revoked. Please sign in again.")),
+            Response::Error(_) => Err(io::Error::other(t::revoked())),
             _ => Err(unexpected()),
         }
     }

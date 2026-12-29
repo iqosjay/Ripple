@@ -42,7 +42,9 @@ Debug 和 Release 在 [app/build.gradle.kts](../Client_Android/app/build.gradle.
 
 Release 启用 R8 混淆、代码优化和资源压缩。应用 [proguard-rules.pro](../Client_Android/app/proguard-rules.pro) 保留堆栈位置，[lib_core 的消费规则](../Client_Android/lib_core/consumer-rules.pro) 保留 JNI 导出名、[Rust 应答转换](../Client_Android/lib_core/rust/src/projection.rs) 查找的构造函数与回调，以及 SQLite 异常构造函数。虚拟 Activity 通过代码创建，允许混淆。每次构建后将 `app/build/outputs/mapping/release/mapping.txt` 与对应 APK 摘要配对保管，后续堆栈还原必须使用同一构建的映射。不要将映射打入分发包。
 
-在 `Client_Android` 目录运行 `py -3 -I -B tools/check_release.py --sources-only`，可单独核对 Java 与 Rust 源码的 JNI 导出名称及参数和返回类型，无需构建 APK。
+在 `Client_Android` 目录运行 `py -3 -I -B tools/check_release.py --sources-only`，可单独核对 Java 与 Rust 源码的 JNI 导出名称、参数和返回类型，并逐个核对原生层实际调用的构造签名与 R8 保留规则，无需构建 APK。
+
+修改 JNI 构造函数后，即使 DEX 里还能找到目标重载，也要明确保留 Rust 实际调用的签名。2026-12-29 真机曾在鉴权成功后的会话同步中触发消息构造空指针异常，界面表现为反复重连。Rust 可能传入 Java 调用路径中从未传过的空字节数组。回归时需使用混淆后的 Release，保留原会话冷启动，覆盖普通文本、无密钥提示、附件和通话记录。
 
 完整的 [Release 检查脚本](../Client_Android/tools/check_release.py) 根据 `output-metadata.json` 核对五个 APK 的架构、包名、版本、签名证书、ZIP 和 64 位 ELF 加载段的 16 KiB 对齐、JNI 导出与 DEX、R8 混淆、构造函数和回调、内置邮箱服务公开 CA、表情包与原生库的存储方式。原生库包括 Ripple 自研的 `libripple.so`、WebRTC 和 CameraX。分架构包中的 DEX、资源和对应原生库须与兼容包一致。使用同一目录下的 SDK Build Tools，示例要求先设置 `ANDROID_HOME`。在 `Client_Android` 目录执行以下命令。
 
@@ -89,7 +91,9 @@ py -3 -I -B tools/check_release.py --dexdump "$buildTools/dexdump.exe" --nm $nm 
 
 1. 切换至自建服务器时，在登录页的版本号上 1.2 秒内连点 5 次，输入六位调试密码进入 [DebugActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/debug/DebugActivity.kt)。输入 IPv4 和端口，从系统文件选择器导入单张 PEM 格式的 CA 证书，核对指纹后测试连接，再点击「保存」。只需在涟音内选择服务端窗口提示的公开 `ca.pem`，无需安装系统证书。源码根目录和解压目录的启动脚本各自生成 CA，必须与实际运行的服务端对应。参数和设备 UUID 在本机保存。测试在工作线程中调用 [RippleCore](../Client_Android/lib_core/src/main/java/com/roy/android/ripple/core/RippleCore.java)，不发送登录凭证。参阅 [联调步骤](Connection.md) 与 [原生依赖](../Client_Android/lib_core/README.md)。
 2. 由登录页右上角的齿轮，或会话列表左上角的三横菜单进入 [系统设置](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/settings/SettingsActivity.kt)，选择语言或帮助中心。使用 `lib_ktv` 虚拟页面栈，`SettingsAdapter` 基于 `lib_common` 的 BaseListAdapter。
-3. [HelpCenter](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/settings/HelpCenter.kt) 只保存资源 ID，HelpPresenter 按顺序输出八组问答。帮助内容描述最终产品规则。已接入好友申请、私聊和[群聊](Groups.md)。
+3. [HelpCenter](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/settings/HelpCenter.kt) 只保存资源 ID，HelpPresenter 按顺序输出九组问答。第二项说明换设备、退出后重新登录及恢复同一会话对旧消息可读性的影响。已接入好友申请、私聊和[群聊](Groups.md)。
+
+Android 和 CLI 按客户端解密状态区分缺少密钥和消息无效，避免把普通聊天文字误认成系统提示。Android 使用字符串资源显示消息行、无障碍说明与会话摘要，提示不参与正文选择。首页快照和本地消息窗口记录状态及格式版本，旧缓存随同步重建。安装更新保留登录凭据和当前会话的密钥。
 4. 系统设置的语言选项依次为跟随系统、English、简体中文、繁體中文、日本語、한국어。五种语言名称在默认资源中标为 `translatable="false"`，在语言列表与设置摘要里始终使用各自的原文。页面标题与跟随系统选项随当前语言翻译。按 Reader 的应用语言切换方式更新语言，跟随系统时清除应用覆盖项。切换后重新绑定设置项和已打开的帮助内容。英语使用默认 [strings.xml](../Client_Android/app/src/main/res/values/strings.xml)，其余资源目录为 `values-zh-rCN`、`values-zh-rTW`、`values-ja`、`values-ko`。所有可见文案和无障碍说明均使用字符串资源。
 
 ## 调试入口与会话边界
@@ -240,7 +244,7 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 聊天和群聊页保留自身的连接提示。首页不会在列表上方插入提示行。
 
-侧栏「关于」打开 [AboutActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/about/AboutActivity.kt)，顶部显示应用名与版本。设置与关于按强调色小标题分组，联系开发者和项目开源地址各有标题和地址副标题。侧栏或关于页均可打开 [LicensesActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/about/LicensesActivity.kt)。两页经 [BaseSettingsActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/settings/BaseSettingsActivity.kt) 继承 `BaseActivity`，复用虚拟页面栈、全局 Actionbar 和设置列表，支持按原路径返回和重建。
+侧栏「关于」打开 [AboutActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/about/AboutActivity.kt)。沿用 Reader 的纵向排版，顶部居中显示 96 dp 启动图标、应用名和实际安装包的 versionName。下方按「开发者」「开源」分组，提供邮件、项目地址和应用内[开源许可](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/about/LicensesActivity.kt)。关于页使用可滚动的独立布局，保留虚拟页面栈、统一顶栏和返回行为。
 
 点击任一组件后进入 [LicenseDetailActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/about/LicenseDetailActivity.kt)。[许可清单](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/about/LicenseNotice.kt) 按稳定组件标识关联包含 ZXing 和 Rust 依赖在内的离线许可，标题为许可名，副标题为组件名。正文可滚动、选择、复制。详情只从许可列表恢复，不把保存的路由当成文件路径。邮箱和 GitHub 联系入口沿用原行为。
 
@@ -313,7 +317,7 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 | READ | 接收者实际看到这一条消息，不能据此把前面的消息全部标记为已读 |
 | FAILED | 发送遇到不可自动重试的错误 |
 
-服务器持续保存消息、媒体、文件和回执，离线消息不自动过期。新设备不依赖旧设备即可恢复账号有权访问的完整历史。删除范围以用户确认的选项为准。历史拉取、事件重放、重新登录和附件下载都要遵守服务端的可见性限制。详见[同步与删除](Synchronization.md)。
+服务器持续保存消息、媒体、文件和回执，离线消息不自动过期。账号可同步有权查看的记录。对于[端到端加密的真人私聊](PrivateChats.md)，服务端保留的密文只有发送时已获分发密钥的会话才能解密。恢复原会话与退出后重新登录的效果不同。删除范围以用户确认的选项为准。历史拉取、事件重放、重新登录和附件下载都要遵守服务端的可见性限制。详见[同步与删除](Synchronization.md)。
 
 `lib_core` 的[通信适配器](../Client_Android/lib_core/rust/src/lib.rs) 在宿主工作线程接收 Java 调用。Android 与 Windows 桌面共用 [Client_Core](../Client_Core/src/) 的鉴权、会话同步、消息、附件及推送处理。Android、CLI 与 Windows 桌面分别使用独立的平台标识。Android 端的 SQLite 封装、Android Keystore 和加密缓存仍由本机管理。
 

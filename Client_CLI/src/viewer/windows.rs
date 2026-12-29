@@ -1,4 +1,5 @@
 use super::kind;
+use crate::strings as t;
 use ripple_client_core::rl::FileInfo;
 use std::{
     ffi::OsStr,
@@ -26,8 +27,26 @@ fn wide(value: impl AsRef<OsStr>) -> Vec<u16> {
 }
 
 pub(crate) fn pick() -> Option<String> {
-    let filter=wide("图片、音频和视频\0*.jpg;*.jpeg;*.png;*.webp;*.mp3;*.wav;*.ogg;*.opus;*.flac;*.m4a;*.mp4\0图片\0*.jpg;*.jpeg;*.png;*.webp\0音频\0*.mp3;*.wav;*.ogg;*.opus;*.flac;*.m4a\0视频\0*.mp4\0");
-    let title = wide("Ripple · 选择要发送的附件（最多 16 MiB）");
+    choose(false)
+}
+
+pub(crate) fn pick_photo() -> Option<String> {
+    choose(true)
+}
+
+fn choose(photo: bool) -> Option<String> {
+    let filter = if photo {
+        wide("JPEG / PNG / WebP\0*.jpg;*.jpeg;*.png;*.webp\0")
+    } else {
+        wide(format!(
+            "{} / {} / {}\0*.jpg;*.jpeg;*.png;*.webp;*.mp3;*.wav;*.ogg;*.opus;*.flac;*.m4a;*.mp4\0{}\0*.jpg;*.jpeg;*.png;*.webp\0{}\0*.mp3;*.wav;*.ogg;*.opus;*.flac;*.m4a\0{}\0*.mp4\0",
+            t::photo(), t::audio(), t::video(), t::photo(), t::audio(), t::video()
+        ))
+    };
+    let title = wide(format!(
+        "Ripple · {} (16 MiB)",
+        if photo { t::avatar() } else { t::media_types() }
+    ));
     let mut path = vec![0u16; 32768];
     let mut dialog = OPENFILENAMEW {
         lStructSize: size_of::<OPENFILENAMEW>() as u32,
@@ -51,11 +70,16 @@ pub(crate) fn pick() -> Option<String> {
 }
 
 pub(crate) fn confirm(file: &FileInfo) -> bool {
-    let Some((name, app, _)) = kind(&file.mime_type) else {
+    let Some((name, _)) = kind(&file.mime_type) else {
         return false;
     };
-    let title = wide("Ripple · 打开附件");
-    let question=wide(format!("是否使用系统默认的{app}打开这条{name}消息？\n\n大小为 {:.1} KiB。仅打开来自可信联系人的附件。", file.size_bytes as f64 / 1024.0));
+    let title = wide(t::windows_title());
+    let question = wide(format!(
+        "{name} · {:.1} KiB\n{}\n\n{}",
+        file.size_bytes as f64 / 1024.0,
+        t::windows_open(),
+        t::trust()
+    ));
     // A terminal may be hosted by Windows Terminal without an owned top-level HWND.
     unsafe {
         MessageBoxW(
@@ -115,7 +139,7 @@ pub(super) fn open(ext: &str, bytes: &[u8]) -> io::Result<()> {
     };
     if status as isize <= 32 {
         let _ = fs::remove_file(path);
-        return Err(io::Error::other("请检查系统默认查看器或播放器设置"));
+        return Err(io::Error::other(t::windows_viewer()));
     }
     Ok(())
 }

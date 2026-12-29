@@ -10,7 +10,9 @@ import com.roy.android.ripple.modules.media.audioTime
 internal typealias ChatMessage = RippleClient.Message
 
 internal fun ChatMessage.summary(context: Context) = when {
-  isCall  -> {
+  ChatMessage.MISSING_KEY == messageIssue     -> context.getString(R.string.chat_missing_key)
+  ChatMessage.INVALID_MESSAGE == messageIssue -> context.getString(R.string.chat_invalid_message)
+  isCall                                     -> {
     val kind = context.getString(if (CallWire.VIDEO == callKind) { R.string.call_video } else { R.string.call_voice })
     val detail = when (callResult) {
       CallWire.ENDED     -> DateUtils.formatElapsedTime(durationMs / 1000L)
@@ -21,10 +23,10 @@ internal fun ChatMessage.summary(context: Context) = when {
     }
     context.getString(R.string.call_record, kind, detail)
   }
-  isImage -> context.getString(R.string.media_image)
-  isAudio -> context.getString(R.string.media_audio_time, context.audioTime(durationMs))
-  isVideo -> context.getString(R.string.video_message)
-  else    -> text
+  isImage                                    -> context.getString(R.string.media_image)
+  isAudio                                    -> context.getString(R.string.media_audio_time, context.audioTime(durationMs))
+  isVideo                                    -> context.getString(R.string.video_message)
+  else                                       -> text
 }
 
 internal fun List<ChatMessage>.message(id: Long): ChatMessage? {

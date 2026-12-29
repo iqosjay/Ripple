@@ -1,6 +1,6 @@
 use std::{
     fs::File,
-    io::{self, Read},
+    io::{self, IsTerminal, Read},
     net::SocketAddr,
     path::{Path, PathBuf},
 };
@@ -14,9 +14,11 @@ pub use call::call_summary;
 #[cfg(test)]
 mod connection_tests;
 mod console;
+mod language;
 #[cfg(target_os = "linux")]
 mod linux;
 mod login;
+mod strings;
 mod viewer;
 
 #[cfg(target_os = "linux")]
@@ -96,6 +98,9 @@ pub async fn run_email() -> io::Result<()> {
 }
 
 async fn connect(server: SocketAddr, ca: &[u8], mode: Mode) -> io::Result<()> {
+    if matches!(mode, Mode::Email) && io::stdin().is_terminal() && io::stdout().is_terminal() {
+        language::initialize();
+    }
     let mut vault = match mode {
         Mode::Email => Some(login::Vault::open(server, ca)?),
         _ => None,
@@ -134,6 +139,14 @@ async fn connect(server: SocketAddr, ca: &[u8], mode: Mode) -> io::Result<()> {
     };
     core.shutdown().await;
     result
+}
+
+pub fn report_connection_error(error: &io::Error) {
+    eprintln!("Ripple · {} · {error}", strings::ended_error());
+    if io::stdin().is_terminal() {
+        eprintln!("{}", strings::enter_close());
+        let _ = io::stdin().read_line(&mut String::new());
+    }
 }
 
 fn connection_error(status: Status) -> io::Error {

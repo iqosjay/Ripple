@@ -35,8 +35,12 @@
   <string name="settings_help_summary">消息送达、聊天记录、已读回执与隐私</string>
   <string name="help_offline_question">对方不在线，能收到我的消息吗？</string>
   <string name="help_offline_answer">消息显示「已发送」时，服务器就已经保存了这条消息。对方重新联网后即可同步，届时即使你不在线也没关系。「已发送」不代表对方已读。</string>
+  <string name="chat_missing_key">此设备没有这条消息的密钥</string>
+  <string name="chat_invalid_message">消息未通过加密验证</string>
+  <string name="help_e2ee_question">私聊里为什么会显示「此设备没有这条消息的密钥」？</string>
+  <string name="help_e2ee_answer">好友私聊的文字和附件采用端到端加密。只有发送时已登记、且仍保留原密钥的设备才能解密。新设备可能同步到消息记录，却看不到正文或打不开附件。\n\n即使是同一部手机，退出登录后重新登录也会生成新密钥。只要登录状态仍然有效，关掉应用再打开就会保留原密钥。建议在退出登录前，用能查看消息的设备保存重要内容。如果已经换了设备，可以请对方重新发送。</string>
   <string name="help_restore_question">旧设备不在身边，还能恢复聊天记录吗？</string>
-  <string name="help_restore_answer">可以。用原来的邮箱和密码登录，就能恢复完整的聊天记录，包括媒体、文件和已读回执。你永久删除的消息和无权查看的消息除外。\n\n一台 Android 设备、一个 Windows 桌面客户端和一个 Windows 命令行客户端可以同时在线。在同一平台重新登录，之前的会话会退出。</string>
+  <string name="help_restore_answer">用原邮箱和密码登录后，可以同步仍有权查看的聊天记录和已读回执。永久删除的消息无法恢复，解密以前的私聊消息需要原密钥。\n\n最多可以同时登录五个平台。在同一平台重新登录会替换之前的会话。</string>
   <string name="help_sign_in_question">每次打开应用都需要登录吗？</string>
   <string name="help_sign_in_answer">只有首次使用、主动退出登录或服务器确认登录状态无法续期时，才需要登录。平时打开应用，会直接用本机加密保存的账号信息进入会话列表，并在后台恢复连接。网络或服务器暂时异常不会让你退出登录。\n\n登录成功后会记住邮箱。勾选「记住密码」后，即使主动退出，下次也会自动填入密码。取消勾选即清除已保存的密码。</string>
   <string name="help_status_question">消息旁的状态分别代表什么？</string>
@@ -48,7 +52,7 @@
   <string name="help_delete_question">删除消息后还能找回吗？</string>
   <string name="help_delete_answer">不能。永久删除消息后，服务器和你账号下的所有设备都会移除你的这份记录。离线设备会在下次同步时移除。重新登录也无法恢复，你也不能再通过这条消息下载附件。默认保留对方的副本。删除自己发送的私聊消息时，可以勾选同时为对方删除。对方已保存的副本或截图无法一并清除。</string>
   <string name="help_privacy_question">我的消息保存在哪里？</string>
-  <string name="help_privacy_answer">为了支持跨设备同步，服务器会保存消息、媒体、文件和已读回执，没有自动过期时间。消息在传输过程中会加密，但目前未采用端到端加密，服务器可以读取消息内容。</string>
+  <string name="help_privacy_answer">服务器保存消息、附件和已读回执，方便跨设备同步。消息在传输过程中会加密。好友私聊的文字和附件以密文保存，服务器无法找回丢失的密钥。群聊和与 Ripple Bot 的对话不采用端到端加密。</string>
   <string name="section_developer">开发者</string>
   <string name="contact_developer">联系开发者</string>
   <string name="section_open_source">开源项目</string>

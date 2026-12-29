@@ -1,14 +1,13 @@
 package com.roy.android.ripple.modules.about
 
+import android.content.Context
+import androidx.core.content.pm.PackageInfoCompat
 import com.roy.android.ripple.R
-import com.roy.android.ripple.modules.settings.SettingsRow
 
 internal class AboutPresenter {
-  fun entries(email: () -> Unit, repository: () -> Unit, licenses: () -> Unit) = listOf(
-    SettingsRow(R.string.section_developer, heading = true),
-    SettingsRow(R.string.contact_developer, R.string.drawer_email, action = email),
-    SettingsRow(R.string.section_open_source, heading = true),
-    SettingsRow(R.string.repository_label, R.string.drawer_repository_url, action = repository),
-    SettingsRow(R.string.drawer_licenses, R.string.license_summary, action = licenses)
-  )
+  fun version(context: Context): String {
+    val info = context.packageManager.getPackageInfo(context.packageName, 0)
+    val name = info.versionName ?: PackageInfoCompat.getLongVersionCode(info).toString()
+    return context.getString(R.string.about_version, name)
+  }
 }

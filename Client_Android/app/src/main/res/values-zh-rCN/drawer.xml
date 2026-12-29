@@ -7,6 +7,7 @@
   <string name="drawer_to_night">切换到深色主题</string>
   <string name="drawer_about">关于</string>
   <string name="drawer_version">%1$s · 版本 %2$s</string>
+  <string name="about_version">版本 %1$s</string>
   <string name="drawer_licenses">开源许可</string>
   <string name="drawer_no_handler">未找到可打开此链接的应用。</string>
 </resources>

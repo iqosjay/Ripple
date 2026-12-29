@@ -14,31 +14,83 @@ pub(super) struct Thread {
     pub cursor: Vec<u8>,
 }
 
+// Keep user text verbatim and resolve local notices at draw time, even for an open chat.
+#[derive(Clone)]
+pub(super) enum Caption {
+    Plain(String),
+    Issue(ripple_client_core::MessageIssue),
+    Call(rl::CallRecord),
+    Media(fn() -> &'static str),
+}
+
+impl Caption {
+    pub fn render(&self) -> std::borrow::Cow<'_, str> {
+        use ripple_client_core::MessageIssue;
+        match self {
+            Self::Plain(text) => text.as_str().into(),
+            Self::Issue(MessageIssue::MissingKey) => t::missing_key().into(),
+            Self::Issue(MessageIssue::Invalid) => t::invalid_message().into(),
+            Self::Call(record) => crate::call_summary(record).into(),
+            Self::Media(label) => format!("[{}]", label()).into(),
+        }
+    }
+}
+
 pub(super) struct Line {
     pub id: i64,
     pub sender: i32,
-    pub text: String,
+    pub text: Caption,
     pub file: Option<rl::FileInfo>,
     pub time: i64,
     pub read: bool,
 }
 
+impl Line {
+    pub fn display(&self) -> std::borrow::Cow<'_, str> {
+        match (&self.text, &self.file) {
+            (Caption::Call(record), _) => {
+                let icon = if record.kind() == rl::CallKind::Video {
+                    "📹"
+                } else {
+                    "📞"
+                };
+                format!("{icon} {}", crate::call_summary(record)).into()
+            }
+            (Caption::Media(label), Some(file)) => format!(
+                "[{}]  {:.1} KiB  ·  #{}",
+                label(),
+                file.size_bytes as f64 / 1024.0,
+                self.id
+            )
+            .into(),
+            _ => self.text.render(),
+        }
+    }
+}
+
 pub(super) struct Preview {
     pub time: i64,
-    pub text: String,
+    pub text: Caption,
 }
 
 impl Preview {
-    fn from_message(m: &rl::ChatMessage, uid: i32, room: i32) -> io::Result<Self> {
+    fn from_message(
+        m: &rl::ChatMessage,
+        uid: i32,
+        room: i32,
+        issues: &ripple_client_core::MessageIssues,
+    ) -> io::Result<Self> {
         if !valid_chat_message(m, uid, conversation(uid, room), room > 0) {
             return Err(unexpected());
         }
         let text = match m.body.as_ref().and_then(|b| b.content.as_ref()) {
-            Some(Content::Text(t)) => t.text.clone(),
-            Some(Content::Call(record)) => crate::call_summary(record),
-            Some(Content::Image(_)) => "[图片]".into(),
-            Some(Content::Audio(_)) => "[音频]".into(),
-            Some(Content::File(file)) if file.mime_type == "video/mp4" => "[视频]".into(),
+            Some(Content::Text(t)) => issues
+                .get(m)
+                .map_or_else(|| Caption::Plain(t.text.clone()), Caption::Issue),
+            Some(Content::Call(record)) => Caption::Call(record.clone()),
+            Some(Content::Image(_)) => Caption::Media(t::photo),
+            Some(Content::Audio(_)) => Caption::Media(t::audio),
+            Some(Content::File(file)) if file.mime_type == "video/mp4" => Caption::Media(t::video),
             _ => return Err(unexpected()),
         };
         Ok(Self {
@@ -123,8 +175,10 @@ impl Home {
         match client.authorized(vault, request).await? {
             Response::GetHistory(page) if page.messages.len() <= 1 => {
                 if let Some(last) = page.messages.last() {
-                    self.previews
-                        .insert(room, Preview::from_message(last, self.uid, room)?);
+                    self.previews.insert(
+                        room,
+                        Preview::from_message(last, self.uid, room, client.core.message_issues())?,
+                    );
                 } else {
                     self.previews.remove(&room);
                 }
@@ -163,8 +217,15 @@ impl Home {
                         self.unread.insert(id, entry.unread_count);
                     }
                     if let Some(last) = entry.last_message {
-                        self.previews
-                            .insert(id, Preview::from_message(&last, self.uid, id)?);
+                        self.previews.insert(
+                            id,
+                            Preview::from_message(
+                                &last,
+                                self.uid,
+                                id,
+                                client.core.message_issues(),
+                            )?,
+                        );
                     }
                 }
             }
@@ -182,7 +243,7 @@ impl Home {
     ) -> io::Result<()> {
         self.direct = Default::default();
         if !self.can_chat(peer) {
-            self.notice = "仅可向好友或已加入的群聊发送消息".into();
+            self.notice = t::only_member().into();
             return Ok(());
         }
         self.direct.peer = peer;
@@ -226,36 +287,34 @@ impl Home {
                         return Err(unexpected());
                     }
                     let key = m.key.ok_or_else(unexpected)?;
+                    let issue = client.core.message_issues().get(&m);
                     let (text, file) =
                         match m.body.and_then(|b| b.content).ok_or_else(unexpected)? {
                             Content::Text(t) => (
-                                t.text.split('\n').map(clean).collect::<Vec<_>>().join("\n"),
+                                issue.map_or_else(
+                                    || {
+                                        Caption::Plain(
+                                            t.text
+                                                .split('\n')
+                                                .map(clean)
+                                                .collect::<Vec<_>>()
+                                                .join("\n"),
+                                        )
+                                    },
+                                    Caption::Issue,
+                                ),
                                 None,
                             ),
                             _ if peer < 0 => return Err(unexpected()),
-                            Content::Call(record) => {
-                                let icon = if record.kind() == rl::CallKind::Video {
-                                    "📹"
-                                } else {
-                                    "📞"
-                                };
-                                (format!("{icon} {}", crate::call_summary(&record)), None)
-                            }
+                            Content::Call(record) => (Caption::Call(record), None),
                             media => {
                                 let (file, _) = attachment::describe(media)?;
-                                let label = match file.mime_type.as_str() {
-                                    "image/jpeg" => "图片",
-                                    "video/mp4" => "视频",
-                                    _ => "音频",
+                                let label: fn() -> &'static str = match file.mime_type.as_str() {
+                                    "image/jpeg" => t::photo,
+                                    "video/mp4" => t::video,
+                                    _ => t::audio,
                                 };
-                                (
-                                    format!(
-                                        "[{label}]  {1:.1} KiB  ·  #{0}",
-                                        key.message_id,
-                                        file.size_bytes as f64 / 1024.0
-                                    ),
-                                    Some(file),
-                                )
+                                (Caption::Media(label), Some(file))
                             }
                         };
                     if key.message_id <= rows.last().map_or(0, |line: &Line| line.id) {
@@ -312,7 +371,7 @@ impl Home {
     ) -> io::Result<()> {
         let peer = self.direct.peer;
         if !self.can_chat(peer) {
-            self.notice = "请先选择好友或群聊".into();
+            self.notice = t::choose_chat().into();
             return Ok(());
         }
         let text = text.replace("\r\n", "\n");
@@ -320,7 +379,7 @@ impl Home {
             &text,
             ripple_client_core::message_text::MAX_TEXT_BYTES,
         ) {
-            self.notice = "请输入有效消息，最多 4096 个 UTF-8 字节".into();
+            self.notice = t::message_limit().into();
             return Ok(());
         }
         self.send_content(
@@ -341,7 +400,7 @@ impl Home {
         path: &str,
     ) -> io::Result<()> {
         if !self.friend(self.direct.peer) {
-            self.notice = "请先选择一位好友".into();
+            self.notice = t::choose_friend().into();
             return Ok(());
         }
         let item = match attachment::load(path).await? {
@@ -357,7 +416,7 @@ impl Home {
             match client.authorized(vault, query).await? {
                 Response::GetDeviceKeys(list) => {
                     if !list.devices.iter().any(|key| key.user_id == peer_id) {
-                        self.notice = "对方暂无可接收加密消息的设备，请稍后重试".into();
+                        self.notice = t::no_device().into();
                         return Ok(());
                     }
                 }
@@ -399,7 +458,7 @@ impl Home {
         save: Option<String>,
     ) -> io::Result<()> {
         let Some(file) = self.attachment(id).cloned() else {
-            self.notice = "当前消息没有可用的附件".into();
+            self.notice = t::no_attachment().into();
             return Ok(());
         };
         #[cfg(windows)]
@@ -424,18 +483,18 @@ impl Home {
             let request = transfer.request().map_err(connection_error)?;
             let reply = client.authorized(vault, request).await?;
             if let Response::Error(error) = reply {
-                self.notice = format!("无法下载附件 · {}", error.code().as_str_name());
+                self.notice = format!("{} · {}", t::download_failed(), error.code().as_str_name());
                 return Ok(());
             }
             match transfer.receive(client.core, reply) {
                 Ok(Some(bytes)) => break bytes,
                 Ok(None) => continue,
                 Err(Status::PermissionDenied) => {
-                    self.notice = "此设备无法解密该附件".into();
+                    self.notice = t::decrypt_failed().into();
                     return Ok(());
                 }
                 Err(_) => {
-                    self.notice = "附件完整性校验失败".into();
+                    self.notice = t::integrity_failed().into();
                     return Ok(());
                 }
             }
@@ -446,8 +505,8 @@ impl Home {
             })
             .await?
             {
-                Ok(()) => "附件已保存".into(),
-                Err(e) => format!("无法保存附件 · {e}"),
+                Ok(()) => t::file_saved().into(),
+                Err(e) => format!("{} · {e}", t::save_failed()),
             }
         } else {
             crate::viewer::show(file.mime_type, bytes).await

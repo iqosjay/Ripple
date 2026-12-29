@@ -112,13 +112,13 @@ pub(super) fn public_details(bio: &str, gender: &str) -> String {
     if gender.is_empty() {
         display_bio(bio).to_owned()
     } else {
-        format!("{}  ·  性别 {}", display_bio(bio), gender)
+        format!("{}  ·  {} {}", display_bio(bio), t::gender(), gender)
     }
 }
 
 pub(super) fn display_bio(bio: &str) -> &str {
     if bio.is_empty() {
-        "这家伙很懒，什么东西都没有留下~"
+        t::no_bio()
     } else {
         bio
     }
@@ -133,12 +133,12 @@ pub(super) fn user_id(value: &str) -> Option<i32> {
 
 pub(super) fn message(error: &rl::Error) -> String {
     match error.code() {
-        rl::ErrorCode::NotFound => "找不到该用户或申请",
-        rl::ErrorCode::AlreadyDecided => "该申请已在其他设备上处理",
-        rl::ErrorCode::Conflict => "已是联系人或已有待处理申请",
-        rl::ErrorCode::InvalidArgument => "用户 ID 或申请无效",
-        rl::ErrorCode::RateLimited => "操作过于频繁，请稍后再试",
-        rl::ErrorCode::UnsupportedMethod => "当前服务端尚不支持此操作",
+        rl::ErrorCode::NotFound => t::not_found(),
+        rl::ErrorCode::AlreadyDecided => t::resolved(),
+        rl::ErrorCode::Conflict => t::duplicate(),
+        rl::ErrorCode::InvalidArgument => t::bad_request(),
+        rl::ErrorCode::RateLimited => t::slow_down(),
+        rl::ErrorCode::UnsupportedMethod => t::unsupported(),
         _ => return error.code().as_str_name().to_owned(),
     }
     .into()
@@ -225,6 +225,37 @@ impl Home {
         Ok(())
     }
 
+    pub(super) async fn save_profile<S: AsyncRead + AsyncWrite + Unpin>(
+        &mut self,
+        client: &mut Client<'_, S>,
+        vault: &mut Vault,
+        patch: rl::UpdateProfileRequest,
+    ) -> io::Result<bool> {
+        // The same operation and partial patch survive a disconnect until the server resolves it.
+        vault.set_profile(self.uid, Some(&patch))?;
+        match client.send_profile(vault, self.uid).await? {
+            Response::UpdateProfile(reply) => {
+                let me = reply.profile.ok_or_else(unexpected)?;
+                if me.user_id != self.uid
+                    || !ripple_client_core::valid_bio(&me.bio)
+                    || !ripple_client_core::valid_gender(&me.gender)
+                {
+                    return Err(unexpected());
+                }
+                self.bio = me.bio;
+                self.gender = me.gender;
+                self.name = clean(&me.nickname);
+                self.notice = t::saved().into();
+                Ok(true)
+            }
+            Response::Error(error) => {
+                self.notice = message(&error);
+                Ok(false)
+            }
+            _ => Err(unexpected()),
+        }
+    }
+
     pub async fn execute<S: AsyncRead + AsyncWrite + Unpin>(
         &mut self,
         client: &mut Client<'_, S>,
@@ -238,8 +269,8 @@ impl Home {
         let action = match action {
             Action::Bio(_) | Action::Gender(_) => {
                 let (bio, gender, label) = match action {
-                    Action::Bio(value) => (Some(value), None, "个签已更新"),
-                    Action::Gender(value) => (None, Some(value), "性别已更新"),
+                    Action::Bio(value) => (Some(value), None, t::bio_saved()),
+                    Action::Gender(value) => (None, Some(value), t::gender_saved()),
                     _ => unreachable!(),
                 };
                 let patch = rl::UpdateProfileRequest {
@@ -248,23 +279,8 @@ impl Home {
                     gender,
                     ..Default::default()
                 };
-                vault.set_profile(self.uid, Some(&patch))?;
-                match client.send_profile(vault, self.uid).await? {
-                    Response::UpdateProfile(reply) => {
-                        let me = reply.profile.ok_or_else(unexpected)?;
-                        if me.user_id != self.uid
-                            || !ripple_client_core::valid_bio(&me.bio)
-                            || !ripple_client_core::valid_gender(&me.gender)
-                        {
-                            return Err(unexpected());
-                        }
-                        self.bio = me.bio;
-                        self.gender = me.gender;
-                        self.name = clean(&me.nickname);
-                        self.notice = label.into();
-                    }
-                    Response::Error(error) => self.notice = message(&error),
-                    _ => return Err(unexpected()),
+                if self.save_profile(client, vault, patch).await? {
+                    self.notice = label.into();
                 }
                 return Ok(false);
             }
@@ -311,7 +327,7 @@ impl Home {
             Action::Logout => Request::Logout(rl::LogoutRequest {}),
             Action::Add(peer) => {
                 if peer == self.uid || peer < 10_000 || self.contacts.iter().any(|c| c.id == peer) {
-                    self.notice = "不能添加自己或重复申请".into();
+                    self.notice = t::cannot_add().into();
                     return Ok(false);
                 }
                 Request::RequestContact(rl::RequestContactRequest {
@@ -329,7 +345,7 @@ impl Home {
                     .iter()
                     .any(|c| c.id == peer && c.decision(accept).as_ref() == Some(&action))
                 {
-                    self.notice = "没有对应的待处理申请".into();
+                    self.notice = t::no_request().into();
                     return Ok(false);
                 }
                 Request::DecideContact(rl::DecideContactRequest {
@@ -353,7 +369,7 @@ impl Home {
                 {
                     return Err(unexpected());
                 }
-                self.notice = format!("已向 #{peer} 发送申请");
+                self.notice = t::requested(peer);
             }
             (
                 Action::Decide {
@@ -376,7 +392,11 @@ impl Home {
                 {
                     return Err(unexpected());
                 }
-                self.notice = format!("已{} #{peer} 的申请", if accept { "同意" } else { "拒绝" });
+                self.notice = if accept {
+                    t::accepted(peer)
+                } else {
+                    t::declined(peer)
+                };
             }
             (_, Response::Error(e)) => self.notice = message(&e),
             _ => return Err(unexpected()),
@@ -517,9 +537,9 @@ impl Home {
                 };
                 if self.execute(client, vault, action.clone()).await? {
                     if action == Action::Logout {
-                        println!("Signed out.");
+                        println!("{}", t::signed_out());
                     } else {
-                        println!("Closed. Session saved.");
+                        println!("{}", t::closed());
                     }
                     return Ok(());
                 }
@@ -533,7 +553,7 @@ impl Home {
                         self.email,
                         display_bio(&self.bio),
                         if self.gender.is_empty() {
-                            "未设置"
+                            t::unset()
                         } else {
                             &self.gender
                         }
@@ -565,7 +585,7 @@ impl Home {
             } else if self.direct.peer != 0 {
                 println!("  Chat #{}", self.direct.peer.abs());
                 for row in &self.direct.rows {
-                    println!("  #{}  {}", row.sender, row.text);
+                    println!("  #{}  {}", row.sender, row.display());
                 }
             }
         }

@@ -8,6 +8,8 @@
   <string name="component_ripple" translatable="false">Ripple</string>
   <string name="component_androidx" translatable="false">AndroidX</string>
   <string name="component_zxing" translatable="false">ZXing Core</string>
+  <string name="component_commonmark" translatable="false">commonmark-java</string>
+  <string name="license_bsd" translatable="false">BSD-2-Clause</string>
   <string name="component_material" translatable="false">Material Components</string>
   <string name="component_kotlin" translatable="false">Kotlin</string>
   <string name="component_sqlite" translatable="false">SQLite</string>

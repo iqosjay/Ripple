@@ -11,6 +11,7 @@ internal object HelpCenter {
   // Resolve text when binding so an in-app language change also updates open help activities.
   val topics = listOf(
     Topic(R.string.help_offline_question, R.string.help_offline_answer),
+    Topic(R.string.help_e2ee_question, R.string.help_e2ee_answer),
     Topic(R.string.help_restore_question, R.string.help_restore_answer),
     Topic(R.string.help_sign_in_question, R.string.help_sign_in_answer),
     Topic(R.string.help_status_question, R.string.help_status_answer),

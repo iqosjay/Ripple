@@ -27,7 +27,7 @@ ripple-client-core = { path = "../Client_Core", features = ["test-transport"] }
 ripple-wire = { path = "../Protocol/rust" }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_UI_Controls_Dialogs", "Win32_System_Console"] }
+windows-sys = { version = "0.61", features = ["Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_UI_Controls_Dialogs", "Win32_System_Console", "Win32_Globalization"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"

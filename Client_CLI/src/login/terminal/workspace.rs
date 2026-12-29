@@ -28,6 +28,7 @@ pub(super) enum Intent {
     None,
     Open(i32),
     Chat(Event),
+    Edit(Event),
     Refresh,
     Tool(Action),
 }
@@ -35,6 +36,7 @@ pub(super) enum Intent {
 #[derive(Default)]
 pub(super) struct Workspace {
     focus: Focus,
+    before_settings: Focus,
     sidebar: Sidebar,
     layout: Layout,
 }
@@ -42,6 +44,15 @@ pub(super) struct Workspace {
 impl Workspace {
     pub(super) fn chatting(&self) -> bool {
         self.focus == Focus::Chat
+    }
+
+    pub(super) fn close_room(&mut self) {
+        if self.chatting() {
+            self.focus = Focus::List;
+        }
+        if self.before_settings == Focus::Chat {
+            self.before_settings = Focus::List;
+        }
     }
 
     pub(super) fn activate(&mut self, room: i32) {
@@ -178,6 +189,18 @@ impl Workspace {
     pub(super) fn route(&mut self, screen: &mut Screen, home: &mut Home, event: Event) -> Intent {
         let modal =
             self.focus == Focus::Tools && !matches!(screen.mode, Mode::Browse | Mode::Details);
+        if modal && matches!(screen.mode, Mode::Edit(_)) {
+            return match event {
+                Event::Key(k) if k.kind == KeyEventKind::Release => Intent::None,
+                Event::Key(k)
+                    if k.modifiers.contains(Mods::CONTROL) && k.code == Key::Char('c') =>
+                {
+                    Intent::Tool(Action::Quit)
+                }
+                Event::Key(_) | Event::Paste(_) => Intent::Edit(event),
+                _ => Intent::None,
+            };
+        }
         let key = match event {
             Event::Mouse(mouse) if !modal => return self.mouse(screen, home, mouse),
             Event::Paste(text) => {
@@ -201,10 +224,20 @@ impl Workspace {
             return Intent::Tool(Action::Quit);
         }
         if modal {
+            if matches!(screen.mode, Mode::Settings(_)) && key.code == Key::Esc {
+                self.focus = self.before_settings;
+            }
             return self.tool_key(screen, home, key);
         }
         home.notice.clear();
         let searching = self.focus == Focus::List && self.sidebar.searching();
+        if key.code == Key::F(7)
+            || (!searching && !self.chatting() && matches!(key.code, Key::Char('s' | 'S')))
+        {
+            self.before_settings = self.focus;
+            self.focus = Focus::Tools;
+            return self.tool_key(screen, home, key);
+        }
         match key.code {
             Key::Char('f' | 'F') if key.modifiers.contains(Mods::CONTROL) => {
                 self.focus = Focus::List;

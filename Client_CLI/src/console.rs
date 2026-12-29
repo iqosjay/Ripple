@@ -190,7 +190,7 @@ impl Canvas {
         self.cursor = None;
         queue!(self.out, Hide, Bg(BG), Clear(ClearType::All))?;
         if self.width < 40 || self.height < 16 {
-            self.label(0, 0, WARN, BG, "请把窗口调至 41 × 16 以上")?;
+            self.label(0, 0, WARN, BG, crate::strings::too_small())?;
             return Ok(false);
         }
         Ok(true)

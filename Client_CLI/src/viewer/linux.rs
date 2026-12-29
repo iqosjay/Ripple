@@ -12,7 +12,6 @@ use tokio::sync::oneshot;
 use uuid::Uuid;
 
 const MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
-const NO_VIEWER: &str = "未找到 xdg-open，请按 S 另存";
 
 fn opener() -> io::Result<PathBuf> {
     let display = ["WAYLAND_DISPLAY", "DISPLAY"]
@@ -23,7 +22,7 @@ fn opener() -> io::Result<PathBuf> {
 
 fn resolve_opener(display: bool, path: &OsStr) -> io::Result<PathBuf> {
     if !display {
-        return Err(io::Error::other("没有图形桌面，请按 S 另存"));
+        return Err(io::Error::other(crate::strings::linux_no_gui()));
     }
     env::split_paths(path)
         .filter(|dir| dir.is_absolute())
@@ -32,12 +31,12 @@ fn resolve_opener(display: bool, path: &OsStr) -> io::Result<PathBuf> {
             path.metadata()
                 .is_ok_and(|m| m.is_file() && m.mode() & 0o111 != 0)
         })
-        .ok_or_else(|| io::Error::other(NO_VIEWER))
+        .ok_or_else(|| io::Error::other(crate::strings::linux_no_viewer()))
 }
 
 pub(crate) fn check_preview(mime: &str) -> io::Result<()> {
     if super::kind(mime).is_none() {
-        return Err(io::Error::other("不支持预览此格式，请按 S 另存"));
+        return Err(io::Error::other(crate::strings::linux_format()));
     }
     opener().map(|_| ())
 }
@@ -99,8 +98,8 @@ pub(super) fn open(ext: &str, bytes: &[u8]) -> io::Result<oneshot::Receiver<bool
 pub(super) async fn wait_for_launch(status: oneshot::Receiver<bool>) -> String {
     match tokio::time::timeout(Duration::from_millis(500), status).await {
         Ok(Ok(true)) => String::new(),
-        Ok(_) => "无法打开附件，请检查默认应用或按 S 另存".into(),
-        Err(_) => "已请求打开附件，未显示时可按 S 另存".into(),
+        Ok(_) => crate::strings::linux_error().into(),
+        Err(_) => crate::strings::linux_launched().into(),
     }
 }
 
@@ -152,6 +151,6 @@ mod tests {
         let headless = resolve_opener(false, OsStr::new("/usr/bin")).unwrap_err();
         assert!(headless.to_string().contains("S 另存"));
         let missing = resolve_opener(true, OsStr::new(".::relative")).unwrap_err();
-        assert_eq!(missing.to_string(), NO_VIEWER);
+        assert_eq!(missing.to_string(), crate::strings::linux_no_viewer());
     }
 }

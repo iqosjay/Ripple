@@ -75,9 +75,16 @@ def terminal(command, env):
 
 def interactive(command, env, member):
     with terminal(command, env) as master:
-        initial = until(master, "选择一个会话")
+        initial = until(master, "Select a chat")
         assert "Session restored." in initial
         assert "Terminal Peer" in initial and "Loopback" in initial
+        until(master, "Settings   /   Language", b"\x1b[18~")
+        until(master, "设置   /   语言", b"\x1b[B\x1b[B\r")
+        until(master, "选择一个会话", b"\x1b")
+        until(master, "修改 · 昵称", b"\x1bOS\r")
+        until(master, "LinuxCrop", b"\x15LinuxCrop")
+        until(master, "邮箱", b"\x1b")
+        until(master, "选择一个会话", b"\x1b")
         print("ready", flush=True)
         if not select.select([sys.stdin], [], [], 40)[0] or sys.stdin.buffer.readline().strip() != b"continue":
             raise RuntimeError("Windows login did not finish")
@@ -96,7 +103,7 @@ def interactive(command, env, member):
         attachments(master, Path(env["HOME"]))
         until(master, "Tab 返回聊天", b"\x1b")
         until(master, "关闭 Ripple 并保留登录状态", b"q")
-        until(master, "Closed. Session saved.", b"\r")
+        until(master, "已关闭，下次将自动登录。", b"\r")
 
 
 def type_secret(master, value, *, masked=True):
@@ -140,9 +147,9 @@ def signup_and_reset(command, env):
                 reply = until(master, "Password: ")
                 assert "Password reset." in reply and code.decode() not in reply and "*" not in reply
                 type_secret(master, password)
-            screen = until(master, "选择一个会话")
+            screen = until(master, "Select a chat")
             assert "Signed in." in screen and password.decode() not in screen
-            until(master, "退出登录并移除", b"l")
+            until(master, "Sign out and remove", b"l")
             until(master, "Signed out.", b"\r")
 
 
@@ -194,6 +201,9 @@ def main():
             path.mkdir(mode=0o700)
             env[key] = str(path)
         exercise(command, env, int(uid), int(member), int(group))
+        language = Path(env["XDG_CONFIG_HOME"]) / "ripple/cli/language"
+        assert language.read_text() == "zh-CN" and language.stat().st_mode & 0o777 == 0o600
+        language.write_text("en")
         signup_and_reset(command, env)
     print("done")
 

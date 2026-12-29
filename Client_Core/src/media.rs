@@ -99,6 +99,11 @@ pub struct ChatUpload<'a> {
 }
 
 impl<'a> ChatUpload<'a> {
+    /// Avatar uploads use a public file purpose and never enter a conversation.
+    pub fn user_avatar(op: &[u8], data: &'a [u8]) -> Result<Self> {
+        Self::prepare(op, data, FilePurpose::UserAvatar, "avatar.jpg", JPEG)
+    }
+
     pub fn new(id: i64, op: &[u8], data: &'a [u8], name: &str, mime: &str) -> Result<Self> {
         ensure(
             id > 0
@@ -279,16 +284,7 @@ impl Client {
         )?;
         let avatar_file_id = match avatar {
             Some([]) => Some(vec![]),
-            Some(data) => Some(
-                self.upload(ChatUpload::prepare(
-                    op,
-                    data,
-                    FilePurpose::UserAvatar,
-                    "avatar.jpg",
-                    JPEG,
-                )?)?
-                .file_id,
-            ),
+            Some(data) => Some(self.upload(ChatUpload::user_avatar(op, data)?)?.file_id),
             None => None,
         };
         self.active()?;

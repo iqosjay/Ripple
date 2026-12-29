@@ -22,17 +22,13 @@ pub(in crate::login::terminal) fn idle(p: &mut Canvas) -> io::Result<()> {
         return Ok(());
     }
     let mid = p.height / 2;
-    p.line(0, SKY, PANEL, "涟音  /  Ripple")?;
+    p.line(0, SKY, PANEL, t::home_title())?;
     centered(p, mid - 3, MINT, "◌   ◉   ◌")?;
-    centered(p, mid - 1, INK, "选择一个会话")?;
-    centered(p, mid + 1, MUTED, "↑↓ 选择    Enter 打开    Ctrl+F 搜索")?;
-    centered(p, mid + 2, MUTED, "F2 群聊    F3 联系人    F4 我的资料")?;
-    p.line(
-        p.height - 1,
-        MUTED,
-        PANEL,
-        "F1 帮助    Tab 切换焦点    F10 退出",
-    )
+    centered(p, mid - 1, INK, t::select_chat())?;
+    centered(p, mid + 1, MUTED, t::home_keys())?;
+    centered(p, mid + 2, MUTED, t::home_tabs())?;
+    centered(p, mid + 3, SKY, t::settings_keys())?;
+    p.line(p.height - 1, MUTED, PANEL, t::home_help())
 }
 
 fn title<'a>(p: &mut Canvas, home: &'a Home, activity: &str, focused: bool) -> io::Result<&'a str> {
@@ -54,16 +50,16 @@ fn title<'a>(p: &mut Canvas, home: &'a Home, activity: &str, focused: bool) -> i
     let accent = if focused { MINT } else { SKY };
     p.line(0, accent, PANEL, &format!("{room}   {id}"))?;
     let privacy = if peer > 1 {
-        "端到端加密"
+        t::encrypted()
     } else {
-        "非端到端加密"
+        t::unencrypted()
     };
     let kind = if peer < 0 {
-        "群聊"
+        t::group()
     } else if peer == 1 {
         "Ripple Bot"
     } else {
-        "好友私聊"
+        t::private_chat()
     };
     if activity.is_empty() {
         p.line(1, MUTED, BG, &format!("{kind}  ·  {privacy}"))?;
@@ -83,8 +79,8 @@ struct Bubble<'a> {
 }
 
 impl<'a> Bubble<'a> {
-    fn new(row: &'a Line, first: usize, limit: usize) -> Self {
-        let body = wrap(&row.text, limit);
+    fn new(row: &'a Line, text: &'a str, first: usize, limit: usize) -> Self {
+        let body = wrap(text, limit);
         let width = body.iter().map(|s| s.width()).max().unwrap_or(0).min(limit) + 2;
         Self {
             row,
@@ -101,8 +97,8 @@ impl<'a> Bubble<'a> {
     fn header(&self, own: bool, name: &str, active: bool, zone: UtcOffset, width: usize) -> String {
         let hint = if active { "▶ " } else { "" };
         let status = match (own, self.row.read) {
-            (true, true) => "  已读",
-            (true, false) => "  已发送",
+            (true, true) => t::read(),
+            (true, false) => t::sent(),
             _ => "",
         };
         let time = clock(self.row.time, zone);
@@ -126,16 +122,17 @@ fn history(
     let limit = (width * 4 / 5).min(92).saturating_sub(2);
     let mut bubbles = Vec::with_capacity(home.direct.rows.len());
     let mut total = 0;
-    for row in &home.direct.rows {
+    let texts: Vec<_> = home.direct.rows.iter().map(Line::display).collect();
+    for (row, text) in home.direct.rows.iter().zip(&texts) {
         if total > 0 {
             total += gap;
         }
-        let bubble = Bubble::new(row, total, limit);
+        let bubble = Bubble::new(row, text, total, limit);
         total = bubble.end();
         bubbles.push(bubble);
     }
     if bubbles.is_empty() {
-        centered(p, p.height / 2, MUTED, "还没有消息，输入文字开始聊天。")?;
+        centered(p, p.height / 2, MUTED, t::no_messages())?;
     }
 
     *skip = (*skip).min(total.saturating_sub(count));
@@ -167,7 +164,7 @@ fn history(
         if bubble.first >= top {
             let sender;
             let by = if own {
-                "我"
+                t::me()
             } else if peer < 0 {
                 sender = format!("#{}", row.sender);
                 &sender
@@ -214,17 +211,17 @@ fn history(
 
 fn shortcuts(width: u16, peer: i32, selected: bool, focused: bool) -> &'static str {
     if !focused {
-        "Tab 返回聊天    Enter 打开会话    Ctrl+F 搜索"
+        t::back_chat()
     } else if selected && cfg!(target_os = "linux") {
-        "↑↓ 选择   Enter 预览   S 另存   Esc 返回"
+        t::choose_file()
     } else if selected {
-        "↑↓ 选择附件   Enter 打开   Esc 返回输入"
+        t::open_file()
     } else if peer < 0 {
-        "Enter 发送  Ctrl+J 换行  Tab 切换焦点"
+        t::send_text()
     } else if width < 58 {
-        "Enter 发送  Ctrl+O 附件  F6 预览"
+        t::send_short()
     } else {
-        "Enter 发送  Ctrl+O 附件  F6 预览  Ctrl+J 换行  Tab 切换焦点"
+        t::send_long()
     }
 }
 
@@ -253,12 +250,12 @@ pub(super) fn draw(
     if focused && !selected {
         p.input(edit)?;
         if edit.text.is_empty() {
-            p.label(4, h - 3, MUTED, PANEL, "输入消息…")?;
+            p.label(4, h - 3, MUTED, PANEL, t::compose())?;
         }
     } else {
         let draft = display_input(&edit.text);
         let preview = if draft.is_empty() {
-            "输入消息…"
+            t::compose()
         } else {
             &draft
         };
@@ -267,13 +264,13 @@ pub(super) fn draw(
     if !home.notice.is_empty() {
         p.line(h - 2, WARN, BG, &home.notice)?;
     } else if home.drafts.dirty(peer) {
-        p.line(h - 2, MUTED, BG, "草稿待同步")?;
+        p.line(h - 2, MUTED, BG, t::draft_pending())?;
     } else if !edit.text.is_empty() {
-        p.line(h - 2, MINT, BG, "草稿已同步    Ctrl+U 清空")?;
+        p.line(h - 2, MINT, BG, t::draft_saved())?;
     } else if *skip > 0 {
-        p.line(h - 2, SKY, BG, "↑ 正在查看历史消息    PgDn 向下翻页")?;
+        p.line(h - 2, SKY, BG, t::history())?;
     } else if focused {
-        p.line(h - 2, MUTED, BG, "PgUp / PgDn 翻页    Esc 返回列表")?;
+        p.line(h - 2, MUTED, BG, t::pages())?;
     }
     p.line(
         h - 1,
@@ -301,7 +298,7 @@ mod tests {
                 id,
                 sender: 10001,
                 time: 0,
-                text: "你好".into(),
+                text: direct::Caption::Plain("你好".into()),
                 file: None,
                 read: false,
             });
@@ -337,7 +334,7 @@ mod tests {
     #[test]
     fn selection_scrolls_to_attachment_and_wrapped_rows_emit_one_receipt() {
         let mut home = room();
-        home.direct.rows[0].text = "收到\n".repeat(3);
+        home.direct.rows[0].text = direct::Caption::Plain("收到\n".repeat(3));
         home.direct.rows[0].file = Some(rl::FileInfo::default());
         let mut p = Canvas::new(101, 16);
         let mut skip = 0;
@@ -361,7 +358,7 @@ mod tests {
             .unwrap();
         assert!(top && skip > 0);
         assert_eq!(ids, [1, 2, 3]);
-        home.direct.rows[7].text = "多行内容".repeat(90);
+        home.direct.rows[7].text = direct::Caption::Plain("多行内容".repeat(90));
         skip = 0;
         assert_eq!(
             history(&mut p, &home, "test", &mut skip, None).unwrap(),

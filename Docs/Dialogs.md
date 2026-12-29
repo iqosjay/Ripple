@@ -49,6 +49,8 @@
 
 模型回答在后台处理，显示“【AI · 智谱】”标识。问题已删除时不再补发回复。已经发送给外部服务的问题无法撤回，已送达的机器人回复也需要单独删除。
 
+Android 只在机器人私聊中对 ID 1 发出的带 AI 标签的回复使用 [CommonMark 排版](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/message/BotMarkdown.kt)。标签与正文分开渲染，支持标题、粗斜体、嵌套列表、引用、行内代码和代码块。保留文字选择、表情与无障碍朗读。链接展示 HTTP 或 HTTPS 目标供复制，图片只显示替代文本，不请求远程资源，HTML 按文字显示。解析结果仅在当前聊天窗口内缓存，超出格式限制时显示原文。普通聊天、个人输入及无 AI 标记的回声都按原文显示，服务端和本地消息内容不改写。
+
 ## 回归
 
 使用 [check_drafts.py](../tools/check_drafts.py) 加 `--mysql-bin <MySQL的bin目录> --binaries target/release` 可在独立临时数据库验证 Release CLI 与 Android 协议客户端之间的续写、清空、群聊、冲突和通知范围。不会使用正式账号或对外发送邮件。

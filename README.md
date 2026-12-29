@@ -18,6 +18,8 @@
 | [网页版](Client_Web/) | 在[涟音官网](https://www.stupidxp.icu/ripple/)点击[打开网页版](https://www.stupidxp.icu/ripple/web/)，使用已有账号的邮箱和密码登录。支持会话列表、好友加密文字、已加入群聊的文字消息、Ripple Bot、未读与已读提示、私聊输入状态和 Bot 思考状态。 |
 | 自建服务 | 按[连接与运行](Docs/Connection.md)配置 MySQL、TLS 和发信服务，再启动 [Rust 服务端](Server/README.md)。首次切换至 RL 时请先核对[存储要求](Docs/Database.md)。 |
 
+Windows 与 Linux [命令行客户端](Client_CLI/README.md#语言与个人资料)可用 F7 切换语言，F4 编辑个人资料。头像裁剪支持方向键移动和缩放。Android 端会排版 Ripple Bot 的 AI 回答，保留普通消息原文。帮助中心解释了换设备或重新登录后[部分历史消息无法解密](Docs/PrivateChats.md)的原因。
+
 `Builds/` 提供 MD3 版 Android 安装包、Windows 与 Linux 桌面和命令行客户端和[服务端](Builds/Windows/ripple-server.exe)。自建服务需按[数据库说明](Docs/Database.md#初始化与启动)在空库中执行 [Layer 1 建表脚本](Server/migrations/mysql/0001_layer1.sql)。MD2 版保存在 `dev_m2`。
 
 若克隆后拿到的是只有几行文字的指针文件，请安装 [Git LFS](https://git-lfs.com/) 并在仓库根目录执行 `git lfs pull --include="Builds/**"`。

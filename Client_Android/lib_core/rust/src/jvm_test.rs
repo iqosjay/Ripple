@@ -148,7 +148,13 @@ fn fixtures(env: &mut JNIEnv, test: &JObject) -> Result<()> {
         conversations: vec![item; 129],
         ..Default::default()
     };
-    projection::direct(env, &direct, 0, Payload::ListConversations(list))?;
+    projection::direct(
+        env,
+        &direct,
+        0,
+        Payload::ListConversations(list),
+        &Default::default(),
+    )?;
     projection::direct(
         env,
         &direct,
@@ -172,6 +178,7 @@ fn fixtures(env: &mut JNIEnv, test: &JObject) -> Result<()> {
                 ..Default::default()
             })),
         ]),
+        &Default::default(),
     )?;
     let user = rl::User {
         user_id: 37,

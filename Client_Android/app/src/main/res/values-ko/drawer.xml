@@ -7,6 +7,7 @@
   <string name="drawer_to_night">다크 테마로 전환</string>
   <string name="drawer_about">앱 정보</string>
   <string name="drawer_version">%1$s · 버전 %2$s</string>
+  <string name="about_version">버전 %1$s</string>
   <string name="drawer_licenses">오픈소스 라이선스</string>
   <string name="drawer_no_handler">이 링크를 열 수 있는 앱이 없습니다.</string>
 </resources>

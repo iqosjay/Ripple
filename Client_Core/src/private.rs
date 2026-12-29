@@ -14,7 +14,7 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use envelope::Context;
 use rl_runtime::Wire;
 use sha2::{Digest, Sha256};
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use tokio::io::{AsyncRead, AsyncWrite};
 use zeroize::Zeroizing;
 
@@ -24,6 +24,24 @@ const MAX_WIRE_DRAFT: usize = 24 * 1024;
 const FILE_MATERIAL: usize = crate::media::MATERIAL_LEN;
 const UNAVAILABLE: &str = "此设备没有这条消息的密钥";
 const INVALID: &str = "消息未通过加密验证";
+
+/// Local presentation metadata. No sender-controlled text is a status marker.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(i32)]
+pub enum MessageIssue {
+    MissingKey = 1,
+    Invalid = 2,
+}
+
+#[derive(Default)]
+pub struct MessageIssues(BTreeMap<(i64, i64), MessageIssue>);
+
+impl MessageIssues {
+    pub fn get(&self, message: &rl::ChatMessage) -> Option<MessageIssue> {
+        let k = message.key?;
+        self.0.get(&(k.conversation_id, k.message_id)).copied()
+    }
+}
 
 // Lookup is an RPC in its own right. Keep its typed errors so the CLI can refresh
 // expired credentials and report an unavailable recipient without dropping TLS.
@@ -49,6 +67,7 @@ struct Pending {
 
 #[derive(Default)]
 pub(super) struct Device {
+    issues: MessageIssues,
     secret: Zeroizing<Vec<u8>>,
     public: Vec<u8>,
     files: VecDeque<(Vec<u8>, Zeroizing<Vec<u8>>)>,
@@ -116,8 +135,18 @@ impl Device {
         if is_private_chat(id) {
             let body = match self.open_body(m, id) {
                 Ok(body) => body,
-                Err(Status::PermissionDenied) => text(UNAVAILABLE),
-                Err(_) => text(INVALID),
+                Err(error) => {
+                    let (issue, fallback) = if error == Status::PermissionDenied {
+                        (MessageIssue::MissingKey, UNAVAILABLE)
+                    } else {
+                        (MessageIssue::Invalid, INVALID)
+                    };
+                    self.issues
+                        .0
+                        .insert((id, m.key.ok_or(Status::Protocol)?.message_id), issue);
+                    // Plain desktop consumers still need a readable fallback.
+                    text(fallback)
+                }
             };
             m.body = Some(body);
         } else if matches!(
@@ -176,6 +205,10 @@ fn attachment(body: &rl::MessageBody) -> Result<&[u8]> {
 }
 
 impl Client {
+    pub fn message_issues(&self) -> &MessageIssues {
+        self.inner.message_issues()
+    }
+
     pub fn device_secret(&self) -> &[u8] {
         self.inner.device_secret()
     }
@@ -185,6 +218,11 @@ impl Client {
 }
 
 impl<S: AsyncRead + AsyncWrite + Unpin> AsyncClient<S> {
+    /// Project with the last RPC reply before making another request.
+    pub fn message_issues(&self) -> &MessageIssues {
+        &self.private.issues
+    }
+
     /// Only the platform's protected credential store should persist this value.
     pub fn device_secret(&self) -> &[u8] {
         &self.private.secret
@@ -384,6 +422,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncClient<S> {
     }
 
     pub(super) fn unprotect(&mut self, output: &mut Output) -> Result<()> {
+        self.private.issues.0.clear();
         match output {
             Output::GetHistory(page) => {
                 for message in &mut page.messages {

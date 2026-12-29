@@ -13,21 +13,21 @@ use linux::open;
 #[cfg(windows)]
 use windows::open;
 #[cfg(windows)]
-pub(crate) use windows::{confirm, pick};
+pub(crate) use windows::{confirm, pick, pick_photo};
 
-fn kind(mime: &str) -> Option<(&'static str, &'static str, &'static str)> {
+fn kind(mime: &str) -> Option<(&'static str, &'static str)> {
     Some(match mime {
-        "image/jpeg" => ("图片", "图片查看器", "jpg"),
-        "video/mp4" => ("视频", "视频播放器", "mp4"),
-        "audio/mp4" => ("音频", "音频播放器", "m4a"),
-        "audio/mpeg" => ("音频", "音频播放器", "mp3"),
-        "audio/wav" => ("音频", "音频播放器", "wav"),
-        "audio/flac" => ("音频", "音频播放器", "flac"),
-        "audio/opus" => ("音频", "音频播放器", "opus"),
-        "audio/ogg" => ("音频", "音频播放器", "ogg"),
-        "audio/aac" => ("音频", "音频播放器", "aac"),
-        "audio/webm" => ("音频", "音频播放器", "webm"),
-        "audio/3gpp" => ("音频", "音频播放器", "3gp"),
+        "image/jpeg" => (crate::strings::photo(), "jpg"),
+        "video/mp4" => (crate::strings::video(), "mp4"),
+        "audio/mp4" => (crate::strings::audio(), "m4a"),
+        "audio/mpeg" => (crate::strings::audio(), "mp3"),
+        "audio/wav" => (crate::strings::audio(), "wav"),
+        "audio/flac" => (crate::strings::audio(), "flac"),
+        "audio/opus" => (crate::strings::audio(), "opus"),
+        "audio/ogg" => (crate::strings::audio(), "ogg"),
+        "audio/aac" => (crate::strings::audio(), "aac"),
+        "audio/webm" => (crate::strings::audio(), "webm"),
+        "audio/3gpp" => (crate::strings::audio(), "3gp"),
         _ => return None,
     })
 }
@@ -52,9 +52,9 @@ fn matches_type(ext: &str, bytes: &[u8]) -> bool {
 
 pub(crate) async fn show(mime: String, bytes: Vec<u8>) -> String {
     let result = tokio::task::spawn_blocking(move || {
-        let (_, _, ext) = kind(&mime)
-            .filter(|(_, _, ext)| matches_type(ext, &bytes))
-            .ok_or_else(|| io::Error::other("附件格式校验失败"))?;
+        let (_, ext) = kind(&mime)
+            .filter(|(_, ext)| matches_type(ext, &bytes))
+            .ok_or_else(|| io::Error::other(crate::strings::bad_format()))?;
         open(ext, &bytes)
     })
     .await;
@@ -63,8 +63,8 @@ pub(crate) async fn show(mime: String, bytes: Vec<u8>) -> String {
         Ok(Ok(())) => String::new(),
         #[cfg(target_os = "linux")]
         Ok(Ok(status)) => linux::wait_for_launch(status).await,
-        Ok(Err(error)) => format!("无法打开附件 · {error}"),
-        Err(_) => "无法打开附件".to_owned(),
+        Ok(Err(error)) => format!("{} · {error}", crate::strings::cannot_open()),
+        Err(_) => crate::strings::cannot_open().to_owned(),
     }
 }
 
@@ -73,9 +73,9 @@ mod tests {
     use super::*;
     #[test]
     fn file_types_are_local_and_content_checked() {
-        assert_eq!(kind("image/jpeg").unwrap().2, "jpg");
-        assert_eq!(kind("video/mp4").unwrap().2, "mp4");
-        assert_eq!(kind("audio/mp4").unwrap().2, "m4a");
+        assert_eq!(kind("image/jpeg").unwrap().1, "jpg");
+        assert_eq!(kind("video/mp4").unwrap().1, "mp4");
+        assert_eq!(kind("audio/mp4").unwrap().1, "m4a");
         assert!(kind("application/octet-stream").is_none());
         assert!(kind("audio/bat").is_none());
         assert!(!matches_type("jpg", b"MZ"));

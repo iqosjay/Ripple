@@ -144,6 +144,9 @@ public final class RippleClient implements AutoCloseable {
   }
 
   public static final class Message {
+    // Local-only values match MessageIssue in the shared Rust client.
+    public static final int MISSING_KEY = 1;
+    public static final int INVALID_MESSAGE = 2;
     private static final byte[] EMPTY = new byte[0];
 
     public final long id;
@@ -162,6 +165,7 @@ public final class RippleClient implements AutoCloseable {
     public final int recipients;
     public final int callKind;
     public final int callResult;
+    public final int messageIssue;
     public final boolean delivered;
     public final UUID clientId;
 
@@ -219,7 +223,7 @@ public final class RippleClient implements AutoCloseable {
       final int readCount,
       final int recipients
     ) {
-      this(id, time, sender, text, mimeType, width, height, durationMs, sizeBytes, idFile, sha256, read, delivered, operation, readCount, recipients, 0, 0);
+      this(id, time, sender, text, mimeType, width, height, durationMs, sizeBytes, idFile, sha256, read, delivered, operation, readCount, recipients, 0, 0, 0);
     }
 
     public Message(
@@ -240,8 +244,10 @@ public final class RippleClient implements AutoCloseable {
       final int readCount,
       final int recipients,
       final int callKind,
-      final int callResult
+      final int callResult,
+      final int messageIssue
     ) {
+      this.messageIssue = messageIssue;
       this.callKind = callKind;
       this.callResult = callResult;
       this.readCount = readCount;
@@ -284,6 +290,7 @@ public final class RippleClient implements AutoCloseable {
       recipients = source.recipients;
       callKind = source.callKind;
       callResult = source.callResult;
+      messageIssue = source.messageIssue;
       delivered = true;
       clientId = source.clientId;
     }
@@ -301,7 +308,7 @@ public final class RippleClient implements AutoCloseable {
       return null != other && id == other.id && time == other.time && sender == other.sender && read == other.read &&
         delivered == other.delivered && readCount == other.readCount && recipients == other.recipients && java.util.Objects.equals(clientId, other.clientId) &&
         width == other.width && height == other.height && durationMs == other.durationMs && sizeBytes == other.sizeBytes &&
-        callKind == other.callKind && callResult == other.callResult && text.equals(other.text) && mimeType.equals(other.mimeType) &&
+        messageIssue == other.messageIssue && callKind == other.callKind && callResult == other.callResult && text.equals(other.text) && mimeType.equals(other.mimeType) &&
         java.util.Arrays.equals(idFile, other.idFile) && java.util.Arrays.equals(sha256, other.sha256);
     }
 

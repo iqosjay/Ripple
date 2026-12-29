@@ -17,6 +17,7 @@ internal enum class LicenseNotice(
   ANDROIDX("androidx", R.string.component_androidx, R.string.license_apache, APACHE),
   MATERIAL("material", R.string.component_material, R.string.license_apache, APACHE),
   ZXING("zxing", R.string.component_zxing, R.string.license_apache, APACHE),
+  COMMONMARK("commonmark", R.string.component_commonmark, R.string.license_bsd, "licenses/commonmark.txt"),
   KOTLIN("kotlin", R.string.component_kotlin, R.string.license_apache, APACHE),
   WEBRTC("webrtc", R.string.component_webrtc, R.string.license_webrtc, "licenses/webrtc.txt"),
   FFMPEG("ffmpeg", R.string.component_ffmpeg, R.string.license_ffmpeg, "licenses/ffmpeg.txt"),

@@ -24,11 +24,12 @@ internal class MessageStore(private val db: SQLiteDatabase, private val cipher: 
     db.execute("CREATE TABLE IF NOT EXISTS history_sync(room INTEGER PRIMARY KEY, sealed BLOB NOT NULL) STRICT")
   }
 
-  fun versions(): Map<Int, HistoryVersion> = db.query("SELECT room, sealed FROM history_sync WHERE length(sealed)=44") {
+  fun versions(): Map<Int, HistoryVersion> = db.query("SELECT room, sealed FROM history_sync WHERE length(sealed)=45") {
     val room = it.getInt32(0)
     try {
       val bytes = cipher.open(checkNotNull(it.getBlob(1)), room.toLong())
       val value = ByteBuffer.wrap(bytes)
+      require(HomeSnapshot.FORMAT == value.get().toInt())
       room to HistoryVersion(value.long, value.long)
     } catch (x: Throwable) {
       null
@@ -38,7 +39,7 @@ internal class MessageStore(private val db: SQLiteDatabase, private val cipher: 
   private fun decode(room: Int, id: Long, bytes: ByteArray?): ChatMessage? = try {
     val plain = cipher.open(checkNotNull(bytes), id)
     DataInputStream(ByteArrayInputStream(plain)).use { input ->
-      require(room == input.readInt())
+      require(HomeSnapshot.FORMAT == input.readUnsignedByte() && room == input.readInt())
       val row = checkNotNull(input.message(complete = true))
       require(row.id == id && 0 == input.available())
       row
@@ -53,6 +54,7 @@ internal class MessageStore(private val db: SQLiteDatabase, private val cipher: 
     val records = rows.map { row ->
       val bytes = ByteArrayOutputStream()
       DataOutputStream(bytes).use {
+        it.writeByte(HomeSnapshot.FORMAT)
         it.writeInt(room)
         it.message(row, complete = true)
       }
@@ -70,7 +72,7 @@ internal class MessageStore(private val db: SQLiteDatabase, private val cipher: 
           "AND NOT EXISTS (SELECT 1 FROM history WHERE room=? AND history.message=attachments.message)", room, range.first, range.last, room)
       }
       if (null != version) {
-        val bytes = ByteBuffer.allocate(16).putLong(version.revision).putLong(version.last).array()
+        val bytes = ByteBuffer.allocate(17).put(HomeSnapshot.FORMAT.toByte()).putLong(version.revision).putLong(version.last).array()
         db.execute("INSERT OR REPLACE INTO history_sync VALUES(?,?)", room, cipher.seal(bytes, room.toLong()))
       }
     }
@@ -79,7 +81,7 @@ internal class MessageStore(private val db: SQLiteDatabase, private val cipher: 
   fun window(room: Int, anchor: Long): LocalWindow? {
     val tail = 0L == anchor
     val before = db.query("SELECT message, sealed FROM history WHERE room=? AND message<=? AND length(sealed)<=16384 ORDER BY message DESC LIMIT ?",
-      arrayOf(room, if (tail) { Long.MAX_VALUE } else { anchor }, if (tail) { 64 } else { 32 })) {
+      arrayOf<Any>(room, if (tail) { Long.MAX_VALUE } else { anchor }, if (tail) { 64 } else { 32 })) {
       decode(room, it.getInt64(0), it.getBlob(1))
     }.filterNotNull().asReversed()
     if (before.isEmpty() || (!tail && before.last().id != anchor)) {
@@ -89,7 +91,7 @@ internal class MessageStore(private val db: SQLiteDatabase, private val cipher: 
       return LocalWindow(before, false)
     }
     val after = db.query("SELECT message, sealed FROM history WHERE room=? AND message>? AND length(sealed)<=16384 ORDER BY message LIMIT 33",
-      arrayOf(room, anchor)) { decode(room, it.getInt64(0), it.getBlob(1)) }.filterNotNull()
+      arrayOf<Any>(room, anchor)) { decode(room, it.getInt64(0), it.getBlob(1)) }.filterNotNull()
     return LocalWindow(before + after.take(32), 32 < after.size)
   }
 

@@ -58,10 +58,10 @@ fn detail(home: &Home, peer: i32) -> (crossterm::style::Color, String) {
     if let Some(&(action, until)) = home.activities.get(&peer) {
         if until > Instant::now() {
             let label = match action {
-                rl::ChatAction::Thinking => "Thinking…",
-                rl::ChatAction::RecordingAudio => "正在录音…",
-                rl::ChatAction::RecordingVideo => "正在录制视频…",
-                rl::ChatAction::Typing => "正在输入…",
+                rl::ChatAction::Thinking => t::thinking(),
+                rl::ChatAction::RecordingAudio => t::recording(),
+                rl::ChatAction::RecordingVideo => t::filming(),
+                rl::ChatAction::Typing => t::typing(),
                 _ => "",
             };
             if !label.is_empty() {
@@ -72,16 +72,16 @@ fn detail(home: &Home, peer: i32) -> (crossterm::style::Color, String) {
     let draft = home.drafts.text(peer);
     if !draft.is_empty() {
         let tag = if home.drafts.dirty(peer) {
-            "[草稿待同步]"
+            t::draft_badge()
         } else {
-            "[草稿]"
+            t::draft()
         };
         return (WARN, format!("{tag} {}", display_input(draft)));
     }
     if let Some(last) = home.previews.get(&peer) {
-        return (MUTED, display_input(&last.text));
+        return (MUTED, display_input(&last.text.render()));
     }
-    (MUTED, format!("#{} · 按 Enter 聊天", peer.abs()))
+    (MUTED, format!("#{} · {}", peer.abs(), t::start_chat()))
 }
 
 impl Sidebar {
@@ -202,7 +202,7 @@ impl Sidebar {
             .filter(|c| c.relation == Relation::Incoming)
             .count();
         let accent = if focused { MINT } else { SKY };
-        p.line(0, accent, PANEL, "Ripple   /   会话")?;
+        p.line(0, accent, PANEL, t::chat_list())?;
         let id = format!("#{}", home.uid);
         let name = fit(
             &home.name,
@@ -210,21 +210,26 @@ impl Sidebar {
         );
         p.line(1, INK, PANEL, &format!("{name}  {id}"))?;
         match &self.filter {
-            Some(edit) if focused => p.editor_at(edit, 2, "搜索")?,
-            Some(edit) => p.line(2, SKY, PANEL, &format!("搜索 {}", edit.text))?,
-            None => p.line(2, MUTED, PANEL, "Ctrl+F  搜索会话")?,
+            Some(edit) if focused => p.editor_at(edit, 2, t::search())?,
+            Some(edit) => p.line(2, SKY, PANEL, &format!("{} {}", t::search(), edit.text))?,
+            None => p.line(2, MUTED, PANEL, t::search_chats())?,
         }
         let summary = if pending > 0 {
-            format!("会话 {}   申请 {pending}", rows.len())
+            format!(
+                "{} {}   {} {pending}",
+                t::chats(),
+                rows.len(),
+                t::requests()
+            )
         } else {
-            format!("会话 {}", rows.len())
+            format!("{} {}", t::chats(), rows.len())
         };
         p.line(3, if pending > 0 { WARN } else { MUTED }, BG, &summary)?;
         if rows.is_empty() {
             let empty = if self.searching() {
-                "未找到匹配的会话"
+                t::no_results()
             } else {
-                "暂无会话 · F3 添加好友"
+                t::empty_chats()
             };
             p.line(FIRST_ROW + 1, MUTED, BG, empty)?;
         }
@@ -255,7 +260,7 @@ impl Sidebar {
             };
             let width = usize::from(p.width) - 7 - badge.len();
             let title = if room.peer < 0 {
-                format!("群 · {}", room.name)
+                format!("{} · {}", t::group_tag(), room.name)
             } else {
                 room.name.to_string()
             };
@@ -275,9 +280,9 @@ impl Sidebar {
         let hint = if !home.notice.is_empty() {
             home.notice.as_str()
         } else if self.searching() {
-            "Enter 打开   Esc 取消"
+            t::open_photo()
         } else {
-            "↑↓ 选择   Enter 聊天"
+            t::chat_keys()
         };
         p.line(
             p.height - 2,
@@ -285,7 +290,7 @@ impl Sidebar {
             BG,
             hint,
         )?;
-        p.line(p.height - 1, accent, PANEL, "F2 群聊  F3 联系人  F1 ?")
+        p.line(p.height - 1, accent, PANEL, t::sidebar_keys())
     }
 }
 
@@ -352,7 +357,7 @@ mod tests {
             10001,
             direct::Preview {
                 time: 412,
-                text: "Ping".into(),
+                text: direct::Caption::Plain("Ping".into()),
             },
         );
         side.draw(&mut canvas, &home, true).unwrap();
@@ -385,7 +390,7 @@ mod tests {
             10001,
             direct::Preview {
                 time: 412,
-                text: "Ping".into(),
+                text: direct::Caption::Plain("Ping".into()),
             },
         );
         assert_eq!(side.mouse(mouse(FIRST_ROW + 1, down), &home), Some(1));

@@ -3,7 +3,7 @@ use ripple_wire::message_text::valid;
 use rl::{get_history_request::Seek, message_body::Content, Method};
 use std::collections::HashSet;
 
-pub(crate) fn nickname(name: &str) -> bool {
+pub fn nickname(name: &str) -> bool {
     !name.is_empty()
         && name.trim() == name
         && name.chars().count() <= 32

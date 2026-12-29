@@ -71,7 +71,7 @@ internal class HomeSnapshot(
 
   companion object {
     // Old display snapshots are disposable. Reject the old record layout before reading any rows.
-    const val FORMAT = 5
+    const val FORMAT = 6
 
     fun decode(bytes: ByteArray): HomeSnapshot = DataInputStream(ByteArrayInputStream(bytes)).use { input ->
       require(FORMAT == input.readUnsignedByte())
@@ -139,6 +139,7 @@ internal fun DataOutputStream.message(value: ChatMessage?, complete: Boolean = f
     writeInt(value.recipients)
     writeInt(value.callKind)
     writeInt(value.callResult)
+    writeByte(value.messageIssue)
     if (complete) {
       writeBoolean(value.delivered)
       val id = value.clientId
@@ -169,9 +170,11 @@ internal fun DataInputStream.message(complete: Boolean = false): ChatMessage? {
   val recipients = readInt()
   val callKind = readInt()
   val callResult = readInt()
+  val issue = readUnsignedByte()
+  require(issue in 0..ChatMessage.INVALID_MESSAGE)
   return ChatMessage(
     id, time, sender, text, mime, width, height, duration, size, file, digest, read,
-    complete && readBoolean(), if (complete) { binary().takeIf { it.isNotEmpty() } } else { null }, count, recipients, callKind, callResult
+    complete && readBoolean(), if (complete) { binary().takeIf { it.isNotEmpty() } } else { null }, count, recipients, callKind, callResult, issue
   )
 }
 

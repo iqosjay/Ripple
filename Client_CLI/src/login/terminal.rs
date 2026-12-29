@@ -1,6 +1,6 @@
 //! The interactive email client uses the shared console, editor, palette and shortcuts.
 use super::{
-    home::{display_bio, Action, Home, Relation, Tab},
+    home::{Action, Home, Relation, Tab},
     *,
 };
 use crate::console::{Canvas, Console, Editor, BG, INK, MINT, MUTED, PANEL, PICK, SKY, WARN};
@@ -9,6 +9,7 @@ use crossterm::{
     terminal,
 };
 mod chat;
+mod profile;
 mod sidebar;
 mod workspace;
 use tokio::time::{interval_at, Instant, MissedTickBehavior};
@@ -18,6 +19,8 @@ enum Mode {
     Details,
     Help,
     Input(Editor),
+    Edit(profile::Dialog),
+    Settings(usize),
     Confirm(Action),
 }
 
@@ -40,7 +43,7 @@ impl Screen {
         match self.tab {
             Tab::Contacts => home.contacts.len(),
             Tab::Groups => home.groups.len(),
-            Tab::Me => 0,
+            Tab::Me => profile::COUNT,
         }
     }
 
@@ -73,6 +76,24 @@ impl Screen {
         }
         home.notice.clear();
         match &mut self.mode {
+            Mode::Edit(_) => return None,
+            Mode::Settings(index) => {
+                let end = crate::language::TAGS.len() - 1;
+                match code {
+                    Key::Up => *index = index.saturating_sub(1),
+                    Key::Down => *index = (*index + 1).min(end),
+                    Key::Home => *index = 0,
+                    Key::End => *index = end,
+                    Key::Enter if key.kind == KeyEventKind::Press => {
+                        if crate::language::select(*index).is_err() {
+                            home.notice = t::save_language_failed().into();
+                        }
+                    }
+                    Key::Esc => self.mode = Mode::Browse,
+                    _ => {}
+                }
+                return None;
+            }
             Mode::Confirm(action) => {
                 if code == Key::Esc {
                     self.mode = Mode::Browse;
@@ -94,7 +115,7 @@ impl Screen {
                         if let Some(action) = home.command(&edit.text) {
                             return self.choose(action);
                         }
-                        home.notice = "请检查命令、ID、邮箱或个签长度".into();
+                        home.notice = t::bad_command().into();
                     }
                     _ => edit.key(key),
                 }
@@ -110,7 +131,7 @@ impl Screen {
             if let Some(action) = decision {
                 return self.choose(action);
             }
-            home.notice = "请选择一条收到的申请".into();
+            home.notice = t::pick_request().into();
             return None;
         }
         match code {
@@ -119,6 +140,9 @@ impl Screen {
             Key::F(3) | Key::Char('c' | 'C') => return Some(self.switch(Tab::Contacts)),
             Key::F(4) | Key::Char('p' | 'P') => return Some(self.switch(Tab::Me)),
             Key::F(5) => return Some(Action::Show(self.tab)),
+            Key::F(7) | Key::Char('s' | 'S') => {
+                self.mode = Mode::Settings(crate::language::selected())
+            }
             Key::Tab => {
                 return Some(self.switch(match self.tab {
                     Tab::Groups => Tab::Contacts,
@@ -140,6 +164,9 @@ impl Screen {
             Key::Char('i' | 'I') if self.tab == Tab::Groups && !home.groups.is_empty() => {
                 self.mode = Mode::Details;
             }
+            Key::Enter if self.tab == Tab::Me && key.kind == KeyEventKind::Press => {
+                self.mode = Mode::Edit(profile::Dialog::new(self.index, home));
+            }
             Key::Enter if self.count(home) > 0 => self.mode = Mode::Details,
             _ => {}
         }
@@ -151,15 +178,16 @@ impl Screen {
             if home.drafts.text(room).is_empty() {
                 ""
             } else if home.drafts.dirty(room) {
-                "  [草稿待同步]"
+                t::draft_badge()
             } else {
-                "  [草稿]"
+                t::draft()
             }
         };
         match self.tab {
             Tab::Groups => home.groups.get(index).map(|g| {
                 format!(
-                    "群聊    #{}    {}{}",
+                    "{}    #{}    {}  {}",
+                    t::group(),
                     g.group_id,
                     g.name,
                     draft(-g.group_id)
@@ -167,14 +195,14 @@ impl Screen {
             }),
             Tab::Contacts => home.contacts.get(index).map(|c| {
                 let kind = match c.relation {
-                    Relation::Incoming => "收到申请",
-                    Relation::Outgoing => "等待通过",
-                    Relation::Friend => "已是好友",
+                    Relation::Incoming => t::incoming(),
+                    Relation::Outgoing => t::pending(),
+                    Relation::Friend => t::friend(),
                 };
                 let badge = home
                     .unread
                     .get(&c.id)
-                    .map(|n| format!("  [{n} 未读]"))
+                    .map(|n| format!("  [{n} {}]", t::unread()))
                     .unwrap_or_default();
                 let label = if c.relation == Relation::Friend {
                     draft(c.id)
@@ -182,7 +210,7 @@ impl Screen {
                     ""
                 };
                 format!(
-                    "{kind}    {}{badge}{label}   ·   {}",
+                    "{kind}    {}{badge}  {label}   ·   {}",
                     c.nickname,
                     super::home::public_details(&c.bio, &c.gender)
                 )
@@ -233,8 +261,11 @@ impl Screen {
             MINT,
             PANEL,
             &format!(
-                "Ripple   /   {}   ·   #{}     {} 条好友申请",
-                home.name, home.uid, pending
+                "Ripple   /   {}   ·   #{}     {} {}",
+                home.name,
+                home.uid,
+                t::requests(),
+                pending
             ),
         )?;
         p.line(
@@ -242,100 +273,89 @@ impl Screen {
             MUTED,
             BG,
             if p.width < 78 {
-                "F2 群聊  F3 联系人  F4 我  F1 帮助"
+                t::tools_small()
             } else {
-                "F2 群聊     F3 联系人     F4 我的资料     F5 刷新     F1 帮助     F10 退出"
+                t::tools()
             },
         )?;
         let hint = match &self.mode {
             Mode::Help => {
-                p.line(3, SKY, BG, "快捷键   /   邮箱账号")?;
+                p.line(3, SKY, BG, t::shortcuts())?;
                 for (i, s) in [
-                    "Tab 切换焦点    Ctrl+F 搜索会话",
-                    "↑↓ 选择    Enter 打开    Esc 返回",
-                    "PgUp / PgDn 翻页    鼠标点击或滚动",
-                    "Ctrl+J 换行    群聊按 I 查看详情",
-                    "输入时自动同步文字草稿    Ctrl+U 清空",
+                    t::focus_keys(),
+                    t::nav_keys(),
+                    t::scroll_keys(),
+                    t::line_keys(),
+                    t::clear_keys(),
                     #[cfg(windows)]
-                    "私聊 Ctrl+O 发送附件    F6 选择附件",
+                    t::windows_attach(),
                     #[cfg(target_os = "linux")]
-                    "私聊 Ctrl+O 输入路径    F6 预览或另存",
-                    "A 输入 ID 或邮箱    Y 同意    N 拒绝",
-                    "F5 刷新    Q 保留登录并关闭    L 退出登录",
-                    "/find ID或邮箱    /add ID或邮箱",
-                    "/bio 个签（最多 140 字）    /clear-bio",
-                    "/gender 公开性别（最多 32 字）    /clear-gender",
-                    "/accept 或 /decline 用户ID",
+                    t::linux_attach(),
+                    t::add_keys(),
+                    t::quit_keys(),
+                    t::find_keys(),
+                    t::settings_keys(),
                 ]
                 .iter()
                 .enumerate()
                 {
-                    p.line(5 + i as u16, INK, BG, s)?;
+                    p.line(4 + i as u16, INK, BG, s)?;
                 }
-                "按任意键返回"
+                t::back()
             }
             Mode::Confirm(action) => {
                 let text = match action {
-                    Action::AddEmail(email) => format!("向 {email} 发送好友申请？"),
-                    Action::Gender(value) if value.is_empty() => "清除公开性别？".into(),
-                    Action::Gender(value) => format!("性别（与个人资料一同公开）  {value}"),
-                    Action::Bio(bio) if bio.is_empty() => "清除公开个签？".into(),
-                    Action::Bio(bio) => format!("公开个签（所有人可见）  {bio}"),
-                    Action::Add(id) => format!("向 #{id} 发送好友申请？"),
+                    Action::AddEmail(email) => t::add(email),
+                    Action::Gender(value) if value.is_empty() => t::clear_gender().into(),
+                    Action::Gender(value) => format!("{} · {}  {value}", t::gender(), t::public()),
+                    Action::Bio(bio) if bio.is_empty() => t::clear_bio().into(),
+                    Action::Bio(bio) => format!("{} · {}  {bio}", t::bio(), t::public()),
+                    Action::Add(id) => t::add(&format!("#{id}")),
                     Action::Decide { peer, accept, .. } => {
-                        format!("{} #{peer} 的申请？", if *accept { "同意" } else { "拒绝" })
+                        if *accept {
+                            t::allow(*peer)
+                        } else {
+                            t::deny(*peer)
+                        }
                     }
-                    Action::Logout => "退出登录并移除本机保存的会话？".to_owned(),
-                    Action::Quit => "关闭 Ripple 并保留登录状态？".to_owned(),
+                    Action::Logout => t::logout().to_owned(),
+                    Action::Quit => t::quit().to_owned(),
                     Action::Find(_) | Action::Show(_) => unreachable!(),
                 };
-                p.line(4, WARN, BG, "确认操作")?;
+                p.line(4, WARN, BG, t::confirm())?;
                 p.line(6, INK, PICK, &text)?;
-                "Enter 确认    Esc 取消"
+                t::yes_no()
             }
             Mode::Input(edit) => {
-                p.line(4, SKY, BG, "输入命令   /   支持用户 ID 或完整邮箱地址")?;
-                p.line(
-                    6,
-                    MUTED,
-                    BG,
-                    "/find ID或邮箱    /add ID或邮箱    /bio 个签    /clear-bio",
-                )?;
+                p.line(4, SKY, BG, t::command())?;
+                p.line(6, MUTED, BG, t::find_keys())?;
                 p.input(edit)?;
-                "Enter 继续    Esc 取消"
+                t::continue_keys()
             }
             Mode::Details if self.tab != Tab::Me => {
                 p.line(4, MINT, BG, &self.row(home, self.index))?;
                 if self.tab == Tab::Groups {
                     if let Some(g) = home.groups.get(self.index) {
-                        p.line(6, MUTED, BG, &format!("群主   #{}", g.owner_id))?;
+                        p.line(6, MUTED, BG, &format!("{}   #{}", t::owner(), g.owner_id))?;
                         p.line(8, INK, BG, &clean(&g.description))?;
                     }
-                    "Enter 聊天    ↑↓ 切换    Esc 返回"
+                    t::talk_keys()
                 } else if home
                     .contacts
                     .get(self.index)
                     .is_some_and(|c| c.relation == Relation::Incoming)
                 {
-                    "Y 同意    N 拒绝    Esc 返回"
+                    t::decide_keys()
                 } else {
-                    "↑↓ 切换    Esc 返回"
+                    t::select_keys()
                 }
             }
-            _ if self.tab == Tab::Me => {
-                p.line(3, SKY, BG, "我的资料")?;
-                p.line(5, MINT, BG, &home.name)?;
-                p.line(7, INK, BG, &format!("ID     {}", home.uid))?;
-                p.line(9, INK, BG, &format!("邮箱   {}", home.email))?;
-                p.line(11, INK, BG, &format!("个签   {}", display_bio(&home.bio)))?;
-                let gender = if home.gender.is_empty() {
-                    "未设置"
-                } else {
-                    &home.gender
-                };
-                p.line(12, INK, BG, &format!("性别   {gender}"))?;
-                "/gender 公开性别    /clear-gender 清除    /bio 个签    F1 帮助"
+            Mode::Settings(index) => return profile::languages(p, *index, &home.notice),
+            Mode::Edit(dialog) => {
+                profile::draw(p, home, self.index)?;
+                return dialog.draw(p);
             }
+            _ if self.tab == Tab::Me => return profile::draw(p, home, self.index),
             _ => {
                 let contacts = self.tab == Tab::Contacts;
                 let total = self.count(home);
@@ -345,11 +365,7 @@ impl Screen {
                     BG,
                     &format!(
                         "{}   /   {total}",
-                        if contacts {
-                            "联系人与好友申请"
-                        } else {
-                            "我的群聊"
-                        }
+                        if contacts { t::contacts() } else { t::groups() }
                     ),
                 )?;
                 if total == 0 {
@@ -358,9 +374,9 @@ impl Screen {
                         MUTED,
                         BG,
                         if contacts {
-                            "暂无联系人，按 A 添加好友。"
+                            t::no_contacts()
                         } else {
-                            "暂无群聊。按 F3 查看联系人。"
+                            t::no_groups()
                         },
                     )?;
                 }
@@ -375,9 +391,9 @@ impl Screen {
                     p.line(5 + (i - start) as u16, color, bg, &self.row(home, i))?;
                 }
                 if contacts {
-                    "Enter 和好友聊天    A 添加    Y 同意    N 拒绝"
+                    t::contact_keys()
                 } else {
-                    "↑↓ 选择   Enter 聊天   I 详情   Esc 会话"
+                    t::group_keys()
                 }
             }
         };

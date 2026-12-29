@@ -46,7 +46,7 @@ pub(crate) fn decode(data: &[u8], max: u32) -> Option<DynamicImage> {
 }
 
 fn picture(data: &[u8]) -> Prepared {
-    let photo = decode(data, 8192).ok_or("无法读取图片，请选用 JPEG、PNG 或 WebP")?;
+    let photo = decode(data, 8192).ok_or(crate::strings::invalid_photo())?;
     let photo = if photo.width() > 4096 || photo.height() > 4096 {
         photo.resize(4096, 4096, FilterType::Lanczos3)
     } else {
@@ -55,9 +55,9 @@ fn picture(data: &[u8]) -> Prepared {
     let mut bytes = Vec::new();
     JpegEncoder::new_with_quality(&mut bytes, 88)
         .encode_image(&photo.to_rgb8())
-        .map_err(|_| "JPEG 编码失败")?;
+        .map_err(|_| crate::strings::jpeg_error())?;
     if bytes.len() as u64 > MAX {
-        return Err("编码后的图片过大");
+        return Err(crate::strings::photo_too_large());
     }
     Ok(Upload {
         data: bytes,
@@ -67,7 +67,7 @@ fn picture(data: &[u8]) -> Prepared {
     })
 }
 
-fn prepare(path: &Path) -> Prepared {
+pub(crate) fn read_local(path: &Path) -> Result<Vec<u8>, &'static str> {
     let mut options = OpenOptions::new();
     // A named pipe must not stall the chat before the regular-file check.
     #[cfg(target_os = "linux")]
@@ -75,18 +75,23 @@ fn prepare(path: &Path) -> Prepared {
     let file = options
         .read(true)
         .open(path)
-        .map_err(|_| "无法打开本地文件")?;
-    let meta = file.metadata().map_err(|_| "无法读取文件信息")?;
+        .map_err(|_| crate::strings::open_failed())?;
+    let meta = file.metadata().map_err(|_| crate::strings::stat_failed())?;
     if !meta.is_file() || !(1..=MAX).contains(&meta.len()) {
-        return Err("请选择不超过 16 MiB 的非空文件");
+        return Err(crate::strings::file_limit());
     }
     let mut data = Vec::with_capacity(meta.len() as usize);
     file.take(MAX + 1)
         .read_to_end(&mut data)
-        .map_err(|_| "无法读取文件")?;
+        .map_err(|_| crate::strings::read_failed())?;
     if data.len() as u64 != meta.len() {
-        return Err("文件已改变，请重试");
+        return Err(crate::strings::file_changed());
     }
+    Ok(data)
+}
+
+fn prepare(path: &Path) -> Prepared {
+    let data = read_local(path)?;
     if image::guess_format(&data).is_ok() {
         return picture(&data);
     }
@@ -110,16 +115,16 @@ fn prepare(path: &Path) -> Prepared {
         "ogg" => ("audio.ogg", "audio/ogg"),
         "opus" => ("audio.opus", "audio/opus"),
         "flac" => ("audio.flac", "audio/flac"),
-        _ => return Err("请选择图片、音频或 MP4 视频"),
+        _ => return Err(crate::strings::media_types()),
     };
     let audio = Probe::new(Cursor::new(&data))
         .guess_file_type()
         .ok()
         .and_then(|reader| reader.read().ok())
-        .ok_or("音频格式不受支持")?;
+        .ok_or(crate::strings::audio_error())?;
     let duration = audio.properties().duration().as_millis() as u64;
     if duration == 0 {
-        return Err("无法读取音频时长");
+        return Err(crate::strings::audio_duration());
     }
     Ok(Upload {
         data,

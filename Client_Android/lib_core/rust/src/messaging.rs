@@ -97,7 +97,7 @@ pub extern "system" fn ripple_direct(
             around,
             after,
         )?;
-        projection::direct(&mut env, &output, peer, reply)
+        projection::direct(&mut env, &output, peer, reply, s.client.message_issues())
     })
 }
 

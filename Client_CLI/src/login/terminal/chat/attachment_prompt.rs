@@ -29,23 +29,18 @@ impl Prompt {
                         file.size_bytes as f64 / 1024.0
                     ),
                 )?;
-                p.line(h - 2, WARN, BG, "仅打开来自可信联系人的附件")?;
-                "Y 用默认应用打开    N 或 Esc 取消"
+                p.line(h - 2, WARN, BG, t::trust())?;
+                t::linux_open()
             }
             Self::Upload(path) => {
                 p.input(path)?;
-                p.line(h - 2, SKY, BG, "输入本地图片、音频或 MP4 路径 ≤16 MiB")?;
-                "Enter 发送附件    Ctrl+U 清空    Esc 取消"
+                p.line(h - 2, SKY, BG, t::linux_path())?;
+                t::linux_send_file()
             }
             Self::Save(id, _, path) => {
                 p.input(path)?;
-                p.line(
-                    h - 2,
-                    SKY,
-                    BG,
-                    &format!("另存 #{id} 到新文件，不覆盖已有文件"),
-                )?;
-                "Enter 保存    Ctrl+U 清空    Esc 取消"
+                p.line(h - 2, SKY, BG, &t::destination(*id))?;
+                t::linux_save_file()
             }
         };
         if !notice.is_empty() {
@@ -61,7 +56,7 @@ impl Prompt {
                 path.insert(text);
             }
             if path.text.len() != len + text.len() {
-                *notice = "请粘贴单个路径，最长 4096 字节".into();
+                *notice = t::linux_paste().into();
             } else {
                 notice.clear();
             }
@@ -76,7 +71,7 @@ impl Prompt {
             // A history refresh can remove the row or replace its attachment while
             // the prompt is open. Do not redirect the path or confirmation to chat.
             if home.attachment(*id) != Some(&*file) {
-                home.notice = "附件已失效，请按 Esc 返回".into();
+                home.notice = t::linux_expired().into();
                 return None;
             }
         }
@@ -109,7 +104,7 @@ impl Prompt {
                     || value.starts_with('"')
                     || value.ends_with('"')
                 {
-                    home.notice = "请输入文件路径".into();
+                    home.notice = t::linux_need_path().into();
                     return None;
                 }
                 if let Some(id) = save {
@@ -145,7 +140,7 @@ mod tests {
         home.direct.rows.push(Line {
             id: 7,
             sender: 10001,
-            text: String::new(),
+            text: direct::Caption::Plain(String::new()),
             file: Some(file.clone()),
             time: 0,
             read: false,

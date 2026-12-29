@@ -4,6 +4,7 @@ use std::{
 };
 
 use crate::connection_error;
+use crate::strings as t;
 use ripple_client_core::{
     operation,
     rl::{self, request::Payload as Request, response::Payload as Response},
@@ -40,8 +41,8 @@ enum Verification {
 impl Verification {
     fn instructions(self) -> &'static str {
         match self {
-            Self::Register => "Check your inbox for the registration code.",
-            Self::Reset => "If this email is registered, check your inbox for a reset code.",
+            Self::Register => t::signup_sent(),
+            Self::Reset => t::reset_sent(),
         }
     }
 }
@@ -164,7 +165,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
             if let Err(error) = self.ping().await {
                 // Let rpassword restore the terminal before exiting. A pipe can be abandoned.
                 if io::stdin().is_terminal() {
-                    eprintln!("Connection lost. Press Enter to exit.");
+                    eprintln!("{}", t::lost_enter());
                     let _ = input.await;
                 }
                 return Err(error);
@@ -174,22 +175,19 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
 
     async fn new_password(&mut self) -> io::Result<Option<Zeroizing<String>>> {
         loop {
-            let first = Zeroizing::new(
-                self.prompt("New password (15-128 characters): ", read_password)
-                    .await?,
-            );
+            let first = Zeroizing::new(self.prompt(t::password_new(), read_password).await?);
             if first.is_empty() {
                 return Ok(None);
             }
             if !valid_password(&first) {
-                eprintln!("Use 15-128 characters, including a non-space character and no control characters.");
+                eprintln!("{}", t::password_rules());
                 continue;
             }
-            let second = Zeroizing::new(self.prompt("Confirm password: ", read_password).await?);
+            let second = Zeroizing::new(self.prompt(t::confirm_password(), read_password).await?);
             if first == second {
                 return Ok(Some(first));
             }
-            eprintln!("Passwords do not match. No email sent.");
+            eprintln!("{}", t::different_password());
         }
     }
 
@@ -207,7 +205,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
         let challenge = match issued {
             Ok(challenge) => challenge.challenge_id,
             Err(Status::RateLimited) => {
-                eprintln!("Too many requests. Please wait before trying again.");
+                eprintln!("{}", t::wait());
                 return Ok(false);
             }
             Err(status) => return Err(self.error(status)),
@@ -215,14 +213,14 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
         println!("{}", purpose.instructions());
         for _ in 0..MAX_ATTEMPTS {
             let code = loop {
-                let value = Zeroizing::new(self.prompt("Verification code: ", read_secret).await?);
+                let value = Zeroizing::new(self.prompt(t::code(), read_secret).await?);
                 if value.is_empty() {
                     return Ok(false);
                 }
                 if value.len() == 6 && value.bytes().all(|c| c.is_ascii_digit()) {
                     break value;
                 }
-                eprintln!("Enter exactly six digits.");
+                eprintln!("{}", t::code_digits());
             };
             let op = operation();
             let result = match purpose {
@@ -240,28 +238,34 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
             match result {
                 Ok(()) => return Ok(true),
                 Err(Status::InvalidCode) => match purpose {
-                    Verification::Register => eprintln!("Invalid or expired registration code."),
-                    Verification::Reset => eprintln!("Invalid or expired reset code."),
+                    Verification::Register => eprintln!("{}", t::bad_registration()),
+                    Verification::Reset => eprintln!("{}", t::bad_reset()),
                 },
                 Err(_)
                     if purpose == Verification::Register
                         && self.core.error_code() == Some(rl::ErrorCode::Conflict) =>
                 {
-                    eprintln!("This account already exists. Sign in with its password.");
+                    eprintln!("{}", t::exists());
                     return Ok(false);
                 }
                 Err(status) => return Err(self.error(status)),
             }
         }
-        eprintln!("Verification attempts exhausted. Request a new code.");
+        eprintln!("{}", t::exhausted());
         Ok(false)
     }
 
     async fn sign_in(&mut self, vault: &mut Vault) -> io::Result<Option<i32>> {
         loop {
             println!(
-                "\n  Ripple   /   Email account\n  [Enter] Sign in    [R] Register    [F] Reset password    [Q] Quit"
+                "\n  Ripple   /   {}\n  {}",
+                t::email_account(),
+                t::login_choices()
             );
+            let interactive = io::stdin().is_terminal() && io::stdout().is_terminal();
+            if interactive {
+                println!("  [S] 🌐 {}", t::language());
+            }
             let choice = self
                 .prompt("> ", read_line)
                 .await?
@@ -272,27 +276,45 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
                 "r" | "register" => Some(Verification::Register),
                 "f" | "reset" => Some(Verification::Reset),
                 "q" | "quit" => return Ok(None),
+                "s" if interactive => {
+                    use crate::language;
+                    for i in 0..language::TAGS.len() {
+                        let mark = if i == language::selected() {
+                            "✓"
+                        } else {
+                            " "
+                        };
+                        println!("  {mark} [{i}] {}", language::name(i));
+                    }
+                    let value = self.prompt("> ", read_line).await?;
+                    if let Ok(index) = value.trim().parse::<usize>() {
+                        if index < language::TAGS.len() && language::select(index).is_err() {
+                            eprintln!("{}", t::save_language_failed());
+                        }
+                    }
+                    continue;
+                }
                 _ => continue,
             };
             let email = self
-                .prompt("Email: ", read_line)
+                .prompt(t::email_prompt(), read_line)
                 .await?
                 .trim()
                 .to_ascii_lowercase();
             if !ripple_client_core::valid_email(&email) {
-                eprintln!("Enter a valid email address.");
+                eprintln!("{}", t::email_error());
                 continue;
             }
             let mut prefilled = None;
             if let Some(purpose) = purpose {
                 let title = match purpose {
-                    Verification::Register => "Create account",
-                    Verification::Reset => "Reset password",
+                    Verification::Register => t::register(),
+                    Verification::Reset => t::reset(),
                 };
-                println!("\n  {title}   /   Verify your email");
-                println!("  Leave the new password or verification code blank to go back.");
+                println!("\n  {title}   /   {}", t::verify_email());
+                println!("{}", t::blank_back());
                 if purpose == Verification::Reset {
-                    println!("  Resetting your password signs you out on all devices.");
+                    println!("{}", t::reset_logout());
                 }
                 let Some(password) = self.new_password().await? else {
                     continue;
@@ -303,25 +325,26 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
                 match purpose {
                     Verification::Register => {
                         println!(
-                            "\n  Registered   /   Sign in\n  Email      {email}\n  Password   ********"
+                            "\n  {}\n  {}      {email}\n  {}   ********",
+                            t::registered(),
+                            t::email(),
+                            t::password()
                         );
-                        let choice = self
-                            .prompt("[Enter] Sign in    [B] Back > ", read_line)
-                            .await?;
+                        let choice = self.prompt(t::login_back(), read_line).await?;
                         if !choice.trim().is_empty() {
                             continue;
                         }
                         prefilled = Some(password);
                     }
                     Verification::Reset => {
-                        println!("\n  Password reset. Sign in with your new password.");
-                        println!("  Email      {email}\n  Leave the password blank to go back.");
+                        println!("\n  {}", t::reset_ok());
+                        println!("  {}      {email}\n  {}", t::email(), t::back_blank());
                     }
                 }
             }
             let password = match prefilled {
                 Some(value) => value,
-                None => Zeroizing::new(self.prompt("Password: ", read_password).await?),
+                None => Zeroizing::new(self.prompt(t::password_prompt(), read_password).await?),
             };
             if password.is_empty() {
                 continue;
@@ -329,11 +352,11 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
             match self.core.login(&email, password.as_bytes()).await {
                 Ok(()) => {
                     self.save(vault)?;
-                    println!("Signed in.");
+                    println!("{}", t::signed_in());
                     return Ok(Some(self.core.user_id()));
                 }
                 Err(Status::Rejected) | Err(Status::Invalid) => {
-                    eprintln!("Incorrect email or password.")
+                    eprintln!("{}", t::wrong_password())
                 }
                 Err(status) => return Err(self.error(status)),
             }
@@ -383,7 +406,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
             }
             Err(Status::Rejected) => {
                 vault.clear()?;
-                eprintln!("This session has expired. Please sign in again.");
+                eprintln!("{}", t::expired());
                 Ok(None)
             }
             Err(status) => Err(self.error(status)),
@@ -399,7 +422,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
         if matches!(&response, Response::Error(e) if revoked(e)) {
             let expected = self.core.user_id();
             if self.recover(vault, true).await? != Some(expected) {
-                return Err(io::Error::other("Session revoked. Please sign in again."));
+                return Err(io::Error::other(t::revoked()));
             }
             // Retry the exact operation, including its idempotency key.
             response = self.core.request(payload).await.map_err(connection_error)?;
@@ -421,11 +444,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
         }
         match &response {
             Response::UpdateProfile(v) if v.profile.as_ref().is_some_and(|p| p.user_id == uid) => {}
-            Response::Error(e) if e.retryable => {
-                return Err(io::Error::other(
-                    "Profile edit saved for retry on next sign-in.",
-                ))
-            }
+            Response::Error(e) if e.retryable => return Err(io::Error::other(t::retry_profile())),
             Response::Error(_) => {}
             _ => return Err(unexpected()),
         }
@@ -436,7 +455,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
     async fn home(&mut self, vault: &mut Vault, uid: i32) -> io::Result<()> {
         if vault.pending_profile(uid)?.is_some() {
             if let Response::Error(e) = self.send_profile(vault, uid).await? {
-                eprintln!("Profile edit rejected: {}", e.code().as_str_name());
+                eprintln!("{}: {}", t::rejected_profile(), e.code().as_str_name());
             }
         }
         let mut home = home::Home::new(uid);
@@ -445,9 +464,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
             self.watching = true;
             terminal::run(self, vault, &mut home).await?;
             if vault.saved.is_some() {
-                println!("Closed. Session saved.");
+                println!("{}", t::closed());
             } else {
-                println!("Signed out.");
+                println!("{}", t::signed_out());
             }
             Ok(())
         } else {
@@ -482,7 +501,7 @@ pub(crate) async fn run<S: AsyncRead + AsyncWrite + Unpin>(
 ) -> io::Result<()> {
     let mut client = Client::new(core);
     let uid = if let Some(uid) = client.recover(vault, false).await? {
-        println!("Session restored.");
+        println!("{}", t::restored());
         uid
     } else {
         let Some(uid) = client.sign_in(vault).await? else {

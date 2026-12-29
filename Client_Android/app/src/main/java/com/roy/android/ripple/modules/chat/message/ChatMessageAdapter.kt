@@ -86,6 +86,7 @@ internal class ChatMessageAdapter(
   // The presenter and media cache use chronological IDs. Adapter position zero is the newest row.
   val chronological get() = currentList.asReversed()
   private val peer = target.key
+  private val replies = if (1 == target.friendId) { BotReplyText() } else { null }
   var userId = 0
 
   class Holder(
@@ -369,7 +370,7 @@ internal class ChatMessageAdapter(
     if (null != holder.row) {
       clear(holder)
     }
-    if (row.isImage || row.isAudio || row.isVideo || row.isCall) {
+    if (row.isImage || row.isAudio || row.isVideo || row.isCall || 0 != row.messageIssue) {
       EmojiText.release(holder.message)
     }
     holder.run {
@@ -388,11 +389,11 @@ internal class ChatMessageAdapter(
       val description = context.getString(R.string.chat_sender, name, summary)
       message.run {
         isVisible = true
-        setTextIsSelectable(!row.isImage && !row.isVideo && !row.isAudio && !row.isCall)
+        setTextIsSelectable(!row.isImage && !row.isVideo && !row.isAudio && !row.isCall && 0 == row.messageIssue)
         isLongClickable = isTextSelectable || bubble.isLongClickable
         isFocusable = isTextSelectable || row.isAudio
         contentDescription = if (row.isImage || row.isVideo) { null } else { description }
-        minimumHeight = if (isTextSelectable || row.isCall) { 28.dpi } else { 48.dpi }
+        minimumHeight = if (isTextSelectable || row.isCall || 0 != row.messageIssue) { 28.dpi } else { 48.dpi }
         minimumWidth = if (isTextSelectable) { 24.dpi } else { 48.dpi }
         gravity = if (row.isImage) { Gravity.CENTER } else { Gravity.CENTER_VERTICAL }
         when {
@@ -427,7 +428,18 @@ internal class ChatMessageAdapter(
             setCompoundDrawablesRelative(drawable, null, null, null)
             text = summary
           }
-          else                       -> EmojiText.show(this, row.text)
+          0 != row.messageIssue      -> text = summary
+          else                       -> {
+            val rendered = if (null != replies && BotMarkdown.isAnswer(peer, row.sender, row.text)) {
+              replies.format(this, colors, row.text)
+            } else {
+              row.text
+            }
+            if (rendered !== row.text) {
+              contentDescription = context.getString(R.string.chat_sender, name, rendered)
+            }
+            EmojiText.show(this, rendered)
+          }
         }
       }
     }

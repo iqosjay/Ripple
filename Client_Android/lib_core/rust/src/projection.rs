@@ -9,7 +9,7 @@ use jni::{
 use ripple_client_core::{
     conversation,
     rl::{self, conversation::Peer, message_body::Content, response::Payload},
-    ProfileChanges, Status,
+    MessageIssues, ProfileChanges, Status,
 };
 
 pub fn profile_changes<'local>(
@@ -155,7 +155,11 @@ fn message_id(message: &rl::ChatMessage) -> Result<i64> {
     Ok(message.key.as_ref().ok_or(Status::Protocol)?.message_id)
 }
 
-fn message<'local>(env: &mut JNIEnv<'local>, item: &rl::ChatMessage) -> Result<JObject<'local>> {
+fn message<'local>(
+    env: &mut JNIEnv<'local>,
+    item: &rl::ChatMessage,
+    issue: i32,
+) -> Result<JObject<'local>> {
     let mut text = JByteArray::default();
     let mut mime = JByteArray::default();
     let mut digest = JByteArray::default();
@@ -164,7 +168,9 @@ fn message<'local>(env: &mut JNIEnv<'local>, item: &rl::ChatMessage) -> Result<J
     let (mut call_kind, mut call_result) = (0, 0);
     let file = match body(item)? {
         Content::Text(content) => {
-            text = env.byte_array_from_slice(content.text.as_bytes())?;
+            if issue == 0 {
+                text = env.byte_array_from_slice(content.text.as_bytes())?;
+            }
             None
         }
         Content::Image(image) => {
@@ -203,7 +209,7 @@ fn message<'local>(env: &mut JNIEnv<'local>, item: &rl::ChatMessage) -> Result<J
     let operation = env.byte_array_from_slice(&item.client_message_id)?;
     Ok(env.new_object(
         "com/roy/android/ripple/core/RippleClient$Message",
-        "(JJI[B[BIIJJ[B[BZZ[BIIII)V",
+        "(JJI[B[BIIJJ[B[BZZ[BIIIII)V",
         &[
             Long(message_id(item)?),
             Long(item.created_at),
@@ -223,6 +229,7 @@ fn message<'local>(env: &mut JNIEnv<'local>, item: &rl::ChatMessage) -> Result<J
             Int(item.author_summary.map_or(0, |s| s.recipients as i32)),
             Int(call_kind),
             Int(call_result),
+            Int(issue),
         ],
     )?)
 }
@@ -234,9 +241,10 @@ fn add_message(
     revision: i64,
     unread: i32,
     row: &rl::ChatMessage,
+    issues: &MessageIssues,
 ) -> Result<()> {
     env.with_local_frame(12, |env| {
-        let item = message(env, row)?;
+        let item = message(env, row, issues.get(row).map_or(0, |issue| issue as i32))?;
         env.call_method(
             output,
             "add",
@@ -247,7 +255,13 @@ fn add_message(
     })
 }
 
-pub fn direct(env: &mut JNIEnv, output: &JObject, peer: i32, reply: Payload) -> Result<()> {
+pub fn direct(
+    env: &mut JNIEnv,
+    output: &JObject,
+    peer: i32,
+    reply: Payload,
+    issues: &MessageIssues,
+) -> Result<()> {
     match reply {
         Payload::ListConversations(page) => {
             for row in page.conversations {
@@ -262,12 +276,13 @@ pub fn direct(env: &mut JNIEnv, output: &JObject, peer: i32, reply: Payload) -> 
                     row.revision,
                     unread,
                     row.last_message.as_ref().ok_or(Status::Protocol)?,
+                    issues,
                 )?;
             }
         }
         Payload::GetHistory(page) => {
             for row in &page.messages {
-                add_message(env, output, peer, 0, 0, row)?;
+                add_message(env, output, peer, 0, 0, row, issues)?;
             }
             next(env, output, &page)?;
         }
@@ -378,7 +393,7 @@ pub fn group(env: &mut JNIEnv, output: &JObject, reply: Payload) -> Result<()> {
         Payload::GetHistory(page) => {
             for row in &page.messages {
                 env.with_local_frame(12, |env| -> Result<()> {
-                    let item = message(env, row)?;
+                    let item = message(env, row, 0)?;
                     env.call_method(
                         output,
                         "addMessage",

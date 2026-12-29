@@ -31,7 +31,7 @@
     private void next(byte[], boolean);
 }
 -keep class com.roy.android.ripple.core.RippleClient$Message {
-    public <init>(long, long, int, byte[], byte[], int, int, long, long, byte[], byte[], boolean, boolean, byte[], int, int, int, int);
+    public <init>(long, long, int, byte[], byte[], int, int, long, long, byte[], byte[], boolean, boolean, byte[], int, int, int, int, int);
 }
 -keep class com.roy.android.ripple.core.RippleClient$Profile {
     public <init>(int, byte[], long, byte[], byte[], int, byte[], byte[]);

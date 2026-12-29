@@ -58,6 +58,8 @@ Ping 的请求号为 1 时，依次写入大端长度 20、`frame` ID、8 字节
 
 ### 平台与登录名额
 
+> 以下为当前线上行为。已确认[下次服务端部署前取消跨平台总上限](Deployment.md#下次服务端部署前取消跨平台登录总上限)，仅保留同一账号每个平台一个会话。
+
 [平台编号](../Protocol/ripple/v1/common.rl)为 Android 1、Windows CLI 2、Windows 桌面 3、Linux CLI 4、Linux 桌面 5、Web 6。增加 `web` 只扩展平台枚举，`Device` 字段布局、构造器 ID 和当前层号不变。五个原生客户端的安装包可继续使用。[会话表](../Server/migrations/mysql/0001_layer1.sql)的平台约束需允许 1 至 6。只有 Android 和 Windows 桌面可订阅来电。
 
 - 每账号每个平台只有一个登录会话，六种平台合计最多五个。两个浏览器使用同一账号重新登录时，后者替换前者的 Web 会话。即使设备 UUID 相同，凭据也不能跨平台复用。

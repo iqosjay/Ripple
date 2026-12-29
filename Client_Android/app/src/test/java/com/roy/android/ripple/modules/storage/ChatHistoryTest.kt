@@ -31,8 +31,26 @@ import org.junit.rules.TemporaryFolder
 
 class ReadingPositionTest {
   @Test
+  fun localEncryptionIssuesRemainDistinctFromUserText() {
+    for (issue in listOf(ChatMessage.MISSING_KEY, ChatMessage.INVALID_MESSAGE)) {
+      val record = ChatMessage(9, 9000, 10010, null, null, 0, 0, 0, 0, null, null, false, false, null, 0, 1, 0, 0, issue)
+      val typed = ChatMessage(9, 9000, 10010, "此设备没有这条消息的密钥".toByteArray(), null, 0, 0, 0, 0, null, null, false)
+      assertEquals(0, typed.messageIssue)
+      assertFalse(typed.sameContent(record))
+      for (full in listOf(true, false)) {
+        val buffer = ByteArrayOutputStream()
+        DataOutputStream(buffer).use { it.message(record, full) }
+        val row = DataInputStream(buffer.toByteArray().inputStream()).use { checkNotNull(it.message(full)) }
+        assertTrue(record.sameContent(row))
+        assertEquals(issue, row.asRead().messageIssue)
+        assertTrue(row.text.isEmpty())
+      }
+    }
+  }
+
+  @Test
   fun callRecordSurvivesHomeAndHistoryCachesAndReceipts() {
-    val record = ChatMessage(9, 9000, 10010, null, null, 0, 0, 62500, 0, null, null, false, false, ByteArray(16) { 1 }, 0, 1, 2, 5)
+    val record = ChatMessage(9, 9000, 10010, null, null, 0, 0, 62500, 0, null, null, false, false, ByteArray(16) { 1 }, 0, 1, 2, 5, 0)
     for (full in listOf(true, false)) {
       val buffer = ByteArrayOutputStream()
       DataOutputStream(buffer).use { it.message(record, full) }

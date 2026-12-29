@@ -3,9 +3,9 @@ use ripple_client_core::rl::{CallKind, CallRecord, CallState};
 /// Shared by terminal chat rows and the Linux desktop conversation preview.
 pub fn call_summary(record: &CallRecord) -> String {
     let title = match record.kind() {
-        CallKind::Voice => "语音通话",
-        CallKind::Video => "视频通话",
-        _ => "通话",
+        CallKind::Voice => crate::strings::voice_call(),
+        CallKind::Video => crate::strings::video_call(),
+        _ => crate::strings::call(),
     };
     let status = match record.result() {
         CallState::Ended => {
@@ -16,10 +16,10 @@ pub fn call_summary(record: &CallRecord) -> String {
             }
             return format!("{title}  {minutes:02}:{seconds:02}");
         }
-        CallState::Rejected => "已拒绝",
-        CallState::Cancelled => "已取消",
-        CallState::Missed => "未接听",
-        _ => "已结束",
+        CallState::Rejected => crate::strings::rejected(),
+        CallState::Cancelled => crate::strings::cancelled(),
+        CallState::Missed => crate::strings::missed(),
+        _ => crate::strings::ended(),
     };
     format!("{title}  {status}")
 }

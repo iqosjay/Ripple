@@ -45,7 +45,7 @@ CONSTRUCTORS = {
     "RippleClient$CallIce": "([Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
     "RippleClient$CallEvent": "([BIIIJI[B[BI)V",
     "RippleClient$Profile": "(I[BJ[B[BI[B[B)V",
-    "RippleClient$Message": "(JJI[B[BIIJJ[B[BZZ[BIIII)V",
+    "RippleClient$Message": "(JJI[B[BIIJJ[B[BZZ[BIIIII)V",
     "sqlite/SQLiteException": "(I)V",
 }
 
@@ -60,6 +60,21 @@ def java_type(name):
         return "[" + java_type(name[:-2])
     check(name in JAVA_TYPES, f"Unsupported Java bridge type: {name}")
     return JAVA_TYPES[name]
+
+
+def check_constructor_rules(rules):
+    # R8 can keep an overload used by Java but optimize away null checks required by native callers.
+    rules = re.sub(r"#[^\n]*", "", rules)
+    kept = set()
+    for name, members in re.findall(r"-keep\s+class\s+([\w.$]+)\s*\{([^}]*)\}", rules):
+        path = name.replace(".", "/")
+        if not path.startswith(CORE):
+            continue
+        for params in re.findall(r"public\s+<init>\s*\(([^)]*)\)\s*;", members):
+            types = "".join(java_type(t.strip().removeprefix("java.lang.")) for t in params.split(",") if t.strip())
+            kept.add((path[len(CORE):], f"({types})V"))
+    missing = CONSTRUCTORS.items() - kept
+    check(not missing, f"Missing exact JNI constructor keep rules in lib_core/consumer-rules.pro: {sorted(missing)}")
 
 
 def add_native(natives, clazz, method, signature):
@@ -211,6 +226,7 @@ def main():
         parser.error("--stage requires a complete release check")
     declarations = java_natives()
     check_rust(declarations)
+    check_constructor_rules((ROOT / "lib_core/consumer-rules.pro").read_text("utf-8"))
     print(f"Verified {len(declarations)} Java / Rust JNI declarations")
     if args.sources_only:
         return

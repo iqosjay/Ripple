@@ -73,6 +73,8 @@ fn sender_and_listed_devices_only_can_open_the_body() {
     let mut row = message.clone();
     replacement.receive(&mut row).unwrap();
     assert_eq!(row.body, Some(text(UNAVAILABLE)));
+    assert_eq!(replacement.issues.get(&row), Some(MessageIssue::MissingKey));
+    assert_eq!(phone.issues.get(&row), None);
     for altered in [
         Context {
             room: conversation(23, 51),
@@ -105,6 +107,7 @@ fn sender_and_listed_devices_only_can_open_the_body() {
     );
     phone.receive(&mut row).unwrap();
     assert_eq!(row.body, Some(text(INVALID)));
+    assert_eq!(phone.issues.get(&row), Some(MessageIssue::Invalid));
     let mut clear = incoming(&op, expected);
     phone.receive(&mut clear).unwrap();
     assert_eq!(clear.body, Some(text(INVALID)));
