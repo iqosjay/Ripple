@@ -9,6 +9,8 @@ use clap::{Parser, Subcommand};
 use ripple_client_core::{rl, AsyncClient, Status};
 
 mod attachment;
+mod call;
+pub use call::call_summary;
 #[cfg(test)]
 mod connection_tests;
 mod console;
@@ -16,6 +18,9 @@ mod console;
 mod linux;
 mod login;
 mod viewer;
+
+#[cfg(target_os = "linux")]
+pub use {attachment::desktop as desktop_media, login::DesktopVault};
 
 #[cfg(windows)]
 const PLATFORM: rl::Platform = rl::Platform::WindowsCli;

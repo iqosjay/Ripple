@@ -26,6 +26,8 @@ pub(crate) async fn run(config: Config) -> io::Result<()> {
     tokio::select! {
         result = network::serve(listener, acceptor, gateway.clone(), shutdown_signal()) => result,
         () = gateway.deliver_profiles() => Err(io::Error::other("Profile delivery stopped")),
+        () = gateway.deliver_bot() => Err(io::Error::other("Bot delivery stopped")),
+        () = gateway.deliver_call_records() => Err(io::Error::other("Call history delivery stopped")),
     }
 }
 

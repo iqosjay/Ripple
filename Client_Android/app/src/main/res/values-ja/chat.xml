@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <string name="chat_e2ee">エンドツーエンド暗号化</string>
+  <string name="chat_no_e2ee">エンドツーエンド暗号化なし</string>
   <string name="chat_dialogs">チャット</string>
   <string name="chat_no_dialogs">チャットはまだありません</string>
   <string name="chat_logout">ログアウト</string>

@@ -10,6 +10,9 @@ import com.roy.android.ripple.modules.chat.HistoryRefresh
 import com.roy.android.ripple.modules.chat.message.ChatMessage
 import com.roy.android.ripple.modules.connection.fixtureEndpoint
 import com.roy.android.ripple.modules.group.GroupThread
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
 import java.io.File
 import java.security.MessageDigest
 import javax.crypto.spec.SecretKeySpec
@@ -27,6 +30,24 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class ReadingPositionTest {
+  @Test
+  fun callRecordSurvivesHomeAndHistoryCachesAndReceipts() {
+    val record = ChatMessage(9, 9000, 10010, null, null, 0, 0, 62500, 0, null, null, false, false, ByteArray(16) { 1 }, 0, 1, 2, 5)
+    for (full in listOf(true, false)) {
+      val buffer = ByteArrayOutputStream()
+      DataOutputStream(buffer).use { it.message(record, full) }
+      val row = DataInputStream(buffer.toByteArray().inputStream()).use { checkNotNull(it.message(full)) }
+      assertTrue(row.isCall)
+      assertFalse(row.isVideo || row.isAudio || row.isImage)
+      assertEquals(62500L, row.durationMs)
+      assertEquals(2, row.asRead().callKind)
+      assertEquals(5, row.asRead().callResult)
+      if (full) {
+        assertTrue(record.sameContent(row))
+      }
+    }
+  }
+
   @Test
   fun pendingSendsAreNeverUsedAsHistoryBookmarks() {
     val ids = listOf(3L, 7L, -1L, -2L, -3L)
@@ -144,13 +165,13 @@ class ChatHistoryTest {
   @Test
   fun groupMediaDraftAndAttachmentSurviveRestartButNotLeaving() = runBlocking {
     val drafts = history.drafts
-    drafts.open(10010, fixtureEndpoint()) { key }
+    drafts.open(10010, fixtureEndpoint(), key)
     drafts.attach(-10011, "audio/mp4", jpeg)
     val clip = audio(8, jpeg)
     history.saveAttachment(-10011, clip, jpeg)
     history.saveHome(sample())
     restart()
-    drafts.open(10010, fixtureEndpoint()) { key }
+    drafts.open(10010, fixtureEndpoint(), key)
     assertArrayEquals(jpeg, drafts.data(-10011))
     assertArrayEquals(jpeg, history.attachment(-10011, clip))
     assertNull(history.attachment(10011, clip))
@@ -191,9 +212,9 @@ class ChatHistoryTest {
   }
 
   @Test
-  fun draftSurvivesBackRestartClearAndSameAccountLogin() = runBlocking {
+  fun draftSurvivesBackRestartAndCacheClearDuringSameLogin() = runBlocking {
     val drafts = history.drafts
-    drafts.open(10010, fixtureEndpoint()) { key }
+    drafts.open(10010, fixtureEndpoint(), key)
     val text = "  test\n草稿 🐱  "
     val photo = "test-draft-photo-binary".toByteArray()
     val direct = DirectSync({}, { 0L }, drafts = drafts) {}
@@ -204,55 +225,78 @@ class ChatHistoryTest {
     drafts.edit(-10011, "group")
     direct.select(0)
     history.clearCache(CacheKind.entries.toSet())
-    history.release(true).get()
+    history.release(false).get()
     assertNull(drafts.mime(10011))
     assertEquals("", drafts.text(-10011))
     val bytes = File(directory.root, "drafts.sqlite").readBytes().decodeToString()
     assertFalse(bytes.contains("test-draft-photo-binary"))
     assertFalse(bytes.contains("草稿"))
-    history.open(10010, fixtureEndpoint(), SecretKeySpec(ByteArray(32) { 5 }, "AES"))
-    drafts.open(10010, fixtureEndpoint()) { key }
+    history.open(10010, fixtureEndpoint(), key)
+    drafts.open(10010, fixtureEndpoint(), key)
     assertEquals(text, drafts.text(10011))
     assertEquals("group", drafts.text(-10011))
     assertEquals("image/jpeg", drafts.mime(10011))
     assertArrayEquals(photo, drafts.data(10011))
     drafts.removeAttachment(10011)
     restart()
-    drafts.open(10010, fixtureEndpoint()) { key }
+    drafts.open(10010, fixtureEndpoint(), key)
     assertEquals(text, drafts.text(10011))
     assertNull(drafts.mime(10011))
     drafts.edit(10011, "")
     restart()
-    drafts.open(10010, fixtureEndpoint()) { key }
+    drafts.open(10010, fixtureEndpoint(), key)
     assertEquals("", drafts.text(10011))
     assertEquals("group", drafts.text(-10011))
   }
 
   @Test
+  fun logoutErasesDraftsAndALaterLoginCannotOpenThePreviousCache() = runBlocking {
+    val drafts = history.drafts
+    drafts.open(10010, fixtureEndpoint(), key)
+    drafts.edit(10011, "draft")
+    drafts.attach(10011, "image/jpeg", jpeg)
+    history.release(false).get()
+    val rotated = SecretKeySpec(ByteArray(32) { 5 }, "AES")
+    history.open(10010, fixtureEndpoint(), rotated)
+    drafts.open(10010, fixtureEndpoint(), rotated)
+    assertEquals("", drafts.text(10011))
+    assertNull(drafts.mime(10011))
+    restart()
+    drafts.open(10010, fixtureEndpoint(), key)
+    assertEquals("draft", drafts.text(10011))
+    assertArrayEquals(jpeg, drafts.data(10011))
+    history.release(true).get()
+    history.open(10010, fixtureEndpoint(), key)
+    drafts.open(10010, fixtureEndpoint(), key)
+    assertEquals("", drafts.text(10011))
+    assertNull(drafts.mime(10011))
+  }
+
+  @Test
   fun anotherAccountEndpointOrDeviceCannotReadOrOverwriteDrafts() = runBlocking {
     val drafts = history.drafts
-    drafts.open(10010, fixtureEndpoint()) { key }
+    drafts.open(10010, fixtureEndpoint(), key)
     drafts.edit(8, "a")
     drafts.attach(8, "audio/mp4", byteArrayOf(1, 2, 3))
     restart(10012)
-    drafts.open(10012, fixtureEndpoint()) { key }
+    drafts.open(10012, fixtureEndpoint(), key)
     assertEquals("", drafts.text(8))
     assertNull(drafts.mime(8))
     drafts.edit(8, "b")
     drafts.attach(8, "video/mp4", byteArrayOf(4, 5, 6))
     for (server in listOf(fixtureEndpoint(port = 7444), fixtureEndpoint(device = ByteArray(16) { 2 }), fixtureEndpoint(ca = byteArrayOf(4)))) {
       restart()
-      drafts.open(10010, server) { key }
+      drafts.open(10010, server, key)
       assertEquals("", drafts.text(8))
       assertNull(drafts.mime(8))
     }
     restart()
-    drafts.open(10010, fixtureEndpoint()) { key }
+    drafts.open(10010, fixtureEndpoint(), key)
     assertEquals("a", drafts.text(8))
     assertEquals("audio/mp4", drafts.mime(8))
     assertArrayEquals(byteArrayOf(1, 2, 3), drafts.data(8))
     restart(10012)
-    drafts.open(10012, fixtureEndpoint()) { key }
+    drafts.open(10012, fixtureEndpoint(), key)
     assertEquals("b", drafts.text(8))
     assertEquals("video/mp4", drafts.mime(8))
     assertArrayEquals(byteArrayOf(4, 5, 6), drafts.data(8))
@@ -261,7 +305,7 @@ class ChatHistoryTest {
   @Test
   fun rapidAttachmentReplacementAndDiscardNeverRestoreStaleBytes() = runBlocking {
     val drafts = history.drafts
-    drafts.open(10010, fixtureEndpoint()) { key }
+    drafts.open(10010, fixtureEndpoint(), key)
     drafts.attach(81, "image/jpeg", byteArrayOf(4))
     drafts.removeAttachment(81)
     drafts.attach(81, "video/mp4", byteArrayOf(5))
@@ -269,7 +313,7 @@ class ChatHistoryTest {
     drafts.edit(82, "text")
     drafts.edit(82, "")
     restart()
-    drafts.open(10010, fixtureEndpoint()) { key }
+    drafts.open(10010, fixtureEndpoint(), key)
     assertEquals("video/mp4", drafts.mime(81))
     assertEquals("", drafts.text(82))
     assertArrayEquals(byteArrayOf(5), drafts.data(81))

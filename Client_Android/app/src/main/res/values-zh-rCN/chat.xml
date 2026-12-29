@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <string name="chat_e2ee">端到端加密</string>
+  <string name="chat_no_e2ee">非端到端加密</string>
   <string name="chat_dialogs">会话</string>
   <string name="chat_no_dialogs">暂无会话</string>
   <string name="chat_logout">退出登录</string>

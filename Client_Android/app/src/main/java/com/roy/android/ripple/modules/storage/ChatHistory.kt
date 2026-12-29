@@ -294,7 +294,7 @@ internal class ChatHistory(private val directory: () -> File) {
     ++epoch
     ++clearGeneration
     positions.clear()
-    drafts.release()
+    drafts.release(erase)
     return executor.submit {
       database?.close()
       database = null

@@ -1,5 +1,26 @@
 # 正式服务部署记录
 
+## 2026-12-29 · 五端私聊加密、通话记录与 Linux 桌面
+
+- **服务**　16:01 切换 `ripple-email.service`。运行进程和 Linux x86_64 musl 发布文件的 SHA-256 均为 `966ae002d6f64db34f9e1f1bfe74db368e0f7818dd4c6b388ef4b3492bc78191`。TCP 7444、RL Layer 1 和手动启动策略保持不变，主机重启后使用 `sudo systemctl start ripple-email`。16:06 复查服务运行正常，自动重启次数为零，TURN、MySQL 与 Nginx 均正常。
+- **数据**　切换前在仅 root 可访问的备份目录保存并检查旧服务端、业务库与附件快照。保留账号、联系人、资料、头像和 Bot 消息。删除旧会话，移出旧真人私聊及相关事件、授权副本、会话状态和四个媒体对象，不为旧消息补发密钥。更新客户端后需要重新登录。部署前后独立发信计数库摘要一致。
+- **单独重置**　16:07 按用户要求，在 SQLite 写事务内将 [SES 本地计数](Email.md#累计发送上限)从 14 清零。提交后另开只读连接核验，完整性检查通过。未更改 100 次限制、腾讯云用量、模板和凭据，未发送邮件或重启进程。
+- **存储和权限**　`ripple_layer1` 启用五个平台、会话续期截止时间、设备公钥、附件回收索引和 Bot 作业表，按[授权脚本](../Server/deploy/mysql_layer1_grants.sql)更新权限。切换完成时共 26 张表。已放置可选的 [AI 适配器](../Server/bot/README.md)，未配置外部服务凭据，普通 Bot 回声不受影响。
+- **验证**　预检使用回环临时端口，切换后从服务器回环与公网分别按五个平台验证 TLS 1.3、Hello、Ping，以及未登录访问资料、读取和发布设备公钥的拒绝响应。Windows CLI 在公网完成连接探测。收发、设备隔离和通话结果使用本地隔离账号及模拟信令验证，未用真实用户登录、调用外部模型、发邮件或操作手机。
+- **官网**　16:03 原地更新 [Roy 空间](https://www.stupidxp.icu/ripple/#downloads)首页、涟音页面与样式，更新八个安装包并新增 Linux GTK 桌面包。网站链接和其他静态文件保持不变。在 320 至 1920 px 的 11 档宽度检查布局和下载信息。九个下载包与十个静态文件共 183,286,659 字节，已核对服务器端文件，并从公网 HTTPS 逐项完整下载。19 个响应均为 200，字节数与 SHA-256 均匹配本机发布清单，上传暂存已清理。
+
+| 下载文件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| `Ripple-arm64-v8a.apk` | 22,452,371 | `ef48d9f38e30300a48cbdc29363d1b8e34f41a91a566c4545b0680f632b10099` |
+| `Ripple-armeabi-v7a.apk` | 16,012,031 | `37ac71fbd9fdc48b03bf3524ff6ffcf9e4bc41f40f1e90483fa1878aff0af247` |
+| `Ripple-x86.apk` | 23,385,151 | `2bbdd68ff7303551edbd660e9fc120d09e9f147f075773bf3363fb400b5bb27d` |
+| `Ripple-x86_64.apk` | 26,712,215 | `5c8448ea8387da89d9b6976cb2b480ea5e77f7020014ff1911afa9e935f6b3a5` |
+| `Ripple.apk` | 69,622,900 | `1e2bbe4fa4d6d667302eab53ea305e4c509501b0c082991e50023a714e676e64` |
+| `Ripple-CLI-Linux-x86_64.tar.gz` | 7,273,844 | `ea1a7b0c0cdb839f33d69eafdb63196ba4dc071870815c83e0b21c6ca22cba07` |
+| `Ripple-Desktop-Linux-x86_64.tar.gz` | 3,359,064 | `43ec230ff08a7a804ece20920816d1cdd7fc59adf96572fdab4ae9f26f627323` |
+| `ripple-email.exe` | 6,708,224 | `fc47d5ab0f2ebb8b4a569288f091a87d0fd4bac30accfb241ac5c30e0b53f0d3` |
+| `RippleDesktop.zip` | 7,699,025 | `5d41d2086d2b81422e5ff7eb6b8331d2ed0023bbe1eaf543ec4e618f1f039c56` |
+
 ## 2026-12-29 · Linux CLI 上线与终端密码反馈
 
 - **服务**　14:43:56 切换 `ripple-email.service`。运行进程与 `/opt/ripple/ripple-server` 的 Linux x86_64 musl 发布程序 SHA-256 均为 `f01f7e6c3a83ec9c96b84e595eae9f52958946617692fbc6b2cdc7a0aba265c6`。继续使用 TCP 7444、Layer 1 和手动启动设置。主机重启后执行 `sudo systemctl start ripple-email`。

@@ -42,10 +42,8 @@ internal class SessionVault(context: Context) {
     }
   }
 
-  fun draftWrappingKey(): SecretKey = key(false)
-
-  fun seal(id: Int, endpoint: Endpoint, access: ByteArray, refresh: ByteArray, historyKey: SecretKey? = null): ByteArray {
-    return SessionEnvelope(key(true), id, endpoint).seal(access, refresh, historyKey)
+  fun seal(id: Int, endpoint: Endpoint, access: ByteArray, refresh: ByteArray, deviceSecret: ByteArray, historyKey: SecretKey? = null): ByteArray {
+    return SessionEnvelope(key(true), id, endpoint).seal(access, refresh, deviceSecret, historyKey)
   }
 
   fun load(id: Int, endpoint: Endpoint): Credentials {

@@ -7,6 +7,7 @@ use crate::repository::database::{connection, unavailable};
 use crate::{
     common::valid_id,
     repository::{message_state::Action, mysql_messages::MysqlMessages},
+    session::Identity,
 };
 use mysql::{prelude::Queryable, Pool};
 use ripple_wire::{
@@ -48,12 +49,13 @@ fn pair(uid: i32, id: i64) -> Result<PrivateChat> {
 
 pub(super) fn request(
     pool: &Pool,
-    uid: i32,
+    identity: &Identity,
     request: Request,
     events: &ChangeEvents,
     files: Option<&FileService>,
-    bot: &dyn super::bot::ReplyProvider,
+    bot: &super::bot::Bot,
 ) -> Result<Response> {
+    let uid = identity.key.user_id;
     let storage = || files.ok_or(ErrorCode::UnsupportedMethod);
     let id = match &request {
         Request::BeginUpload(r) => {
@@ -115,7 +117,7 @@ pub(super) fn request(
             }
             let body = r.body.as_ref().ok_or(ErrorCode::InvalidArgument)?;
             let content = body.content.as_ref().ok_or(ErrorCode::InvalidArgument)?;
-            let validate = |content: &Content| -> Result<()> {
+            let answer = if chat.members.contains(&super::bot::ID) {
                 match content {
                     Content::Text(text) => {
                         if !text.mentions.is_empty()
@@ -126,19 +128,22 @@ pub(super) fn request(
                     }
                     _ => storage()?.validate_media(uid, content)?,
                 }
-                Ok(())
-            };
-            validate(content)?;
-            let answer = if chat.members.contains(&super::bot::ID) {
-                let reply = bot.reply(uid, &r.client_message_id, body)?;
-                if &reply != body {
-                    validate(reply.content.as_ref().ok_or(ErrorCode::InvalidArgument)?)?;
-                }
-                Some(reply)
+                Some(bot.reply(body))
             } else {
+                let Content::Sealed(message) = content else {
+                    return Err(ErrorCode::InvalidArgument);
+                };
+                if !message.file_id.is_empty() {
+                    storage()?.validate_sealed(uid, &message.file_id)?;
+                }
                 None
             };
-            Response::SendMessage(store.append(uid, r, answer.as_ref())?.0)
+            let wake = matches!(answer, Some(super::bot::Reply::Question));
+            let sent = store.append(identity, r, answer)?.0;
+            if wake {
+                bot.wake();
+            }
+            Response::SendMessage(sent)
         }
         Request::ReportRead(r) => {
             validate_ids(&r.message_ids)?;

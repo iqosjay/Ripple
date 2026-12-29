@@ -14,7 +14,7 @@ use windows_sys::Win32::{
 };
 use zeroize::{Zeroize, Zeroizing};
 
-pub(super) const DOMAIN: &str = "ripple-windows-layer1";
+pub(super) const DOMAIN: &str = "ripple-windows-layer1-e2ee";
 
 pub(super) fn directories() -> io::Result<Directories> {
     let base = env::var_os("LOCALAPPDATA")

@@ -552,7 +552,8 @@ pub fn render_offscreen(
         }
     }
     unsafe {
-        CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
+        // Match the window thread so Rich Edit can keep its OLE objects between frames.
+        CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
         let _apartment = Apartment;
         let wic: IWICImagingFactory =
             CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;

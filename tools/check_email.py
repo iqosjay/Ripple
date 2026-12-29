@@ -20,6 +20,7 @@ import uuid
 from urllib.parse import urlsplit
 
 from check_mysql import single_pixel_jpeg, ROOT, Sender, bindings, expect_error, prepare_tls
+from sealed_fixture import draft, envelope, publish
 
 # The subprocess never loads the cloud SDK. The code stays in local pipes and sockets.
 STUB = r"""
@@ -82,18 +83,23 @@ def raw_request(client, method, fields):
     return struct.pack(">I", len(body)) + body
 
 
-@contextmanager
-def pause_profile_write(mysql_bin, url, viewer):
+def fixture_database(mysql_bin, url):
     # Only the disposable local fixture passes mysql_bin. Neither credentials nor
     # statement text from another session should appear on a process command line.
     address = urlsplit(url)
     assert address.hostname == "127.0.0.1" and address.path == "/ripple_calls_test"
-    assert isinstance(viewer, int) and viewer >= 10000
     args = [mysql_bin / "mysql.exe", "--no-defaults", "--no-login-paths", "--protocol=TCP",
             "--host=127.0.0.1", f"--port={address.port}", f"--user={address.username}",
             "--database=ripple_calls_test", "--ssl-mode=REQUIRED", "--connect-timeout=2",
             "--batch", "--skip-column-names", "--unbuffered"]
     env = dict(os.environ, MYSQL_PWD=address.password)
+    return args, env
+
+
+@contextmanager
+def pause_profile_write(mysql_bin, url, viewer):
+    assert isinstance(viewer, int) and viewer >= 10000
+    args, env = fixture_database(mysql_bin, url)
     with subprocess.Popen(args, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL) as lock:
         deadline = threading.Timer(15, lock.kill)
@@ -328,13 +334,72 @@ def group_media(first, second, room, voice, movie, error):
     print("Group audio, video, retry, ownership, membership intervals and chunk authorization passed.")
 
 
-def social(first, second, listener, binaries, folder, port, tls, connect):
+def attachment_cleanup(first, second, member, room, folder, mysql_bin, url):
+    args, env = fixture_database(mysql_bin, url)
+
+    def query(sql):
+        return subprocess.run(args, input=sql.encode("ascii"), env=env, check=True,
+                              capture_output=True, timeout=5).stdout.strip()
+
+    def row(file):
+        assert len(file.file_id) == 16
+        return f"file_id=UNHEX('{file.file_id.hex()}')"
+
+    def object_path(file):
+        name = query(f"SELECT HEX(upload_id) FROM ripple_files WHERE {row(file)}").decode("ascii").lower()
+        assert re.fullmatch("[0-9a-f]{32}", name)
+        return folder / "email-media-layer1" / name
+
+    def upload():
+        return first.upload("sealed.bin", "application/octet-stream", secrets.token_bytes(70))
+
+    def send(file):
+        return first.call("send_message", conversation_id=room, client_message_id=uuid.uuid4().bytes,
+                          body={"sealed": envelope(first, member, file.file_id)}).key
+
+    held, abandoned, recent = upload(), upload(), upload()
+    public = first.upload("photo.jpg", "image/jpeg", single_pixel_jpeg())
+    linked = send(held)
+    assert query(f"SELECT unclaimed_since_ms IS NULL FROM ripple_files WHERE {row(held)}") == b"1"
+    assert query(f"SELECT unclaimed_since_ms IS NULL FROM ripple_files WHERE {row(public)}") == b"1"
+    abandoned_path, public_path = object_path(abandoned), object_path(public)
+    assert abandoned_path.is_file()
+    # Simulate passage of time only for generated objects on this ephemeral loopback instance.
+    query(f"UPDATE ripple_files SET unclaimed_since_ms=1 WHERE {row(abandoned)} OR {row(recent)}")
+    upload_id = bytes.fromhex(object_path(recent).name)
+    assert first.call("get_upload", upload_id=upload_id).completed == recent
+    query(f"UPDATE ripple_files SET last_activity_ms=1 WHERE {row(held)} OR {row(public)}")
+    racing = upload()
+    assert not abandoned_path.exists() and public_path.is_file() and object_path(recent).is_file()
+    assert not query(f"SELECT 1 FROM ripple_files WHERE {row(abandoned)}")
+    assert second.call("download_chunk", file_id=held.file_id, message=linked, length=64).data
+    query(f"UPDATE ripple_files SET unclaimed_since_ms=1 WHERE {row(racing)}")
+    # Exactly one may win. A committed message must always retain the bytes it references.
+    with ThreadPoolExecutor(2) as workers:
+        candidate = workers.submit(send, racing)
+        second.upload("sealed.bin", "application/octet-stream", secrets.token_bytes(70))
+        try:
+            key = candidate.result()
+        except AssertionError as error:
+            # A concurrent unlink can race the preliminary filesystem length check.
+            codes = first.frames.errors
+            assert error.args in [(("send_message", code),) for code in (codes.ERROR_CODE_NOT_FOUND, codes.ERROR_CODE_UNAVAILABLE)]
+            assert not query(f"SELECT 1 FROM ripple_files WHERE {row(racing)}")
+        else:
+            assert second.call("download_chunk", file_id=racing.file_id, message=key, length=64).data
+    assert second.call("download_chunk", file_id=held.file_id, message=linked, length=64).data
+    print("Unclaimed file expiry, retention of fresh and committed objects, and concurrent publication passed.")
+
+
+def social(first, second, listener, binaries, folder, port, tls, connect, mysql_bin, url):
     error = first.frames.errors
 
     expect_error(first, "find_user", error.ERROR_CODE_UNAUTHENTICATED, user_id=10001)
     expect_error(first, "find_user", error.ERROR_CODE_UNAUTHENTICATED, email="unknown@example.test")
     left, right = register(first, listener), register(second, listener)
     owner, member = left[0], right[0]
+    publish(first)
+    publish(second)
     # Exercise the first nickname edit without an avatar or account-table UPDATE privileges.
     rename = dict(operation_id=uuid.uuid4().bytes, nickname="涟音 🌊")
     edited = first.call("update_profile", **rename).profile
@@ -404,7 +469,7 @@ def social(first, second, listener, binaries, folder, port, tls, connect):
         return proc.stdout
 
     direct = (max(owner, member) << 32) | min(owner, member)
-    message = dict(conversation_id=direct, client_message_id=uuid.uuid4().bytes, body={"text": {"text": "fixture\n🌊"}})
+    message = dict(conversation_id=direct, client_message_id=uuid.uuid4().bytes, body={"sealed": envelope(first, owner)})
     expect_error(first, "send_message", error.ERROR_CODE_PERMISSION_DENIED, **message)
     second.call("list_contacts", watch_changes=True)
     cli(left, f"/find {right[1].decode()}\n/add {right[1].decode()}\n/accept {member}", f"#{member}".encode(), b"[Outgoing]", login=True)
@@ -444,12 +509,13 @@ def social(first, second, listener, binaries, folder, port, tls, connect):
     assert human_contacts(first) == [accepted]
     assert not first.call("get_history", conversation_id=direct).messages
     second.call("list_contacts", watch_changes=True)
+    message["body"] = {"sealed": envelope(first, member)}
     sent = first.call("send_message", **message)
     take_notice(second, "inbox_changed")
     second.call("list_contacts")
     assert first.call("send_message", **message) == sent
     expect_error(first, "send_message", error.ERROR_CODE_IDEMPOTENCY_MISMATCH,
-                 **dict(message, body={"text": {"text": "different"}}))
+                 **dict(message, body={"sealed": envelope(first, member)}))
     item, = second.call("list_conversations").conversations
     assert item.user_id == owner and item.last_message.key == sent.key and item.unread_count == 1
     assert item.last_message.my_receipt.key is None and item.last_message.my_receipt.user_id == member
@@ -467,7 +533,8 @@ def social(first, second, listener, binaries, folder, port, tls, connect):
     cli(right, f"/chat {owner}\n/send CLI-Text-Case\n/back", b"CLI-Text-Case")
     cli(left, f"/chat {member}", b"CLI-Text-Case")
     latest = first.call("get_history", **private, pagination={"page": {"limit": 1}})
-    assert latest.messages[0].body.text.text == "CLI-Text-Case" and latest.page.has_more
+    assert latest.messages[0].body.has("sealed") and latest.page.has_more
+    assert b"CLI-Text-Case" not in latest.messages[0].body.sealed.ciphertext
     older = {"page": {"cursor": latest.page.next_cursor}}
     assert first.call("get_history", **private, pagination=older).messages[0].key == sent.key
     expect_error(second, "get_history", error.ERROR_CODE_INVALID_ARGUMENT, **private, pagination=older)
@@ -489,25 +556,27 @@ def social(first, second, listener, binaries, folder, port, tls, connect):
     cli(left, f"/chat {member}\n/file {image}\n/file {audio}\n/file {movie}", b"KiB")
     media = first.call("get_history", **private, include_media=True).messages
     assert len(media) == 3
-    files = [media[0].body.image.image, media[1].body.audio.file, media[2].body.file]
-    assert [item.mime_type for item in files] == ["image/jpeg", "audio/wav", "video/mp4"]
-    assert all(m.body.has("text") for m in second.call("get_history", **private).messages)
-    assert second.call("list_conversations").conversations[0].last_message.body.has("text")
+    files = [m.body.sealed.file_id for m in media]
+    assert len(set(files)) == 3 and all(len(file_id) == 16 for file_id in files)
+    assert all(m.body.has("sealed") for m in second.call("get_history", **private).messages)
+    assert second.call("list_conversations").conversations[0].last_message.body == media[-1].body
     paths = [folder / ("download " + str(index)) for index in range(3)]
     saves = [f"/save {m.key.message_id} {dest}" for m, dest in zip(media, paths)]
     cli(right, f"/chat {owner}\n" + "\n".join(saves), b"KiB")
-    for item, dest in zip(files, paths):
-        assert item.size_bytes == dest.stat().st_size and hashlib.sha256(dest.read_bytes()).digest() == item.sha256
+    for item, dest, row in zip(files, paths, media):
+        opaque = second.call("download_chunk", file_id=item, message=row.key, length=1024).data
+        assert opaque and opaque != dest.read_bytes()[:1024]
+    assert paths[0].read_bytes().startswith(b"\xff\xd8")
     assert paths[1].read_bytes() == audio.read_bytes() and paths[2].read_bytes() == movie.read_bytes()
     expect_error(second, "download_chunk", error.ERROR_CODE_PERMISSION_DENIED,
-                 file_id=files[1].file_id, message=media[0].key, length=1024)
+                 file_id=files[1], message=media[0].key, length=1024)
     expect_error(second, "send_message", error.ERROR_CODE_PERMISSION_DENIED,
                  **private, client_message_id=uuid.uuid4().bytes, body=media[0].body)
     first.call("delete_messages", **private, message_ids=[m.key.message_id for m in media],
                operation_id=uuid.uuid4().bytes, for_everyone=True)
     for item, m in zip(files, media):
         expect_error(second, "download_chunk", error.ERROR_CODE_NOT_FOUND,
-                     file_id=item.file_id, message=m.key, length=1024)
+                     file_id=item, message=m.key, length=1024)
     print("Email photo, multi-chunk audio, MP4, download integrity, ownership and recall passed.")
     # Three ID lookups and two CLI email lookups have charged the same viewer, including one miss.
     for _ in range(25):
@@ -549,7 +618,7 @@ def social(first, second, listener, binaries, folder, port, tls, connect):
     expect_error(second, "download_chunk", error.ERROR_CODE_PERMISSION_DENIED, **photo)
     expect_error(second, "get_history", error.ERROR_CODE_PERMISSION_DENIED, conversation_id=bot_id)
     expect_error(first, "request_contact", error.ERROR_CODE_PERMISSION_DENIED, target_id=1, operation_id=uuid.uuid4().bytes)
-    patch = dict(conversation_id=direct, draft=" 🌊\n ", pinned=True, muted=True)
+    patch = dict(conversation_id=direct, draft=draft(first, envelope(first, owner)), pinned=True, muted=True)
     current, = first.call("sync_dialogs", patch=patch).dialogs
     assert current.pinned and current.muted and current.draft == patch["draft"]
     assert not second.call("sync_dialogs").dialogs
@@ -567,7 +636,8 @@ def social(first, second, listener, binaries, folder, port, tls, connect):
     assert not second.call("sync_dialogs").dialogs
     # Bound a two-sided clear to the last visible ID. Concurrent sends must survive a retry.
     def sample(sender):
-        return sender.call("send_message", **private, body={"text": {"text": "fixture"}},
+        peer = member if sender is first else owner
+        return sender.call("send_message", **private, body={"sealed": envelope(sender, peer)},
                            client_message_id=uuid.uuid4().bytes).key.message_id
 
     sample(first)
@@ -598,6 +668,8 @@ def social(first, second, listener, binaries, folder, port, tls, connect):
                through_message_id=echoed.key.message_id)
     expect_error(first, "download_chunk", error.ERROR_CODE_NOT_FOUND, **photo)
     print("Two-sided private history clear, retries, media revocation and concurrent sends passed.")
+    if mysql_bin:
+        attachment_cleanup(first, second, member, direct, folder, mysql_bin, url)
     with connect(port) as another_device:
         auth = another_device.call("password_login", email=left[1].decode(), password=left[2])
         another_device.access = auth.session.access_token
@@ -617,12 +689,19 @@ def run(folder, binaries, url, listener, replacement, social_only=False, suite=N
     env = dict(os.environ, RIPPLE_MYSQL_URL=url, RIPPLE_AUTH_KEY_FILE=str(key),
                RIPPLE_SES_SCRIPT=str(helper), RIPPLE_SES_CONFIG=str(config),
                RIPPLE_SES_PYTHON=sys.executable, RIPPLE_EMAIL_MEDIA_DIR=str(folder / "email-media-layer1"))
+    # Local tests must never inherit a real provider, even when run from an administrator shell.
+    env.pop("RIPPLE_AI_KEY_FILE", None)
+    env.pop("RIPPLE_AI_SCRIPT", None)
 
     @contextmanager
-    def server():
+    def server(*, mock_ai=False):
+        environment = env
+        if mock_ai:
+            environment = dict(env, RIPPLE_AI_KEY_FILE=str(folder / "fake.key"),
+                               RIPPLE_AI_SCRIPT=str(folder / "mock_ai.py"))
         command = [binaries / "ripple-server.exe", "--email", "--bind", "127.0.0.1:0",
                    "--cert", tls / "ca.pem", "--key", tls / "server.key"]
-        process = subprocess.Popen(command, env=env, cwd=folder, stderr=subprocess.PIPE)
+        process = subprocess.Popen(command, env=environment, cwd=folder, stderr=subprocess.PIPE)
         try:
             line = process.stderr.readline()
             match = re.search(rb"Ripple listening on 127\.0\.0\.1:(\d+)", line)
@@ -650,7 +729,7 @@ def run(folder, binaries, url, listener, replacement, social_only=False, suite=N
     if social_only:
         profile_lifecycle(server, connect, listener, mysql_bin, url)
         with server() as port, connect(port) as first, connect(port) as second:
-            social(first, second, listener, binaries, folder, port, tls, connect)
+            social(first, second, listener, binaries, folder, port, tls, connect, mysql_bin, url)
         return
 
     address = f"{uuid.uuid4().hex}@example.test"

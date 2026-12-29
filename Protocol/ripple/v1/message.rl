@@ -35,6 +35,16 @@ messageBodyContent.audio AudioContent = MessageBodyContent;
 messageBodyContent.file FileInfo = MessageBodyContent;
 messageBodyContent.system SystemContent = MessageBodyContent;
 messageBodyContent.call CallRecord = MessageBodyContent;
+messageBodyContent.sealed SealedMessage = MessageBodyContent;
+
+// Each authenticated login publishes one X25519 public key. Keys are sorted bytewise.
+deviceKey user_id:int public_key:bytes = DeviceKey;
+publishDeviceKeyResponse = PublishDeviceKeyResponse;
+getDeviceKeysResponse devices:Vector<DeviceKey> = GetDeviceKeysResponse;
+
+// One HPKE wrapping per device. Only the opaque attachment handle is visible to the store.
+sealedKey public_key:bytes encapsulated:bytes wrapped_key:bytes = SealedKey;
+sealedMessage sender_key:bytes keys:Vector<SealedKey> ciphertext:bytes file_id:bytes = SealedMessage;
 
 chatMessage flags:#
   key:flags.0?MessageKey
@@ -66,6 +76,9 @@ clearPrivateHistoryResponse conversation_id:long through_message_id:long = Clear
 messagesDeleted conversation_id:long message_ids:Vector<long> = MessagesDeleted;
 
 ---functions---
+
+publishDeviceKey public_key:bytes = PublishDeviceKeyResponse;
+getDeviceKeys peer_id:int = GetDeviceKeysResponse;
 
 // The server assigns identity and time. Clients cannot submit system events or call records.
 sendMessage flags:#

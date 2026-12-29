@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <string name="chat_e2ee">End-to-end encrypted</string>
+  <string name="chat_no_e2ee">Not end-to-end encrypted</string>
   <string name="chat_dialogs">Chats</string>
   <string name="chat_no_dialogs">No chats yet</string>
   <string name="chat_logout">Sign out</string>

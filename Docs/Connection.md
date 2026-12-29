@@ -1,10 +1,12 @@
 # 连接与联调
 
-Android、Windows 桌面和两种 CLI 通过 TCP、TLS 1.3 和 RL RPC 连接同一个服务。[正式部署](Deployment.md)使用 7444。四端使用[共享 Rust 核心](../Client_Core/)，CLI 直接使用异步接口，Android 和桌面端在工作线程调用阻塞接口。同一账号可按平台独立登录。[Linux CLI](../Client_Linux/README.md) 使用独立的平台 4。正式服务和本仓库的 MySQL 初始化脚本都支持该编号。未来 Web 客户端的[握手约定](#websocket-握手约定)仅适用于浏览器。服务端调用云邮件服务的流程见[邮箱](Email.md)。
+Android、两个桌面端与两种 CLI 使用[共享 Rust 核心](../Client_Core/)通过 TCP、TLS 1.3 和 RL RPC 连接服务端。CLI 直接使用异步接口，Android 和桌面端在工作线程调用阻塞接口。同一账号可按平台独立登录。未来 Web 客户端的[握手约定](#websocket-握手约定)仅适用于浏览器。服务端调用云邮件服务的流程见[邮箱](Email.md)。
+
+[正式服务](Deployment.md)使用 7444，支持平台 1–5。[Linux CLI](../Client_Linux/README.md) 和 [Linux 桌面](../Client_Linux/desktop/)分别使用平台 4 和 5，可以同时登录。
 
 ## 使用内置服务
 
-Android 默认使用内置地址和公开 CA。Windows CLI 可使用已解压的 `Ripple.exe`，或在源码构建后运行 [launch_client_email.cmd](../launch_client_email.cmd)。按 R 注册，注册后凭邮箱和密码登录。两位用户按 ID 互加好友，对方通过后即可私聊。Windows 终端按 F3 选联系人，Enter 聊天。Android 点侧栏头像改昵称或设置照片。
+Android 默认使用内置地址和公开 CA。Windows CLI 可直接运行[官网](https://www.stupidxp.icu/ripple/#downloads)的 `ripple-email.exe` 或独立压缩包内的 `Ripple.exe`，或在源码构建后运行 [launch_client_email.cmd](../launch_client_email.cmd)。按 R 注册，注册后凭邮箱和密码登录。两位用户按 ID 互加好友，对方通过后即可私聊。Windows 终端按 F3 选联系人，Enter 聊天。Android 点侧栏头像改昵称或设置照片。
 
 ## 自建服务
 
@@ -22,6 +24,10 @@ Android 默认使用内置地址和公开 CA。Windows CLI 可使用已解压的
 ## 隔离验证
 
 推荐使用[一键隔离联调](../tools/check_rl.py)，在 Windows 上为每个套件新建独立实例和临时数据目录，结束后自动清理。见[验证命令](../Language/README.md#验证)。
+
+[密文权限](../tools/check_e2ee.py)、[五端私聊](../tools/check_private.py)和[通话记录](../tools/check_calls.py)分别覆盖收件设备校验、十个会话之间的消息与附件收发、模拟信令后的双方历史。测试使用回环地址与临时数据库，不打开摄像头或麦克风。
+
+[桌面会话](../tools/check_desktop.py)、[密码重设](../tools/check_reset.py)与[机器人](../tools/check_bot.py)也可单独运行，均接受 `--mysql-bin <MySQL-8.4-bin> --binaries target/release`。前两项验证五平台的会话隔离与统一撤销，机器人套件仅使用本机模拟模型。
 
 单独使用下表中的邮箱和群聊脚本时，每个套件需要单独的本机空库。通过环境提供 `RIPPLE_MYSQL_URL`，目标必须为 `127.0.0.1`、显式端口及以 `_test` 结尾的数据库名。准备 Python 3、`rlc.exe` 和 Windows Release 程序，伪终端用例还需 pywinpty 与 pyte。[本机 TLS 测试工具](../tools/check_mysql.py) 使用宿主 `openssl.exe` 生成临时证书，可复用 Git for Windows 自带的命令。该工具仅供联调，Android 的 Rust 核心使用 rustls 和 ring。套件独立启动回环服务，使用临时密钥和模拟邮件，不需要生产凭据。
 
@@ -41,6 +47,6 @@ Android 默认使用内置地址和公开 CA。Windows CLI 可使用已解压的
 
 **后续接入建议，尚未实施。**
 
-- 浏览器使用 `wss://`，建议由 Rust 服务端提供独立入口，端口可选 443。Android、Windows 桌面和两种 CLI 继续使用现有 TCP + TLS 1.3 入口。当前 7444 不接受 WebSocket 握手。
+- 浏览器使用 `wss://`，建议由 Rust 服务端提供独立入口，端口可选 443。Android、两个桌面端和两种 CLI 继续使用现有 TCP + TLS 1.3 入口。当前 7444 不接受 WebSocket 握手。
 - 每条 [WebSocket 二进制消息](https://developer.mozilla.org/en-US/docs/Web/API/WebSocket/send)承载一个完整的 [Ripple v1 数据帧](Protocol.md#数据帧)，保留 4 字节大端长度 N 和 N 字节 RL 正文。按[现有编解码器](../Protocol/rust/src/codec.rs)限制 N 为 1 至 1,048,576。接收时限制整条消息的大小，在 [WebSocket 分片](https://www.rfc-editor.org/rfc/rfc6455#section-5.4)重组后核对总长度等于 `4 + N`。
 - 在 [Rust 传输层](../Server/src/network/transport.rs)适配消息边界，在[连接处理](../Server/src/network/connection.rs)中复用现有网关与会话逻辑。立项时需补充 [Platform](../Protocol/ripple/v1/common.rl) 的 Web 枚举和相应校验。当前仅预留 `Client_Web/`，没有新增监听端口或修改协议。

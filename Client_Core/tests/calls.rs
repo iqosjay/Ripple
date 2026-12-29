@@ -173,32 +173,56 @@ fn android_desktop_call_flow() {
     pc.send_signal(ice.clone()).unwrap();
     receive(&mut phone, callee, &id, Video, Update::Signal(answer));
     receive(&mut phone, callee, &id, Video, Update::Signal(ice));
-    assert_eq!(pc.change_call(&id, &operation(), Ended).unwrap(), Ended);
+    std::thread::sleep(std::time::Duration::from_millis(40));
+    let hangup = operation();
+    assert_eq!(pc.change_call(&id, &hangup, Ended).unwrap(), Ended);
+    assert_eq!(pc.change_call(&id, &hangup, Ended).unwrap(), Ended);
     receive(&mut phone, callee, &id, Video, state(Ended));
     for excluded in [&mut other, &mut stranger] {
         excluded.await_updates(0, 100).unwrap();
         assert!(excluded.take_call_event().is_none());
     }
 
-    // Signaling never creates private history. Reversing the call exercises
-    // a second kind and confirms that neither account is left busy.
-    let Out::GetHistory(history) = phone
-        .direct(
-            Method::GetHistory as i32,
-            callee,
-            &[],
-            "",
-            &[],
-            &[],
-            false,
-            0,
-            0,
-        )
-        .unwrap()
+    // The metadata is shared by both accounts. An unselected device cannot add a second record.
+    let video = history(&mut phone, callee, 1).remove(0);
+    assert_eq!(video.sender_id, caller);
+    assert_eq!(video.client_message_id, id);
+    let Some(rl::message_body::Content::Call(record)) =
+        video.body.as_ref().unwrap().content.as_ref()
     else {
-        panic!("Missing history")
+        panic!("Missing call metadata")
     };
-    assert!(history.messages.is_empty());
+    assert_eq!(record.kind(), Video);
+    assert_eq!(record.result(), Ended);
+    assert_eq!(record.call_id, id);
+    assert!(record.duration_ms >= 30);
+    for viewer in [&mut pc, &mut other] {
+        let incoming = history(viewer, caller, 1).remove(0);
+        assert_eq!(incoming.body, video.body);
+        assert_eq!(incoming.key, video.key);
+        assert!(incoming.my_receipt.unwrap().read_at.is_some());
+        let Out::ListConversations(inbox) = viewer
+            .direct(
+                Method::ListConversations as i32,
+                caller,
+                &[],
+                "",
+                &[],
+                &[],
+                false,
+                0,
+                0,
+            )
+            .unwrap()
+        else {
+            panic!("Missing inbox")
+        };
+        assert_eq!(inbox.conversations[0].unread_count, 0);
+        assert_eq!(
+            inbox.conversations[0].last_message.as_ref().unwrap().body,
+            video.body
+        );
+    }
     private_remarks(&mut phone, &mut pc, &mut other);
     let disabled = operation();
     pc.start_call(&disabled, caller, Voice).unwrap();
@@ -209,6 +233,10 @@ fn android_desktop_call_flow() {
     receive(&mut pc, caller, &disabled, Voice, state(Accepted));
     phone.watch_calls(false).unwrap();
     receive(&mut pc, caller, &disabled, Voice, state(Ended));
+    assert_eq!(
+        history(&mut phone, callee, 2)[1].client_message_id,
+        disabled
+    );
     assert_eq!(
         pc.start_call(&operation(), caller, Voice),
         Err(Status::PeerOffline)
@@ -221,10 +249,44 @@ fn android_desktop_call_flow() {
     receive(&mut pc, caller, &voice, Voice, state(Accepted));
     drop(phone);
     receive(&mut pc, caller, &voice, Voice, state(Ended));
+    let records = history(&mut pc, caller, 3);
+    assert_eq!(records[2].client_message_id, voice);
+    assert_eq!(records[2].sender_id, callee);
     assert_eq!(
         pc.start_call(&operation(), caller, Voice),
         Err(Status::PeerOffline)
     );
+}
+
+fn history(client: &mut Client, peer: i32, expected: usize) -> Vec<rl::ChatMessage> {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        let Out::GetHistory(page) = client
+            .direct(
+                Method::GetHistory as i32,
+                peer,
+                &[],
+                "",
+                &[],
+                &[],
+                false,
+                0,
+                0,
+            )
+            .unwrap()
+        else {
+            panic!("Missing history")
+        };
+        if page.messages.len() >= expected {
+            assert_eq!(page.messages.len(), expected);
+            return page.messages;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "Missing terminal call"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
 }
 
 fn contact(client: &mut Client, peer: i32) -> rl::Contact {

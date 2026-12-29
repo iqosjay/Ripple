@@ -35,13 +35,40 @@ fn independent_sessions() {
     assert_eq!(linux.watch_calls(true), Err(Status::PermissionDenied));
     // An identical device UUID must not make either CLI's credentials portable to the other.
     let linux_access = linux.token(false).to_vec();
-    let mut windows_cli = open(&device, Platform::WindowsCli);
-    assert_eq!(windows_cli.resume(&linux_access), Err(Status::Rejected));
-    drop(windows_cli);
+    for other in [Platform::WindowsCli, Platform::LinuxDesktop] {
+        assert_eq!(
+            open(&device, other).resume(&linux_access),
+            Err(Status::Rejected)
+        );
+    }
+    let mut linux_desktop = open(&device, Platform::LinuxDesktop);
+    linux_desktop.login(&email, password.as_bytes()).unwrap();
+    assert_eq!(linux_desktop.user_id(), uid);
+    assert_eq!(
+        linux_desktop.watch_calls(true),
+        Err(Status::PermissionDenied)
+    );
+    let gui_access = linux_desktop.token(false).to_vec();
+    let gui_refresh = linux_desktop.token(true).to_vec();
+    let gui_key = linux_desktop.device_secret().to_vec();
+    drop(linux_desktop);
+    let mut linux_desktop = open(&device, Platform::LinuxDesktop);
+    linux_desktop.set_device_secret(&gui_key).unwrap();
+    linux_desktop.resume(&gui_access).unwrap();
+    assert_eq!(
+        open(&device, Platform::LinuxCli).resume(&gui_access),
+        Err(Status::Rejected)
+    );
+    assert_eq!(
+        open(&device, Platform::LinuxCli).refresh(&gui_refresh, &operation()),
+        Err(Status::Rejected)
+    );
     let access = desktop.token(false).to_vec();
     let refresh = desktop.token(true).to_vec();
+    let desktop_key = desktop.device_secret().to_vec();
     drop(desktop);
     let mut desktop = open(&device, Platform::WindowsDesktop);
+    desktop.set_device_secret(&desktop_key).unwrap();
     desktop.resume(&access).unwrap();
     assert!(desktop.token(false).is_empty() && desktop.token(true).is_empty());
     desktop.poll(0).unwrap();
@@ -243,6 +270,7 @@ fn independent_sessions() {
     }
     drop(desktop);
     let mut desktop = open(&device, Platform::WindowsDesktop);
+    desktop.set_device_secret(&desktop_key).unwrap();
     desktop.refresh(&refresh, &operation()).unwrap();
     let old = desktop.token(false).to_vec();
     let mut replacement = open(&operation(), Platform::WindowsDesktop);
@@ -255,6 +283,18 @@ fn independent_sessions() {
     next_linux.login(&email, password.as_bytes()).unwrap();
     let mut stale_linux = open(&device, Platform::LinuxCli);
     assert_eq!(stale_linux.resume(&linux_access), Err(Status::Rejected));
+    assert_eq!(linux_desktop.find_user(uid).unwrap().user_id, uid);
+    drop(linux_desktop);
+    let mut linux_desktop = open(&device, Platform::LinuxDesktop);
+    linux_desktop.set_device_secret(&gui_key).unwrap();
+    linux_desktop.refresh(&gui_refresh, &operation()).unwrap();
+    let old_gui_access = linux_desktop.token(false).to_vec();
+    let mut next_gui = open(&operation(), Platform::LinuxDesktop);
+    next_gui.login(&email, password.as_bytes()).unwrap();
+    let mut stale_gui = open(&device, Platform::LinuxDesktop);
+    assert_eq!(stale_gui.resume(&old_gui_access), Err(Status::Rejected));
+    next_gui.logout().unwrap();
+    assert_eq!(next_linux.find_user(uid).unwrap().user_id, uid);
     next_linux.logout().unwrap();
     assert_eq!(android.find_user(uid).unwrap().user_id, uid);
 }

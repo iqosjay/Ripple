@@ -101,6 +101,14 @@ impl DurableFiles {
     // Commit the tombstone before unlinking. A crash at any later step leaves a
     // retryable cleanup record, never a published row without its object.
     fn reclaim(&self, conn: &mut PooledConn) -> Result<(), ErrorCode> {
+        // A first message locks the same row and clears the lease before commit. Once
+        // referenced, even a later deletion or redaction must not make this file transient.
+        conn.exec_drop(
+            "UPDATE ripple_files SET operation_id=NULL, file_id=NULL, unclaimed_since_ms=NULL
+             WHERE unclaimed_since_ms <= ?",
+            (cutoff(),),
+        )
+        .map_err(unavailable)?;
         conn.exec_drop(
             "UPDATE ripple_files SET operation_id = NULL
              WHERE file_id IS NULL AND last_activity_ms <= ? AND operation_id IS NOT NULL",
@@ -114,6 +122,33 @@ impl DurableFiles {
             .map_err(unavailable)?;
         for id in ids {
             self.discard(conn, identifier(&id)?)?;
+        }
+        Ok(())
+    }
+
+    // FileService checks the immutable declaration before append. Recheck the live
+    // handle inside the message transaction to close the race with a concurrent sweep.
+    pub(crate) fn claim_sealed(
+        tx: &mut impl Queryable,
+        owner: i32,
+        file_id: &[u8],
+    ) -> Result<(), ErrorCode> {
+        let (actual_owner, lease): (i32, Option<i64>) = tx
+            .exec_first(
+                "SELECT user_id,unclaimed_since_ms FROM ripple_files WHERE file_id=? FOR UPDATE",
+                (file_id,),
+            )
+            .map_err(unavailable)?
+            .ok_or(ErrorCode::NotFound)?;
+        if actual_owner != owner {
+            return Err(ErrorCode::PermissionDenied);
+        }
+        if lease.is_some() {
+            tx.exec_drop(
+                "UPDATE ripple_files SET unclaimed_since_ms=NULL WHERE file_id=?",
+                (file_id,),
+            )
+            .map_err(unavailable)?;
         }
         Ok(())
     }
@@ -154,7 +189,8 @@ impl DurableFiles {
                 return Err(ErrorCode::IdempotencyMismatch);
             }
             tx.exec_drop(
-                "UPDATE ripple_files SET last_activity_ms = ? WHERE upload_id = ?",
+                "UPDATE ripple_files SET last_activity_ms = ?,
+                 unclaimed_since_ms=IF(unclaimed_since_ms IS NULL,NULL,last_activity_ms) WHERE upload_id = ?",
                 (unix_millis(), &id),
             )
             .map_err(unavailable)?;
@@ -164,7 +200,7 @@ impl DurableFiles {
                 .exec_first(
                     "SELECT CAST(COALESCE(SUM(size_bytes), 0) AS UNSIGNED),
                             COUNT(CASE WHEN user_id = ? THEN 1 END),
-                            COUNT(CASE WHEN user_id = ? AND file_id IS NULL THEN 1 END)
+                            COUNT(CASE WHEN user_id = ? AND (file_id IS NULL OR unclaimed_since_ms IS NOT NULL) THEN 1 END)
                      FROM ripple_files",
                     (owner, owner),
                 )
@@ -225,6 +261,18 @@ impl DurableFiles {
             .map_err(unavailable)?
             .ok_or(ErrorCode::NotFound)?;
         let input = declaration(&encoded)?;
+        let sealed = input.purpose() == rl::FilePurpose::Chat
+            && input.mime_type == "application/octet-stream"
+            && input.name == "sealed.bin";
+        if sealed
+            && published.is_some()
+            && matches!(request, Request::GetUpload(_) | Request::FinishUpload(_))
+        {
+            tx.exec_drop(
+                "UPDATE ripple_files SET unclaimed_since_ms=? WHERE upload_id=? AND unclaimed_since_ms IS NOT NULL",
+                (unix_millis(), key),
+            ).map_err(unavailable)?;
+        }
         let response = match request {
             Request::UploadChunk(chunk) => {
                 let next_offset = append(&self.path(id), input.size_bytes, offset, &chunk)?;
@@ -249,8 +297,8 @@ impl DurableFiles {
                     verify(&self.path(id), &input)?;
                     let file_id = Uuid::new_v4().as_bytes().to_vec();
                     tx.exec_drop(
-                        "UPDATE ripple_files SET file_id = ? WHERE upload_id = ?",
-                        (&file_id, key),
+                        "UPDATE ripple_files SET file_id = ?, unclaimed_since_ms=? WHERE upload_id = ?",
+                        (&file_id, sealed.then(unix_millis), key),
                     )
                     .map_err(unavailable)?;
                     file_id

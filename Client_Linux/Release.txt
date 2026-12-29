@@ -62,5 +62,7 @@ Enter 发送文字，Ctrl+J 换行，Ctrl+U 清空草稿。文字草稿会跨设
   ./ripple-cli probe --server 127.0.0.1:7444 --ca /path/to/ca.pem
   ./ripple-cli login --server 127.0.0.1:7444 --ca /path/to/ca.pem
 
-消息和附件会保存在服务器上，请勿上传敏感信息。
+真人私聊的消息、附件和文字草稿由终端加密，服务端保存密文并管理设备公钥目录。
+关闭再启动程序可以恢复会话。退出账号后重新登录仅能解密后续消息。
+群聊、机器人和通话记录由服务器处理。终端能查看通话记录，不能接听或发起通话。
 开源许可见 LICENSE。源码位于 https://github.com/iqosjay/Ripple

@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f8f7ff">
-  <meta name="description" content="涟音 Ripple 是一款开源即时通信应用。用 Android、Windows 桌面端或 Windows 和 Linux 命令行聊天，跨设备接着写草稿。手机和桌面端支持语音、视频通话。支持自建服务。">
+  <meta name="description" content="涟音 Ripple 是一款开源即时通信应用。支持 Android、Windows 与 Linux 桌面和命令行。好友私聊文字、图片、音频和视频采用端到端加密，支持自建服务。">
   <title>涟音 Ripple · 每句话，都有回响</title>
   <link rel="canonical" href="https://www.stupidxp.icu/ripple/">
   <link rel="icon" type="image/svg+xml" href="./ripple.svg">
-  <link rel="stylesheet" href="./ripple.css?v=20261229">
+  <link rel="stylesheet" href="./ripple.css?v=20261229d">
 </head>
 <body id="top">
   <svg width="0" height="0" style="position:absolute" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -27,6 +27,7 @@
       <symbol id="i-devices" viewBox="0 0 24 24"><rect x="14" y="8" width="8" height="14" rx="2"/><path d="M10 16H4q-2 0-2-2V5q0-2 2-2h13q2 0 2 2M6 20h4m8-1h.01"/></symbol>
       <symbol id="i-android" viewBox="0 0 24 24"><path d="m6 7-2-3m14 3 2-3"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M.5 18a11.5 11.5 0 0 1 23 0zM7 12a1.1 1.1 0 1 0 0 2.2A1.1 1.1 0 1 0 7 12zm10 0a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 1 0 0-2.2Z"/></symbol>
       <symbol id="i-windows" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M2 2h9.2v9.2H2zm10.8 0H22v9.2h-9.2zM2 12.8h9.2V22H2zm10.8 0H22V22h-9.2z"/></symbol>
+      <symbol id="i-desktop" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4m-5 0h10"/></symbol>
       <symbol id="i-cli" viewBox="0 0 24 24"><rect x="1.5" y="3" width="21" height="18" rx="3"/><path d="m6 8 4 4-4 4m7 0h5"/></symbol>
     </defs>
   </svg>
@@ -47,7 +48,7 @@
           <a class="button primary" href="#downloads"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg> 下载涟音</a>
           <a class="button secondary" href="https://github.com/iqosjay/Ripple"><svg class="icon" aria-hidden="true"><use href="#i-github"/></svg> 查看源码</a>
         </div>
-        <p class="platforms"><svg class="icon" aria-hidden="true"><use href="#i-android"/></svg> Android <i></i> <svg class="icon" aria-hidden="true"><use href="#i-windows"/></svg> Windows <i></i> <svg class="icon" aria-hidden="true"><use href="#i-cli"/></svg> Linux CLI</p>
+        <p class="platforms"><svg class="icon" aria-hidden="true"><use href="#i-android"/></svg> Android <i></i> <svg class="icon" aria-hidden="true"><use href="#i-windows"/></svg> Windows <i></i> <svg class="icon" aria-hidden="true"><use href="#i-desktop"/></svg> Linux</p>
       </div>
       <div class="stage" role="img" aria-label="聊天示意图。朋友分享湖边落日，收到文字和语音回复。">
         <div class="art" aria-hidden="true">
@@ -83,9 +84,9 @@
     </div>
   </div>
   <section class="features wrap" id="features" aria-label="功能亮点">
-    <article><svg class="icon" aria-hidden="true"><use href="#i-msg"/></svg><h2>两个人聊，一群人聊</h2><p>用 ID、邮箱或扫码找到朋友。发张照片，留段语音，或拉个群约好下次见面。</p></article>
-    <article><svg class="icon" aria-hidden="true"><use href="#i-devices"/></svg><h2>换台设备，接着聊</h2><p>手机、电脑和命令行可以同时在线。文字草稿和聊天记录跟着账号走。</p></article>
-    <article><svg class="icon" aria-hidden="true"><use href="#i-video"/></svg><h2>听到声音，见到彼此</h2><p>在 Android 和 Windows 桌面端发起一对一语音或视频通话。打字说不清，就当面聊。</p></article>
+    <article><svg class="icon" aria-hidden="true"><use href="#i-msg"/></svg><h2>两个人聊，一群人聊</h2><p>好友私聊的文字、照片、语音和视频均端到端加密。群聊和机器人消息由服务器处理。</p></article>
+    <article><svg class="icon" aria-hidden="true"><use href="#i-devices"/></svg><h2>换台设备，接着聊</h2><p>同时登录的设备可以接着写私聊草稿。新设备或退出后重新登录的设备，只能查看此后的加密消息。</p></article>
+    <article><svg class="icon" aria-hidden="true"><use href="#i-video"/></svg><h2>听到声音，见到彼此</h2><p>用 Android 或 Windows 桌面版打语音和视频电话。挂断后，双方都能在聊天里看到通话时长。</p></article>
   </section>
   <section class="downloads" id="downloads" aria-labelledby="download-title">
     <div class="wrap">
@@ -96,25 +97,25 @@
           <h3>Android</h3>
           <p class="version">Android 7.0 及以上</p>
           <p>兼容包支持四种 CPU 架构。<br>不确定设备架构时，建议下载兼容包。</p>
-          <a class="button primary" href="./downloads/Ripple.apk" download><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg>下载兼容包 <small>65.64 MiB</small></a>
+          <a class="button primary" href="./downloads/Ripple.apk" download><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg>下载兼容包 <small>66.40 MiB</small></a>
           <div class="architectures">
             <h4>按 CPU 架构下载</h4>
             <p>按架构下载更省流量，选择与设备匹配的一个安装包即可。</p>
             <ul>
               <li><a href="./downloads/Ripple-arm64-v8a.apk" download>
-                <strong>arm64-v8a</strong><small>21.25 MiB</small>
+                <strong>arm64-v8a</strong><small>21.41 MiB</small>
                 <span>主流 64 位 ARM 手机</span><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg>
               </a></li>
               <li><a href="./downloads/Ripple-armeabi-v7a.apk" download>
-                <strong>armeabi-v7a</strong><small>15.14 MiB</small>
+                <strong>armeabi-v7a</strong><small>15.27 MiB</small>
                 <span>32 位 ARM 设备</span><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg>
               </a></li>
               <li><a href="./downloads/Ripple-x86_64.apk" download>
-                <strong>x86_64</strong><small>25.25 MiB</small>
+                <strong>x86_64</strong><small>25.47 MiB</small>
                 <span>64 位 x86 设备或模拟器</span><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg>
               </a></li>
               <li><a href="./downloads/Ripple-x86.apk" download>
-                <strong>x86</strong><small>22.04 MiB</small>
+                <strong>x86</strong><small>22.30 MiB</small>
                 <span>32 位 x86 设备或模拟器</span><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg>
               </a></li>
             </ul>
@@ -125,21 +126,28 @@
           <h3>Windows</h3>
           <p class="version">桌面版 · x64</p>
           <p>解压后运行 RippleDesktop.exe，支持托盘和桌面通知。</p>
-          <a class="button primary" href="./downloads/RippleDesktop.zip" download aria-label="下载 Windows 桌面版 · x64 · 7.00 MiB"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg> 下载 ZIP <small>7.00 MiB</small></a>
+          <a class="button primary" href="./downloads/RippleDesktop.zip" download aria-label="下载 Windows 桌面版 · x64 · 7.34 MiB"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg> 下载 ZIP <small>7.34 MiB</small></a>
+        </article>
+        <article>
+          <svg class="icon" aria-hidden="true"><use href="#i-desktop"/></svg>
+          <h3>Linux</h3>
+          <p class="version">桌面版 · x86_64</p>
+          <p>适用于 Ubuntu 桌面和 WSLg。需 Python 3、PyGObject 和 GTK 4.8 及以上。解压后进入 <code>Ripple-Desktop</code> 目录，运行 <code>./ripple-desktop</code>。</p>
+          <a class="button primary" href="./downloads/Ripple-Desktop-Linux-x86_64.tar.gz" download aria-label="下载 Linux 桌面版 · x86_64 · TAR.GZ · 3.20 MiB"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg> 下载 TAR.GZ <small>3.20 MiB</small></a>
         </article>
         <article>
           <svg class="icon" aria-hidden="true"><use href="#i-cli"/></svg>
           <h3>Windows CLI</h3>
           <p class="version">命令行版 · x64</p>
           <p>直接运行，按 F1 查看快捷键。推荐使用 Windows Terminal。</p>
-          <a class="button primary" href="./downloads/ripple-email.exe" download aria-label="下载 Windows CLI 命令行版 · x64 · 5.47 MiB"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg> 下载 EXE <small>5.47 MiB</small></a>
+          <a class="button primary" href="./downloads/ripple-email.exe" download aria-label="下载 Windows CLI 命令行版 · x64 · 6.40 MiB"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg> 下载 EXE <small>6.40 MiB</small></a>
         </article>
         <article>
           <svg class="icon" aria-hidden="true"><use href="#i-cli"/></svg>
           <h3>Linux CLI</h3>
           <p class="version">x86_64 · musl 静态链接</p>
           <p>解压后进入 <code>Ripple-CLI</code> 目录，在终端运行 <code>./ripple-email</code>。</p>
-          <a class="button primary" href="./downloads/Ripple-CLI-Linux-x86_64.tar.gz" download aria-label="下载 Linux CLI 命令行版 · x86_64 · TAR.GZ · 6.40 MiB"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg> 下载 TAR.GZ <small>6.40 MiB</small></a>
+          <a class="button primary" href="./downloads/Ripple-CLI-Linux-x86_64.tar.gz" download aria-label="下载 Linux CLI 命令行版 · x86_64 · TAR.GZ · 6.94 MiB"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg> 下载 TAR.GZ <small>6.94 MiB</small></a>
         </article>
       </div>
       <ul class="coming" aria-label="其他平台">

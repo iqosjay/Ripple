@@ -142,6 +142,8 @@ public final class RippleClient implements AutoCloseable {
     private final boolean read;
     public final int readCount;
     public final int recipients;
+    public final int callKind;
+    public final int callResult;
     public final boolean delivered;
     public final UUID clientId;
 
@@ -199,6 +201,31 @@ public final class RippleClient implements AutoCloseable {
       final int readCount,
       final int recipients
     ) {
+      this(id, time, sender, text, mimeType, width, height, durationMs, sizeBytes, idFile, sha256, read, delivered, operation, readCount, recipients, 0, 0);
+    }
+
+    public Message(
+      final long id,
+      final long time,
+      final int sender,
+      final byte[] text,
+      final byte[] mimeType,
+      final int width,
+      final int height,
+      final long durationMs,
+      final long sizeBytes,
+      final byte[] idFile,
+      final byte[] sha256,
+      final boolean read,
+      final boolean delivered,
+      final byte[] operation,
+      final int readCount,
+      final int recipients,
+      final int callKind,
+      final int callResult
+    ) {
+      this.callKind = callKind;
+      this.callResult = callResult;
       this.readCount = readCount;
       this.recipients = recipients;
       if (null != operation && 16 == operation.length) {
@@ -237,6 +264,8 @@ public final class RippleClient implements AutoCloseable {
       read = true;
       readCount = source.readCount;
       recipients = source.recipients;
+      callKind = source.callKind;
+      callResult = source.callResult;
       delivered = true;
       clientId = source.clientId;
     }
@@ -254,12 +283,16 @@ public final class RippleClient implements AutoCloseable {
       return null != other && id == other.id && time == other.time && sender == other.sender && read == other.read &&
         delivered == other.delivered && readCount == other.readCount && recipients == other.recipients && java.util.Objects.equals(clientId, other.clientId) &&
         width == other.width && height == other.height && durationMs == other.durationMs && sizeBytes == other.sizeBytes &&
-        text.equals(other.text) && mimeType.equals(other.mimeType) &&
+        callKind == other.callKind && callResult == other.callResult && text.equals(other.text) && mimeType.equals(other.mimeType) &&
         java.util.Arrays.equals(idFile, other.idFile) && java.util.Arrays.equals(sha256, other.sha256);
     }
 
     public boolean sameAttachment(final Message other) {
       return null != other && id == other.id && 0 < idFile.length && java.util.Arrays.equals(idFile, other.idFile);
+    }
+
+    public boolean isCall() {
+      return 0 != callKind;
     }
 
     public boolean isImage() {
@@ -493,6 +526,13 @@ public final class RippleClient implements AutoCloseable {
     return check(nativePasswordLogin(handle, email.getBytes(StandardCharsets.UTF_8), password));
   }
 
+  public synchronized int setDeviceSecret(final byte[] secret) {
+    if (null == secret || 32 != secret.length) {
+      return INVALID;
+    }
+    return check(nativeSetDeviceSecret(handle, secret));
+  }
+
   public synchronized int resume(final byte[] tokenAccess) {
     return check(nativeResume(handle, tokenAccess));
   }
@@ -626,6 +666,10 @@ public final class RippleClient implements AutoCloseable {
     return 0 == handle ? new byte[0] : nativeToken(handle, true);
   }
 
+  public synchronized byte[] getDeviceSecret() {
+    return 0 == handle ? new byte[0] : nativeDeviceSecret(handle);
+  }
+
   public synchronized boolean takeGroupChange() {
     return 0 != handle && nativeTakeGroupChange(handle);
   }
@@ -685,6 +729,8 @@ public final class RippleClient implements AutoCloseable {
     final boolean reset
   );
   private static native int nativePasswordLogin(final long handle, final byte[] address, final byte[] password);
+  private static native int nativeSetDeviceSecret(final long handle, final byte[] secret);
+  private static native byte[] nativeDeviceSecret(final long handle);
   private static native int nativeResume(final long handle, final byte[] tokenAccess);
   private static native int nativeRefresh(final long handle, final byte[] tokenRefresh, final byte[] idOperation);
   private static native boolean nativeSupportsProfiles(final long handle);

@@ -1,0 +1,46 @@
+涟音 Ripple · Linux x86_64 桌面版
+==================================
+
+运行环境
+--------
+适用于 Ubuntu x86_64 桌面或支持图形界面的 Ubuntu WSLg。
+需要 Python 3、PyGObject、GTK 4.8 或更高版本。已包含通信程序，无须安装 Rust。
+Ubuntu 24.04 或更新版本若缺少依赖，可在终端中执行
+
+  sudo apt update
+  sudo apt install python3 python3-gi gir1.2-gtk-4.0 adwaita-icon-theme fonts-noto-cjk fonts-noto-color-emoji
+
+启动
+----
+在下载目录打开终端，执行
+
+  tar -xzf Ripple-Desktop-Linux-x86_64.tar.gz
+  cd Ripple-Desktop
+  ./ripple-desktop
+
+也可以在解压目录中以普通用户身份执行以下命令，安装到当前账号的应用菜单。
+
+  /usr/bin/python3 -I -B install.py
+  ~/.local/bin/ripple-desktop
+
+安装后可删除解压目录，也可以从应用菜单打开涟音。
+程序内置公共服务地址和 CA 证书。Linux 桌面和 Linux 终端可同时登录。
+
+使用
+----
+已有账号直接输入邮箱和密码登录。首次使用时选择注册，按提示完成邮箱验证。
+点击头像可编辑个人资料，点击加号可添加联系人、创建或加入群聊。
+Enter 发送，Shift+Enter 换行，Ctrl+F 搜索，Esc 返回。
+收到的附件可另存为新文件。只打开来源可信的文件。
+可以查看通话记录，当前不支持发起或接听通话、内置播放及托盘常驻。
+
+隐私和会话
+----------
+真人私聊消息、附件和文字草稿由终端加密，服务端管理设备公钥目录。
+关闭窗口会停止后台进程，再次打开会恢复原会话。
+退出账号后重新登录会创建新密钥，只能解密后续消息。
+群聊、机器人和通话记录由服务器处理。
+会话和本机密钥分别保存在 XDG 状态和配置目录的 ripple/desktop/layer1 下。
+默认根目录为 ~/.local/state 和 ~/.config。请勿分享这些文件或与他人共用 Linux 账号。
+
+开源许可见 LICENSE。源码位于 https://github.com/iqosjay/Ripple

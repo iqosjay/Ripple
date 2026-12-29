@@ -12,7 +12,7 @@ pub(crate) fn display(
         return Ok(body);
     }
     let preview = match body.content.as_ref() {
-        Some(Content::Text(_)) => return Ok(body),
+        Some(Content::Text(_) | Content::Sealed(_) | Content::Call(_)) => return Ok(body),
         Some(Content::Image(_)) => "🖼️",
         Some(Content::Audio(_)) => "🎧",
         Some(Content::File(_)) => "🎬",

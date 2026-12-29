@@ -50,10 +50,12 @@ CREATE TABLE ripple_sessions (
     refresh_tag BINARY(32) NULL UNIQUE,
     previous_tag BINARY(32) NULL UNIQUE,
     expires_ms BIGINT NOT NULL,
+    refresh_expires_ms BIGINT NOT NULL,
+    public_key BINARY(32) NULL UNIQUE,
     sealed MEDIUMBLOB NOT NULL,
     PRIMARY KEY (user_id, platform),
     KEY session_expiration (expires_ms),
-    CONSTRAINT ripple_sessions_platform CHECK (platform IN (1, 2, 3, 4))
+    CONSTRAINT ripple_sessions_platform CHECK (platform IN (1, 2, 3, 4, 5))
 ) ENGINE=InnoDB;
 
 CREATE TABLE ripple_contact_locks (
@@ -157,6 +159,21 @@ CREATE TABLE ripple_messages (
     CHECK (OCTET_LENGTH(body) > 0)
 ) ENGINE=InnoDB;
 
+-- One slot per user bounds the AI queue and preserves its cooldown across restarts.
+-- Queue entries point at the authorized message instead of storing another copy of the prompt.
+CREATE TABLE ripple_bot_jobs (
+    user_id INT PRIMARY KEY,
+    conversation_id BIGINT NOT NULL,
+    message_id BIGINT NOT NULL,
+    submitted_ms BIGINT NOT NULL,
+    state TINYINT NOT NULL,
+    KEY bot_work (state, submitted_ms, user_id),
+    FOREIGN KEY (user_id) REFERENCES ripple_accounts (user_id),
+    FOREIGN KEY (conversation_id, message_id) REFERENCES ripple_messages (conversation_id, message_id),
+    CHECK (state IN (0, 1, 2)),
+    CHECK (user_id > 1 AND submitted_ms > 0)
+) ENGINE=InnoDB;
+
 -- An authorized copy is the durable sync entry for this private message.
 -- Keep the per-account cursor distinct from delivery and read receipts.
 CREATE TABLE ripple_message_copies (
@@ -225,10 +242,14 @@ CREATE TABLE ripple_files (
     size_bytes INT UNSIGNED NOT NULL,
     next_offset INT UNSIGNED NOT NULL DEFAULT 0,
     last_activity_ms BIGINT NOT NULL,
+    -- Only completed sealed chat uploads awaiting first publication have a lease.
+    unclaimed_since_ms BIGINT NULL,
     PRIMARY KEY (upload_id),
     UNIQUE KEY ripple_file_operation (user_id, operation_id),
     UNIQUE KEY ripple_file_publication (file_id),
     KEY ripple_file_expiry (file_id, last_activity_ms),
+    KEY ripple_file_unclaimed (unclaimed_since_ms),
+    CHECK (unclaimed_since_ms IS NULL OR (unclaimed_since_ms > 0 AND file_id IS NOT NULL)),
     CHECK (user_id > 0),
     CHECK (size_bytes BETWEEN 1 AND 16777216),
     CHECK (next_offset <= size_bytes),

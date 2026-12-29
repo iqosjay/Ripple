@@ -34,6 +34,18 @@ impl Picker {
 }
 
 impl App {
+    pub fn dismiss_picker(&mut self) {
+        if !self.emoji || self.ringing().is_some() {
+            return;
+        }
+        self.emoji = false;
+        self.picker.variants = None;
+        // A second click can arrive before WM_PAINT replaces the covered hit targets.
+        self.hits.clear();
+        self.hover = None;
+        invalidate(self.hwnd);
+    }
+
     pub(super) fn draw_picker(&mut self, c: &Canvas, x: f32, w: f32, foot: f32) {
         let p = self.p;
         let cell = ((w - 56.) / COLS as f32)

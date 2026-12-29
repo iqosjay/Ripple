@@ -1,10 +1,10 @@
 # 涟音 · Ripple
 
-涟音是一款支持自建服务的即时通信应用。Android、Windows 桌面和 Windows / Linux 命令行客户端使用同一个 Rust 服务端，支持好友申请、私聊、群聊和逐条已读。客户端通过 TLS 保护的 TCP 连接发送 [Ripple Language](Language/README.md) 定义的 RPC。
+涟音是一款支持自建服务的即时通信应用。Android、Windows 和 Linux 的桌面及命令行客户端使用同一个 Rust 服务端，支持好友申请、私聊、群聊和逐条已读。客户端通过 TLS 保护的 TCP 连接发送 [Ripple Language](Language/README.md) 定义的 RPC。
 
 [涟音官网与下载](https://www.stupidxp.icu/ripple) · [Roy 空间](https://www.stupidxp.icu/)
 
-> [官网下载](https://www.stupidxp.icu/ripple/#downloads)提供 Android、Windows 桌面、Windows CLI 和 Linux CLI。四端及服务端使用 [RL Layer 1](Docs/Protocol.md) 与[独立业务库](Docs/Database.md)。
+> [官网下载](https://www.stupidxp.icu/ripple/#downloads)提供 Android、Windows 桌面、Windows CLI、Linux 桌面和 Linux CLI。五端及服务端使用 [RL Layer 1](Docs/Protocol.md) 与[独立业务库](Docs/Database.md)。
 
 ## 开始使用
 
@@ -12,21 +12,22 @@
 | --- | --- |
 | Android 7.0 及以上 | 不确定设备架构时，下载[兼容包](Builds/Android/Ripple.apk)。也可单独安装 [arm64-v8a](Builds/Android/Ripple-arm64-v8a.apk)、[armeabi-v7a](Builds/Android/Ripple-armeabi-v7a.apk)、[x86_64](Builds/Android/Ripple-x86_64.apk) 或 [x86](Builds/Android/Ripple-x86.apk)。 |
 | Windows x64 桌面 | 解压 [RippleDesktop.zip](Builds/Windows/RippleDesktop.zip)，运行 `RippleDesktop.exe`。可与手机、CLI 同时登录。详见[桌面说明](Client_Windows/README.md)。 |
+| Ubuntu x86_64 桌面 | 解压 [Linux 桌面包](Builds/Linux/Ripple-Desktop-Linux-x86_64.tar.gz)，进入 `Ripple-Desktop` 目录运行 `./ripple-desktop`。支持 WSLg，需要 Python 3、PyGObject 和 GTK 4.8 及以上，见[安装说明](Client_Linux/desktop/README.md)。 |
 | Windows x64 命令行 | 直接运行 [ripple-email.exe](Builds/Windows/ripple-email.exe)。按 R 注册，F3 选择联系人，Enter 开始聊天，F1 查看快捷键。 |
 | Linux x86_64 命令行 | 解压 [Linux 终端包](Builds/Linux/Ripple-CLI-Linux-x86_64.tar.gz)，进入 `Ripple-CLI` 目录运行 `./ripple-email`。支持纯终端和 WSL，见[使用说明](Client_Linux/README.md)。 |
 | 自建服务 | 按[连接与运行](Docs/Connection.md)配置 MySQL、TLS 和发信服务，再启动 [Rust 服务端](Server/README.md)。首次切换至 RL 时请先核对[存储要求](Docs/Database.md)。 |
 
-`Builds/` 提供 MD3 版 Android 安装包、Windows 桌面便携包、Windows 与 Linux 命令行客户端和[服务端](Builds/Windows/ripple-server.exe)。自建服务需按[数据库说明](Docs/Database.md#初始化与启动)在空库中执行 [Layer 1 建表脚本](Server/migrations/mysql/0001_layer1.sql)。MD2 版保存在 `dev_m2`。
+`Builds/` 提供 MD3 版 Android 安装包、Windows 与 Linux 桌面和命令行客户端和[服务端](Builds/Windows/ripple-server.exe)。自建服务需按[数据库说明](Docs/Database.md#初始化与启动)在空库中执行 [Layer 1 建表脚本](Server/migrations/mysql/0001_layer1.sql)。MD2 版保存在 `dev_m2`。
 
 若克隆后拿到的是只有几行文字的指针文件，请安装 [Git LFS](https://git-lfs.com/) 并在仓库根目录执行 `git lfs pull --include="Builds/**"`。
 
 官网提供的客户端默认连接正式服务，内置公开 CA。首次注册需要邮箱验证码，之后使用邮箱和密码登录。重启客户端会自动尝试恢复会话。
 
-在 Android 或 Windows 桌面登录页选择[重设密码](Docs/Email.md#重设密码)，CLI 登录菜单按 F。重设成功后，所有设备都需要使用新密码重新登录。
+在 Android 或 Windows 桌面登录页选择[重设密码](Docs/Email.md#重设密码)，CLI 登录菜单按 F。重设成功后，所有设备都需要使用新密码重新登录。新登录会创建新的设备密钥，只能解密此后发给该设备的[真人私聊内容](Docs/PrivateChats.md)。
 
-**只有一个账号也能试聊。** 在联系人中打开 **Ripple Bot**，发一条文字或图片，它会原样回复。机器人常驻联系人，不能移除或拉黑。当前使用[回声实现](Server/src/service/bot.rs)，没有接入外部 AI。
+**只有一个账号也能试聊。** 在联系人中打开 **Ripple Bot**，普通文字和图片会原样回复。机器人常驻联系人，不能移除或拉黑。机器人还提供可选的[问答功能](Server/bot/README.md)，默认关闭。服务端启用后，只有在机器人私聊中发送 `/ai 问题` 才会把当次问题交给外部模型。
 
-使用两个账号联调时，用用户 ID 或完整邮箱查找对方，再申请好友，对方通过后打开私聊。停留在会话列表观察未读数，进入聊天核对逐条已读。手机可选图、录制语音或圆形视频，电脑可用 Ctrl+O 选附件、F6 预览。
+使用两个账号联调时，用用户 ID 或完整邮箱查找对方，再申请好友，对方通过后打开私聊。停留在会话列表观察未读数，进入聊天核对逐条已读。手机可选图、录制语音或圆形视频，CLI 可用 Ctrl+O 选附件、F6 预览。
 
 ## Android 常用操作
 
@@ -50,7 +51,7 @@
 
 ## 开发与自建
 
-接手开发请先读[开发交接](Docs/Handoff.md)和[工程约定](AGENTS.md)。服务端持久化授权历史，登录新设备可以恢复账号有权查看的消息。传输和本地缓存已加密，服务端可读取消息与同步的文字草稿。当前源码包含[群主编辑资料、入群审批及群消息已读统计](Docs/Groups.md)，使用与客户端同一套 Layer 1 协议。Android 在系统允许时支持[后台来电与消息提醒](Docs/Calls.md#android-后台接收)。公开下载版本以[部署记录](Docs/Deployment.md)为准。后续计划包括 @ 提及和逐条群已读名单。
+接手开发请先读[开发交接](Docs/Handoff.md)和[工程约定](AGENTS.md)。五端的[真人私聊](Docs/PrivateChats.md)的文字、附件和草稿强制端到端加密。服务器保存密文，新登录设备只能解密加入后收到的内容。群聊、机器人、通话记录和投递元数据仍由服务端处理。当前源码包含[群主编辑资料、入群审批及群消息已读统计](Docs/Groups.md)，使用与客户端同一套 Layer 1 协议。Android 在系统允许时支持[后台来电与消息提醒](Docs/Calls.md#android-后台接收)。公开下载版本以[部署记录](Docs/Deployment.md)为准。后续计划包括 @ 提及和逐条群已读名单。
 
 Windows x64 首次打开 Android 工程前，在仓库根目录运行以下命令恢复 [SQLite 源码](Client_Android/lib_core/README.md#原生依赖快速恢复)。Rust 直接导出 JNI，静态链接官方 SQLite C 源码。每个架构仅生成一个自研 `libripple.so`，CameraX 自带库独立保留。默认 APK 包含 armeabi-v7a、arm64-v8a、x86 和 x86_64。
 
@@ -67,12 +68,12 @@ powershell.exe -NoProfile -File .\Client_Android\tools\restore_native_deps.ps1
 | [Language](Language/README.md) | 自研 RL 编译器、二进制运行库及示例 |
 | [Protocol](Protocol/) | RL 契约、Rust 共享帧编解码、TLS 和互通检查 |
 | [Server](Server/) | Rust/Tokio 服务端、邮箱认证、消息与会话同步、机器人及 MySQL 8.4 存储 |
-| [Client_Core](Client_Core/) | Android、Windows 桌面及两种 CLI 共享的 Rust 通信核心 |
+| [Client_Core](Client_Core/) | Android、两个桌面端与两种 CLI 共享的 Rust 通信核心 |
 | [Client_Android](Client_Android/) | Android 7.0 起，标准 Material Design 3、MVP、Kotlin 布局和 Java/JNI 桥接 |
 | [Client_CLI](Client_CLI/) | Rust 命令行客户端，提供 `probe` 连接检查、`login` 邮箱账号和 `ripple-email` 独立分发入口 |
-| [Client_Linux](Client_Linux/) | Linux x86_64 终端版的打包脚本和使用说明，复用 Client_CLI |
+| [Client_Linux](Client_Linux/) | Linux x86_64 的 [GTK 桌面版](Client_Linux/desktop/)和终端版，终端复用 Client_CLI |
 | [Client_Windows](Client_Windows/) | 原生 Rust 桌面端，Win32、Direct2D、DirectWrite 和系统输入框 |
-| [Builds](Builds/) | Git LFS 托管的四架构 Android Release APK、Windows 桌面、CLI 和服务端程序及 Linux CLI 压缩包 |
+| [Builds](Builds/) | Git LFS 托管的Android 四架构包和兼容包、Windows 桌面、CLI 和服务端程序及 Linux 桌面和终端压缩包 |
 | [Website](Website/) | Roy 空间、涟音官网及[下载发布说明](Docs/Website.md) |
 | [Docs](Docs/) | 交接、设计、验收和已确认的产品决策 |
 

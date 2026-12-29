@@ -1,6 +1,6 @@
 //! Headless login must work without a desktop session bus or an unlocked keyring.
 use super::{Directories, Vault};
-use crate::linux::{check_file, cli_dir, private_options, xdg_dir};
+use crate::linux::{app_dir, check_file, cli_dir, private_options, xdg_dir};
 use aws_lc_rs::{
     aead::{Aad, Nonce, RandomizedNonceKey, AES_256_GCM, NONCE_LEN},
     rand,
@@ -13,13 +13,82 @@ use std::{
 use zeroize::Zeroizing;
 
 pub(super) use crate::linux::private_dir as prepare;
-pub(super) const DOMAIN: &str = "ripple-linux-cli-layer1";
+pub(super) const DOMAIN: &str = "ripple-linux-cli-layer1-e2ee";
+const DESKTOP_DOMAIN: &str = "ripple-linux-desktop-layer1-e2ee";
 
 pub(super) fn directories() -> io::Result<Directories> {
     Ok(Directories {
         sessions: cli_dir(&xdg_dir("XDG_STATE_HOME", ".local/state")?)?.join("layer1"),
         keys: cli_dir(&xdg_dir("XDG_CONFIG_HOME", ".config")?)?.join("layer1"),
     })
+}
+
+/// The desktop and terminal are independent login slots, even on the same host.
+pub struct DesktopVault(Vault);
+
+impl DesktopVault {
+    pub fn open(server: std::net::SocketAddr, ca: &[u8]) -> io::Result<Self> {
+        let dirs = Directories {
+            sessions: app_dir(&xdg_dir("XDG_STATE_HOME", ".local/state")?, "desktop")?
+                .join("layer1"),
+            keys: app_dir(&xdg_dir("XDG_CONFIG_HOME", ".config")?, "desktop")?.join("layer1"),
+        };
+        Vault::load(dirs, server, ca, DESKTOP_DOMAIN).map(Self)
+    }
+
+    pub fn device(&self) -> &[u8] {
+        self.0.device.as_bytes()
+    }
+
+    pub fn owner(&self) -> Option<i32> {
+        self.0.saved.as_ref().map(|s| s.user_id)
+    }
+
+    pub fn remember(&mut self, client: &ripple_client_core::Client) -> io::Result<()> {
+        self.0.save(
+            client.user_id(),
+            client.session_id(),
+            client.token(false),
+            client.token(true),
+            client.device_secret(),
+        )
+    }
+
+    pub fn resume(
+        &mut self,
+        client: &mut ripple_client_core::Client,
+        reconnect: impl FnOnce(&[u8]) -> Result<ripple_client_core::Client, ripple_client_core::Status>,
+    ) -> Result<(), ripple_client_core::Status> {
+        use ripple_client_core::Status;
+        let Some(saved) = &self.0.saved else {
+            return Ok(());
+        };
+        client.set_device_secret(&saved.device_secret)?;
+        let refreshed = match client.resume(&saved.access) {
+            Err(Status::Rejected) => {
+                // A replaced session can close the stream as soon as it is rejected.
+                *client = reconnect(self.device())?;
+                client.set_device_secret(&saved.device_secret)?;
+                client.refresh(&saved.refresh, &saved.operation)?;
+                true
+            }
+            result => {
+                result?;
+                false
+            }
+        };
+        if client.user_id() != saved.user_id || client.session_id() != saved.id {
+            return Err(Status::Protocol);
+        }
+        if refreshed {
+            self.remember(client).map_err(|_| Status::Unavailable)?;
+        }
+        Ok(())
+    }
+
+    pub fn forget(&mut self) -> io::Result<()> {
+        self.0.clear()
+    }
 }
 
 fn invalid_record() -> io::Error {
@@ -119,18 +188,58 @@ mod tests {
     use uuid::Uuid;
 
     #[test]
+    fn desktop_and_terminal_vaults_are_independent_even_in_the_same_directory() {
+        let dir = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        let host = "127.0.0.1:7444".parse().unwrap();
+        let mut terminal = Vault::at(&dir, host, b"test").unwrap();
+        let create = || {
+            Vault::load(
+                Directories {
+                    sessions: dir.clone(),
+                    keys: dir.clone(),
+                },
+                host,
+                b"test",
+                DESKTOP_DOMAIN,
+            )
+        };
+        let mut desktop = create().unwrap();
+        assert_ne!(terminal.path, desktop.path);
+        assert!(create().is_err());
+        terminal
+            .save(10001, &[1; 16], &[2; 32], &[3; 32], &[7; 32])
+            .unwrap();
+        desktop
+            .save(10001, &[4; 16], &[5; 32], &[6; 32], &[8; 32])
+            .unwrap();
+        let replica = fs::read(&terminal.path).unwrap();
+        assert!(desktop.unseal(&replica).is_err());
+        desktop.clear().unwrap();
+        assert!(terminal.unseal(&replica).is_ok());
+        terminal.clear().unwrap();
+        for vault in [desktop, terminal] {
+            let lock = vault.path.with_extension("lock");
+            drop(vault);
+            fs::remove_file(lock).unwrap();
+        }
+        fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
     fn vault_rejects_corruption_and_missing_keys_without_replacing_them() {
         let dir = std::env::temp_dir().join(Uuid::new_v4().to_string());
         let host = "127.0.0.1:7444".parse().unwrap();
         let open = || Vault::at(&dir, host, b"test");
         let mut vault = open().unwrap();
-        vault.save(10001, &[1; 16], &[2; 32], &[3; 32]).unwrap();
+        vault
+            .save(10001, &[1; 16], &[2; 32], &[3; 32], &[4; 32])
+            .unwrap();
         let path = vault.path.clone();
         let key_path = vault.key_path.clone();
         let record = fs::read(&path).unwrap();
         assert!(!record
             .windows(32)
-            .any(|chunk| chunk == [2; 32] || chunk == [3; 32]));
+            .any(|chunk| chunk == [2; 32] || chunk == [3; 32] || chunk == [4; 32]));
         let mut corrupt = record.clone();
         corrupt[0] ^= 1;
         drop(vault);

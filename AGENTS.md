@@ -26,9 +26,9 @@
 ## 客户端架构
 
 - iOS 客户端已确认采用 Swift + UIKit，见 [iOS 调研](Docs/iOS.md)。目前只保留调研结论，等用户明确要求后再启动开发。
-- Android、Windows 桌面、Windows CLI 和 Linux CLI 共用 `Client_Core`。TLS、握手、帧、鉴权、RPC 与服务端事件由核心统一处理。两种 CLI 共用 `Client_CLI` 的异步接口和终端交互，Android 和 Windows 桌面使用同一实现的阻塞接口。各平台独立管理凭据和系统集成。
+- Android、Windows 和 Linux 的桌面及 CLI 共用 `Client_Core`。TLS、握手、帧、鉴权、RPC 与服务端事件由核心统一处理。两种 CLI 共用 `Client_CLI` 的异步接口和终端交互，Android 和两种桌面端使用同一实现的阻塞接口。各平台独立管理凭据和系统集成。
 - Android 通过 `lib_core/rust` 构建 `cdylib`。自研 JNI、通信和 SQLite 封装均使用 Rust，官方 SQLite C 源码静态链接。每个 ABI 的自研原生核心只产出一个 `libripple.so`，CameraX 等第三方组件自带的库单独保留。使用 Tokio/Mio 的 Android epoll ET 后端。保留四种 ABI 和 API 24。
-- Windows 桌面使用 Rust、Win32、Direct2D、DirectWrite 与原生编辑框。平台编号固定为 Android 1、Windows CLI 2、Windows 桌面 3、Linux CLI 4，按平台独立登录。
+- Windows 桌面使用 Rust、Win32、Direct2D、DirectWrite 与原生编辑框。Linux 桌面使用 GTK 4 和 Rust 后台进程。平台编号固定为 Android 1、Windows CLI 2、Windows 桌面 3、Linux CLI 4、Linux 桌面 5，按平台独立登录。
 - Android 使用标准 MD3，默认配色由 Logo 紫 `#4014B8` 生成。只允许内置的完整 MD3 色彩方案和系统壁纸动态取色。禁止自由选色、独立修改主色或强调色、重新引入旧配色编辑器。旧 MD2 源码在 `dev_m2`。
 
 ## Android 设计原则
@@ -50,12 +50,12 @@
 - Windows CLI 命令行客户端（Client_CLI）
 - Windows 原生桌面客户端（Client_Windows）
 - Linux 命令行客户端（Client_CLI 共用源码，Client_Linux 维护分发）
+- Linux 图形桌面客户端（Client_Linux/desktop）
 
 以下客户端暂不开发：
 
 - iOS
 - macOS
-- Linux 图形桌面客户端
 - Web
 
 未经用户明确要求，不主动为上述暂不开发的平台创建工程、编写代码、添加依赖或进行适配。

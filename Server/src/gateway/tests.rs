@@ -188,6 +188,7 @@ fn hello_accepts_only_assigned_platform_ids() {
         (rl::Platform::WindowsCli, 2),
         (rl::Platform::WindowsDesktop, 3),
         (rl::Platform::LinuxCli, 4),
+        (rl::Platform::LinuxDesktop, 5),
     ] {
         assert_eq!(platform as i32, id);
         let mut request = hello();
@@ -195,7 +196,7 @@ fn hello_accepts_only_assigned_platform_ids() {
         let reply = negotiate(&mut RequestContext::default(), request);
         assert!(matches!(payload(reply), Response::Hello(_)));
     }
-    for id in [-1, 0, 5] {
+    for id in [-1, 0, 6] {
         let mut request = hello();
         request.device.as_mut().unwrap().platform = id;
         expect_error(

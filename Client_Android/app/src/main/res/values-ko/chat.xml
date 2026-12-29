@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <string name="chat_e2ee">종단간 암호화 적용</string>
+  <string name="chat_no_e2ee">종단간 암호화 미적용</string>
   <string name="chat_dialogs">채팅</string>
   <string name="chat_no_dialogs">아직 대화가 없습니다</string>
   <string name="chat_logout">로그아웃</string>

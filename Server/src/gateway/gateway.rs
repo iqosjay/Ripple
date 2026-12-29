@@ -25,6 +25,20 @@ pub(crate) struct Reply {
 }
 
 impl Gateway {
+    pub(crate) async fn deliver_call_records(&self) {
+        match &self.email {
+            Some(service) => service.deliver_call_records().await,
+            None => std::future::pending().await,
+        }
+    }
+
+    pub(crate) async fn deliver_bot(&self) {
+        match &self.email {
+            Some(service) => service.deliver_bot().await,
+            None => std::future::pending().await,
+        }
+    }
+
     pub(crate) async fn deliver_profiles(&self) {
         match &self.email {
             Some(service) => service.deliver_profiles().await,

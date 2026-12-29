@@ -45,7 +45,7 @@ CONSTRUCTORS = {
     "RippleClient$CallIce": "([Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
     "RippleClient$CallEvent": "([BIIIJI[B[BI)V",
     "RippleClient$Profile": "(I[BJ[B[BI[B[B)V",
-    "RippleClient$Message": "(JJI[B[BIIJJ[B[BZZ[BII)V",
+    "RippleClient$Message": "(JJI[B[BIIJJ[B[BZZ[BIIII)V",
     "sqlite/SQLiteException": "(I)V",
 }
 
@@ -98,12 +98,16 @@ def java_natives():
 def check_rust(declarations):
     # Short JNI symbols carry no parameter types. Check the Rust ABI before inspecting ELF exports.
     exports = {}
+    constructors = set()
+    new_object = re.compile(r'\.new_object\(\s*"' + re.escape(CORE) + r'([^"]+)"\s*,\s*"([^"]+)"')
     declaration = re.compile(
         r'#\[export_name\s*=\s*"(Java_\w+)"\]\s*pub\s+extern\s+"system"\s+fn\s+\w+'
         r'\s*\(([^()]*)\)\s*(?:->\s*(\w+))?\s*\{'
     )
     for path in (ROOT / "lib_core/rust/src").rglob("*.rs"):
         source = path.read_text("utf-8")
+        if path.name != "jvm_test.rs":
+            constructors.update(new_object.findall(source))
         for symbol, args, result in declaration.findall(source):
             check(symbol not in exports, f"Duplicate Rust JNI export: {symbol}")
             types = [arg.partition(":")[2].strip() for arg in args.rstrip().rstrip(",").split(",")]
@@ -115,6 +119,8 @@ def check_rust(declarations):
     # JNI represents application classes as jobject. The DEX check still requires exact class names.
     expected = {name: re.sub(f"L{CORE}[^;]+;", "L;", sig) for name, sig in declarations.items()}
     check(exports == expected, f"Java / Rust JNI mismatch: {expected.items() ^ exports.items()}")
+    # Overloads may leave an obsolete constructor in the DEX even when R8 strips the one Rust invokes.
+    check(constructors == CONSTRUCTORS.items(), f"Rust / Release JNI constructor mismatch: {constructors ^ CONSTRUCTORS.items()}")
 
 
 def check_elf(stream, abi, name):

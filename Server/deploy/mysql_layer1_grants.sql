@@ -15,13 +15,14 @@ GRANT SELECT, INSERT, UPDATE ON ripple_layer1.ripple_profiles TO 'ripple_layer1'
 GRANT SELECT, INSERT, UPDATE ON ripple_layer1.ripple_profile_access TO 'ripple_layer1'@'127.0.0.1';
 GRANT SELECT, INSERT, UPDATE ON ripple_layer1.ripple_conversations TO 'ripple_layer1'@'127.0.0.1';
 GRANT SELECT, INSERT, UPDATE ON ripple_layer1.ripple_messages TO 'ripple_layer1'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE ON ripple_layer1.ripple_bot_jobs TO 'ripple_layer1'@'127.0.0.1';
 GRANT SELECT, INSERT, UPDATE ON ripple_layer1.ripple_message_copies TO 'ripple_layer1'@'127.0.0.1';
 GRANT SELECT, INSERT, UPDATE ON ripple_layer1.ripple_dialogs TO 'ripple_layer1'@'127.0.0.1';
 GRANT SELECT, INSERT, UPDATE ON ripple_layer1.ripple_group_actors TO 'ripple_layer1'@'127.0.0.1';
 GRANT SELECT, INSERT, UPDATE ON ripple_layer1.ripple_groups TO 'ripple_layer1'@'127.0.0.1';
 GRANT SELECT, INSERT, UPDATE ON ripple_layer1.ripple_group_periods TO 'ripple_layer1'@'127.0.0.1';
 
-GRANT SELECT, INSERT, DELETE ON ripple_layer1.ripple_sessions TO 'ripple_layer1'@'127.0.0.1';
+GRANT SELECT, INSERT, DELETE, UPDATE (public_key) ON ripple_layer1.ripple_sessions TO 'ripple_layer1'@'127.0.0.1';
 GRANT SELECT, INSERT, DELETE ON ripple_layer1.ripple_group_requests TO 'ripple_layer1'@'127.0.0.1';
 GRANT SELECT, INSERT, DELETE ON ripple_layer1.ripple_profile_outbox TO 'ripple_layer1'@'127.0.0.1';
 

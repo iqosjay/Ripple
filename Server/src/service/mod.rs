@@ -3,6 +3,7 @@ mod call_service;
 mod change_events;
 mod contact_service;
 pub(crate) mod conversation_service;
+pub(crate) mod device_keys;
 mod dialog_service;
 mod direct_service;
 pub(crate) mod email_auth;

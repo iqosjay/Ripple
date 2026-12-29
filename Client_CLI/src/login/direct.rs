@@ -4,7 +4,7 @@ use super::{
     *,
 };
 use crate::attachment;
-use ripple_client_core::{valid_chat_message, valid_read_receipts};
+use ripple_client_core::{valid_chat_message, valid_read_receipts, Download};
 use rl::message_body::Content;
 
 #[derive(Default)]
@@ -133,6 +133,14 @@ impl Home {
                                 None,
                             ),
                             _ if peer < 0 => return Err(unexpected()),
+                            Content::Call(record) => {
+                                let icon = if record.kind() == rl::CallKind::Video {
+                                    "📹"
+                                } else {
+                                    "📞"
+                                };
+                                (format!("{icon} {}", crate::call_summary(&record)), None)
+                            }
                             media => {
                                 let (file, _) = attachment::describe(media)?;
                                 let label = match file.mime_type.as_str() {
@@ -229,12 +237,33 @@ impl Home {
                 return Ok(());
             }
         };
-        match attachment::publish(item, async |payload| {
+        let peer_id = self.direct.peer;
+        if peer_id > 1 {
+            let query = Request::GetDeviceKeys(rl::GetDeviceKeysRequest { peer_id });
+            match client.authorized(vault, query).await? {
+                Response::GetDeviceKeys(list) => {
+                    if !list.devices.iter().any(|key| key.user_id == peer_id) {
+                        self.notice = "对方暂无可接收加密消息的设备，请稍后重试".into();
+                        return Ok(());
+                    }
+                }
+                Response::Error(error) => {
+                    self.notice = message(&error);
+                    return Ok(());
+                }
+                _ => return Err(unexpected()),
+            }
+        }
+        let upload = item.stage(conversation(self.uid, peer_id))?;
+        match attachment::publish(&upload, async |payload| {
             client.authorized(vault, payload).await
         })
         .await?
         {
-            Ok(content) => self.send_content(client, vault, content).await?,
+            Ok(file) => {
+                let file = upload.finish(client.core, file).map_err(connection_error)?;
+                self.send_content(client, vault, item.content(file)).await?;
+            }
             Err(e) => self.notice = message(&e),
         }
         Ok(())
@@ -270,30 +299,45 @@ impl Home {
             conversation_id: conversation(self.uid, self.direct.peer),
             message_id: id,
         });
-        match attachment::download(&file, source, async |payload| {
-            client.authorized(vault, payload).await
-        })
-        .await?
-        {
-            Ok(bytes) => {
-                self.notice = if let Some(path) = save {
-                    match tokio::task::spawn_blocking(move || {
-                        attachment::write_new(
-                            std::path::Path::new(path.trim().trim_matches('"')),
-                            &bytes,
-                        )
-                    })
-                    .await?
-                    {
-                        Ok(()) => "附件已保存".into(),
-                        Err(e) => format!("无法保存附件 · {e}"),
-                    }
-                } else {
-                    crate::viewer::show(file.mime_type, bytes).await
-                };
+        let mut transfer = Download::new(
+            source,
+            &file.file_id,
+            &file.sha256,
+            file.size_bytes as usize,
+        )
+        .map_err(connection_error)?;
+        let bytes = loop {
+            let request = transfer.request().map_err(connection_error)?;
+            let reply = client.authorized(vault, request).await?;
+            if let Response::Error(error) = reply {
+                self.notice = format!("无法下载附件 · {}", error.code().as_str_name());
+                return Ok(());
             }
-            Err(e) => self.notice = e,
-        }
+            match transfer.receive(client.core, reply) {
+                Ok(Some(bytes)) => break bytes,
+                Ok(None) => continue,
+                Err(Status::PermissionDenied) => {
+                    self.notice = "此设备无法解密该附件".into();
+                    return Ok(());
+                }
+                Err(_) => {
+                    self.notice = "附件完整性校验失败".into();
+                    return Ok(());
+                }
+            }
+        };
+        self.notice = if let Some(path) = save {
+            match tokio::task::spawn_blocking(move || {
+                attachment::write_new(std::path::Path::new(path.trim().trim_matches('"')), &bytes)
+            })
+            .await?
+            {
+                Ok(()) => "附件已保存".into(),
+                Err(e) => format!("无法保存附件 · {e}"),
+            }
+        } else {
+            crate::viewer::show(file.mime_type, bytes).await
+        };
         Ok(())
     }
 

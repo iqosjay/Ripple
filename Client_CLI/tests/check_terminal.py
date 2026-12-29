@@ -24,15 +24,24 @@ def exercise(server, connect, listener, *, binaries, folder, tls):
         first = stack.enter_context(connect(port))
         peer = stack.enter_context(connect(port))
         owner, address, secret = register(first, listener)
-        member, _, _ = register(peer, listener)
+        member, peer_email, peer_secret = register(peer, listener)
         request = first.call("request_contact", target_id=member, operation_id=uuid.uuid4().bytes)
         peer.call("decide_contact", application_id=request.contact.application_id, accept=True,
                   operation_id=uuid.uuid4().bytes)
         direct = (max(owner, member) << 32) | min(owner, member)
-        peer.call("send_message", conversation_id=direct, client_message_id=uuid.uuid4().bytes,
-                  body={"text": {"text": "from peer"}})
         command = [str(binaries / "ripple-cli.exe"), "login", "--server", f"127.0.0.1:{port}",
                    "--ca", str(tls / "ca.pem")]
+
+        def peer_chat(commands, *, login=False):
+            # Use the real sender after the terminal has enrolled its device key.
+            prefix = b"\n" + peer_email + b"\n" + peer_secret + b"\n" if login else b""
+            data = prefix + f"/chat {owner}\n{commands}\n/quit\n".encode()
+            result = subprocess.run(command, cwd=folder, env=dict(os.environ, LOCALAPPDATA=str(folder / "peer")),
+                                    input=data, capture_output=True, timeout=20, check=True)
+            assert peer_secret not in result.stdout + result.stderr
+            assert (b"Signed in." if login else b"Session restored.") in result.stdout
+            return result.stdout
+
         env = dict(os.environ, LOCALAPPDATA=str(folder / "windows"))
         cli = PtyProcess.spawn(command, cwd=str(folder), env=env, dimensions=(26, 96))
         stack.callback(cli.close, True)
@@ -112,20 +121,22 @@ def exercise(server, connect, listener, *, binaries, folder, tls):
         signed_in = check("我的群聊", "\r")
         assert secret.decode() not in signed_in
         del secret
+        peer_chat("/send from peer", login=True)
         check("1 未读", "\t")
         # EchoBot can precede the human contact. Open the row carrying the unread message.
         friends = [line for line in screen.display if "已是好友" in line]
         unread = next(i for i, line in enumerate(friends) if "1 未读" in line)
         check("from peer", "\x1b[B" * unread + "\r")
         check(f"#{member}")
-        peer.call("send_message", conversation_id=direct, client_message_id=uuid.uuid4().bytes,
-                  body={"text": {"text": "while reading"}})
+        peer_chat("/send while reading")
         check("while reading")
         check("from terminal", "from terminal\r")
         check("已发送")
         history = peer.call("get_history", conversation_id=direct).messages
         assert len(history) == 3 and all(row.author_summary.read == 1 for row in history[:2])
-        assert history[2].body.text.text == "from terminal"
+        assert all(row.body.has("sealed") for row in history)
+        assert b"from terminal" not in history[2].body.sealed.ciphertext
+        assert b"from terminal" in peer_chat("/back")
         check("联系人与好友申请", "\x1b")
         check("邮箱", "\t")
         check("退出登录并移除", "l")

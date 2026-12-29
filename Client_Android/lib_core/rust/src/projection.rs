@@ -161,6 +161,7 @@ fn message<'local>(env: &mut JNIEnv<'local>, item: &rl::ChatMessage) -> Result<J
     let mut digest = JByteArray::default();
     let mut file_id = JByteArray::default();
     let (mut width, mut height, mut duration, mut size) = (0, 0, 0, 0);
+    let (mut call_kind, mut call_result) = (0, 0);
     let file = match body(item)? {
         Content::Text(content) => {
             text = env.byte_array_from_slice(content.text.as_bytes())?;
@@ -176,6 +177,12 @@ fn message<'local>(env: &mut JNIEnv<'local>, item: &rl::ChatMessage) -> Result<J
             Some(audio.file.as_ref().ok_or(Status::Protocol)?)
         }
         Content::File(file) => Some(file),
+        Content::Call(call) => {
+            call_kind = call.kind;
+            call_result = call.result;
+            duration = i64::try_from(call.duration_ms).map_err(|_| Status::Protocol)?;
+            None
+        }
         _ => return Err(Status::Protocol.into()),
     };
     if let Some(file) = file {
@@ -196,7 +203,7 @@ fn message<'local>(env: &mut JNIEnv<'local>, item: &rl::ChatMessage) -> Result<J
     let operation = env.byte_array_from_slice(&item.client_message_id)?;
     Ok(env.new_object(
         "com/roy/android/ripple/core/RippleClient$Message",
-        "(JJI[B[BIIJJ[B[BZZ[BII)V",
+        "(JJI[B[BIIJJ[B[BZZ[BIIII)V",
         &[
             Long(message_id(item)?),
             Long(item.created_at),
@@ -214,6 +221,8 @@ fn message<'local>(env: &mut JNIEnv<'local>, item: &rl::ChatMessage) -> Result<J
             Object(&operation),
             Int(item.author_summary.map_or(0, |s| s.read as i32)),
             Int(item.author_summary.map_or(0, |s| s.recipients as i32)),
+            Int(call_kind),
+            Int(call_result),
         ],
     )?)
 }

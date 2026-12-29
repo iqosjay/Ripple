@@ -28,7 +28,7 @@ pub const MUTE: i32 = 2;
 pub const ARCHIVE: i32 = 4;
 pub const HIDE: i32 = 16;
 
-// Only an opaque identity and display state cross onto the UI thread. Calls are never cached.
+// Only an opaque identity and display state cross onto the UI thread for an active call.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CallInfo {
     pub id: [u8; 16],
@@ -67,9 +67,38 @@ pub fn file_of(msg: &rl::ChatMessage) -> Option<&rl::FileInfo> {
         _ => None,
     }
 }
+fn call_summary(call: &rl::CallRecord) -> String {
+    let kind = if call.kind() == rl::CallKind::Video {
+        "视频通话"
+    } else {
+        "语音通话"
+    };
+    let detail = match call.result() {
+        rl::CallState::Ended => {
+            let seconds = call.duration_ms / 1000;
+            if seconds >= 3600 {
+                format!(
+                    "{}:{:02}:{:02}",
+                    seconds / 3600,
+                    seconds / 60 % 60,
+                    seconds % 60
+                )
+            } else {
+                format!("{:02}:{:02}", seconds / 60, seconds % 60)
+            }
+        }
+        rl::CallState::Rejected => "已拒绝".into(),
+        rl::CallState::Cancelled => "已取消".into(),
+        rl::CallState::Missed => "无人接听".into(),
+        _ => "已结束".into(),
+    };
+    format!("{kind} · {detail}")
+}
+
 pub fn summary(msg: &rl::ChatMessage) -> String {
     match msg.body.as_ref().and_then(|b| b.content.as_ref()) {
         Some(Content::Text(t)) => t.text.clone(),
+        Some(Content::Call(call)) => call_summary(call),
         Some(Content::Image(_)) => "图片".into(),
         Some(Content::Audio(a)) => format!("{}″", a.duration_ms.div_ceil(1000)),
         Some(Content::File(x)) if x.mime_type == "video/mp4" => "视频".into(),
@@ -170,6 +199,26 @@ impl Snapshot {
     }
     pub fn group(&self, r: Room) -> Option<&rl::Group> {
         self.groups.iter().find(|v| v.group_id == -r)
+    }
+    pub fn avatar_version(&self, r: Room) -> Option<&[u8]> {
+        let version = if r < 0 {
+            &self.group(r)?.avatar_file_id
+        } else {
+            &self.user(r)?.avatar_file_id
+        };
+        (!version.is_empty()).then_some(version.as_slice())
+    }
+    pub fn visible_avatars(&self) -> impl Iterator<Item = (Room, &[u8])> {
+        self.me
+            .iter()
+            .chain(self.contacts.iter().filter_map(|c| c.peer.as_ref()))
+            .map(|u| (u.user_id, u.avatar_file_id.as_slice()))
+            .chain(
+                self.groups
+                    .iter()
+                    .map(|g| (-g.group_id, g.avatar_file_id.as_slice())),
+            )
+            .filter(|(_, version)| !version.is_empty())
     }
     pub fn name(&self, r: Room) -> String {
         let remark = self.remark(r);
@@ -427,6 +476,7 @@ pub enum Event {
     Members(Room, Vec<rl::GroupMember>),
     Applications(Room, Vec<rl::JoinApplication>),
     Avatar(i32, Vec<u8>, Photo),
+    AvatarUnavailable(Room, Vec<u8>),
     Preview(usize, crate::media::Preview),
     PreviewFailed(usize),
     Thumbnail(usize, Option<Photo>),
@@ -497,6 +547,33 @@ mod tests {
         home.replace_contacts(vec![]);
         assert_eq!(home.user(10001), None);
     }
+    #[test]
+    fn call_records_use_connected_duration_and_never_open_as_media() {
+        use rl::{CallKind as Kind, CallState as State};
+        for (kind, result, duration_ms, expected) in [
+            (Kind::Voice, State::Ended, 65_100, "语音通话 · 01:05"),
+            (Kind::Video, State::Ended, 3_661_900, "视频通话 · 1:01:01"),
+            (Kind::Voice, State::Missed, 0, "语音通话 · 无人接听"),
+            (Kind::Voice, State::Cancelled, 0, "语音通话 · 已取消"),
+            (Kind::Video, State::Rejected, 0, "视频通话 · 已拒绝"),
+        ] {
+            let message = rl::ChatMessage {
+                body: Some(rl::MessageBody {
+                    content: Some(Content::Call(rl::CallRecord {
+                        kind: kind as i32,
+                        result: result as i32,
+                        duration_ms,
+                        ..Default::default()
+                    })),
+                }),
+                ..Default::default()
+            };
+            assert_eq!(summary(&message), expected);
+            assert_eq!(bubble_label(&message), expected);
+            assert!(file_of(&message).is_none());
+        }
+    }
+
     #[test]
     fn voice_labels_only_show_seconds() {
         for (ms, expected) in [(80, "1″"), (2300, "3″"), (61000, "61″")] {

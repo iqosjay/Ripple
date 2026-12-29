@@ -9,6 +9,7 @@ import socket
 import subprocess
 import tempfile
 import time
+import uuid
 from unittest.mock import patch
 
 from check_email import register, run
@@ -75,7 +76,45 @@ def temporary_database(bin_dir, folder):
                 process.wait(timeout=10)
 
 
+def terminal_records(server, connect, listener):
+    # Exercise publisher-only metadata and deletion with raw RL, independent of UI projections.
+    with server() as port, connect(port) as caller, connect(port) as callee:
+        owner, _, _ = register(caller, listener)
+        member, _, _ = register(callee, listener)
+        room = (max(owner, member) << 32) | min(owner, member)
+        contact = caller.call("request_contact", target_id=member, operation_id=uuid.uuid4().bytes).contact
+        callee.call("decide_contact", application_id=contact.application_id, accept=True, operation_id=uuid.uuid4().bytes)
+        for client in (caller, callee):
+            client.call("watch_calls", enabled=True)
+        for actor, outcome in ((callee, 3), (caller, 4)):
+            call_id = uuid.uuid4().bytes
+            caller.call("start_call", call_id=call_id, peer_id=member, kind="CALL_KIND_VOICE")
+            terminal = dict(call_id=call_id, operation_id=uuid.uuid4().bytes, state=outcome)
+            response = actor.call("change_call", **terminal)
+            assert response == actor.call("change_call", **terminal)
+            item, = callee.call("get_history", conversation_id=room).messages
+            assert item.body.call.result == outcome and item.body.call.duration_ms == 0
+            assert item.sender_id == owner and item.client_message_id == item.body.call.call_id == call_id
+            conversation, = callee.call("list_conversations").conversations
+            assert conversation.last_message.body == item.body
+            assert conversation.unread_count == (1 if actor is caller else 0)
+            expect_error(caller, "send_message", caller.frames.errors.ERROR_CODE_INVALID_ARGUMENT,
+                         conversation_id=room, client_message_id=uuid.uuid4().bytes, body=item.body)
+            if actor is callee:
+                caller.call("delete_messages", operation_id=uuid.uuid4().bytes, conversation_id=room,
+                            message_ids=[item.key.message_id], for_everyone=True)
+                assert response == actor.call("change_call", **terminal)
+                assert not callee.call("get_history", conversation_id=room).messages
+        device, access = callee.device, callee.access
+    with server() as port, connect(port, device) as restored:
+        restored.call("resume_session", access_token=access)
+        saved, = restored.call("get_history", conversation_id=room).messages
+        assert saved == item
+    print("Recorded rejection and cancellation, unread state, forgery rejection, deletion, retry and restart passed.")
+
+
 def call_suite(server, connect, listener, *, binaries, folder, tls):
+    terminal_records(server, connect, listener)
     with server() as port:
         env = dict(os.environ, RIPPLE_TEST_CA=str(tls / "ca.pem"), RIPPLE_TEST_PORT=str(port))
         for role in ("CALLER", "CALLEE", "STRANGER"):

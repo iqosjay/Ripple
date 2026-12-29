@@ -34,7 +34,15 @@ def check_schema(schema):
         assert zlib.crc32(layout["signature"].encode()) == layout["id"]
     assert responses.pop("error")[1] == "Error"
     assert requests.keys() == responses.keys()
-    assert len(set(schema.methods.values())) == len(requests) == 49
+    assert len(set(schema.methods.values())) == len(requests) == 51
+    assert fields("DeviceKey") == dict(user_id="i32", public_key="bytes")
+    assert fields("PublishDeviceKeyRequest") == dict(public_key="bytes")
+    assert not fields("PublishDeviceKeyResponse")
+    check("GetDeviceKeysRequest", peer_id="i32")
+    check("GetDeviceKeysResponse", devices="[DeviceKey]")
+    check("SealedMessage", sender_key="bytes", keys="[SealedKey]", ciphertext="bytes", file_id="bytes")
+    check("SealedKey", public_key="bytes", encapsulated="bytes", wrapped_key="bytes")
+    assert choices("MessageBodyContent")["sealed"][1] == "SealedMessage"
     for method, (tag, request) in requests.items():
         assert schema.methods[method] == schema.types[request]["layouts"][-1]["id"] == tag
         assert request.endswith("Request") and responses[method][1] == request[:-7] + "Response"
@@ -78,7 +86,8 @@ def check_schema(schema):
     device_id = bytes.fromhex("000102030405460788090a0b0c0d0e0f")
     # The Layer 1 Device constructor and UUID bytes are identical across platforms.
     prefix = bytes.fromhex("c30085ed 10") + device_id + bytes(3)
-    for number, name in enumerate(("ANDROID", "WINDOWS_CLI", "WINDOWS_DESKTOP", "LINUX_CLI"), start=1):
+    platforms = ("ANDROID", "WINDOWS_CLI", "WINDOWS_DESKTOP", "LINUX_CLI", "LINUX_DESKTOP")
+    for number, name in enumerate(platforms, start=1):
         device = dict(device_id=device_id, platform="PLATFORM_" + name)
         encoded = schema.encode("Device", device, 1)
         assert encoded == prefix + number.to_bytes(4, "little")

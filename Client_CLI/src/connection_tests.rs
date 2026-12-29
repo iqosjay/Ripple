@@ -113,7 +113,24 @@ async fn partial_event_survives_input_and_pong_does_not_consume_changes() {
         )
         .await
         .unwrap();
+        let frame = read_frame(&mut server).await.unwrap().unwrap();
+        assert!(matches!(
+            frame.packet,
+            Packet::Request(rl::Request::PublishDeviceKey(ref key)) if key.public_key.len() == 32
+        ));
+        write_frame(
+            &mut server,
+            &rl::Frame {
+                packet: Packet::Response(Payload::PublishDeviceKey(
+                    rl::PublishDeviceKeyResponse {},
+                )),
+                ..frame
+            },
+        )
+        .await
+        .unwrap();
     };
+    client.set_device_secret(&[2; 32]).unwrap();
     let (resumed, ()) = tokio::join!(client.resume(&[1; 32]), resume);
     resumed.unwrap();
     let notice = |event| rl::Frame {

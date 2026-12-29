@@ -635,14 +635,18 @@ impl App {
                     {
                         self.input.set(CHAT, &new)
                     }
-                    self.avatars.retain(|id, (version, _)| {
-                        let current = if *id < 0 {
-                            self.home.group(*id).map(|g| &g.avatar_file_id)
-                        } else {
-                            self.home.user(*id).map(|u| &u.avatar_file_id)
-                        };
-                        current == Some(version)
-                    });
+                    // Keep the last visible photo until its replacement has decoded.
+                    let visible: HashSet<_> =
+                        self.home.visible_avatars().map(|(id, _)| id).collect();
+                    let removed: Vec<_> = self
+                        .avatars
+                        .keys()
+                        .copied()
+                        .filter(|id| !visible.contains(id))
+                        .collect();
+                    for id in removed {
+                        self.remove_avatar(id);
+                    }
                 }
                 Event::Found(query, user)
                     if self.pane == Pane::Add && self.input.text(FIRST).trim() == query =>
@@ -678,18 +682,18 @@ impl App {
                 }
                 Event::Members(r, items) if r == self.room => self.members = items,
                 Event::Avatar(id, version, photo) => {
-                    let expected = if id < 0 {
-                        self.home.group(id).map(|g| &g.avatar_file_id)
-                    } else {
-                        self.home.user(id).map(|u| &u.avatar_file_id)
-                    };
-                    if expected != Some(&version) {
+                    if self.home.avatar_version(id) != Some(&version) {
                         continue;
                     }
                     if let Some(c) = self.canvas.as_ref() {
                         c.upload(id, &photo)
                     }
                     self.avatars.insert(id, (version, photo));
+                }
+                Event::AvatarUnavailable(id, version)
+                    if self.home.avatar_version(id) == Some(&version) =>
+                {
+                    self.remove_avatar(id);
                 }
                 Event::Preview(id, media::Preview::Play(clip)) if self.preview_id == id => {
                     if self.call.is_some() {
@@ -749,6 +753,15 @@ impl App {
             }
         }
         invalidate(self.hwnd)
+    }
+    fn remove_avatar(&mut self, id: Room) {
+        self.avatars.remove(&id);
+        if let Some(c) = &self.canvas {
+            c.release(id);
+        }
+        if self.preview.is_some_and(|(owner, _)| owner == id) {
+            self.preview = None;
+        }
     }
     pub fn changed(&mut self, id: usize) {
         if id == CHAT {
@@ -1619,6 +1632,8 @@ impl App {
                     _ => {}
                 }
             }
+        } else if msg == WM_LBUTTONDOWN {
+            self.dismiss_picker();
         }
     }
     pub fn wheel(&mut self, x: f32, y: f32, delta: f32) {

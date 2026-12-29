@@ -31,17 +31,38 @@ pub fn endpoint() -> Stored<(String, Vec<u8>, PathBuf)> {
 }
 
 rl_runtime::record! {
-    #[derive(Default, Debug)]
+    #[derive(Default)]
     pub struct Identity {
         pub device: Vec<u8>,
         pub uid: i32,
+        pub session: Vec<u8>,
+        pub device_secret: Vec<u8>,
         pub access: Vec<u8>,
         pub refresh: Vec<u8>,
         pub op: Vec<u8>,
     }
 }
+impl Identity {
+    fn valid(&self) -> bool {
+        self.uid >= 10000
+            && self.device.len() == 16
+            && self.session.len() == 16
+            && self.access.len() == 32
+            && self.refresh.len() == 32
+            && self.op.len() == 16
+            && self.device_secret.len() == 32
+    }
+
+    fn same_login(&self, other: &Self) -> bool {
+        self.uid == other.uid
+            && self.session == other.session
+            && self.device_secret == other.device_secret
+    }
+}
+
 impl Drop for Identity {
     fn drop(&mut self) {
+        self.device_secret.zeroize();
         self.access.zeroize();
         self.refresh.zeroize();
     }
@@ -74,7 +95,9 @@ fn cipher(bytes: &[u8]) -> Stored<LessSafeKey> {
 fn encrypt(key: &LessSafeKey, label: &str, data: &[u8]) -> Stored<Vec<u8>> {
     let mut nonce = [0; 12];
     fill(&mut nonce).map_err(|_| "entropy")?;
-    let mut buffer = data.to_owned();
+    // Reserve space before copying the session so sealing does not leave a plaintext allocation.
+    let mut buffer = Vec::with_capacity(data.len() + aead::AES_256_GCM.tag_len() + nonce.len());
+    buffer.extend_from_slice(data);
     key.seal_in_place_append_tag(
         Nonce::assume_unique_for_key(nonce),
         Aad::from(label.as_bytes()),
@@ -100,7 +123,12 @@ impl Storage {
         std::fs::create_dir_all(&path)?;
         let binding = digest(
             &SHA256,
-            &[b"Ripple.Desktop.Layer1/", server.as_bytes(), ca.as_slice()].concat(),
+            &[
+                b"Ripple.Desktop.Layer1.E2EE/",
+                server.as_bytes(),
+                ca.as_slice(),
+            ]
+            .concat(),
         );
         let name: String = binding
             .as_ref()
@@ -136,16 +164,24 @@ impl Storage {
             id.device = operation();
             id
         });
+        if s.id.uid > 0 && !s.id.valid() {
+            return Err("Invalid saved identity".into());
+        }
         Ok(s)
     }
     pub fn sign_in(&mut self, c: &Client) -> Stored<()> {
         let id = Identity {
             device: self.id.device.clone(),
             uid: c.user_id(),
+            session: c.session_id().to_vec(),
+            device_secret: c.device_secret().to_vec(),
             access: c.token(false).to_vec(),
             refresh: c.token(true).to_vec(),
             op: operation(),
         };
+        if !id.valid() || (self.id.uid > 0 && !self.id.same_login(&id)) {
+            return Err("Invalid login identity".into());
+        }
         self.put("session", &id)?;
         self.id = id;
         Ok(())
@@ -153,7 +189,7 @@ impl Storage {
     pub fn sign_out(&mut self) -> Stored<()> {
         self.db.execute(
             "DELETE FROM store WHERE k IN ('session', 'profile_edit') OR k LIKE ?1",
-            [format!("{}.avatar.%", self.id.uid)],
+            [format!("{}.%", self.id.uid)],
         )?;
         self.id = Identity::default();
         self.id.device = operation();
@@ -251,6 +287,73 @@ fn protect(data: &[u8], binding: &[u8], encrypt: bool) -> io::Result<Zeroizing<V
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn encrypted_identity_retains_only_the_current_login_key() {
+        let id = Identity {
+            uid: 10001,
+            session: operation(),
+            device: operation(),
+            access: vec![7; 32],
+            refresh: vec![8; 32],
+            device_secret: vec![9; 32],
+            op: operation(),
+        };
+        let key = cipher(&[2; 32]).unwrap();
+        let encoded = Zeroizing::new(id.encode_to_vec().unwrap());
+        let sealed = encrypt(&key, "session", &encoded).unwrap();
+        assert!(!sealed.windows(32).any(|part| part == id.device_secret));
+        let record = decrypt(&key, "session", sealed).unwrap();
+        let mut restored = Identity::decode(&record).unwrap();
+        assert!(restored.valid() && id.same_login(&restored));
+        restored.access.fill(3);
+        restored.refresh.fill(4);
+        assert!(id.same_login(&restored));
+        restored.device_secret.fill(5);
+        assert!(!id.same_login(&restored));
+        restored.device_secret.zeroize();
+        assert!(!restored.valid());
+    }
+    #[test]
+    fn logout_erases_only_the_previous_session_and_its_local_records() {
+        let mut id = Identity::default();
+        id.uid = 10001;
+        let mut storage = Storage {
+            db: Connection::open_in_memory().unwrap(),
+            key: cipher(&[7; 32]).unwrap(),
+            server: String::new(),
+            ca: Vec::new(),
+            service: Vec::new(),
+            id,
+        };
+        storage
+            .db
+            .execute_batch("CREATE TABLE store(k TEXT PRIMARY KEY, v BLOB NOT NULL)")
+            .unwrap();
+        let data = vec![1u8, 3, 5];
+        for name in [
+            "10001.home",
+            "10001.history.10002",
+            "10002.home",
+            "session",
+            "profile_edit",
+            "settings",
+        ] {
+            storage.put(name, &data).unwrap();
+        }
+        storage.sign_out().unwrap();
+        for name in [
+            "10001.home",
+            "10001.history.10002",
+            "session",
+            "profile_edit",
+        ] {
+            assert!(storage.get::<Vec<u8>>(name).unwrap().is_none());
+        }
+        for name in ["10002.home", "settings"] {
+            assert_eq!(storage.get::<Vec<u8>>(name).unwrap().as_ref(), Some(&data));
+        }
+    }
+
     #[test]
     fn dpapi_binds_windows_data_to_endpoint() {
         let key = protect(b"local-only", b"test-endpoint", true).unwrap();

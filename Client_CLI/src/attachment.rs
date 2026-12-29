@@ -5,20 +5,19 @@ use std::{
     path::Path,
 };
 
-use aws_lc_rs::digest;
 use image::{codecs::jpeg::JpegEncoder, imageops::FilterType, DynamicImage, ImageReader, Limits};
 use lofty::{file::AudioFile, probe::Probe};
-use ripple_client_core::rl::{
-    self, download_chunk_request::Source, request::Payload as Request,
-    response::Payload as Response,
-};
+use ripple_client_core::rl::{self, request::Payload as Request, response::Payload as Response};
+use ripple_client_core::{operation, valid_uuid, ChatUpload};
 use rl::message_body::Content;
 use std::io::{self, Write};
 #[cfg(target_os = "linux")]
 use std::os::unix::fs::OpenOptionsExt;
-use uuid::Uuid;
 
 const MAX: u64 = 16 * 1024 * 1024;
+#[cfg(target_os = "linux")]
+#[path = "desktop_media.rs"]
+pub mod desktop;
 pub(crate) type Prepared = Result<Upload, &'static str>;
 
 enum Kind {
@@ -139,28 +138,39 @@ fn unexpected() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "Invalid attachment response")
 }
 
+impl Upload {
+    pub(crate) fn stage(&self, conversation: i64) -> io::Result<ChatUpload<'_>> {
+        ChatUpload::new(conversation, &operation(), &self.data, self.name, self.mime)
+            .map_err(crate::connection_error)
+    }
+
+    pub(crate) fn content(self, file: rl::FileInfo) -> Content {
+        match self.kind {
+            Kind::Image(width, height) => Content::Image(rl::ImageContent {
+                image: Some(file),
+                thumbnail: None,
+                width,
+                height,
+            }),
+            Kind::Voice(duration_ms) => Content::Audio(rl::AudioContent {
+                file: Some(file),
+                duration_ms,
+            }),
+            Kind::Round => Content::File(file),
+        }
+    }
+}
+
 pub(crate) async fn publish(
-    item: Upload,
+    upload: &ChatUpload<'_>,
     mut call: impl AsyncFnMut(Request) -> io::Result<Response>,
-) -> io::Result<Result<Content, rl::Error>> {
-    let purpose = rl::FilePurpose::Chat;
-    let size = item.data.len() as u64;
-    let hash = digest::digest(&digest::SHA256, &item.data)
-        .as_ref()
-        .to_vec();
-    let start = rl::BeginUploadRequest {
-        operation_id: Uuid::new_v4().as_bytes().to_vec(),
-        purpose: purpose as i32,
-        name: item.name.into(),
-        mime_type: item.mime.into(),
-        size_bytes: size,
-        sha256: hash.clone(),
-    };
+) -> io::Result<Result<rl::FileInfo, rl::Error>> {
+    let start = upload.declaration().clone();
     let id = match call(Request::BeginUpload(start)).await? {
         Response::BeginUpload(reply)
             if reply.next_offset == 0
                 && reply.chunk_bytes == 65536
-                && reply.upload_id.len() == 16 =>
+                && valid_uuid(&reply.upload_id) =>
         {
             reply.upload_id
         }
@@ -168,7 +178,7 @@ pub(crate) async fn publish(
         _ => return Err(unexpected()),
     };
     let mut offset = 0;
-    for part in item.data.chunks(65536) {
+    for part in upload.data().chunks(65536) {
         let chunk = rl::UploadChunkRequest {
             upload_id: id.clone(),
             offset,
@@ -182,37 +192,12 @@ pub(crate) async fn publish(
         }
     }
     let finish = rl::FinishUploadRequest { upload_id: id };
-    let file = match call(Request::FinishUpload(finish)).await? {
-        Response::FinishUpload(reply) => reply
-            .file
-            .filter(|f| {
-                f.file_id.len() == 16
-                    && f.name == item.name
-                    && f.mime_type == item.mime
-                    && f.sha256 == hash
-                    && f.size_bytes == size
-            })
-            .ok_or_else(unexpected)?,
-        Response::Error(err) => return Ok(Err(err)),
-        _ => return Err(unexpected()),
-    };
-    let content = match item.kind {
-        Kind::Image(width, height) => Content::Image(rl::ImageContent {
-            image: Some(file),
-            thumbnail: None,
-            width,
-            height,
-        }),
-        Kind::Voice(duration_ms) => Content::Audio(rl::AudioContent {
-            file: Some(file),
-            duration_ms,
-        }),
-        Kind::Round => Content::File(file),
-    };
-    Ok(Ok(content))
+    match call(Request::FinishUpload(finish)).await? {
+        Response::FinishUpload(reply) => Ok(Ok(reply.file.ok_or_else(unexpected)?)),
+        Response::Error(err) => Ok(Err(err)),
+        _ => Err(unexpected()),
+    }
 }
-
-const CHUNK_BYTES: u64 = 65_536;
 
 pub(crate) fn describe(content: Content) -> io::Result<(rl::FileInfo, String)> {
     let (file, label) = match content {
@@ -236,7 +221,7 @@ pub(crate) fn describe(content: Content) -> io::Result<(rl::FileInfo, String)> {
         _ => return Err(unexpected()),
     };
     let file = file.ok_or_else(unexpected)?;
-    if file.file_id.len() != 16
+    if !valid_uuid(&file.file_id)
         || !(1..=MAX).contains(&file.size_bytes)
         || file.sha256.len() != 32
         || file.mime_type.len() > 64
@@ -263,49 +248,6 @@ pub(crate) fn write_new(path: &Path, data: &[u8]) -> io::Result<()> {
         return Err(error);
     }
     Ok(())
-}
-
-pub(crate) async fn download(
-    file: &rl::FileInfo,
-    source: Source,
-    mut call: impl AsyncFnMut(Request) -> io::Result<Response>,
-) -> io::Result<Result<Vec<u8>, String>> {
-    if !(1..=MAX).contains(&file.size_bytes) || file.file_id.len() != 16 || file.sha256.len() != 32
-    {
-        return Err(unexpected());
-    }
-    let mut bytes = Vec::with_capacity(file.size_bytes as usize);
-    while (bytes.len() as u64) < file.size_bytes {
-        let offset = bytes.len() as u64;
-        let length = CHUNK_BYTES.min(file.size_bytes - offset) as u32;
-        let request = rl::DownloadChunkRequest {
-            file_id: file.file_id.clone(),
-            offset,
-            length,
-            source: Some(source),
-        };
-        let chunk = match call(Request::DownloadChunk(request)).await? {
-            Response::DownloadChunk(chunk) => chunk,
-            Response::Error(error) => {
-                return Ok(Err(format!(
-                    "无法下载附件 · {}",
-                    error.code().as_str_name()
-                )));
-            }
-            _ => return Err(unexpected()),
-        };
-        if chunk.offset != offset
-            || chunk.data.len() != length as usize
-            || chunk.eof != (offset + length as u64 == file.size_bytes)
-        {
-            return Err(unexpected());
-        }
-        bytes.extend_from_slice(&chunk.data);
-    }
-    if digest::digest(&digest::SHA256, &bytes).as_ref() != file.sha256 {
-        return Ok(Err("附件完整性校验失败".to_owned()));
-    }
-    Ok(Ok(bytes))
 }
 
 #[cfg(test)]

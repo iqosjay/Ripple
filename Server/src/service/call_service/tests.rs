@@ -2,7 +2,7 @@ use super::*;
 use rl::{
     call_event::Update,
     CallState::*,
-    Platform::{self, Android, LinuxCli, WindowsCli, WindowsDesktop},
+    Platform::{self, Android, LinuxCli, LinuxDesktop, WindowsCli, WindowsDesktop},
 };
 use tokio::time::{timeout, Duration, Instant};
 
@@ -94,9 +94,39 @@ fn setup() -> (Calls, Endpoint, Endpoint, Uuid) {
 }
 
 #[test]
+fn terminal_record_replays_exactly_and_never_holds_the_registry_during_storage() {
+    let (calls, caller, receiver, id) = setup();
+    rpc(&caller, start(id, BOB)).unwrap();
+    rpc(&receiver, change(id, Accepted)).unwrap();
+    let finish = change(id, Ended);
+    let mut saved = None;
+    for _ in 0..2 {
+        receiver
+            .dispatch(
+                finish.clone(),
+                |_| Ok(()),
+                |record| {
+                    assert!(calls.registry.try_lock().is_ok());
+                    assert_eq!((record.caller, record.callee), (ALICE, BOB));
+                    assert_eq!(record.details.call_id, id.as_bytes());
+                    assert_eq!(record.details.result(), Ended);
+                    assert_eq!(record.details.kind(), CallKind::Video);
+                    assert!(record.ended_at >= record.details.started_at);
+                    let item = (record.ended_at, record.details);
+                    assert_eq!(saved.get_or_insert_with(|| item.clone()), &item);
+                    Ok(())
+                },
+            )
+            .unwrap();
+    }
+    drop(receiver);
+    assert!(calls.registry().pending.is_empty());
+}
+
+#[test]
 fn only_supported_subscribers_and_friends_can_reach_an_endpoint() {
     let calls = Calls::default();
-    for platform in [WindowsCli, LinuxCli] {
+    for platform in [WindowsCli, LinuxCli, LinuxDesktop] {
         assert_eq!(
             calls.watch(&mut None, &identity(ALICE, platform), true),
             Err(ErrorCode::PermissionDenied)
@@ -296,6 +326,14 @@ fn timeouts_retries_and_terminal_cleanup() {
         .expire(id, Instant::now() + Duration::from_secs(46));
     state(&a, BOB, id, Missed);
     state(&b, ALICE, id, Missed);
+    {
+        let registry = calls.registry();
+        let missed = registry.pending.front().unwrap();
+        assert_eq!(registry.pending.len(), 1);
+        assert_eq!(missed.details.result(), Missed);
+        assert_eq!(missed.details.duration_ms, 0);
+        assert_eq!(missed.details.call_id, id.as_bytes());
+    }
     assert_eq!(rpc(&b, change(id, Accepted)), Err(ErrorCode::CallEnded));
     assert_eq!(
         rpc(&a, start(id, BOB)),

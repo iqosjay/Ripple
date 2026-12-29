@@ -1,5 +1,7 @@
 # 涟音 Linux CLI
 
+需要窗口界面时请看 [Ubuntu 桌面版](desktop/README.md)。桌面版和终端使用不同的平台编号，可以同时登录。
+
 Linux x86_64 版与 Windows 共用 [Client_CLI](../Client_CLI/) 和 [Client_Core](../Client_Core/)。在支持 UTF-8 的终端中运行，可通过 SSH 使用，无需桌面或 D-Bus。输入与输出都是终端时使用全屏界面，管道输入使用[行命令](../Client_CLI/README.md)。
 
 ## 本地运行

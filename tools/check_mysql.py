@@ -10,7 +10,7 @@ sys.path.insert(0, str(ROOT / "Client_CLI/tests"))
 from check_media import Sender, bindings
 
 
-def prepare_tls(directory):
+def local_openssl():
     openssl = shutil.which("openssl.exe")
     if not openssl:
         git = shutil.which("git.exe")
@@ -20,6 +20,11 @@ def prepare_tls(directory):
                             if p.is_file()), None)
     if not openssl:
         raise RuntimeError("Install OpenSSL 3 or Git for Windows")
+    return openssl
+
+
+def prepare_tls(directory):
+    openssl = local_openssl()
     tls = directory / ".local/smoke-tls"
     tls.mkdir(parents=True)
     # The wire client trusts this disposable, self-signed loopback certificate directly.

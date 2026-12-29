@@ -19,6 +19,20 @@ fn group(g: &rl::Group) -> bool {
         && (g.avatar_file_id.is_empty() || valid_uuid(&g.avatar_file_id))
 }
 
+pub(super) fn valid_call_record(m: &rl::ChatMessage, call: &rl::CallRecord) -> bool {
+    use rl::{CallKind, CallState};
+    valid_uuid(&call.call_id)
+        && call.call_id == m.client_message_id
+        && matches!(call.kind(), CallKind::Voice | CallKind::Video)
+        && call.started_at > 0
+        && call.started_at <= m.created_at
+        && match call.result() {
+            CallState::Ended => call.duration_ms <= i64::MAX as u64,
+            CallState::Cancelled | CallState::Missed | CallState::Rejected => call.duration_ms == 0,
+            _ => false,
+        }
+}
+
 pub fn valid_chat_message(m: &rl::ChatMessage, viewer: i32, id: i64, private: bool) -> bool {
     let Some(k) = m.key else { return false };
     if k.conversation_id != id
@@ -35,6 +49,7 @@ pub fn valid_chat_message(m: &rl::ChatMessage, viewer: i32, id: i64, private: bo
     match body {
         Content::Text(t)
             if ripple_wire::message_text::valid(&t.text, 4096) && t.mentions.is_empty() => {}
+        Content::Call(c) if private && is_private_chat(id) && valid_call_record(m, c) => {}
         other if crate::media::valid_content(other) => {}
         _ => return false,
     }

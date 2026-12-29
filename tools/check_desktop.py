@@ -1,11 +1,12 @@
-"""Run the shared Rust client against an offline email server and disposable MySQL schema through 0015."""
+"""Run the shared Rust client against an offline email server and a disposable Layer 1 MySQL schema."""
 
 import os
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
 
-from check_email import main, register
+from check_calls import main
+from check_email import register
 from check_mysql import ROOT, Sender, expect_error, single_pixel_jpeg
 
 
@@ -45,6 +46,11 @@ def signed_in_cli(binaries, folder, tls, port, uid, address, password):
 
 
 def suite(server, connect, listener, *, binaries, folder, tls):
+    # Cold Windows builds can outlive the idle timeout of the synthetic phone.
+    # Finish linking before the fixture creates any signed-in connections.
+    for package, test in (("ripple-client-core", "loopback"), ("ripple-desktop", "desktop_storage")):
+        subprocess.run(["cargo", "test", "--locked", "-p", package, "--test", test, "--no-run"],
+                       cwd=ROOT, check=True, timeout=600)
     with server() as port, connect(port) as phone, closing(CliSlot(phone.frames, folder, port)) as cli:
         error = phone.frames.errors
         uid, address, password = register(phone, listener)
@@ -68,8 +74,8 @@ def suite(server, connect, listener, *, binaries, folder, tls):
                             "--", "--ignored", "--exact", "restore_encrypted_session"], cwd=ROOT, env=env, check=True, timeout=240)
         assert phone.call("get_profile").account.profile.user_id == uid
         assert phone.call("sync_dialogs").dialogs[0].draft == "Desktop draft"
-        print("Android, Windows CLI, desktop and Linux CLI slots coexist. Replacement and logout stay within each platform.")
+        print("Android, Windows CLI and desktop, Linux CLI and desktop coexist. Replacement and logout stay within each platform.")
 
 
 if __name__ == "__main__":
-    main(suite)
+    main(suite, __doc__)

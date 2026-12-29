@@ -1,4 +1,4 @@
-"""Package the two prebuilt Linux CLI executables without invoking Cargo."""
+"""Package prebuilt Linux CLI or desktop releases without invoking Cargo."""
 
 import argparse
 import gzip
@@ -14,6 +14,8 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 TARGET = "x86_64-unknown-linux-musl"
 OUTPUT = ROOT / "dist/Ripple-CLI-Linux-x86_64.tar.gz"
+DESKTOP_OUTPUT = ROOT / "dist/Ripple-Desktop-Linux-x86_64.tar.gz"
+DESKTOP = ROOT / "Client_Linux/desktop"
 
 ELF_HEADER = struct.Struct("<16sHHIQQQIHHHHHH")
 PROGRAM_HEADER = struct.Struct("<IIQQQQQQ")
@@ -66,23 +68,38 @@ def check_executable(path: Path, data: bytes) -> None:
         raise ValueError(f"{path}: missing executable entry point")
 
 
-def write_archive(stream, binaries: Path) -> None:
-    files = (
-        (ROOT / "LICENSE", 0o644),
-        (ROOT / "Client_Linux/Release.txt", 0o644),
-        (binaries / "ripple-cli", 0o755),
-        (binaries / "ripple-email", 0o755),
-    )
+def entries(binaries: Path, desktop: bool):
+    yield "LICENSE", ROOT / "LICENSE", 0o644
+    if not desktop:
+        yield "Release.txt", ROOT / "Client_Linux/Release.txt", 0o644
+        yield "ripple-cli", binaries / "ripple-cli", 0o755
+        yield "ripple-email", binaries / "ripple-email", 0o755
+        return
+    yield "Release.txt", DESKTOP / "Release.txt", 0o644
+    yield "install.py", DESKTOP / "install.py", 0o644
+    yield "ripple-desktop", DESKTOP / "ripple-desktop", 0o755
+    yield "ripple-desktop-linux", binaries / "ripple-desktop-linux", 0o755
+    yield "ui/ripple.svg", ROOT / "Website/ripple/ripple.svg", 0o644
+    for name in ("auth.py", "bridge.py", "chat.py", "dialogs.py", "home.py", "main.py", "style.css", "widgets.py"):
+        yield f"ui/{name}", DESKTOP / "ui" / name, 0o644
+
+
+def write_archive(stream, binaries: Path, desktop: bool = False) -> None:
+    folder = "Ripple-Desktop" if desktop else "Ripple-CLI"
     # Keep host paths, ownership and timestamps out of both archive headers.
     with gzip.GzipFile(filename="", mode="wb", fileobj=stream, mtime=0, compresslevel=9) as compressed:
         with tarfile.open(fileobj=compressed, mode="w", format=tarfile.USTAR_FORMAT) as archive:
-            for path, mode in files:
+            for name, path, mode in entries(binaries, desktop):
                 if path.is_symlink() or not path.is_file():
                     raise ValueError(f"{path}: expected a regular file")
                 data = path.read_bytes()
-                if mode & 0o111:
+                if name == "ripple-desktop":
+                    data = data.replace(b"\r\n", b"\n")
+                    if not data.startswith(b"#!/bin/sh\n"):
+                        raise ValueError("Missing desktop shell launcher")
+                elif mode & 0o111:
                     check_executable(path, data)
-                member = tarfile.TarInfo(f"Ripple-CLI/{path.name}")
+                member = tarfile.TarInfo(f"{folder}/{name}")
                 member.mode = mode
                 member.size = len(data)
                 archive.addfile(member, io.BytesIO(data))
@@ -96,9 +113,10 @@ def main() -> None:
     parser.add_argument(
         "--binaries", type=Path, default=target / TARGET / "release", help="Release binary directory"
     )
-    parser.add_argument("--output", type=Path, default=OUTPUT, help="Output .tar.gz file")
+    parser.add_argument("--desktop", action="store_true", help="Package the GTK desktop application")
+    parser.add_argument("--output", type=Path, help="Output .tar.gz file")
     args = parser.parse_args()
-    output = args.output
+    output = args.output or (DESKTOP_OUTPUT if args.desktop else OUTPUT)
     if not output.name.endswith(".tar.gz"):
         parser.error("--output must end in .tar.gz")
     try:
@@ -106,7 +124,7 @@ def main() -> None:
         with tempfile.TemporaryDirectory(dir=output.parent) as staging:
             temporary = Path(staging) / output.name
             with temporary.open("wb") as stream:
-                write_archive(stream, args.binaries)
+                write_archive(stream, args.binaries, args.desktop)
             digest = hashlib.sha256(temporary.read_bytes()).hexdigest()
             temporary.replace(output)
         print(f"{output}  {output.stat().st_size} bytes  SHA-256 {digest}")

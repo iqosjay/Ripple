@@ -419,11 +419,10 @@ fn login_and_conversations() {
     render(narrow, "narrow", 2., Action::Send)
 }
 
-#[test]
-fn reset_validates_both_passwords_and_returns_to_sign_in_without_secrets() {
+fn hidden_input_parent() -> HWND {
     use std::ptr;
     use windows_sys::{w, Win32::System::LibraryLoader::GetModuleHandleW};
-    // Use a hidden parent to test real password controls without the network or saved accounts.
+    // Exercise native edit controls without a visible window, network or saved accounts.
     let parent = unsafe {
         CreateWindowExW(
             0,
@@ -441,6 +440,101 @@ fn reset_validates_both_passwords_and_returns_to_sign_in_without_secrets() {
         )
     };
     assert!(!parent.is_null());
+    parent
+}
+
+#[test]
+fn avatar_stays_visible_through_activation_and_replaces_only_on_matching_reply() {
+    let parent = hidden_input_parent();
+    let mut app = scene(false);
+    app.hwnd = parent;
+    app.input = Inputs::create(parent).unwrap();
+    let (bridge, requests) = Bridge::detached_with_requests();
+    app.bridge = bridge;
+    let mut home = Snapshot::default();
+    let id = 10101;
+    home.me = Some(person(id, "测试"));
+    home.me.as_mut().unwrap().avatar_file_id = vec![1];
+    let photo = |v| {
+        Event::Avatar(
+            id,
+            vec![v],
+            Photo {
+                width: 1,
+                height: 1,
+                pixels: vec![v, 0, 0, 255],
+            },
+        )
+    };
+    let send = |app: &mut App, event| {
+        app.bridge.notify.send(event);
+        app.events();
+    };
+    send(&mut app, Event::Home(Box::new(home.clone())));
+    send(&mut app, photo(1));
+    app.preview = Some((id, 1.));
+    app.foreground();
+    assert!(matches!(requests.try_recv(), Ok(UserAction::Sync)));
+    send(&mut app, Event::Home(Box::new(home.clone())));
+    assert_eq!(app.avatars[&id].1.pixels[0], 1);
+    home.me.as_mut().unwrap().avatar_file_id = vec![2];
+    send(&mut app, Event::Home(Box::new(home.clone())));
+    assert_eq!(app.avatars[&id].1.pixels[0], 1);
+    send(&mut app, photo(2));
+    send(&mut app, photo(1));
+    send(&mut app, Event::AvatarUnavailable(id, vec![1]));
+    assert_eq!(app.avatars[&id].1.pixels[0], 2);
+    assert!(app.preview.is_some());
+    send(&mut app, Event::AvatarUnavailable(id, vec![2]));
+    assert!(app.avatars.is_empty() && app.preview.is_none());
+    send(&mut app, photo(2));
+    send(&mut app, Event::ProfilesInvalidated);
+    assert!(app.avatars.is_empty());
+    home.me.as_mut().unwrap().avatar_file_id.clear();
+    send(&mut app, Event::Home(Box::new(home)));
+    send(&mut app, photo(2));
+    assert!(app.avatars.is_empty());
+    unsafe { DestroyWindow(parent) };
+}
+
+#[test]
+fn blank_click_closes_the_picker_and_variants_without_changing_the_draft() {
+    let parent = hidden_input_parent();
+    let mut app = scene(false);
+    app.hwnd = parent;
+    app.input = Inputs::create(parent).unwrap();
+    with_messages(&mut app);
+    app.input.set(CHAT, "草稿");
+    app.action(Action::Emoji);
+    render_offscreen(1140, 740, 96., app.p.bg, |canvas| app.paint(canvas)).unwrap();
+    let panel = app.picker.bounds;
+    app.point(panel.0 + 3., panel.1 + 70., WM_LBUTTONDOWN);
+    assert!(app.emoji && app.input.text(CHAT) == "草稿");
+    app.point(panel.0 + 27., panel.1 + 70., WM_LBUTTONDOWN);
+    let draft = app.input.text(CHAT);
+    let groups = &crate::emoji::CATALOG.groups;
+    assert_eq!(draft, format!("草稿{}", groups[0].choices[0].0));
+    assert!(app.emoji);
+
+    let group = groups.iter().position(|g| g.choices.len() > 1).unwrap();
+    app.action(Action::Variants(group));
+    app.hits.clear();
+    render_offscreen(1140, 740, 96., app.p.bg, |canvas| app.paint(canvas)).unwrap();
+    let blank = panel.0 - 9.;
+    assert!(app.hit(blank, 100.).is_none());
+    app.point(blank, 100., WM_MOUSEMOVE);
+    app.point(blank, 100., WM_RBUTTONUP);
+    assert!(app.emoji && app.picker.variants.is_some());
+    app.point(blank, 100., WM_LBUTTONDOWN);
+    assert!(!app.emoji && app.picker.variants.is_none());
+    assert!(app.hit(panel.0 + 27., panel.1 + 70.).is_none());
+    assert_eq!(app.input.text(CHAT), draft);
+    unsafe { DestroyWindow(parent) };
+}
+
+#[test]
+fn reset_validates_both_passwords_and_returns_to_sign_in_without_secrets() {
+    let parent = hidden_input_parent();
     let (bridge, requests) = Bridge::detached_with_requests();
     let mut app = App::state(
         parent,

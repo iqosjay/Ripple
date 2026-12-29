@@ -18,12 +18,14 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.appcompat.content.res.AppCompatResources
 import androidx.appcompat.widget.AppCompatImageButton
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
 import com.roy.android.ripple.R
 import com.roy.android.ripple.common.BaseListAdapter
 import com.roy.android.ripple.core.RippleClient
+import com.roy.android.ripple.modules.call.CallWire
 import com.roy.android.ripple.modules.chat.ChatPresenter
 import com.roy.android.ripple.modules.chat.ChatTarget
 import com.roy.android.ripple.modules.chat.ChatViewCache
@@ -367,7 +369,7 @@ internal class ChatMessageAdapter(
     if (null != holder.row) {
       clear(holder)
     }
-    if (row.isImage || row.isAudio || row.isVideo) {
+    if (row.isImage || row.isAudio || row.isVideo || row.isCall) {
       EmojiText.release(holder.message)
     }
     holder.run {
@@ -382,14 +384,15 @@ internal class ChatMessageAdapter(
       photo.isLongClickable = bubble.isLongClickable
       photo.isFocusable = null != onPreview && (row.isImage || row.isVideo)
       val name = senderName(context, row.sender)
-      val description = context.getString(R.string.chat_sender, name, row.summary(context))
+      val summary = row.summary(context)
+      val description = context.getString(R.string.chat_sender, name, summary)
       message.run {
         isVisible = true
-        setTextIsSelectable(!row.isImage && !row.isVideo && !row.isAudio)
+        setTextIsSelectable(!row.isImage && !row.isVideo && !row.isAudio && !row.isCall)
         isLongClickable = isTextSelectable || bubble.isLongClickable
         isFocusable = isTextSelectable || row.isAudio
         contentDescription = if (row.isImage || row.isVideo) { null } else { description }
-        minimumHeight = if (isTextSelectable) { 28.dpi } else { 48.dpi }
+        minimumHeight = if (isTextSelectable || row.isCall) { 28.dpi } else { 48.dpi }
         minimumWidth = if (isTextSelectable) { 24.dpi } else { 48.dpi }
         gravity = if (row.isImage) { Gravity.CENTER } else { Gravity.CENTER_VERTICAL }
         when {
@@ -414,6 +417,15 @@ internal class ChatMessageAdapter(
             bubble.voice(duration)
             contentDescription = context.getString(R.string.chat_sender, name, context.getString(R.string.voice_play, duration))
             setOnClickListener { playback.toggle(this, row.durationMs, holder.bubble) { presenter.download(row) } }
+          }
+          row.isCall                 -> {
+            val icon = if (CallWire.VIDEO == row.callKind) { R.drawable.ic_chat_video } else { R.drawable.ic_call_phone }
+            val drawable = requireNotNull(AppCompatResources.getDrawable(context, icon)).mutate()
+            drawable.setTint(currentTextColor)
+            drawable.setBounds(0, 0, 20.dpi, 20.dpi)
+            compoundDrawablePadding = 8.dpi
+            setCompoundDrawablesRelative(drawable, null, null, null)
+            text = summary
           }
           else                       -> EmojiText.show(this, row.text)
         }

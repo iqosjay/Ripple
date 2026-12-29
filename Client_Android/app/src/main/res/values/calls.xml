@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <string name="call_record">%1$s · %2$s</string>
+  <string name="call_record_rejected">Declined</string>
+  <string name="call_record_cancelled">Cancelled</string>
   <item name="chat_call" type="id" />
   <string name="call_choose">Start a call</string>
   <string name="call_voice">Voice call</string>

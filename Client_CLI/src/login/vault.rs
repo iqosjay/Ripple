@@ -14,6 +14,8 @@ use zeroize::{Zeroize, Zeroizing};
 #[cfg(target_os = "linux")]
 #[path = "vault/linux.rs"]
 mod platform;
+#[cfg(target_os = "linux")]
+pub use platform::DesktopVault;
 #[cfg(windows)]
 #[path = "vault/windows.rs"]
 mod platform;
@@ -25,7 +27,7 @@ struct Directories {
 }
 
 rl_runtime::record! {
-    #[derive(Default, Debug)]
+    #[derive(Default)]
     pub(super) struct Saved {
         device: Vec<u8>,
         pub user_id: i32,
@@ -34,6 +36,8 @@ rl_runtime::record! {
         pub refresh: Vec<u8>,
         // A retry after a crash must use the operation paired with this refresh token.
         pub operation: Vec<u8>,
+        // This key belongs to the session, independently of token rotation.
+        pub device_secret: Vec<u8>,
         // This single-flight operation belongs to the enclosing protected identity.
         profile_edit: Vec<u8>,
     }
@@ -42,6 +46,7 @@ impl Drop for Saved {
     fn drop(&mut self) {
         self.access.zeroize();
         self.refresh.zeroize();
+        self.device_secret.zeroize();
         self.profile_edit.zeroize();
     }
 }
@@ -58,7 +63,7 @@ pub(crate) struct Vault {
 
 impl Vault {
     pub(crate) fn open(server: SocketAddr, ca: &[u8]) -> io::Result<Self> {
-        Self::load(platform::directories()?, server, ca)
+        Self::load(platform::directories()?, server, ca, platform::DOMAIN)
     }
 
     #[cfg(test)]
@@ -71,14 +76,15 @@ impl Vault {
             },
             server,
             ca,
+            platform::DOMAIN,
         )
     }
 
-    fn load(dirs: Directories, server: SocketAddr, ca: &[u8]) -> io::Result<Self> {
+    fn load(dirs: Directories, server: SocketAddr, ca: &[u8], domain: &str) -> io::Result<Self> {
         platform::prepare(&dirs.sessions)?;
         #[cfg(target_os = "linux")]
         platform::prepare(&dirs.keys)?;
-        let mut context = format!("{}/{server}/", platform::DOMAIN).into_bytes();
+        let mut context = format!("{domain}/{server}/").into_bytes();
         context.extend_from_slice(ca);
         let binding = digest(&SHA256, &context).as_ref().to_vec();
         let name: String = binding.iter().map(|byte| format!("{byte:02x}")).collect();
@@ -92,7 +98,7 @@ impl Vault {
         #[cfg(target_os = "linux")]
         crate::linux::check_file(&lock)?;
         lock.try_lock()
-            .map_err(|_| io::Error::other("Another Ripple CLI is using this email session"))?;
+            .map_err(|_| io::Error::other("Another Ripple client is using this email session"))?;
         let mut vault = Self {
             device: Uuid::new_v4(),
             saved: None,
@@ -119,6 +125,7 @@ impl Vault {
                     || saved.user_id < 10000
                     || saved.access.len() != 32
                     || saved.refresh.len() != 32
+                    || saved.device_secret.len() != 32
                     || saved.operation.len() != 16
                 {
                     return Err(super::unexpected());
@@ -136,6 +143,7 @@ impl Vault {
         id: &[u8],
         access: &[u8],
         refresh: &[u8],
+        device_secret: &[u8],
     ) -> io::Result<()> {
         let saved = Saved {
             device: self.device.as_bytes().to_vec(),
@@ -143,6 +151,7 @@ impl Vault {
             id: id.to_vec(),
             access: access.to_vec(),
             refresh: refresh.to_vec(),
+            device_secret: device_secret.to_vec(),
             operation: Uuid::new_v4().as_bytes().to_vec(),
             profile_edit: self
                 .saved
@@ -153,6 +162,11 @@ impl Vault {
         };
         if saved.access.len() != 32
             || saved.refresh.len() != 32
+            || saved.device_secret.len() != 32
+            || self
+                .saved
+                .as_ref()
+                .is_some_and(|s| s.id == id && s.device_secret != device_secret)
             || saved.id.len() != 16
             || user_id < 10000
         {

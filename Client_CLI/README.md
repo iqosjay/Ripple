@@ -2,6 +2,8 @@
 
 ## 通信与登录位置
 
+真人私聊文字、图片、音频、视频和本人草稿使用[端到端加密](../Docs/PrivateChats.md)。恢复原会话可继续读取，退出后重新登录只能解密后续消息。群聊和机器人由服务器处理。终端没有通话入口，可以在聊天里查看[通话图标、时长或未接通状态](../Docs/Calls.md#通话记录)。
+
 独立邮箱程序和 `ripple-cli` 的 `probe`、`login` 都使用 [Client_Core](../Client_Core/README.md) 的异步接口。终端独立管理按键、文件选择、草稿交互和本机加密凭据。Windows 使用 `WindowsCli`，Linux 使用 `LinuxCli`。两端分别保持登录，可同时使用 Android 和 Windows 桌面。Linux 安装、会话安全与终端操作详见 [Linux CLI](../Client_Linux/README.md)。
 
 ## 邮箱账号

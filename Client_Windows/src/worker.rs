@@ -12,7 +12,7 @@ use ripple_client_core::{
     Client, Signal, Status,
 };
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     sync::{
         mpsc::{channel, Receiver, Sender, TryRecvError},
         Arc, Mutex,
@@ -179,7 +179,7 @@ struct Worker {
     home: Snapshot,
     room: Room,
     avatars: HashMap<Room, Vec<u8>>,
-    jobs: VecDeque<(Room, rl::FileInfo)>,
+    jobs: VecDeque<Room>,
     room_jobs: VecDeque<(Room, bool)>,
     thumbnail: Option<ThumbnailJob>,
     originals: media::Originals,
@@ -207,6 +207,29 @@ fn message(s: Status) -> &'static str {
         _ => "连接中断，请稍后重试。",
     }
 }
+fn avatar_changes(
+    home: &Snapshot,
+    displayed: &mut HashMap<Room, Vec<u8>>,
+) -> (VecDeque<Room>, Vec<Room>) {
+    let mut jobs = VecDeque::new();
+    let mut removed = Vec::new();
+    let mut visible = HashSet::new();
+    for (room, version) in home.visible_avatars() {
+        visible.insert(room);
+        if displayed.get(&room).map(Vec::as_slice) != Some(version) {
+            jobs.push_back(room);
+        }
+    }
+    displayed.retain(|&room, _| {
+        let keep = visible.contains(&room);
+        if !keep {
+            removed.push(room);
+        }
+        keep
+    });
+    (jobs, removed)
+}
+
 impl Worker {
     fn restore(&mut self) {
         let uid = self.db.id.uid;
@@ -262,32 +285,41 @@ impl Worker {
     }
     fn connect(&mut self) -> Rpc<Client> {
         let (ip, port) = self.db.server.split_once(':').ok_or(Status::Invalid)?;
-        let mut c = Client::open(
-            ip,
-            port.parse().map_err(|_| Status::Invalid)?,
-            &self.db.ca,
-            &self.db.id.device,
-            rl::Platform::WindowsDesktop,
-        )?;
         let id = &self.db.id;
+        let open = || {
+            Client::open(
+                ip,
+                port.parse().map_err(|_| Status::Invalid)?,
+                &self.db.ca,
+                &id.device,
+                rl::Platform::WindowsDesktop,
+            )
+        };
+        let mut c = open()?;
         if id.uid > 0 {
-            match c.resume(&id.access) {
-                Ok(()) => {}
-                Err(Status::Rejected) => match c.refresh(&id.refresh, &id.op) {
-                    Ok(()) if c.user_id() == self.db.id.uid => {
-                        self.db.sign_in(&c).map_err(|_| Status::Unavailable)?
+            c.set_device_secret(&id.device_secret)?;
+            let refreshed = match c.resume(&id.access) {
+                Ok(()) => false,
+                Err(Status::Rejected) => {
+                    // The server may close the stream on session replacement.
+                    c = open()?;
+                    c.set_device_secret(&id.device_secret)?;
+                    match c.refresh(&id.refresh, &id.op) {
+                        Ok(()) => true,
+                        Err(Status::Rejected) => {
+                            self.clear();
+                            return Err(Status::Rejected);
+                        }
+                        Err(e) => return Err(e),
                     }
-                    Ok(()) => return Err(Status::Protocol),
-                    Err(Status::Rejected) => {
-                        self.clear();
-                        return Err(Status::Rejected);
-                    }
-                    Err(e) => return Err(e),
-                },
+                }
                 Err(e) => return Err(e),
-            }
-            if c.user_id() != self.db.id.uid {
+            };
+            if c.user_id() != id.uid || c.session_id() != id.session {
                 return Err(Status::Protocol);
+            }
+            if refreshed {
+                self.db.sign_in(&c).map_err(|_| Status::Unavailable)?;
             }
         }
         Ok(c)
@@ -585,8 +617,12 @@ impl Worker {
                     }
                 }
             }
-        } else if let Some((r, file)) = self.jobs.pop_front() {
-            self.avatar(c, r, file)?;
+        } else if let Some(r) = self.jobs.pop_front() {
+            if r < 0 {
+                self.group_avatar(c, r)?;
+            } else if let Some(file) = self.home.user(r).and_then(|u| u.avatar.clone()) {
+                self.avatar(c, r, file)?;
+            }
         } else if self.thumbnail.is_some() {
             // Yield after each chunk to service chat, calls and due drafts on the same RPC stream.
             if let Err(
@@ -692,6 +728,7 @@ impl Worker {
             }
         }
         self.observed = true;
+        self.refresh_avatars();
         self.publish();
         if self.room != 0
             && (history || groups || self.home.last(self.room) != previous.last(self.room))
@@ -705,27 +742,31 @@ impl Worker {
                 self.history(c, self.room, &[])?;
             }
         }
-        self.jobs.clear();
-        for u in self
-            .home
-            .me
-            .iter()
-            .chain(self.home.contacts.iter().filter_map(|v| v.peer.as_ref()))
-        {
-            if let Some(info) = &u.avatar {
-                if self.avatars.get(&u.user_id) != Some(&info.file_id) {
-                    self.jobs.push_back((u.user_id, info.clone()))
-                }
-            }
-        }
         self.synced = Instant::now();
         Ok(())
+    }
+    fn refresh_avatars(&mut self) {
+        let (jobs, removed) = avatar_changes(&self.home, &mut self.avatars);
+        self.jobs = jobs;
+        for r in removed {
+            if r > 0 && self.db.clear_avatar(r).is_err() {
+                self.notify.send(Event::Info("本机头像缓存清理失败。"));
+            }
+        }
+    }
+    fn discard_avatar(&mut self, r: Room, version: Vec<u8>) {
+        self.avatars.remove(&r);
+        if r > 0 && self.db.clear_avatar(r).is_err() {
+            self.notify.send(Event::Info("本机头像缓存清理失败。"));
+        }
+        self.notify.send(Event::AvatarUnavailable(r, version));
     }
     fn avatar(&mut self, c: &mut Client, r: Room, f: rl::FileInfo) -> Rpc {
         let k = format!("{}.avatar.{}", self.db.id.uid, r);
         let cached = self.db.get::<Vec<u8>>(&k).ok().flatten().filter(|v| {
             aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, v).as_ref() == f.sha256
         });
+        let downloaded = cached.is_none();
         let data = match cached {
             Some(data) => data,
             None => {
@@ -735,28 +776,27 @@ impl Worker {
                     &f.sha256,
                     f.size_bytes as usize,
                 ) {
-                    Ok(data) => {
-                        let _ = self.db.put(&k, &data);
-                        data
-                    }
+                    Ok(data) => data,
                     Err(Status::PermissionDenied | Status::NotFound | Status::Invalid) => {
                         // A missing avatar must not trigger a tight refresh/download loop.
-                        self.avatars.remove(&r);
-                        if self.db.clear_avatar(r).is_err() {
-                            self.notify.send(Event::Info("本机头像缓存清理失败。"));
-                        }
+                        self.discard_avatar(r, f.file_id);
                         return Ok(());
                     }
                     Err(e) => return Err(e),
                 }
             }
         };
-        if self.profile_changes(c) {
+        if self.profile_changes(c) || self.home.avatar_version(r) != Some(&f.file_id) {
             return Ok(());
         }
         if let Some(photo) = media::pixels(&data, 192, true) {
+            if downloaded {
+                let _ = self.db.put(&k, &data);
+            }
             self.avatars.insert(r, f.file_id.clone());
             self.notify.send(Event::Avatar(r, f.file_id, photo))
+        } else {
+            self.discard_avatar(r, f.file_id);
         }
         Ok(())
     }
@@ -773,17 +813,41 @@ impl Worker {
                 }
                 self.notify.send(Event::Members(r, m.members))
             }
-            if let R::GetGroup(g) =
-                c.group(Method::GetGroup as i32, -r, &[], "", &[], "", &[], 0, 0)?
-            {
-                if let (Some(meta), Some(photo)) =
-                    (g.group, media::pixels(&g.avatar_jpeg, 192, true))
-                {
-                    self.notify
-                        .send(Event::Avatar(r, meta.avatar_file_id, photo))
-                }
+            self.group_avatar(c, r)?;
+        }
+        Ok(())
+    }
+    fn group_avatar(&mut self, c: &mut Client, r: Room) -> Rpc {
+        let Some(version) = self.home.avatar_version(r) else {
+            return Ok(());
+        };
+        if self.avatars.get(&r).map(Vec::as_slice) == Some(version) {
+            return Ok(());
+        }
+        let version = version.to_vec();
+        let group = match c.group(Method::GetGroup as i32, -r, &[], "", &[], "", &[], 0, 0) {
+            Ok(R::GetGroup(g)) => g,
+            Ok(_) => return Err(Status::Protocol),
+            Err(Status::PermissionDenied | Status::NotFound) => {
+                self.discard_avatar(r, version);
+                return Ok(());
+            }
+            Err(e) => return Err(e),
+        };
+        if self.profile_changes(c) {
+            return Ok(());
+        }
+        if group
+            .group
+            .is_some_and(|g| g.group_id == -r && g.avatar_file_id == version)
+        {
+            if let Some(photo) = media::pixels(&group.avatar_jpeg, 192, true) {
+                self.avatars.insert(r, version.clone());
+                self.notify.send(Event::Avatar(r, version, photo));
+                return Ok(());
             }
         }
+        self.discard_avatar(r, version);
         Ok(())
     }
     fn history(&mut self, c: &mut Client, r: Room, cursor: &[u8]) -> Rpc {
@@ -1191,7 +1255,7 @@ impl Worker {
                 return Ok(());
             }
             Sync => {
-                self.invalidate_profiles();
+                // Activation checks current access and versions. Only revocation clears the view first.
                 self.load_profile(c)?;
                 self.sync(c, true, true)?;
                 self.refresh_members(c, self.room)?;
@@ -1207,6 +1271,46 @@ impl Worker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn foreground_refresh_only_schedules_missing_or_changed_avatars() {
+        let mut home = Snapshot {
+            me: Some(rl::User {
+                user_id: 10,
+                avatar_file_id: vec![1],
+                ..Default::default()
+            }),
+            contacts: vec![rl::Contact {
+                peer: Some(rl::User {
+                    user_id: 11,
+                    avatar_file_id: vec![2],
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }],
+            groups: vec![rl::Group {
+                group_id: 12,
+                avatar_file_id: vec![3],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let mut cached = HashMap::from([(10, vec![1]), (11, vec![2]), (-12, vec![3])]);
+        assert_eq!(avatar_changes(&home, &mut cached), Default::default());
+        home.me.as_mut().unwrap().avatar_file_id = vec![4];
+        home.groups[0].avatar_file_id = vec![5];
+        let peer = home.contacts.pop().unwrap();
+        let (jobs, removed) = avatar_changes(&home, &mut cached);
+        assert_eq!(jobs, [10, -12]);
+        assert_eq!(removed, [11]);
+        assert_eq!(cached[&10], [1]);
+        home.contacts.push(peer);
+        home.me.as_mut().unwrap().avatar_file_id.clear();
+        cached.insert(-12, vec![5]);
+        let (jobs, removed) = avatar_changes(&home, &mut cached);
+        assert_eq!(jobs, [11]);
+        assert_eq!(removed, [10]);
+    }
 
     #[test]
     fn deferred_room_does_not_block_another_draft() {

@@ -159,6 +159,7 @@ def exercise(command, env, uid, member, group):
                    f"/group {group}\n/draft Linux group\n/back\n/quit\n", login=True)
     assert "Signed in." in output and "Closed. Session saved." in output
     assert f"Account #{uid}" in output and "Loopback profile" in output
+    assert "📞 语音通话  00:" in output and "📹 视频通话  已拒绝" in output
     assert f"Draft #{member}  Linux private" in output and f"Draft #{group}  Linux group" in output
     session, = Path(env["XDG_STATE_HOME"]).glob("ripple/cli/layer1/*.session")
     key, = Path(env["XDG_CONFIG_HOME"]).glob("ripple/cli/layer1/*.key")

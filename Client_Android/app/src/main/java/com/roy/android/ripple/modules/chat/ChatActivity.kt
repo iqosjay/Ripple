@@ -118,6 +118,11 @@ internal class ChatActivity(
     }
     actionbar.let {
       it.title = target.name
+      it.subtitle = context.getString(if (null != friendId && 1 < friendId) {
+        R.string.chat_e2ee
+      } else {
+        R.string.chat_no_e2ee
+      })
       if (null != friendId && 1 < friendId) {
         it.action(R.id.chat_call, R.drawable.ic_call_phone, context.getString(R.string.call_choose)) { chooseCall(friendId) }
       }

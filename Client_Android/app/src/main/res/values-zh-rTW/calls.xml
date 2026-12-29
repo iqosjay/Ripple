@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <string name="call_record">%1$s · %2$s</string>
+  <string name="call_record_rejected">已拒絕</string>
+  <string name="call_record_cancelled">已取消</string>
   <string name="call_choose">發起通話</string>
   <string name="call_voice">語音通話</string>
   <string name="call_video">視訊通話</string>

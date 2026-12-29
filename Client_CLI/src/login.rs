@@ -22,6 +22,8 @@ mod drafts;
 mod home;
 mod terminal;
 mod vault;
+#[cfg(target_os = "linux")]
+pub use vault::DesktopVault;
 pub(crate) use vault::Vault;
 
 #[cfg(test)]
@@ -344,6 +346,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
             self.core.session_id(),
             self.core.token(false),
             self.core.token(true),
+            self.core.device_secret(),
         )
     }
 
@@ -353,6 +356,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
         };
         let uid = saved.user_id;
         if !refresh {
+            self.core
+                .set_device_secret(&saved.device_secret)
+                .map_err(connection_error)?;
             match self.core.resume(&saved.access).await {
                 Ok(()) => {
                     if self.core.session_id() != saved.id || self.core.user_id() != uid {
@@ -364,6 +370,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
                 Err(status) => return Err(self.error(status)),
             }
         }
+        self.core
+            .set_device_secret(&saved.device_secret)
+            .map_err(connection_error)?;
         match self.core.refresh(&saved.refresh, &saved.operation).await {
             Ok(()) => {
                 if self.core.session_id() != saved.id || self.core.user_id() != uid {

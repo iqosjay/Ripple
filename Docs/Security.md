@@ -61,7 +61,7 @@ Android 的 [SessionController](../Client_Android/lib_core/src/main/java/com/roy
 2. Hello 成功时调用 `onTransportReady()`。按照返回的 `RESUME` 或 `REFRESH` 发送一次 RPC，捕获 `getAttempt()`。收到对应响应时检查当前账号、连接、尝试号和会话，丢弃旧回调。刷新成功的凭证必须在发布为当前状态前安全写入。
 3. 把结果映射为 `ACCEPTED`、`CREDENTIAL_REJECTED`、`TEMPORARY_FAILURE`，调用 `onReply(attempt, result)`。只有明确的最终凭证拒绝映射为 `CREDENTIAL_REJECTED`。断线调用 `onTransportLost()`，同一时刻只保留一个重试定时器。续期临时失败后仍重试续期，不重新要求输入登录凭据。
 4. SessionRevoked 只作用于匹配的 session_id，调用 `onRevoked()`。收到 `RETRY_LATER` 后按照退避策略重新建立连接或重试。收到 `SYNCHRONIZE` 后开始同步，收到 `CLEAR_SESSION` 后删除本机凭证并隔离账号缓存。用户退出调用 `onLogout()`，不要等待服务器响应。
-5. Android、Windows CLI、Windows 桌面和 Linux CLI 各允许一个有效会话。服务端按账号和平台原子替换旧会话，旧凭证不能再换取新凭证。续期的重复请求必须考虑响应丢失，在同一个 operation_id 下安全完成，不能意外踢掉正常设备。
+5. Android、Windows CLI、Windows 桌面、Linux CLI 和 Linux 桌面各允许一个有效会话。服务端按账号和平台原子替换旧会话，旧凭证不能再换取新凭证。续期的重复请求必须考虑响应丢失，在同一个 operation_id 下安全完成，不能意外踢掉正常设备。
 
 ## 连接与本地持久化
 
@@ -69,6 +69,6 @@ Android 的 [SessionController](../Client_Android/lib_core/src/main/java/com/roy
 - Android 兼容 API 24，由共享 Rust 核心使用 [rustls](../Protocol/rust/src/tls.rs) 和 ring 实现 TLS 1.3。使用成熟库，不自行封装 RSA 密钥分发或 CBC 加密流程。不得混用网络密钥与本地存储密钥。
 - Android 沿用 Reader 的 Java 接口，经 [Rust JNI](../Client_Android/lib_core/rust/src/jni_sqlite.rs) 调用官方 SQLite。将敏感字段加密为 BLOB，使用 Android Keystore 保护密钥。AES-256-GCM 同密钥下每次加密使用唯一 nonce，并持久化版本、nonce、密文和认证标签。将账号、记录标识和字段用途绑定到关联数据。验证失败不展示内容。
 - 附件、缩略图、草稿、搜索索引、通知预览、缓存及系统备份均要单独控制。不能依靠字段加密隐藏表结构或索引。不同账号与不同服务器的凭证、游标和数据应隔离。登录凭据仅由各平台的会话存储管理。
-- 服务端有能力处理明文。数据库可检索元数据与加密正文的边界见 [Database.md](Database.md)。密钥、证书私钥和令牌不能入库到项目仓库或出现在交接、日志和崩溃报告中。
+- [真人私聊](PrivateChats.md)的文字、附件和本人草稿由终端加密。服务端仍管理公钥目录、账号关系和投递元数据，可读取通话记录、群聊和 Bot 消息。当前没有独立身份核验和消息级前向保密。数据库边界见 [Database.md](Database.md)。密钥、证书私钥和令牌不得出现在仓库、交接、日志和崩溃报告中。
 
 设计依据包括 [TLS 1.3](https://www.rfc-editor.org/rfc/rfc8446.html)、[服务身份校验](https://www.rfc-editor.org/rfc/rfc9525.html)、[Android TLS 支持范围](https://developer.android.com/reference/javax/net/ssl/SSLSocket)、[Android Keystore](https://developer.android.com/privacy-and-security/keystore) 和 [AES-GCM](https://csrc.nist.gov/pubs/sp/800/38/d/final)。

@@ -106,6 +106,29 @@ pub extern "system" fn ripple_password_login(
     })
 }
 
+#[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativeSetDeviceSecret"]
+pub extern "system" fn ripple_set_device_secret(
+    env: JNIEnv,
+    _class: JClass,
+    handle: i64,
+    secret: JByteArray,
+) -> i32 {
+    request(handle, |s| {
+        let key = Zeroizing::new(bytes(&env, secret, 32)?);
+        s.client.set_device_secret(&key)?;
+        Ok(())
+    })
+}
+
+#[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativeDeviceSecret"]
+pub extern "system" fn ripple_device_secret(
+    env: JNIEnv,
+    _class: JClass,
+    handle: i64,
+) -> jbyteArray {
+    get(handle, |s| array(&env, s.client.device_secret()))
+}
+
 #[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativeResume"]
 pub extern "system" fn ripple_resume(
     env: JNIEnv,

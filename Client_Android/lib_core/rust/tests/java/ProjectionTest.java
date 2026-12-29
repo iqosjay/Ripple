@@ -26,12 +26,15 @@ public final class ProjectionTest {
     require(37 == first.peer && 6 == first.revision && 5 == first.unread);
     require("涟音🌊".equals(first.last.text) && 13 == first.last.id && 19 == first.last.sender && 29 == first.last.time);
     require(null != first.last.clientId && first.last.isRead() && first.last.delivered);
-    require(3 == direct.messages.size() && direct.hasNewer && 7 == direct.cursor[0]);
+    require(4 == direct.messages.size() && direct.hasNewer && 7 == direct.cursor[0]);
     final RippleClient.Message picture = direct.messages.get(0);
     require(picture.isImage() && 640 == picture.width && 480 == picture.height);
     require(1024 == picture.sizeBytes && 16 == picture.getIdFile().length && 32 == picture.getSha256().length);
     require(direct.messages.get(1).isAudio() && 1200 == direct.messages.get(1).durationMs);
     require(direct.messages.get(2).isVideo());
+    final RippleClient.Message call = direct.messages.get(3);
+    require(call.isCall() && 2 == call.callKind && 5 == call.callResult && 62500L == call.durationMs);
+    require(!call.isVideo() && !call.isAudio() && !call.isImage() && !picture.isCall());
 
     require(1 == contacts.entries.size());
     final ContactReply.Contact contact = contacts.entries.get(0);

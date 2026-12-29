@@ -10,8 +10,9 @@ mod calls;
 mod chat;
 pub use chat::GroupOptions;
 mod media;
-pub use media::Download;
+pub use media::{ChatUpload, Download};
 mod async_client;
+mod private;
 mod transport;
 mod validation;
 pub use async_client::AsyncClient;
@@ -71,7 +72,12 @@ pub fn room_conversation(viewer: i32, room: i32) -> i64 {
     }
 }
 
-/// Synchronous facade for Android and Windows desktop workers.
+/// Group rooms occupy the low word only. Account 1 is the server-side bot.
+pub fn is_private_chat(id: i64) -> bool {
+    id >> 32 > 0 && (id as i32) > 1
+}
+
+/// Synchronous facade for Android and desktop workers.
 pub struct Client {
     inner: AsyncClient,
     runtime: Runtime,

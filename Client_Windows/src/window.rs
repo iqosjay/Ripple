@@ -125,6 +125,10 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: usize, l: isize) -> isize {
             handle(App::foreground);
         }
         WM_ACTIVATE => invalidate(h),
+        WM_PARENTNOTIFY if w as u16 == WM_LBUTTONDOWN as u16 => {
+            // Child edit controls receive their own clicks even when already focused.
+            handle(App::dismiss_picker);
+        }
         WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_RBUTTONUP => {
             handle(|a| {
                 a.point(

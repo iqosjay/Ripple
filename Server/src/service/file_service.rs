@@ -21,10 +21,12 @@ enum MediaKind {
     Image,
     Audio,
     RoundVideo,
+    Sealed,
 }
 
 fn media_kind(mime: &str, name: &str) -> Option<MediaKind> {
     match mime {
+        "application/octet-stream" if name == "sealed.bin" => Some(MediaKind::Sealed),
         "image/jpeg" => Some(MediaKind::Image),
         "audio/mp4" | "audio/mpeg" | "audio/aac" | "audio/ogg" | "audio/wav" | "audio/flac"
         | "audio/webm" | "audio/3gpp" | "audio/opus" => Some(MediaKind::Audio),
@@ -113,6 +115,17 @@ impl FileService {
         Ok(())
     }
 
+    pub(super) fn validate_sealed(&self, sender: i32, id: &[u8]) -> Result<(), ErrorCode> {
+        if !valid_id(id) {
+            return Err(ErrorCode::InvalidArgument);
+        }
+        let file = self.completed(sender, id, rl::FilePurpose::Chat)?;
+        if media_kind(&file.mime_type, &file.name) != Some(MediaKind::Sealed) {
+            return Err(ErrorCode::InvalidArgument);
+        }
+        Ok(())
+    }
+
     pub(super) fn validate_media(&self, sender: i32, content: &Content) -> Result<(), ErrorCode> {
         match content {
             Content::Image(image)
@@ -147,6 +160,15 @@ impl FileService {
         }
         // Authorize each chunk from that exact message, never from the uploaded file ID alone.
         let (state, body) = messages.get(viewer, key.message_id)?;
+        if let Some(Content::Sealed(message)) = body.content.as_ref() {
+            if chat.members.contains(&super::bot::ID) || message.file_id != input.file_id {
+                return Err(ErrorCode::PermissionDenied);
+            }
+            self.validate_sealed(state.author, &message.file_id)?;
+            return self
+                .read_chunk(input, state.author, rl::FilePurpose::Chat)
+                .map(Response::DownloadChunk);
+        }
         // Echoes reference the human participant's own upload. Keep all message and purpose checks.
         let owner = if state.author == super::bot::ID && chat.members.contains(&super::bot::ID) {
             viewer

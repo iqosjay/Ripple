@@ -81,7 +81,7 @@ fn fraction(track: Rect, x: f32) -> f32 {
 pub(super) enum ContentView {
     Picture(bool),
     Audio(u64),
-    Text(String, bool),
+    Text(String, Option<&'static str>),
 }
 
 impl ContentView {
@@ -111,12 +111,27 @@ impl ContentView {
                 52.,
             ),
             _ => {
-                let file = file_of(m).is_some();
+                let icon = match m.body.as_ref().and_then(|b| b.content.as_ref()) {
+                    Some(Content::Call(call)) if call.kind() == rl::CallKind::Video => {
+                        Some("\u{E714}")
+                    }
+                    Some(Content::Call(_)) => Some("\u{E717}"),
+                    _ if file_of(m).is_some() => Some("\u{E8A5}"),
+                    _ => None,
+                };
                 let text = bubble_label(m);
-                let (tw, th) = c.measure(&text, 15, max);
+                let (tw, th) = c.measure(
+                    &text,
+                    15,
+                    if icon.is_some() {
+                        (max - 30.).max(1.)
+                    } else {
+                        max
+                    },
+                );
                 (
-                    Self::Text(text, file),
-                    tw + if file { 58. } else { 28. },
+                    Self::Text(text, icon),
+                    tw + if icon.is_some() { 58. } else { 28. },
                     th + 19.,
                 )
             }
@@ -126,10 +141,10 @@ impl ContentView {
     pub fn paint(&self, c: &Canvas, p: Palette, state: &Bubbles, id: i64, r: Rect) -> Option<Rect> {
         let Rect(x, y, w, h) = r;
         match self {
-            Self::Text(text, file) => {
-                let icon = if *file { 30. } else { 0. };
-                if *file {
-                    c.icon(Rect(x + 7., y, 34., h), "\u{E8A5}", 19, p.accent);
+            Self::Text(text, glyph) => {
+                let icon = if glyph.is_some() { 30. } else { 0. };
+                if let Some(glyph) = glyph {
+                    c.icon(Rect(x + 7., y, 34., h), glyph, 19, p.accent);
                 }
                 c.body(
                     Rect(x + 14. + icon, y + 9., w - 27. - icon, h - 18.),

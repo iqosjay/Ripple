@@ -4,7 +4,7 @@
 
 ## 初始化与启动
 
-1. 用管理员创建专用空库 `ripple_layer1`，选中该库后执行一次 [0001_layer1.sql](../Server/migrations/mysql/0001_layer1.sql)。脚本建立 25 张 InnoDB 表、系统账号 1 和联系人锁。普通账号与群号的自增起点分别为 10000 和 100001。
+1. 用管理员创建专用空库 `ripple_layer1`，选中该库后执行一次 [0001_layer1.sql](../Server/migrations/mysql/0001_layer1.sql)。脚本建立 26 张 InnoDB 表、系统账号 1 和联系人锁。普通账号与群号的自增起点分别为 10000 和 100001。
 2. 单独创建仅限本机的运行账号 `'ripple_layer1'@'127.0.0.1'`，用管理员执行 [按表授权脚本](../Server/deploy/mysql_layer1_grants.sql)。库或账号名称有变时同步替换脚本中的对应名称。脚本不创建账号、不含密码，也不授予建表、改表或其他数据库权限。
 3. 按[邮件服务说明](Email.md#服务端)配置 `RIPPLE_MYSQL_URL`、`RIPPLE_AUTH_KEY_FILE` 和发信参数。连接地址限 `127.0.0.1`，指定上述库及运行账号。`RIPPLE_EMAIL_MEDIA_DIR` 取专用 `email-media-layer1` 目录的绝对路径。累计发信计数与业务库分开管理。
 4. 一个业务库与附件目录由一个服务进程负责。当前订阅表按进程维护，不能让多个实例竞争消费同一队列。备份和恢复同时保护数据库、附件目录及应用密钥。出现初始化失败时先排查选库、表、授权和密钥，不要直接重跑建库脚本。
@@ -17,9 +17,14 @@
 | 权限 | 表名后缀 |
 | --- | --- |
 | SELECT、INSERT | `accounts`、`profile_operations`、`message_events`、`delete_operations`、`group_messages`、`group_operations`、`group_reads` |
-| SELECT、INSERT、UPDATE | `auth_keys`、`contact_locks`、`contacts`、`profiles`、`profile_access`、`conversations`、`messages`、`message_copies`、`dialogs`、`group_actors`、`groups`、`group_periods` |
-| SELECT、INSERT、DELETE | `sessions`、`group_requests`、`profile_outbox` |
+| SELECT、INSERT、UPDATE | `auth_keys`、`contact_locks`、`contacts`、`profiles`、`profile_access`、`conversations`、`messages`、`bot_jobs`、`message_copies`、`dialogs`、`group_actors`、`groups`、`group_periods` |
+| SELECT、INSERT、DELETE | `group_requests`、`profile_outbox` |
+| SELECT、INSERT、DELETE、UPDATE (public_key) | `sessions` |
 | SELECT、INSERT、UPDATE、DELETE | `challenges`、`mail_limits`、`files` |
+
+### 机器人任务
+
+`ripple_bot_jobs` 以账号为主键，保留最近一次入队的消息引用、时间和处理状态，不另存问题正文、模型密钥或回答。状态 0 为排队、1 为已领取、2 为结束。原消息与排队记录原子提交，回复和任务结束也在同一事务提交。普通回声无需任务记录。详见 [Ripple Bot](../Server/bot/README.md)。
 
 ### 公开资料与重试
 
@@ -48,9 +53,11 @@
 
 私聊按账号 ID 升序锁定联系人，在同一事务内验证关系并追加消息或更新回执。会话 ID 由两名成员的用户 ID 组成。消息号只在会话内唯一。逐条已读与同步进度分开维护。消息内嵌回执的键在发送时由所属消息提供，独立回执保留完整键。
 
-`ripple_sessions` 的主键为账号和平台。Android、Windows CLI、Windows 桌面、Linux CLI 的编号分别为 1、2、3、4，同平台新登录替换旧会话。`ripple_dialogs` 按本人联系人锁分配递增修订号，空草稿也保留记录以同步清空动作。详见[会话同步](Dialogs.md)。
+`ripple_sessions` 的主键为账号和平台。Android、Windows CLI、Windows 桌面、Linux CLI、Linux 桌面的编号分别为 1、2、3、4、5。新登录只替换同平台旧会话，重设密码会撤销全部平台会话。[正式库](Deployment.md)已启用全部五个平台。`ripple_dialogs` 按本人联系人锁分配递增修订号，空草稿也保留记录以同步清空动作。详见[会话同步](Dialogs.md)。
 
-[文件仓库](../Server/src/repository/file_repository.rs)按服务端生成的标识存储附件，当前容量共计 128 MiB。头像撤销访问与文件物理回收分别处理。消息与附件未提供端到端加密。
+[文件仓库](../Server/src/repository/file_repository.rs)按服务端生成的标识存储附件，当前容量共计 128 MiB。头像撤销访问与文件物理回收分别处理。[真人私聊](PrivateChats.md)的消息正文保存 RL 密文，附件保存等长密文，草稿保存编码后的密文。会话只登记设备公钥，刷新时保留。通话结果和时长由服务器生成，群聊和机器人仍按普通消息存储。
+
+私聊密文上传完成后，`ripple_files.unclaimed_since_ms` 记录等待消息引用的起点。状态查询或重试会刷新时间。未完成上传与未引用的密文文件合计每账号最多四项。首次消息提交在同一事务内锁定附件并清除该字段。服务器启动或再次申请上传时，清理闲置满 30 分钟的未引用文件。先在数据库撤销句柄，随后删除文件和临时记录。已被消息引用的附件不受此规则影响。
 
 ## MySQL 8.4 群聊
 

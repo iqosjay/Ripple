@@ -2,10 +2,10 @@
 
 ## 试用
 
-1. 用两个不同的正式账号登录，两人互为已接受的联系人。一个账号可以同时在三端登录，同账号的另一台设备不能充当通话对方。机器人及群聊不提供通话入口。
-2. Android 打开应用或保持后台接收，Windows 打开桌面程序。可以在同一局域网或手机蜂窝网络与电脑宽带之间测试。跨网接通可能使用直连，强制中继的复验方法见下文。Windows CLI 只处理聊天，不订阅来电。
+1. 用两个不同的正式账号登录，两人互为已接受的联系人。一个账号可以同时在多个平台登录，同账号的另一台设备不能充当通话对方。机器人及群聊不提供通话入口。
+2. Android 打开应用或保持后台接收，Windows 打开桌面程序。可以在同一局域网或手机蜂窝网络与电脑宽带之间测试。跨网接通可能使用直连，强制中继的复验方法见下文。服务端仅允许 Android 和 Windows 桌面订阅来电，两个 CLI 和 Linux 桌面暂不支持通话。
 3. 在 Android 好友聊天顶栏点电话图标，选择语音或视频。桌面好友聊天顶栏可直接选择语音或视频。允许麦克风，视频还需摄像头。Android 17 起请允许本地网络访问，拒绝后只能走可达的中继。桌面摄像头不可用时仍可接收画面并进行语音通话。桌面通话窗口由系统 WebView2 Runtime 承载。
-4. 可静音、挂断。Android 可切换扬声器及前后摄像头，Windows 可开关视频。Android 已接通的通话退到后台会结束，旋转屏幕保留会话。尚未接入系统电话框架、云推送或持久化通话记录。
+4. 可静音、挂断。Android 可切换扬声器及前后摄像头，Windows 可开关视频。Android 已接通的通话退到后台会结束，旋转屏幕保留会话。尚未接入系统电话框架或云推送。
 
 ### Android 后台接收
 
@@ -50,6 +50,13 @@ adb uninstall com.roy.android.ripple.alertcheck
 - 媒体由 WebRTC 负责。优先尝试点对点，配置了中继时也允许服务器反射和中继候选。直连时对方可能获知本机网络地址。过期网卡的单个候选被拒绝时继续尝试其他候选。麦克风状态相同则不重复设置，避免把 WebRTC 返回的“未改变”误判为启动失败。
 - 当且仅当被叫接听且通话仍然有效时，被叫在 `ChangeCallResponse.ice`、主叫在 `CallEvent.ice` 各收到自己的 `CallIce`。未接听的设备不获得任何配置。客户端按本次通话 ID 取用一次。服务端给两端生成不同的临时用户名，签发的凭据有效 2 小时，超长通话的中继刷新未验证。共享密钥只存在于服务器。双方的媒体流经 TURN 时仍由 WebRTC 保护，中继可见网络地址和流量。
 
+## 通话记录
+
+- 呼叫进入振铃后，双方的私聊历史与会话预览会在通话结束时收到同一条记录。主叫是消息发送者。通话类型区分语音和视频，已接听的通话记录时长，未接听的显示拒绝、取消或未接。未能发起的忙线和离线呼叫不产生记录。
+- `started_at` 为开始振铃的 Unix 毫秒时间。服务端用单调时钟从接听计到结束，`duration_ms` 不含振铃，包含接听后的连接建立过程。未接听时该值为零。已接听或主动拒绝的记录在被叫侧标为已读，取消与未接会保留未读提示。
+- `MessageBody.call` 是服务端生成的通话元数据，服务端可以看到双方、通话标识、类型、时间、结果和时长。客户端不能用 `SendMessage` 伪造通话记录。通话媒体、SDP、ICE 和中继凭据不进入聊天历史。普通用户私聊内容仍须使用端到端加密。
+- `call_id` 同时作为 `client_message_id`。重试终止操作不会重复写入，也不会恢复已删除的消息。显式挂断、拒绝或取消在消息事务提交后返回成功。超时和断线由进程内队列异步写入，数据库暂时不可用时重试，提交后再通知双方。进程意外退出时，尚未提交的自动结束记录可能丢失。
+
 ## 部署 TURN
 
 1. 可复用现有公网主机。使用 [Coturn](https://github.com/coturn/coturn/releases/tag/4.19.2) 4.19.2 的 `turnserver`，安装至 `/opt/ripple-turn/turnserver`。云主机采用 IPv4 一对一映射时须保留端口。只使用 UDP 和 TCP 的 TURN 监听，若需要 `turns:` 还须配置域名和对应证书。
@@ -72,7 +79,7 @@ adb uninstall com.roy.android.ripple.alertcheck
 - [Android](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/call/)使用 [WebRTC Android 预编译包](https://github.com/webrtc-sdk/android)，自研 JNI 仍然仅有 `libripple.so`。第三方 WebRTC 及 CameraX 的库由其依赖提供。
 - [Windows](../Client_Windows/src/calls_media.rs)在独立 STA 线程中运行 WebView2。`https://call.ripple.invalid/session` 仅是内存文档的安全来源标识，由应用拦截并从 EXE 提供内容。没有本地 HTTP 服务器或外部网页。脚本只交换受限的媒体事件，不接触账号或凭据。主界面继续使用 Win32、Direct2D 和原生输入框。
 - 两端共用 [音频电平计算](../Client_Core/src/audio.rs)，使用 [FFmpeg libavutil](../Client_Core/third_party/ffmpeg/README.md) 的浮点点积计算本地 PCM 的均方根电平。音视频编解码、回声消除和媒体链路由 WebRTC 负责。不保存录音。
-- 服务端及共享核心测试以 `cargo test -p ripple-server -p ripple-client-core` 执行。编译本地测试服务后，`py -3 -B tools/check_calls.py --mysql-bin <MySQL的bin目录>` 用临时库、临时证书和离线邮件桩验证两端呼叫及本人备注隔离。
+- 服务端及共享核心测试以 `cargo test -p ripple-server -p ripple-client-core` 执行。编译本地测试服务后，`py -3 -B tools/check_calls.py --mysql-bin <MySQL的bin目录>` 用临时库、临时证书和离线邮件桩验证两端呼叫、双方历史与预览、挂断重试、取消与拒绝、断线记录、重启恢复、伪造拦截及本人备注隔离。
 - `cargo test -p ripple-desktop --bin RippleDesktop media_loopback -- --ignored` 使用虚拟采集源，在实际 WebView2 内对两端接收的音频字节及视频解码帧逐一确认。Android 使用 [隔离验证工具](../Client_Android/tools/webrtc_loopback/) 与合成视频。两套媒体测试和服务端信令测试分开运行。用户已在同一局域网实测跨端语音和视频，也确认手机蜂窝网通话成功。扬声器、相机切换和通话中途切网仍待专项复测。
 
 - `media_loopback` 默认验证直连语音、不可达中继下的直连和视频。临时设置 `RIPPLE_TEST_TURN_URL`、`RIPPLE_TEST_TURN_USERNAME`、`RIPPLE_TEST_TURN_CREDENTIAL` 后会强制仅用中继，并检查双方确实生成中继候选和解码媒体。默认连续执行语音和视频。要隔离复验，可将 `RIPPLE_TEST_TURN_MEDIA` 设为 `voice` 或 `video`，每次调用使用新凭据。仅使用短期测试凭据，勿将凭据写入日志或仓库。

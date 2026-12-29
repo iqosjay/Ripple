@@ -45,6 +45,11 @@ fn draw(
     let mut top = false;
     if p.begin()? {
         let peer = home.direct.peer;
+        let encryption = if peer > 1 {
+            "端到端加密"
+        } else {
+            "非端到端加密"
+        };
         let name = if peer < 0 {
             &home
                 .groups
@@ -64,7 +69,7 @@ fn draw(
             0,
             MINT,
             PANEL,
-            &format!("Ripple   /   {name}     #{}", peer.abs()),
+            &format!("Ripple   /   {name}     #{}   ·   {encryption}", peer.abs()),
         )?;
         let zone = UtcOffset::current_local_offset().unwrap_or(UtcOffset::UTC);
         let mut lines = vec![];

@@ -21,6 +21,7 @@ pub struct AsyncClient<S = TlsStream<TcpStream>> {
     pub(super) refresh: Zeroizing<Vec<u8>>,
     pub(super) retry: u32,
     pub(super) error: Option<rl::ErrorCode>,
+    pub(super) private: crate::private::Device,
 }
 
 impl AsyncClient {
@@ -73,6 +74,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncClient<S> {
             refresh: Default::default(),
             retry: 0,
             error: None,
+            private: Default::default(),
         };
         let hello = client
             .invoke::<rl::rpc::Hello>(rl::HelloRequest {
@@ -133,6 +135,12 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncClient<S> {
 
     /// Return typed business errors intact for interactive clients.
     pub async fn request(&mut self, input: Input) -> Result<Output> {
+        let mut output = self.protected_request(input).await?;
+        self.unprotect(&mut output)?;
+        Ok(output)
+    }
+
+    pub(super) async fn transport_request(&mut self, input: Input) -> Result<Output> {
         self.retry = 0;
         self.error = None;
         let output = self.link.call(input).await?;

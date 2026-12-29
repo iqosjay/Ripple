@@ -42,7 +42,7 @@ internal class ChatDrafts(private val directory: (() -> File)? = null, private v
   private var ready = false
   var onError: (() -> Unit)? = null
 
-  suspend fun open(account: Int, endpoint: Endpoint, key: () -> SecretKey) {
+  suspend fun open(account: Int, endpoint: Endpoint, key: SecretKey) {
     if (ready) {
       return
     }
@@ -51,7 +51,7 @@ internal class ChatDrafts(private val directory: (() -> File)? = null, private v
       val saved = withContext(checkNotNull(worker)) {
         store?.close()
         store = null
-        val database = DraftStore.open(checkNotNull(directory).invoke(), account, endpoint, key())
+        val database = DraftStore.open(checkNotNull(directory).invoke(), account, endpoint, key)
         store = database
         database.summaries() to database.dialogs()
       }
@@ -137,7 +137,7 @@ internal class ChatDrafts(private val directory: (() -> File)? = null, private v
     return withContext(Dispatchers.Default) { ChatAttachment.restore(mime, bytes) }
   }
 
-  fun release() {
+  fun release(erase: Boolean) {
     ++epoch
     ready = false
     dialogs.clear()
@@ -147,8 +147,15 @@ internal class ChatDrafts(private val directory: (() -> File)? = null, private v
     writes = ConcurrentHashMap()
     media = ConcurrentHashMap()
     storage?.launch {
-      store?.close()
+      val previous = store
       store = null
+      runCatching {
+        previous?.use {
+          if (erase) {
+            it.erase()
+          }
+        }
+      }
     }
   }
 }

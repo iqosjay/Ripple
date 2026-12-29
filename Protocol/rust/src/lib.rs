@@ -30,7 +30,11 @@ impl rl::Platform {
     pub fn supports_hello(self) -> bool {
         matches!(
             self,
-            Self::Android | Self::WindowsCli | Self::WindowsDesktop | Self::LinuxCli
+            Self::Android
+                | Self::WindowsCli
+                | Self::WindowsDesktop
+                | Self::LinuxCli
+                | Self::LinuxDesktop
         )
     }
 }

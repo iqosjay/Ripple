@@ -174,7 +174,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncClient<S> {
         else {
             return Err(Status::Protocol);
         };
-        self.accept(v.session, Some(email))
+        self.accept(v.session, Some(email))?;
+        self.private = Default::default();
+        self.publish_key().await
     }
 
     pub async fn resume(&mut self, access: &[u8]) -> Result<()> {
@@ -187,7 +189,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncClient<S> {
         else {
             return Err(Status::Protocol);
         };
-        self.identify(v.account, v.session_id, None)
+        self.identify(v.account, v.session_id, None)?;
+        self.publish_key().await
     }
 
     pub async fn refresh(&mut self, refresh: &[u8], op: &[u8]) -> Result<()> {
@@ -201,10 +204,12 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncClient<S> {
         else {
             return Err(Status::Protocol);
         };
-        self.accept(v.session, None)
+        self.accept(v.session, None)?;
+        self.publish_key().await
     }
 
     pub(super) fn clear_session(&mut self) {
+        self.private = Default::default();
         self.access.zeroize();
         self.refresh.zeroize();
         self.link.session.clear();

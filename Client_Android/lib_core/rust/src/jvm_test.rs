@@ -165,6 +165,12 @@ fn fixtures(env: &mut JNIEnv, test: &JObject) -> Result<()> {
                 duration_ms: 1200,
             })),
             row(Content::File(file("video/mp4"))),
+            row(Content::Call(rl::CallRecord {
+                kind: rl::CallKind::Video as i32,
+                result: rl::CallState::Ended as i32,
+                duration_ms: 62_500,
+                ..Default::default()
+            })),
         ]),
     )?;
     let user = rl::User {

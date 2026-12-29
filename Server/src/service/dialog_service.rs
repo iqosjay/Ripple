@@ -1,6 +1,7 @@
 //! A revision is scoped to one authenticated account. No draft is sent to a peer.
 use super::{change_events::ChangeEvents, conversation_service::PrivateChat};
 use crate::repository::database::{connection, unavailable};
+use crate::session::Identity;
 use mysql::{prelude::Queryable, Pool, TxOpts};
 use ripple_wire::rl::{
     response::Payload as Response, DialogPatch, DialogState, ErrorCode, SyncDialogsRequest,
@@ -48,6 +49,10 @@ fn authorize(tx: &mut impl Queryable, uid: i32, id: i64) -> Result<i64> {
     last.ok_or(ErrorCode::PermissionDenied)
 }
 
+fn private(id: i64) -> bool {
+    id > i64::from(i32::MAX) && id as i32 != super::bot::ID
+}
+
 fn apply(row: &mut DialogState, patch: DialogPatch, last: i64) -> Result<()> {
     if patch.draft.is_none()
         && patch.pinned.is_none()
@@ -58,7 +63,12 @@ fn apply(row: &mut DialogState, patch: DialogPatch, last: i64) -> Result<()> {
         return Err(ErrorCode::InvalidArgument);
     }
     if let Some(text) = patch.draft {
-        if text.len() > 16384 || text.contains('\0') {
+        let max = if private(row.conversation_id) {
+            super::device_keys::MAX_DRAFT
+        } else {
+            16384
+        };
+        if text.len() > max || text.contains('\0') {
             return Err(ErrorCode::InvalidArgument);
         }
         row.draft = text;
@@ -92,10 +102,11 @@ fn apply(row: &mut DialogState, patch: DialogPatch, last: i64) -> Result<()> {
 
 pub(super) fn sync(
     pool: &Pool,
-    uid: i32,
+    identity: &Identity,
     input: SyncDialogsRequest,
     events: &ChangeEvents,
 ) -> Result<Response> {
+    let uid = identity.key.user_id;
     let mut conn = connection(pool)?;
     let mut reply = SyncDialogsResponse::default();
     if let Some(patch) = input.patch {
@@ -120,6 +131,11 @@ pub(super) fn sync(
         if row.revision != patch.expected_revision {
             reply.conflict = true;
         } else {
+            if let Some(text) = patch.draft.as_deref().filter(|text| !text.is_empty()) {
+                if private(id) {
+                    super::device_keys::validate_draft(&mut tx, identity, text)?;
+                }
+            }
             let mute = patch.muted;
             apply(&mut row, patch, last)?;
             let latest: i64 = tx

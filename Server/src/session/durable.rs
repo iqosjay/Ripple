@@ -65,7 +65,8 @@ impl DurableSessions {
             return Err(ErrorCode::Internal);
         }
         conn.query_drop(
-            "SELECT access_tag, refresh_tag, previous_tag, sealed FROM ripple_sessions LIMIT 0",
+            "SELECT access_tag, refresh_tag, previous_tag, refresh_expires_ms, public_key, sealed
+             FROM ripple_sessions LIMIT 0",
         )
         .map_err(unavailable)
     }
@@ -103,6 +104,15 @@ impl DurableSessions {
             .previous_refresh
             .as_ref()
             .and_then(|r| self.token(b"refresh", &r.refresh_token));
+        // A refresh rotates tokens, not the device identity. A new login starts without a key.
+        let public_key: Option<Vec<u8>> = if session.previous_refresh.is_some() {
+            tx.exec_first(
+                "SELECT public_key FROM ripple_sessions WHERE user_id=? AND platform=? AND session_id=? FOR UPDATE",
+                (identity.key.user_id, identity.key.platform, &identity.session_id),
+            ).map_err(unavailable)?.ok_or(ErrorCode::SessionReplaced)?
+        } else {
+            None
+        };
         tx.exec_drop(
             "DELETE FROM ripple_sessions WHERE user_id = ? AND platform = ?",
             (identity.key.user_id, identity.key.platform),
@@ -110,11 +120,24 @@ impl DurableSessions {
         .map_err(unavailable)?;
         tx.exec_drop(
             "INSERT INTO ripple_sessions
-             (user_id, platform, session_id, device_id, access_tag, refresh_tag, previous_tag, expires_ms, sealed)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (identity.key.user_id, identity.key.platform, &identity.session_id, &session.device.device_id,
-             access, refresh, previous, current.access_expires_at, sealed),
-        ).map_err(unavailable)
+             (user_id, platform, session_id, device_id, access_tag, refresh_tag, previous_tag,
+              expires_ms, refresh_expires_ms, public_key, sealed)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                identity.key.user_id,
+                identity.key.platform,
+                &identity.session_id,
+                &session.device.device_id,
+                access,
+                refresh,
+                previous,
+                current.access_expires_at,
+                current.refresh_expires_at,
+                public_key,
+                sealed,
+            ),
+        )
+        .map_err(unavailable)
     }
 
     pub(crate) fn load(

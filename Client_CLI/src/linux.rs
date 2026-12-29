@@ -42,12 +42,16 @@ pub(crate) fn private_dir(path: &Path) -> io::Result<()> {
 }
 
 pub(crate) fn cli_dir(base: &Path) -> io::Result<PathBuf> {
+    app_dir(base, "cli")
+}
+
+pub(crate) fn app_dir(base: &Path, name: &str) -> io::Result<PathBuf> {
     // Validate each application-owned component before creating anything below it.
     let root = base.join("ripple");
     private_dir(&root)?;
-    let cli = root.join("cli");
-    private_dir(&cli)?;
-    Ok(cli)
+    let directory = root.join(name);
+    private_dir(&directory)?;
+    Ok(directory)
 }
 
 pub(crate) fn private_options() -> OpenOptions {

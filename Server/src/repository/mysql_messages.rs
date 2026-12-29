@@ -14,6 +14,7 @@ type Positions = [usize; 2];
 
 mod friends;
 mod mutations;
+pub(crate) use mutations::Job;
 
 pub(crate) struct MysqlMessages {
     pool: Pool,

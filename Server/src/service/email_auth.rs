@@ -23,7 +23,7 @@ use challenge::{Proof, Purpose};
 
 pub(crate) struct EmailAuth {
     store: DurableSessions,
-    bot: Box<dyn super::bot::ReplyProvider>,
+    bot: super::bot::Bot,
     groups: super::Groups,
     pub(super) group_events: super::change_events::ChangeEvents,
     pub(super) inbox_events: super::change_events::ChangeEvents,
@@ -92,6 +92,16 @@ fn charge(
 }
 
 impl EmailAuth {
+    pub(crate) async fn deliver_call_records(&self) {
+        self.calls
+            .deliver_records(&self.store.pool, &self.inbox_events)
+            .await;
+    }
+
+    pub(crate) async fn deliver_bot(&self) {
+        self.bot.run(&self.store.pool, &self.inbox_events).await;
+    }
+
     pub(crate) async fn deliver_profiles(self: &Arc<Self>) {
         self.profile_events.run(self.clone()).await;
     }
@@ -111,11 +121,11 @@ impl EmailAuth {
             "SELECT a.user_id,a.password_hash,c.purpose,c.completed_operation,l.uses_count,
                     p.profile,o.method,o.digest_version,o.request_digest,v.generation,
                     e.event_id,e.subject_id,e.revision,e.viewer_id,d.revision,
-                    t.applicant_remark,t.target_remark,g.join_policy,r.read_ms,j.requested_ms
+                    t.applicant_remark,t.target_remark,g.join_policy,r.read_ms,j.requested_ms,b.submitted_ms
              FROM ripple_accounts a,ripple_challenges c,ripple_mail_limits l,
                   ripple_profiles p,ripple_profile_operations o,ripple_profile_access v,
                   ripple_profile_outbox e,ripple_dialogs d,ripple_contacts t,ripple_groups g,
-                  ripple_group_reads r,ripple_group_requests j LIMIT 0",
+                  ripple_group_reads r,ripple_group_requests j,ripple_bot_jobs b LIMIT 0",
         )
         .map_err(|_| io::Error::other("Check the fresh MySQL Layer 1 schema and grants"))?;
         drop(conn);
@@ -132,7 +142,7 @@ impl EmailAuth {
             .transpose()?;
         Ok(Arc::new(Self {
             files,
-            bot: Box::new(super::bot::Echo),
+            bot: super::bot::Bot::load(),
             store,
             mailer,
             groups,
@@ -345,10 +355,24 @@ impl EmailClient {
                     return Err(ErrorCode::PermissionDenied);
                 }
                 self.reply_scope = Scope::capture(&self.service.store.pool, uid, &other)?;
+                if let Request::PublishDeviceKey(input) = other {
+                    return super::device_keys::publish(
+                        &self.service.store.pool,
+                        identity,
+                        input.public_key,
+                    );
+                }
+                if let Request::GetDeviceKeys(input) = other {
+                    return super::device_keys::get(
+                        &self.service.store.pool,
+                        identity,
+                        input.peer_id,
+                    );
+                }
                 if let Request::SyncDialogs(input) = other {
                     return super::dialog_service::sync(
                         &self.service.store.pool,
-                        uid,
+                        identity,
                         input,
                         &self.service.inbox_events,
                     );
@@ -373,11 +397,11 @@ impl EmailClient {
                 if super::direct_service::handles(&other) {
                     return super::direct_service::request(
                         &self.service.store.pool,
-                        uid,
+                        identity,
                         other,
                         &self.service.inbox_events,
                         self.service.files.as_ref(),
-                        self.service.bot.as_ref(),
+                        &self.service.bot,
                     );
                 }
                 if super::group_service::handles(&other) {
@@ -416,7 +440,7 @@ impl EmailClient {
                         .calls
                         .as_ref()
                         .ok_or(ErrorCode::PermissionDenied)?
-                        .request(&self.service.store.pool, other),
+                        .request(&self.service.store.pool, &self.service.inbox_events, other),
                     Request::FindUser(input) => self.service.find_user(uid, input),
                     Request::ListContacts(ref input) => {
                         if !input.watch_changes {

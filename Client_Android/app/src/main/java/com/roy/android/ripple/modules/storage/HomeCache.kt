@@ -137,6 +137,8 @@ internal fun DataOutputStream.message(value: ChatMessage?, complete: Boolean = f
     writeBoolean(value.isRead)
     writeInt(value.readCount)
     writeInt(value.recipients)
+    writeInt(value.callKind)
+    writeInt(value.callResult)
     if (complete) {
       writeBoolean(value.delivered)
       val id = value.clientId
@@ -165,9 +167,11 @@ internal fun DataInputStream.message(complete: Boolean = false): ChatMessage? {
   val read = readBoolean()
   val count = readInt()
   val recipients = readInt()
+  val callKind = readInt()
+  val callResult = readInt()
   return ChatMessage(
     id, time, sender, text, mime, width, height, duration, size, file, digest, read,
-    complete && readBoolean(), if (complete) { binary().takeIf { it.isNotEmpty() } } else { null }, count, recipients
+    complete && readBoolean(), if (complete) { binary().takeIf { it.isNotEmpty() } } else { null }, count, recipients, callKind, callResult
   )
 }
 

@@ -1,4 +1,4 @@
-//! All state is process-local. No credentials, SDP or ICE survive disconnection.
+//! Live signaling is process-local. Only terminal call metadata can leave the registry.
 use std::{
     collections::{HashMap, VecDeque},
     sync::Arc,
@@ -11,7 +11,8 @@ use ripple_wire::rl::{
 use tokio::{sync::Notify, time::Instant};
 use uuid::Uuid;
 
-use super::{Identity, Owner, Result, SessionKey};
+use super::{records::Finished, Identity, Owner, Result, SessionKey};
+use crate::common::clock::unix_millis;
 
 const RING_TIMEOUT: Duration = Duration::from_secs(45);
 const SETUP_TIMEOUT: Duration = Duration::from_secs(45);
@@ -27,6 +28,9 @@ pub(super) struct Registry {
     active: HashMap<Uuid, Call>,
     // Preserve retry semantics briefly without keeping media signaling.
     recent: VecDeque<(Instant, Uuid, Call)>,
+    // Expiry and disconnect may run on Tokio's I/O thread. Never touch MySQL here.
+    pub(super) pending: VecDeque<Finished>,
+    pub(super) records_ready: Arc<Notify>,
 }
 
 struct Listener {
@@ -42,6 +46,9 @@ struct Call {
     alternate: Option<Owner>,
     kind: CallKind,
     state: State,
+    started_at: i64,
+    accepted_at: Option<Instant>,
+    finished: Option<Finished>,
     deadline: Option<Instant>,
     next: [u64; 2],
     sdp: [bool; 2],
@@ -152,15 +159,42 @@ impl Registry {
                 (State::Ringing, false) => State::Missed,
                 _ => State::Ended,
             };
-            self.finish(id, state, Some(owner));
+            if let Some(record) = self.finish(id, state, Some(owner)) {
+                self.defer(record);
+            }
         }
     }
 
-    fn finish(&mut self, id: Uuid, state: State, origin: Option<Owner>) {
-        let Some(mut call) = self.active.remove(&id) else {
-            return;
-        };
+    pub(super) fn defer(&mut self, record: Finished) {
+        if !self
+            .pending
+            .iter()
+            .any(|r| r.details.call_id == record.details.call_id)
+        {
+            self.pending.push_back(record);
+            self.records_ready.notify_one();
+        }
+    }
+
+    fn finish(&mut self, id: Uuid, state: State, origin: Option<Owner>) -> Option<Finished> {
+        let mut call = self.active.remove(&id)?;
         call.state = state;
+        let record = Finished {
+            caller: call.participants[0].key.user_id,
+            callee: call.participants[1].key.user_id,
+            ended_at: unix_millis().max(call.started_at),
+            details: rl::CallRecord {
+                call_id: id.as_bytes().to_vec(),
+                kind: call.kind as i32,
+                result: state as i32,
+                started_at: call.started_at,
+                // Measure the accepted interval with a monotonic clock. Ringing does not count.
+                duration_ms: call
+                    .accepted_at
+                    .map_or(0, |at| at.elapsed().as_millis() as u64),
+            },
+        };
+        call.finished = Some(record.clone());
         for owner in std::iter::once(call.participants[0]).chain(call.receivers()) {
             if let Some(endpoint) = self.online.get_mut(&owner.key).filter(|e| e.owner == owner) {
                 // Never deliver a stale offer, candidate or ring after teardown.
@@ -178,6 +212,7 @@ impl Registry {
         }
         self.recent
             .push_back((Instant::now() + RETRY_WINDOW, id, call));
+        Some(record)
     }
 
     pub(super) fn expire(&mut self, id: Uuid, now: Instant) {
@@ -188,7 +223,9 @@ impl Registry {
                 } else {
                     State::Ended
                 };
-                self.finish(id, state, None);
+                if let Some(record) = self.finish(id, state, None) {
+                    self.defer(record);
+                }
             }
         }
     }
@@ -252,6 +289,10 @@ impl Registry {
                 }
             }
         }
+        // Reserve space for an automatic teardown before issuing any ring notifications.
+        if self.pending.len() + self.active.len() >= MAX_RECENT {
+            return Err(ErrorCode::RateLimited);
+        }
         let mut receivers = self
             .online
             .values()
@@ -262,6 +303,9 @@ impl Registry {
             alternate: receivers.next(),
             kind,
             state: State::Ringing,
+            started_at: unix_millis(),
+            accepted_at: None,
+            finished: None,
             deadline: Some(Instant::now() + RING_TIMEOUT),
             next: [1, 1],
             sdp: [false; 2],
@@ -290,12 +334,16 @@ impl Registry {
         id: Uuid,
         operation: Uuid,
         state: State,
-    ) -> Result<()> {
+    ) -> Result<Option<Finished>> {
         let call = self.lookup(id).ok_or(ErrorCode::CallEnded)?;
         let side = call.index(owner)?;
         if let Some((_, actor, result)) = call.actions.iter().find(|(op, _, _)| *op == operation) {
             return if owner == *actor && state == *result {
-                Ok(())
+                Ok(if state == State::Accepted {
+                    None
+                } else {
+                    call.finished.clone()
+                })
             } else {
                 Err(ErrorCode::IdempotencyMismatch)
             };
@@ -310,6 +358,7 @@ impl Registry {
         call.actions.push((operation, owner, state));
         if state == State::Accepted {
             call.state = state;
+            call.accepted_at = Some(Instant::now());
             call.deadline = Some(Instant::now() + SETUP_TIMEOUT);
             if let Some(second) = call.alternate.take() {
                 let loser = if second == owner {
@@ -330,10 +379,10 @@ impl Registry {
                 .get_mut(&call.participants[0].key)
                 .ok_or(ErrorCode::PeerOffline)?;
             caller.push(call.event(id, 1, Update::State(state as i32)));
+            Ok(None)
         } else {
-            self.finish(id, state, Some(owner));
+            Ok(self.finish(id, state, Some(owner)))
         }
-        Ok(())
     }
 
     pub(super) fn signal(&mut self, owner: Owner, id: Uuid, signal: rl::Signal) -> Result<()> {

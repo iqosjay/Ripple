@@ -12,6 +12,7 @@ import uuid
 from check_calls import main
 from check_email import receive, register, take_notice
 from check_mysql import Sender, expect_error
+from sealed_fixture import devices, publish
 
 
 def operation():
@@ -115,14 +116,18 @@ def reset_lifecycle(server, connect, listener, folder):
         expect_error(client, "reset_password", error.ERROR_CODE_INVALID_CODE, **registration)
 
         sessions = []
-        for platform in ("PLATFORM_ANDROID", "PLATFORM_WINDOWS_CLI", "PLATFORM_WINDOWS_DESKTOP", "PLATFORM_LINUX_CLI"):
+        platforms = ("PLATFORM_ANDROID", "PLATFORM_WINDOWS_CLI", "PLATFORM_WINDOWS_DESKTOP",
+                     "PLATFORM_LINUX_CLI", "PLATFORM_LINUX_DESKTOP")
+        for platform in platforms:
             active = stack.enter_context(platform_client(client.frames, folder, port, platform))
             session = active.call("password_login", email=address, password=old).session
+            publish(active)
             rotate = dict(refresh_token=session.refresh_token, operation_id=operation())
             current = active.call("refresh_session", **rotate).session
             sessions.append((active, current, rotate))
-        assert len({current.session_id for _, current, _ in sessions}) == 4
+        assert len({current.session_id for _, current, _ in sessions}) == len(platforms)
         profile = sessions[0][0].call("update_profile", operation_id=operation(), nickname="Reset test").profile
+        assert len(devices(sessions[0][0], profile.user_id)) == len(platforms)
         assert all(active.call("get_profile").account.profile == profile for active, _, _ in sessions)
 
         device = client.device
@@ -168,7 +173,9 @@ def reset_lifecycle(server, connect, listener, folder):
         expect_error(client, "password_login", error.ERROR_CODE_UNAUTHENTICATED, email=address, password=old)
         fresh = client.call("password_login", email=address, password=password).session
         assert fresh.account.email == address and fresh.account.profile == profile
-    print("Challenge purpose and device binding, concurrent reset, four-platform revocation and profile retention passed.")
+        fresh_key = publish(client)
+        assert [slot.public_key for slot in devices(client, profile.user_id)] == [fresh_key]
+    print("Challenge purpose and device binding, concurrent reset, five-platform revocation and profile retention passed.")
 
     with server() as port, connect(port, device) as signed_in, connect(port, device) as retry:
         assert signed_in.call("resume_session", access_token=fresh.access_token).session_id == fresh.session_id
@@ -179,6 +186,8 @@ def reset_lifecycle(server, connect, listener, folder):
         assert signed_in.call("get_profile").account == fresh.account
         assert signed_in.call("refresh_session", operation_id=operation(),
                               refresh_token=fresh.refresh_token).session.session_id == fresh.session_id
+        signed_in.public_key = fresh_key
+        assert [slot.public_key for slot in devices(signed_in, profile.user_id)] == [fresh_key]
     print("A verified retry across restart cannot reset twice or revoke a newer session.")
 
 

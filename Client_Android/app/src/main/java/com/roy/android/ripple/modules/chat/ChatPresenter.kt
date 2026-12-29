@@ -284,7 +284,17 @@ internal class ChatPresenter(
   private suspend fun save(link: RippleClient, id: Int, endpoint: Endpoint, credentials: Credentials? = null) {
     check(id == link.userId)
     val envelope = withContext(Dispatchers.IO) {
-      vault.seal(id, endpoint, link.accessToken, link.refreshToken, credentials?.historyKey)
+      val access = link.accessToken
+      val refresh = link.refreshToken
+      val deviceSecret = link.deviceSecret
+      try {
+        check(null == credentials || credentials.deviceSecret.contentEquals(deviceSecret))
+        vault.seal(id, endpoint, access, refresh, deviceSecret, credentials?.historyKey)
+      } finally {
+        access.fill(0)
+        refresh.fill(0)
+        deviceSecret.fill(0)
+      }
     }
     // Publish on the same dispatcher as logout so a cancelled attempt cannot restore a cleared account.
     vault.save(id, envelope)
@@ -541,25 +551,39 @@ internal class ChatPresenter(
     }
   }
 
-  private suspend fun restoreHistory(): Credentials {
+  private suspend fun initializeLink(link: RippleClient, restored: Boolean, connected: Boolean): Int {
     val endpoint = checkNotNull(servers.endpoint())
     val id = state.userId
-    val credentials = withContext(Dispatchers.IO) { vault.load(id, endpoint) }
+    var loaded: Credentials? = null
+    try {
+      // Keep ownership across the dispatcher hop so cancellation also wipes the JNI input copies.
+      withContext(Dispatchers.IO) { loaded = vault.load(id, endpoint) }
+      val credentials = checkNotNull(loaded)
+      if (!restored) {
+        restoreHistory(id, endpoint, credentials)
+      }
+      return if (connected) {
+        RippleClient.OK
+      } else {
+        recover(link, id, endpoint, credentials)
+      }
+    } finally {
+      loaded?.close()
+    }
+  }
+
+  private suspend fun restoreHistory(id: Int, endpoint: Endpoint, credentials: Credentials) {
     history.open(id, endpoint, credentials.historyKey)
     refreshHistory.open()
-    history.drafts.open(id, endpoint, vault::draftWrappingKey)
+    history.drafts.open(id, endpoint, credentials.historyKey)
     restoreAttachment(room)
     renderViews(state)
     if (!state.homeReady) {
       restoreHome(id)
     }
-    return credentials
   }
 
-  private suspend fun recover(link: RippleClient, restored: Credentials?): Int {
-    val endpoint = checkNotNull(servers.endpoint())
-    val id = state.userId
-    val credentials = restored ?: withContext(Dispatchers.IO) { vault.load(id, endpoint) }
+  private suspend fun recover(link: RippleClient, id: Int, endpoint: Endpoint, credentials: Credentials): Int {
     val opened = withContext(Dispatchers.IO) { link.connect(endpoint) }
     if (RippleClient.OK != opened) {
       return opened
@@ -568,7 +592,10 @@ internal class ChatPresenter(
     while (SessionController.RESUME == action || SessionController.REFRESH == action) {
       val attempt = controller.attempt
       val result = withContext(Dispatchers.IO) {
-        if (SessionController.RESUME == action) {
+        val installed = link.setDeviceSecret(credentials.deviceSecret)
+        if (RippleClient.OK != installed) {
+          installed
+        } else if (SessionController.RESUME == action) {
           link.resume(credentials.access)
         } else {
           link.refresh(credentials.refresh, credentials.operation)
@@ -793,10 +820,9 @@ internal class ChatPresenter(
         }
         var storageError = R.string.account_storage
         val result = try {
-          val credentials = if (restored) { null } else { restoreHistory() }
-          restored = true
-          if (!connected) {
-            val recovery = recover(link, credentials)
+          if (!restored || !connected) {
+            val recovery = initializeLink(link, restored, connected)
+            restored = true
             currentCoroutineContext().ensureActive()
             connected = RippleClient.OK == recovery
             if (connected) { exchange(link, true) } else { recovery }

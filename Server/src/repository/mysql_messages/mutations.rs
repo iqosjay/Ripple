@@ -9,7 +9,12 @@ use super::{connection, unavailable, MysqlMessages, Positions, StateRow, COPIES,
 use crate::{
     common::clock::unix_millis,
     repository::message_state::{fingerprint, Action, Changes, EventKind, EventRef, MessageState},
+    service::bot::{self, Reply},
+    session::Identity,
 };
+
+mod bot_jobs;
+pub(crate) use bot_jobs::Job;
 
 type PreviousSend = (i64, i64, i64, Vec<u8>, bool);
 
@@ -54,20 +59,102 @@ impl MysqlMessages {
         ).map_err(unavailable)
     }
 
+    // Under both contact locks a transport retry cannot create a second item or undo a deletion.
+    fn previous_send(
+        &self,
+        tx: &mut impl Queryable,
+        sender: i32,
+        operation: &[u8],
+        body: &[u8],
+    ) -> Result<Option<(i64, i64)>, ErrorCode> {
+        let existing: Option<PreviousSend> = tx
+            .exec_first_opt(
+                "SELECT conversation_id, message_id, created_at_ms, body, body_erased
+                 FROM ripple_messages WHERE sender_id = ? AND client_message_id = ?",
+                (sender, operation),
+            )
+            .map_err(unavailable)?
+            .transpose()
+            .map_err(|_| ErrorCode::Internal)?;
+        let Some((chat, id, created, stored, erased)) = existing else {
+            return Ok(None);
+        };
+        let same = if erased {
+            stored == fingerprint(body)
+        } else {
+            stored == body
+        };
+        if chat != self.chat.id || !same {
+            return Err(ErrorCode::IdempotencyMismatch);
+        }
+        Ok(Some((id, created)))
+    }
+
+    pub(crate) fn record_call(
+        &self,
+        caller: i32,
+        ended_at: i64,
+        record: &rl::CallRecord,
+    ) -> Result<(), ErrorCode> {
+        let recipient = self.chat.members[1 - self.chat.index(caller)?];
+        let body = rl::MessageBody {
+            content: Some(rl::message_body::Content::Call(record.clone())),
+        }
+        .encode_to_vec()
+        .map_err(|_| ErrorCode::Internal)?;
+        let mut conn = connection(&self.pool)?;
+        let mut tx = conn
+            .start_transaction(TxOpts::default())
+            .map_err(unavailable)?;
+        let last = self.lock(&mut tx)?;
+        if self
+            .previous_send(&mut tx, caller, &record.call_id, &body)?
+            .is_none()
+        {
+            let id = last.checked_add(1).ok_or(ErrorCode::Unavailable)?;
+            let mut positions = self.positions(&mut tx)?;
+            self.insert_message(
+                &mut tx,
+                &mut positions,
+                caller,
+                id,
+                &record.call_id,
+                ended_at,
+                &body,
+            )?;
+            // Answering or declining is an explicit action. Missed calls should still alert the recipient.
+            if matches!(
+                record.result(),
+                rl::CallState::Ended | rl::CallState::Rejected
+            ) {
+                tx.exec_drop(
+                    "UPDATE ripple_message_copies SET delivered_at_ms=?, read_at_ms=?
+                     WHERE conversation_id=? AND message_id=? AND user_id=?",
+                    (ended_at, ended_at, self.chat.id, id, recipient),
+                )
+                .map_err(unavailable)?;
+            }
+            tx.exec_drop(
+                "UPDATE ripple_conversations SET last_message_id=? WHERE conversation_id=?",
+                (id, self.chat.id),
+            )
+            .map_err(unavailable)?;
+        }
+        tx.commit().map_err(unavailable)
+    }
+
     pub(crate) fn append(
         &self,
-        sender: i32,
+        identity: &Identity,
         input: rl::SendMessageRequest,
-        answer: Option<&rl::MessageBody>,
+        answer: Option<Reply>,
     ) -> Result<(rl::SendMessageResponse, Positions), ErrorCode> {
+        let sender = identity.key.user_id;
         if !self.chat.can_read(sender, input.conversation_id) {
             return Err(ErrorCode::PermissionDenied);
         }
-        let body = input
-            .body
-            .ok_or(ErrorCode::InvalidArgument)?
-            .encode_to_vec()
-            .map_err(|_| ErrorCode::Internal)?;
+        let content = input.body.ok_or(ErrorCode::InvalidArgument)?;
+        let body = content.encode_to_vec().map_err(|_| ErrorCode::Internal)?;
         let operation = input.client_message_id.as_slice();
         let mut conn = connection(&self.pool)?;
         let mut tx = conn
@@ -75,26 +162,26 @@ impl MysqlMessages {
             .map_err(unavailable)?;
         let last = self.lock(&mut tx)?;
         let mut positions = self.positions(&mut tx)?;
-        let existing: Option<PreviousSend> = tx
-            .exec_first_opt(
-                "SELECT conversation_id, message_id, created_at_ms, body, body_erased
-             FROM ripple_messages WHERE sender_id = ? AND client_message_id = ?",
-                (sender, operation),
-            )
-            .map_err(unavailable)?
-            .transpose()
-            .map_err(|_| ErrorCode::Internal)?;
-        let (message_id, created_at) = if let Some((chat, id, created, stored, erased)) = existing {
-            let same = if erased {
-                stored == fingerprint(&body)
-            } else {
-                stored == body
-            };
-            if chat != self.chat.id || !same {
-                return Err(ErrorCode::IdempotencyMismatch);
-            }
-            (id, created)
+        let existing = self.previous_send(&mut tx, sender, operation, &body)?;
+        let (message_id, created_at) = if let Some(previous) = existing {
+            previous
         } else {
+            // Acknowledging an exact replay must not depend on today's list of devices.
+            let peer = self.chat.members[1 - self.chat.index(sender)?];
+            if peer != bot::ID {
+                let Some(rl::message_body::Content::Sealed(message)) = content.content.as_ref()
+                else {
+                    return Err(ErrorCode::InvalidArgument);
+                };
+                crate::service::device_keys::validate(&mut tx, identity, peer, message)?;
+                if !message.file_id.is_empty() {
+                    crate::repository::durable_files::DurableFiles::claim_sealed(
+                        &mut tx,
+                        sender,
+                        &message.file_id,
+                    )?;
+                }
+            }
             let id = last.checked_add(1).ok_or(ErrorCode::Unavailable)?;
             let created = unix_millis();
             self.insert_message(
@@ -106,7 +193,7 @@ impl MysqlMessages {
                 created,
                 &body,
             )?;
-            // Both rows commit together. A retry reads the original result and never emits a second echo.
+            // Commit the immediate reply or queue admission with the message. Replays skip both.
             let tail = if let Some(answer) = answer {
                 let bot = crate::service::bot::ID;
                 if !self.chat.members.contains(&bot) || sender == bot {
@@ -118,17 +205,16 @@ impl MysqlMessages {
                     (created, created, self.chat.id, id, bot),
                 )
                 .map_err(unavailable)?;
-                let next = id.checked_add(1).ok_or(ErrorCode::Unavailable)?;
-                self.insert_message(
-                    &mut tx,
-                    &mut positions,
-                    bot,
-                    next,
-                    uuid::Uuid::new_v4().as_bytes(),
-                    created,
-                    &answer.encode_to_vec().map_err(|_| ErrorCode::Internal)?,
-                )?;
-                next
+                let immediate = match answer {
+                    Reply::Echo => Some(content),
+                    Reply::Immediate(message) => Some(bot::text(message)),
+                    Reply::Question => self.admit_question(&mut tx, sender, id, created)?,
+                };
+                if let Some(reply) = immediate {
+                    self.insert_reply(&mut tx, &mut positions, id, &reply)?
+                } else {
+                    id
+                }
             } else {
                 id
             };

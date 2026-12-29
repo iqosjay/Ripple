@@ -1,13 +1,26 @@
 package com.roy.android.ripple.modules.chat.message
 
 import android.content.Context
+import android.text.format.DateUtils
 import com.roy.android.ripple.R
 import com.roy.android.ripple.core.RippleClient
+import com.roy.android.ripple.modules.call.CallWire
 import com.roy.android.ripple.modules.media.audioTime
 
 internal typealias ChatMessage = RippleClient.Message
 
 internal fun ChatMessage.summary(context: Context) = when {
+  isCall  -> {
+    val kind = context.getString(if (CallWire.VIDEO == callKind) { R.string.call_video } else { R.string.call_voice })
+    val detail = when (callResult) {
+      CallWire.ENDED     -> DateUtils.formatElapsedTime(durationMs / 1000L)
+      CallWire.REJECTED  -> context.getString(R.string.call_record_rejected)
+      CallWire.CANCELLED -> context.getString(R.string.call_record_cancelled)
+      CallWire.MISSED    -> context.getString(R.string.call_missed)
+      else               -> context.getString(R.string.call_ended)
+    }
+    context.getString(R.string.call_record, kind, detail)
+  }
   isImage -> context.getString(R.string.media_image)
   isAudio -> context.getString(R.string.media_audio_time, context.audioTime(durationMs))
   isVideo -> context.getString(R.string.video_message)

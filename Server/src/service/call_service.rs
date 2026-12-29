@@ -20,6 +20,7 @@ use crate::{
     session::{DurableSessions, Identity, SessionKey},
 };
 
+mod records;
 mod registry;
 #[cfg(test)]
 mod tests;
@@ -148,16 +149,46 @@ fn check_signal(signal: &rl::Signal) -> Result<()> {
 }
 
 impl Endpoint {
-    pub(super) fn request(&self, pool: &Pool, request: Request) -> Result<Response> {
+    pub(super) fn request(
+        &self,
+        pool: &Pool,
+        events: &super::change_events::ChangeEvents,
+        request: Request,
+    ) -> Result<Response> {
         // Never hold the shared registry lock over a database round trip. Mutations
         // validate the same call ID and socket generation again under the lock.
-        self.handle(request, |peer| friends(pool, self.owner.key.user_id, peer))
+        self.dispatch(
+            request,
+            |peer| friends(pool, self.owner.key.user_id, peer),
+            |record| match record.save(pool) {
+                Ok(()) => {
+                    events.publish(&[record.caller, record.callee]);
+                    Ok(())
+                }
+                Err(error) => {
+                    if error == ErrorCode::Unavailable {
+                        self.calls.registry().defer(record);
+                    }
+                    Err(error)
+                }
+            },
+        )
     }
 
+    #[cfg(test)]
     fn handle(
         &self,
         request: Request,
         authorize: impl FnOnce(i32) -> Result<()>,
+    ) -> Result<Response> {
+        self.dispatch(request, authorize, |_| Ok(()))
+    }
+
+    fn dispatch(
+        &self,
+        request: Request,
+        authorize: impl FnOnce(i32) -> Result<()>,
+        save: impl FnOnce(records::Finished) -> Result<()>,
     ) -> Result<Response> {
         match request {
             Request::StartCall(input) => {
@@ -196,9 +227,13 @@ impl Endpoint {
                 }
                 let peer = self.calls.registry().peer(self.owner, id)?;
                 authorize(peer)?;
-                self.calls
+                let record = self
+                    .calls
                     .registry()
                     .change(self.owner, id, operation, state)?;
+                if let Some(record) = record {
+                    save(record)?;
+                }
                 Ok(Response::ChangeCall(rl::ChangeCallResponse {
                     state: state as i32,
                     ice: self.ice(id, state),

@@ -4,11 +4,9 @@ import com.roy.android.ripple.core.RippleClient
 import com.roy.android.ripple.core.sqlite.SQLiteDatabase
 import com.roy.android.ripple.modules.connection.Endpoint
 import java.io.File
-import java.security.SecureRandom
 import javax.crypto.SecretKey
-import javax.crypto.spec.SecretKeySpec
 
-// A draft belongs to the author, not the expiring session or the evictable media cache.
+// The history key survives reconnections but is never shared with a new login.
 internal class DraftStore private constructor(
   private val db: SQLiteDatabase,
   private val owner: ByteArray,
@@ -21,31 +19,13 @@ internal class DraftStore private constructor(
     private const val DIALOG = 3
 
     fun open(directory: File, account: Int, endpoint: Endpoint, key: SecretKey): DraftStore {
-      val wrapper = StorageCipher(key, "drafts.key.v1", account, endpoint)
-      val owner = wrapper.namespace
+      val cipher = StorageCipher(key, "drafts.e2ee.v1", account, endpoint)
       // Resolve the application directory before SQLite applies NOFOLLOW to the database file.
       val db = SQLiteDatabase.open(File(directory.canonicalFile, "drafts.sqlite").absolutePath)
       try {
-        db.execute("CREATE TABLE IF NOT EXISTS draft_keys(owner BLOB PRIMARY KEY, sealed BLOB NOT NULL) STRICT")
         db.execute("CREATE TABLE IF NOT EXISTS drafts(owner BLOB NOT NULL, chat INTEGER NOT NULL, part INTEGER NOT NULL, " +
           "sealed BLOB NOT NULL, PRIMARY KEY(owner, chat, part)) STRICT")
-        // Only the small data key crosses the Android Keystore boundary, even for large videos.
-        val wrapped = db.query("SELECT sealed FROM draft_keys WHERE owner=?", arrayOf(owner)) { it.getBlob(0) }.singleOrNull()
-        val bytes = if (null == wrapped) {
-          ByteArray(32).also { SecureRandom().nextBytes(it) }
-        } else {
-          wrapper.open(wrapped)
-        }
-        try {
-          require(32 == bytes.size)
-          if (null == wrapped) {
-            db.execute("INSERT INTO draft_keys VALUES(?,?)", owner, wrapper.seal(bytes))
-          }
-          val cipher = StorageCipher(SecretKeySpec(bytes, "AES"), "drafts.v1", account, endpoint)
-          return DraftStore(db, owner, cipher)
-        } finally {
-          bytes.fill(0)
-        }
+        return DraftStore(db, cipher.namespace, cipher)
       } catch (x: Throwable) {
         db.close()
         throw x
@@ -128,6 +108,10 @@ internal class DraftStore private constructor(
     val sealed = db.query("SELECT sealed FROM drafts WHERE owner=? AND chat=? AND part=? AND length(sealed)<=?",
       arrayOf(owner, room, DATA, RippleClient.MAX_MEDIA_BYTES + 28)) { checkNotNull(it.getBlob(0)) }.single()
     return cipher.open(sealed, binding(room, DATA))
+  }
+
+  fun erase() {
+    db.execute("DELETE FROM drafts WHERE owner=?", owner)
   }
 
   override fun close() = db.close()

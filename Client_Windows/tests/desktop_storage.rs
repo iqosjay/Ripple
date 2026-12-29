@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 use storage::Storage;
 use worker::Bridge;
 
-fn wait(bridge: &Bridge, predicate: impl Fn(&Event) -> bool) {
+fn wait(bridge: &Bridge, mut predicate: impl FnMut(&Event) -> bool) {
     let end = Instant::now() + Duration::from_secs(10);
     loop {
         let event = bridge
@@ -32,8 +32,45 @@ fn wait(bridge: &Bridge, predicate: impl Fn(&Event) -> bool) {
             Event::Info(msg) | Event::Failure(msg) => panic!("desktop failure {msg}"),
             Event::Login => panic!("unexpected login"),
             event if predicate(event) => return,
+            // Avatar jobs run after Online, so keep checking during subsequent chat and draft operations.
+            Event::Avatar(..) => panic!("unexpected avatar upload to the UI"),
+            Event::AvatarUnavailable(..) | Event::ProfilesInvalidated => {
+                panic!("foreground sync invalidated a visible profile")
+            }
             _ => {}
         }
+    }
+}
+
+fn check_foreground_sync(bridge: &Bridge, uid: i32, version: &[u8]) {
+    assert!(!version.is_empty());
+    wait(bridge, |event| {
+        matches!(event, Event::Avatar(id, file, photo)
+            if *id == uid && file == version && !photo.pixels.is_empty())
+    });
+    let cache = Storage::open().unwrap();
+    let key = format!("{uid}.avatar.{uid}");
+    let jpeg = std::fs::read(env::var("RIPPLE_TEST_JPEG").unwrap()).unwrap();
+    for _ in 0..2 {
+        let mut published = false;
+        bridge.send(UserAction::Sync);
+        wait(bridge, |event| {
+            if let Event::Home(home) = event {
+                assert_eq!(home.uid(), uid);
+                assert_eq!(home.avatar_version(uid), Some(version));
+                assert!(
+                    home.contact(BOT).is_some(),
+                    "contacts disappeared during sync"
+                );
+                published = true;
+            }
+            matches!(event, Event::Online(true))
+        });
+        assert!(published, "foreground sync did not publish a snapshot");
+        assert_eq!(
+            cache.get::<Vec<u8>>(&key).unwrap().as_deref(),
+            Some(jpeg.as_slice())
+        );
     }
 }
 
@@ -60,12 +97,17 @@ fn restore_encrypted_session() {
     drop(client);
     let restored = Storage::open().unwrap();
     let mut resumed = open(&restored.id.device);
+    resumed
+        .set_device_secret(&restored.id.device_secret)
+        .unwrap();
     resumed.resume(&restored.id.access).unwrap();
     assert_eq!(resumed.user_id(), uid);
+    let avatar = resumed.find_user(uid).unwrap().avatar_file_id;
     drop(resumed);
     drop(restored);
     let bridge = Bridge::start(0);
     wait(&bridge, |event| matches!(event, Event::Online(true)));
+    check_foreground_sync(&bridge, uid, &avatar);
     bridge.send(UserAction::Open(BOT));
     wait(
         &bridge,

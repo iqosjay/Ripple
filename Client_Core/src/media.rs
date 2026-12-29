@@ -1,13 +1,63 @@
 use super::*;
 use crate::chat::{check, nickname, send, sent};
+use ring::{
+    aead::{Aad, LessSafeKey, Nonce, Tag, UnboundKey, AES_256_GCM},
+    rand::{SecureRandom, SystemRandom},
+};
 use rl::{download_chunk_request::Source, message_body::Content, FileInfo, FilePurpose};
 use sha2::{Digest, Sha256};
+use std::borrow::Cow;
+use tokio::io::{AsyncRead, AsyncWrite};
+use zeroize::{Zeroize, Zeroizing};
 
 const AVATAR: usize = 1024 * 1024;
 const LIMIT: usize = 16 * AVATAR;
 const CHUNK: usize = 64 * 1024;
 const JPEG: &str = "image/jpeg";
 const VIDEO: &str = "video/mp4";
+const FILE_AAD: &[u8] = b"Ripple/Layer1/private-file/v1";
+const KEY_LEN: usize = 32;
+const KEY_NONCE_LEN: usize = KEY_LEN + 12;
+pub(crate) const MATERIAL_LEN: usize = KEY_NONCE_LEN + 16;
+
+fn file_cipher(material: &[u8]) -> Result<(LessSafeKey, Nonce)> {
+    check(material.len() == MATERIAL_LEN)?;
+    let key = UnboundKey::new(&AES_256_GCM, &material[..KEY_LEN]).map_err(|_| Status::Protocol)?;
+    let nonce = Nonce::try_assume_unique_for_key(&material[KEY_LEN..KEY_NONCE_LEN])
+        .map_err(|_| Status::Protocol)?;
+    Ok((LessSafeKey::new(key), nonce))
+}
+
+// The key, nonce and detached tag travel exclusively inside the recipient envelope.
+// A detached tag also keeps a full-sized attachment within the existing upload limit.
+pub(crate) fn seal_file(data: &[u8]) -> Result<(Vec<u8>, Zeroizing<Vec<u8>>)> {
+    ensure((1..=LIMIT).contains(&data.len()))?;
+    let mut material = Zeroizing::new(vec![0; MATERIAL_LEN]);
+    SystemRandom::new()
+        .fill(&mut material[..KEY_NONCE_LEN])
+        .map_err(|_| Status::Unavailable)?;
+    let (key, nonce) = file_cipher(&material)?;
+    let mut encrypted = data.to_vec();
+    let tag = key
+        .seal_in_place_separate_tag(nonce, Aad::from(FILE_AAD), &mut encrypted)
+        .map_err(|_| Status::Unavailable)?;
+    material[KEY_NONCE_LEN..].copy_from_slice(tag.as_ref());
+    Ok((encrypted, material))
+}
+
+pub(crate) fn open_file(data: &mut Vec<u8>, material: &[u8]) -> Result<()> {
+    check((1..=LIMIT).contains(&data.len()))?;
+    let (key, nonce) = file_cipher(material)?;
+    let tag = Tag::try_from(&material[KEY_NONCE_LEN..]).map_err(|_| Status::Protocol)?;
+    if key
+        .open_in_place_separate_tag(nonce, Aad::from(FILE_AAD), tag, data, 0..)
+        .is_err()
+    {
+        data.zeroize();
+        return Err(Status::Protocol);
+    }
+    Ok(())
+}
 
 // Local paths and filenames must never enter a chat upload.
 fn file_name(mime: &str) -> Option<&'static str> {
@@ -28,6 +78,108 @@ fn file_name(mime: &str) -> Option<&'static str> {
 }
 fn descriptor(f: &FileInfo) -> bool {
     valid_uuid(&f.file_id) && (1..=LIMIT as u64).contains(&f.size_bytes) && f.sha256.len() == 32
+}
+
+fn inner_file(id: &[u8], data: &[u8], name: &str, mime: &str) -> FileInfo {
+    FileInfo {
+        file_id: id.to_vec(),
+        name: name.into(),
+        mime_type: mime.into(),
+        size_bytes: data.len() as u64,
+        sha256: Sha256::digest(data).to_vec(),
+    }
+}
+
+/// A single upload attempt, shared by blocking workers and the asynchronous terminal.
+/// Retries of a chunk always use the same bytes and declaration.
+pub struct ChatUpload<'a> {
+    declaration: rl::BeginUploadRequest,
+    bytes: Cow<'a, [u8]>,
+    private: Option<(FileInfo, Zeroizing<Vec<u8>>)>,
+}
+
+impl<'a> ChatUpload<'a> {
+    pub fn new(id: i64, op: &[u8], data: &'a [u8], name: &str, mime: &str) -> Result<Self> {
+        ensure(
+            id > 0
+                && valid_uuid(op)
+                && (file_name(mime) == Some(name) || (mime == JPEG && name == "photo.jpg")),
+        )?;
+        if !is_private_chat(id) {
+            return Self::prepare(op, data, FilePurpose::Chat, name, mime);
+        }
+        let (bytes, material) = seal_file(data)?;
+        // A fresh seal changes the digest. Do not reuse an earlier upload's idempotency key.
+        let mut upload = Self::prepare(
+            &operation(),
+            bytes,
+            FilePurpose::Chat,
+            "sealed.bin",
+            "application/octet-stream",
+        )?;
+        upload.private = Some((inner_file(&[], data, name, mime), material));
+        Ok(upload)
+    }
+
+    fn prepare(
+        op: &[u8],
+        data: impl Into<Cow<'a, [u8]>>,
+        purpose: FilePurpose,
+        name: &str,
+        mime: &str,
+    ) -> Result<Self> {
+        let data = data.into();
+        let limit = if purpose == FilePurpose::Chat {
+            LIMIT
+        } else {
+            AVATAR
+        };
+        ensure(valid_uuid(op) && (1..=limit).contains(&data.len()))?;
+        let mut operation_id = op.to_vec();
+        operation_id[0] ^= 1;
+        Ok(Self {
+            declaration: rl::BeginUploadRequest {
+                operation_id,
+                purpose: purpose as i32,
+                name: name.into(),
+                mime_type: mime.into(),
+                size_bytes: data.len() as u64,
+                sha256: Sha256::digest(&data).to_vec(),
+            },
+            bytes: data,
+            private: None,
+        })
+    }
+
+    pub fn declaration(&self) -> &rl::BeginUploadRequest {
+        &self.declaration
+    }
+
+    pub fn data(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    pub fn finish<S: AsyncRead + AsyncWrite + Unpin>(
+        self,
+        client: &mut AsyncClient<S>,
+        file: FileInfo,
+    ) -> Result<FileInfo> {
+        let wire = &self.declaration;
+        check(
+            descriptor(&file)
+                && file.name == wire.name
+                && file.mime_type == wire.mime_type
+                && file.size_bytes == wire.size_bytes
+                && file.sha256 == wire.sha256,
+        )?;
+        if let Some((mut inner, material)) = self.private {
+            client.remember_file(&file.file_id, material);
+            inner.file_id = file.file_id;
+            Ok(inner)
+        } else {
+            Ok(file)
+        }
+    }
 }
 pub(crate) fn valid_content(body: &Content) -> bool {
     match body {
@@ -128,8 +280,14 @@ impl Client {
         let avatar_file_id = match avatar {
             Some([]) => Some(vec![]),
             Some(data) => Some(
-                self.upload(op, data, FilePurpose::UserAvatar, "avatar.jpg", JPEG)?
-                    .file_id,
+                self.upload(ChatUpload::prepare(
+                    op,
+                    data,
+                    FilePurpose::UserAvatar,
+                    "avatar.jpg",
+                    JPEG,
+                )?)?
+                .file_id,
             ),
             None => None,
         };
@@ -182,7 +340,19 @@ impl Client {
                         }
                 },
         )?;
-        let f = self.upload(op, data, FilePurpose::Chat, name, mime)?;
+        self.active()?;
+        let f = if let Some(file_id) = self.inner.pending_file_id(id, op) {
+            // Rebuild the descriptor for the core's retry hash before reusing a sealed message.
+            ensure(valid_uuid(file_id) && (1..=LIMIT).contains(&data.len()))?;
+            inner_file(file_id, data, name, mime)
+        } else {
+            // Skip a potentially large upload when no recipient can open it. The final
+            // message still obtains a fresh roster after all chunks have been accepted.
+            if is_private_chat(id) {
+                self.runtime.block_on(self.inner.check_recipient(peer))?;
+            }
+            self.upload(ChatUpload::new(id, op, data, name, mime)?)?
+        };
         self.active()?;
         let content = match mime {
             JPEG => Content::Image(rl::ImageContent {
@@ -203,45 +373,19 @@ impl Client {
         }
     }
 
-    fn upload(
-        &mut self,
-        op: &[u8],
-        data: &[u8],
-        purpose: FilePurpose,
-        name: &str,
-        mime: &str,
-    ) -> Result<FileInfo> {
-        ensure(
-            !data.is_empty()
-                && data.len()
-                    <= if purpose == FilePurpose::Chat {
-                        LIMIT
-                    } else {
-                        AVATAR
-                    },
-        )?;
+    fn upload(&mut self, upload: ChatUpload<'_>) -> Result<FileInfo> {
         self.active()?;
-        let digest = Sha256::digest(data).to_vec();
-        // Keep the idempotency key compatible with in-flight Android uploads.
-        let mut operation_id = op.to_vec();
-        operation_id[0] ^= 1;
-        let Output::BeginUpload(start) = self.call(Input::BeginUpload(rl::BeginUploadRequest {
-            operation_id,
-            purpose: purpose as i32,
-            name: name.into(),
-            mime_type: mime.into(),
-            size_bytes: data.len() as u64,
-            sha256: digest.clone(),
-        }))?
+        let Output::BeginUpload(start) =
+            self.call(Input::BeginUpload(upload.declaration().clone()))?
         else {
             return Err(Status::Protocol);
         };
         check(
             valid_uuid(&start.upload_id)
                 && start.chunk_bytes == CHUNK as u32
-                && start.next_offset <= data.len() as u64,
+                && start.next_offset <= upload.declaration().size_bytes,
         )?;
-        let f = match self.transfer(&start, data) {
+        let f = match self.transfer(&start, upload.data()) {
             Ok(f) => f,
             Err(s) => {
                 if s == Status::Invalid || self.inner.link.signal.cancelled() {
@@ -252,14 +396,7 @@ impl Client {
                 return Err(s);
             }
         };
-        check(
-            descriptor(&f)
-                && f.name == name
-                && f.mime_type == mime
-                && f.size_bytes == data.len() as u64
-                && f.sha256 == digest,
-        )?;
-        Ok(f)
+        upload.finish(&mut self.inner, f)
     }
 
     fn transfer(&mut self, start: &rl::BeginUploadResponse, data: &[u8]) -> Result<FileInfo> {
@@ -360,34 +497,117 @@ impl Download {
 
     pub fn advance(&mut self, client: &mut Client) -> Result<Option<Vec<u8>>> {
         client.active()?;
-        ensure(self.data.len() < self.size)?;
-        let count = CHUNK.min(self.size - self.data.len());
-        let Output::DownloadChunk(v) =
-            client.call(Input::DownloadChunk(rl::DownloadChunkRequest {
-                source: Some(self.source),
-                file_id: self.file_id.clone(),
-                offset: self.data.len() as u64,
-                length: count as u32,
-            }))?
-        else {
-            return Err(Status::Protocol);
-        };
+        let response = client.call(self.request()?)?;
         client.active()?;
-        self.accept(v, count)
+        self.receive(&client.inner, response)
     }
 
-    fn accept(&mut self, v: rl::DownloadChunkResponse, count: usize) -> Result<Option<Vec<u8>>> {
-        check(
-            v.offset == self.data.len() as u64
-                && v.data.len() == count
-                && v.eof == (self.data.len() + count == self.size),
-        )?;
-        self.data.extend(v.data);
-        if !v.eof {
-            return Ok(None);
+    fn private_message(&self) -> Option<rl::MessageKey> {
+        match self.source {
+            Source::Message(key) if is_private_chat(key.conversation_id) => Some(key),
+            _ => None,
         }
-        check(Sha256::digest(&self.data)[..] == self.digest)?;
+    }
+
+    /// Keep one RPC per step, including after a restart when the key cache is empty.
+    pub fn request(&self) -> Result<Input> {
+        ensure(self.size > 0)?;
+        if self.data.len() == self.size {
+            let key = self.private_message().ok_or(Status::Protocol)?;
+            return Ok(Input::GetHistory(rl::GetHistoryRequest {
+                conversation_id: key.conversation_id,
+                seek: Some(rl::get_history_request::Seek::AroundMessageId(
+                    key.message_id,
+                )),
+                include_media: true,
+                pagination: Some(rl::SnapshotPage {
+                    page: Some(rl::PageRequest {
+                        limit: 1,
+                        cursor: vec![],
+                    }),
+                    ..Default::default()
+                }),
+            }));
+        }
+        let count = CHUNK.min(self.size - self.data.len());
+        Ok(Input::DownloadChunk(rl::DownloadChunkRequest {
+            source: Some(self.source),
+            file_id: self.file_id.clone(),
+            offset: self.data.len() as u64,
+            length: count as u32,
+        }))
+    }
+
+    pub fn receive<S: AsyncRead + AsyncWrite + Unpin>(
+        &mut self,
+        client: &AsyncClient<S>,
+        response: Output,
+    ) -> Result<Option<Vec<u8>>> {
+        self.accept(response, |id| client.file_key(id))
+    }
+
+    fn check_history(&self, response: Output) -> Result<()> {
+        let key = self.private_message().ok_or(Status::Protocol)?;
+        let Output::GetHistory(history) = response else {
+            return Err(Status::Protocol);
+        };
+        let body = history
+            .messages
+            .iter()
+            .find(|message| message.key == Some(key))
+            .and_then(|message| message.body.as_ref()?.content.as_ref())
+            .filter(|content| valid_content(content))
+            .ok_or(Status::PermissionDenied)?;
+        let file = match body {
+            Content::Image(image) if image.thumbnail.is_none() => image.image.as_ref(),
+            Content::File(file) => Some(file),
+            Content::Audio(audio) => audio.file.as_ref(),
+            _ => None,
+        };
+        check(file.is_some_and(|f| {
+            f.file_id == self.file_id && f.size_bytes == self.size as u64 && f.sha256 == self.digest
+        }))
+    }
+
+    fn accept<'key>(
+        &mut self,
+        response: Output,
+        file_key: impl FnOnce(&[u8]) -> Option<&'key [u8]>,
+    ) -> Result<Option<Vec<u8>>> {
+        ensure(self.size > 0)?;
+        let recovering = self.data.len() == self.size;
+        if recovering {
+            self.check_history(response)?;
+        } else {
+            let Output::DownloadChunk(v) = response else {
+                return Err(Status::Protocol);
+            };
+            let count = CHUNK.min(self.size - self.data.len());
+            check(
+                v.offset == self.data.len() as u64
+                    && v.data.len() == count
+                    && v.eof == (self.data.len() + count == self.size),
+            )?;
+            self.data.extend(v.data);
+            if !v.eof {
+                return Ok(None);
+            }
+        }
+        if self.private_message().is_some() {
+            let Some(material) = file_key(&self.file_id) else {
+                return if recovering {
+                    Err(Status::PermissionDenied)
+                } else {
+                    Ok(None)
+                };
+            };
+            open_file(&mut self.data, material)?;
+        }
         self.size = 0;
+        if Sha256::digest(&self.data)[..] != self.digest {
+            self.data.zeroize();
+            return Err(Status::Protocol);
+        }
         Ok(Some(std::mem::take(&mut self.data)))
     }
 }
@@ -397,8 +617,151 @@ mod tests {
     use super::*;
 
     #[test]
+    fn private_uploads_hide_type_name_and_digest_but_leave_groups_and_bot_unchanged() {
+        let op = operation();
+        let plain = b"synthetic attachment";
+        for mime in [JPEG, VIDEO, "audio/wav"] {
+            let name = file_name(mime).unwrap();
+            let upload = |room| ChatUpload::new(room, &op, plain, name, mime).unwrap();
+            let room = conversation(10000, 10001);
+            let staged = upload(room);
+            let wire = staged.declaration();
+            assert_eq!(wire.purpose, FilePurpose::Chat as i32);
+            assert_eq!(wire.name, "sealed.bin");
+            assert_eq!(wire.mime_type, "application/octet-stream");
+            assert_eq!(wire.size_bytes as usize, plain.len());
+            assert_eq!(staged.data().len(), plain.len());
+            assert_ne!(staged.data(), plain);
+            assert_eq!(wire.sha256, Sha256::digest(staged.data())[..]);
+            let (inner, material) = staged.private.as_ref().unwrap();
+            assert_eq!(inner, &inner_file(&[], plain, name, mime));
+            assert_eq!(material.len(), 60);
+            let resealed = upload(room);
+            assert_ne!(resealed.declaration().operation_id, wire.operation_id);
+            assert_ne!(resealed.data(), staged.data());
+            for clear_room in [conversation(10000, 1), 3000] {
+                let clear = upload(clear_room);
+                assert!(clear.private.is_none());
+                assert_eq!(clear.data(), plain);
+                assert_eq!(clear.declaration().mime_type, mime);
+                assert_eq!(clear.declaration().sha256, inner.sha256);
+            }
+        }
+    }
+
+    #[test]
+    fn private_download_requires_authentication_before_releasing_bytes() {
+        let source = Source::Message(rl::MessageKey {
+            conversation_id: conversation(10000, 10001),
+            message_id: 8,
+        });
+        let plain = vec![39; CHUNK + 5];
+        let (encrypted, material) = seal_file(&plain).unwrap();
+        let run = |input: &[u8], key: &[u8], digest: &[u8]| {
+            let mut job = Download::new(source, &operation(), digest, input.len()).unwrap();
+            let part = |offset: usize, end: usize| {
+                Output::DownloadChunk(rl::DownloadChunkResponse {
+                    offset: offset as u64,
+                    data: input[offset..end].to_vec(),
+                    eof: end == input.len(),
+                })
+            };
+            assert!(job
+                .accept(part(0, CHUNK), |_| panic!("partial download"))
+                .unwrap()
+                .is_none());
+            job.accept(part(CHUNK, input.len()), |_| Some(key))
+        };
+        let digest = Sha256::digest(&plain);
+        assert!(run(&encrypted, &material, &digest).unwrap().as_ref() == Some(&plain));
+        assert!(run(&plain, &material, &digest).is_err());
+        assert!(run(&encrypted, &material, &[0; 32]).is_err());
+        assert!(run(&encrypted, &material[..59], &digest).is_err());
+        let mut wrong = material.clone();
+        wrong[59] ^= 1;
+        assert!(run(&encrypted, &wrong, &digest).is_err());
+    }
+
+    #[test]
+    fn missing_material_requests_only_the_source_and_never_returns_raw_bytes() {
+        let key = rl::MessageKey {
+            conversation_id: conversation(10000, 10001),
+            message_id: 88,
+        };
+        let data = b"test video";
+        let file = inner_file(&operation(), data, "round.mp4", VIDEO);
+        let (encrypted, material) = seal_file(data).unwrap();
+        let transfer = || {
+            let mut job = Download::new(
+                Source::Message(key),
+                &file.file_id,
+                &file.sha256,
+                data.len(),
+            )
+            .unwrap();
+            let part = Output::DownloadChunk(rl::DownloadChunkResponse {
+                offset: 0,
+                data: encrypted.clone(),
+                eof: true,
+            });
+            assert_eq!(job.accept(part, |_| None), Ok(None));
+            let Input::GetHistory(query) = job.request().unwrap() else {
+                panic!()
+            };
+            assert_eq!(query.conversation_id, key.conversation_id);
+            assert!(query.include_media);
+            assert_eq!(query.pagination.unwrap().page.unwrap().limit, 1);
+            assert_eq!(
+                query.seek,
+                Some(rl::get_history_request::Seek::AroundMessageId(
+                    key.message_id
+                ))
+            );
+            job
+        };
+        let history = |key, file| {
+            Output::GetHistory(rl::GetHistoryResponse {
+                messages: vec![rl::ChatMessage {
+                    key: Some(key),
+                    body: Some(rl::MessageBody {
+                        content: Some(Content::File(file)),
+                    }),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            })
+        };
+        let other = rl::MessageKey {
+            message_id: 87,
+            ..key
+        };
+        assert!(transfer()
+            .accept(history(other, file.clone()), |_| Some(&material))
+            .is_err());
+        let mut wrong = file.clone();
+        wrong.mime_type = "application/octet-stream".into();
+        assert!(transfer()
+            .accept(history(key, wrong), |_| Some(&material))
+            .is_err());
+        assert_eq!(
+            transfer().accept(history(key, file.clone()), |_| None),
+            Err(Status::PermissionDenied)
+        );
+        let bytes = transfer()
+            .accept(history(key, file), |_| Some(&material))
+            .unwrap()
+            .unwrap();
+        assert_eq!(bytes, data);
+    }
+
+    #[test]
     fn background_download_only_publishes_verified_complete_bytes() {
         let sample = vec![17; CHUNK + 3];
+        let push = |transfer: &mut Download, v| {
+            transfer.accept(Output::DownloadChunk(v), |_| {
+                panic!("avatar requested a file key")
+            })
+        };
         let create = || {
             Download::new(
                 Source::UserId(8),
@@ -414,23 +777,23 @@ mod tests {
             eof: false,
         };
         let mut transfer = create();
-        assert_eq!(transfer.accept(chunk(), CHUNK), Ok(None));
-        assert!(transfer.accept(chunk(), CHUNK).is_err());
+        assert_eq!(push(&mut transfer, chunk()), Ok(None));
+        assert!(push(&mut transfer, chunk()).is_err());
         let mut last = rl::DownloadChunkResponse {
             offset: CHUNK as u64,
             data: sample[CHUNK..].to_vec(),
             eof: true,
         };
         assert_eq!(
-            transfer.accept(last.clone(), 3).unwrap().as_ref(),
+            push(&mut transfer, last.clone()).unwrap().as_ref(),
             Some(&sample)
         );
         let mut transfer = create();
         let mut early = chunk();
         early.eof = true;
-        assert!(transfer.accept(early, CHUNK).is_err());
-        assert_eq!(transfer.accept(chunk(), CHUNK), Ok(None));
+        assert!(push(&mut transfer, early).is_err());
+        assert_eq!(push(&mut transfer, chunk()), Ok(None));
         last.data[1] ^= 1;
-        assert!(transfer.accept(last, 3).is_err());
+        assert!(push(&mut transfer, last).is_err());
     }
 }

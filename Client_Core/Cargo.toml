@@ -13,6 +13,11 @@ test-transport = []
 cc = "1"
 
 [dependencies]
+base64 = "0.22"
+hpke = { version = "0.13", default-features = false, features = ["alloc", "x25519"] }
+rand_core = { version = "0.9", features = ["os_rng"] }
+ring = "0.17"
+rl-runtime = { path = "../Language/runtime" }
 ripple-wire = { path = "../Protocol/rust" }
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 tokio-rustls = { version = "0.26", default-features = false }
