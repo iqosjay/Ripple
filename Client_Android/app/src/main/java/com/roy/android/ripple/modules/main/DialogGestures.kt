@@ -2,17 +2,16 @@ package com.roy.android.ripple.modules.main
 
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.view.Gravity
-import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
-import android.widget.TextView
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.graphics.withClip
+import androidx.core.view.HapticFeedbackConstantsCompat
+import androidx.core.view.OneShotPreDrawListener
+import androidx.core.view.ViewCompat
 import androidx.core.view.doOnPreDraw
-import androidx.core.view.isVisible
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
 import com.roy.android.ripple.R
@@ -35,19 +34,22 @@ internal class DialogGestures(
   private val slop = ViewConfiguration.get(list.context).scaledTouchSlop
   private val pull = ArchivePull(slop, 1.dpf)
   private val buttonDrag = FloatingButtonDrag(slop)
-  private val neutral = colors.containerHigh
   private val settle = DecelerateInterpolator(2f)
   private var startX = 0f
   private var startY = 0f
   private var eligible = false
   private var pulling = false
   private var opening = false
+  private var pending: OneShotPreDrawListener? = null
+  private var savedAnimator: RecyclerView.ItemAnimator? = null
+  private val indicator = ArchivePullIndicator(list.context)
   var canReveal = false
-  private val indicator = TextView(list.context).apply {
-    this.gravity = Gravity.CENTER
-    this.isVisible = false
-    this.isClickable = false
-  }
+    set(value) {
+      field = value
+      if (!value && pulling) {
+        finishPull(false)
+      }
+    }
 
   init {
     body.addView(indicator, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, 72.dpi))
@@ -69,7 +71,7 @@ internal class DialogGestures(
       MotionEvent.ACTION_DOWN -> {
         startX = event.rawX
         startY = event.rawY
-        eligible = null != onReveal && !archived && !opening && enabled() && (canReveal || folderVisible())
+        eligible = null != onReveal && !archived && !opening && null == pending && enabled() && (canReveal || folderVisible())
       }
       MotionEvent.ACTION_MOVE -> if (eligible) {
         val dy = event.rawY - startY
@@ -86,11 +88,8 @@ internal class DialogGestures(
           onReveal?.invoke(false)
         } else if (HomeGesture.PULL == direction && canReveal && !rv.canScrollVertically(-1)) {
           rv.animate().cancel()
-          indicator.animate().cancel()
-          indicator.alpha = 1f
-          indicator.isVisible = true
+          indicator.reset()
           pulling = true
-          prompt(false)
           drag(dy)
           return true
         }
@@ -102,25 +101,18 @@ internal class DialogGestures(
 
   private fun folderVisible() = 0 == row(0)?.key
 
-  private fun prompt(ready: Boolean) {
-    indicator.run {
-      setBackgroundColor(if (ready) { colors.action } else { neutral })
-      setTextColor(if (ready) { colors.onAction } else { colors.text })
-      setText(if (ready) { R.string.dialogs_release } else { R.string.dialogs_pull })
-    }
-  }
-
   private fun drag(dy: Float) {
-    val wasReady = pull.ready
-    pull.drag(dy)
+    val changed = pull.drag(dy)
     list.translationY = pull.offset
-    indicator.translationY = pull.offset - pull.height
-    indicator.alpha = (.45f + .55f * pull.progress)
-    if (wasReady != pull.ready) {
-      prompt(pull.ready)
-      if (pull.ready) {
-        list.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+    indicator.show(pull.offset, pull.ready)
+    indicator.alpha = pull.progress
+    if (changed) {
+      val feedback = if (pull.ready) {
+        HapticFeedbackConstantsCompat.GESTURE_THRESHOLD_ACTIVATE
+      } else {
+        HapticFeedbackConstantsCompat.GESTURE_THRESHOLD_DEACTIVATE
       }
+      ViewCompat.performHapticFeedback(list, feedback)
     }
   }
 
@@ -128,12 +120,16 @@ internal class DialogGestures(
     if (!pulling) {
       return
     }
+    if (!enabled() || !canReveal || 1 != event.pointerCount) {
+      finishPull(false)
+      return
+    }
     when (event.actionMasked) {
       MotionEvent.ACTION_MOVE -> drag(event.rawY - startY)
       MotionEvent.ACTION_UP   -> {
         // Local y changes with the translated list. Only raw coordinates track the finger.
         drag(event.rawY - startY)
-        finishPull(enabled() && canReveal)
+        finishPull(true)
       }
       else                    -> finishPull(false)
     }
@@ -148,7 +144,7 @@ internal class DialogGestures(
     }
     list.animate().translationY(0f).setInterpolator(settle).setDuration(180L).start()
     indicator.animate().translationY(-pull.height).setInterpolator(settle).setDuration(180L)
-      .withEndAction { indicator.isVisible = false }.start()
+      .withEndAction(indicator::reset).start()
   }
 
   fun committed() {
@@ -161,26 +157,36 @@ internal class DialogGestures(
       return
     }
     // Exchange the drag offset for a real row in one layout, without moving the other rows twice.
-    val animator = list.itemAnimator
+    savedAnimator = list.itemAnimator
     list.itemAnimator = null
     list.scrollToPosition(0)
     val offset = list.translationY
     list.translationY = 0f
-    list.doOnPreDraw {
-      list.itemAnimator = animator
+    pending = list.doOnPreDraw {
+      restoreAnimator()
       val height = list.layoutManager?.findViewByPosition(0)?.height ?: 0
       if (!pulling && 0 < height && folderVisible()) {
         list.translationY = offset - height
         list.animate().translationY(0f).setInterpolator(settle).setDuration(130L).start()
         indicator.animate().alpha(0f).translationY(0f).setDuration(130L)
-          .withEndAction { indicator.isVisible = false }.start()
+          .withEndAction(indicator::reset).start()
       } else if (!pulling) {
-        indicator.isVisible = false
+        indicator.reset()
       }
     }
   }
 
+  private fun restoreAnimator() {
+    if (null != pending) {
+      pending = null
+      list.itemAnimator = savedAnimator
+      savedAnimator = null
+    }
+  }
+
   fun reset() {
+    pending?.removeListener()
+    restoreAnimator()
     buttonDrag.cancel()
     eligible = false
     pulling = false
@@ -188,8 +194,7 @@ internal class DialogGestures(
     pull.release(false)
     list.animate().cancel()
     list.translationY = 0f
-    indicator.animate().cancel()
-    indicator.isVisible = false
+    indicator.reset()
   }
 
   private inner class Swipe : ItemTouchHelper.SimpleCallback(0, ItemTouchHelper.LEFT) {

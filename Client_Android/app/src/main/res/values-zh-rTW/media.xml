@@ -29,7 +29,11 @@
   <string name="video_switch">切換前後鏡頭</string>
   <string name="video_flash">開關補光燈</string>
   <string name="video_play">▶  播放影片</string>
-  <string name="video_close">關閉影片</string>
+  <string name="video_controls">顯示或隱藏播放控制項</string>
+  <string name="video_pause">暫停影片</string>
+  <string name="video_resume">播放影片</string>
+  <string name="video_seek">影片播放進度</string>
+  <string name="video_full_frame">送出的影片包含圓圈外的畫面</string>
   <string name="video_message">影片訊息</string>
   <string name="media_finish">停止錄製並預覽</string>
   <string name="media_invalid">無法讀取圖片或錄製內容。</string>

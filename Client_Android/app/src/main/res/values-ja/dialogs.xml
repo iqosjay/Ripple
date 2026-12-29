@@ -12,8 +12,8 @@
   <string name="dialogs_archive">アーカイブ</string>
   <string name="dialogs_unarchive">元に戻す</string>
   <string name="dialogs_archived">アーカイブ済みチャット</string>
-  <string name="dialogs_pull">下に引いてアーカイブを表示</string>
-  <string name="dialogs_release">離してアーカイブを表示</string>
+  <string name="dialogs_pull">下に引いてアーカイブ</string>
+  <string name="dialogs_release">離して表示</string>
   <string name="dialogs_no_archived">アーカイブ済みチャットはありません</string>
   <string name="dialogs_archive_hint">チャットを左にスワイプしてアーカイブ</string>
   <string name="dialogs_separator">、</string>

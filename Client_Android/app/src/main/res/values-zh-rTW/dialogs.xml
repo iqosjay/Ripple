@@ -13,7 +13,7 @@
   <string name="dialogs_unarchive">取消封存</string>
   <string name="dialogs_archived">已封存的對話</string>
   <string name="dialogs_pull">下拉查看封存</string>
-  <string name="dialogs_release">放開顯示已封存的對話</string>
+  <string name="dialogs_release">放開顯示封存</string>
   <string name="dialogs_no_archived">尚無已封存的對話</string>
   <string name="dialogs_archive_hint">在對話上向左滑動即可封存</string>
   <string name="dialogs_separator">、</string>

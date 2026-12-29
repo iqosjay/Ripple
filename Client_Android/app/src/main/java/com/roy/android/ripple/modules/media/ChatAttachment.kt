@@ -10,6 +10,7 @@ import android.media.ExifInterface
 import android.media.MediaDataSource
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import androidx.core.graphics.scale
 import com.roy.android.ripple.core.RippleClient
 import com.roy.android.ripple.modules.chat.message.ChatMessage
 import java.io.ByteArrayOutputStream
@@ -95,7 +96,8 @@ internal class ChatAttachment private constructor(
         val height = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
         require(width in 1..4096 && height in 1..4096 && 4194304 >= width * height)
         val frame = requireNotNull(reader.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC))
-        return android.media.ThumbnailUtils.extractThumbnail(frame, 384, 384)
+        val size = videoSize(frame.width, frame.height, 640, 640, upscale = false)
+        return frame.scale(size.width, size.height)
       } finally {
         reader.release()
       }

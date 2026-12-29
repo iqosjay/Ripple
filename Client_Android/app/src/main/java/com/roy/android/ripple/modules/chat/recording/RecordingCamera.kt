@@ -7,6 +7,7 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.appcompat.widget.AppCompatImageButton
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.isVisible
@@ -42,6 +43,20 @@ internal class RecordingCamera(private val context: Context) {
     val margin = 8.dpi
     this.addView(circle, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.CENTER).apply {
       this.setMargins(margin, margin, margin, margin)
+    })
+    val note = TextView(context).apply {
+      this.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_LabelMedium)
+      this.setText(R.string.video_full_frame)
+      this.setTextColor(colors.text)
+      this.gravity = Gravity.CENTER
+      this.setPadding(12.dpi, 6.dpi, 12.dpi, 6.dpi)
+      this.background = GradientDrawable().apply {
+        this.setColor(this@RecordingCamera.colors.surface)
+        this.cornerRadius = 16.dpf
+      }
+    }
+    this.addView(note, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+      this.setMargins(margin, margin, margin, 0)
     })
     this.addView(controls, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.START).apply {
       this.marginStart = margin

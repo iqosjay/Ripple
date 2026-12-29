@@ -32,6 +32,7 @@ import com.roy.android.ripple.modules.chat.message.arrivalStart
 import com.roy.android.ripple.modules.chat.message.atMessagePageEnd
 import com.roy.android.ripple.modules.chat.message.message
 import com.roy.android.ripple.modules.group.GroupDetailActivity
+import com.roy.android.ripple.modules.media.ChatMediaHost
 import com.roy.android.ripple.modules.media.ChatMediaPreview
 import com.roy.android.ripple.modules.media.ChatPlayback
 import com.roy.android.ripple.modules.profile.ProfileActivity
@@ -39,6 +40,7 @@ import com.roy.android.ripple.modules.profile.ProfileOrigin
 import com.roy.android.ripple.modules.storage.ReadingPosition
 import com.roy.android.ripple.modules.theme.palette
 import com.roy.android.ripple.modules.theme.rippleDialog
+import com.roy.android.ripple.modules.theme.themeHost
 import com.roy.android.ripple.utils.dpf
 import com.roy.android.ripple.utils.dpi
 import com.roy.android.ripple.widgets.ActionbarState
@@ -67,15 +69,22 @@ internal class ChatActivity(
   private lateinit var latest: AppCompatImageButton
   private lateinit var composer: ChatComposer
   private lateinit var playback: ChatPlayback
-  private lateinit var stage: FrameLayout
   private var preview: ChatMediaPreview? = null
   private var callPicker: AlertDialog? = null
   private val previewing get() = preview?.root?.isVisible ?: false
 
-  private fun mediaPreview() = preview ?: ChatMediaPreview(context, presenter).also {
-    it.thumbnail = { id -> messages.thumbnail(list, id) }
-    preview = it
-    stage.addView(it.root, MATCH_PARENT, MATCH_PARENT)
+  private fun mediaPreview() = preview ?: ChatMediaPreview(context).also { viewer ->
+    viewer.thumbnail = { id -> messages.thumbnail(list, id) }
+    var restore: (() -> Unit)? = null
+    viewer.onVisibility = { visible ->
+      if (visible) {
+        restore = (context.themeHost() as ChatMediaHost).presentMedia(viewer.root)
+      } else {
+        restore?.invoke()
+        restore = null
+      }
+    }
+    preview = viewer
   }
 
   private val scope = MainScope()
@@ -231,12 +240,11 @@ internal class ChatActivity(
       this.addView(history, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
       this.addView(composer.root, MATCH_PARENT, WRAP_CONTENT)
     }
-    stage = FrameLayout(context).apply {
+    return FrameLayout(context).apply {
       this.addView(chat, MATCH_PARENT, MATCH_PARENT)
       this.addView(composer.layers, MATCH_PARENT, MATCH_PARENT)
       actionbar.chatBody = this
     }
-    return stage
   }
 
   private fun uncovered() = null == viewport.restoring && !awaitingLayout && started && !leaving && 0 < unread && null == selected && 1f <= (actionbar.chatBody?.alpha ?: 0f) &&
@@ -340,13 +348,15 @@ internal class ChatActivity(
     }
   }
 
-  fun consumeBack(): Boolean {
-    if (previewing) {
-      preview?.dismiss()
-      return true
+  fun dismissPreview(): Boolean {
+    if (!previewing) {
+      return false
     }
-    return messages.finishSelection() || composer.consumeBack()
+    preview?.dismiss()
+    return true
   }
+
+  fun consumeBack() = dismissPreview() || messages.finishSelection() || composer.consumeBack()
 
   private fun showMedia(row: ChatMessage) {
     if (!started || previewing || null == displayed.message(row.id)) {
@@ -356,7 +366,7 @@ internal class ChatActivity(
     messages.finishSelection()
     composer.hideKeyboard()
     playback.stop()
-    mediaPreview().open(row)
+    mediaPreview().open(row) { presenter.download(it) }
   }
 
   private fun browseHistory() {
@@ -564,10 +574,8 @@ internal class ChatActivity(
     if (selected?.let { null == state.messages.message(it) } ?: false) {
       menu?.cancel()
     }
-    if (preview?.messageId?.let { null == state.messages.message(it) } ?: false) {
-      preview?.hide()
-    }
     val rows = state.messages
+    preview?.updateMessages(rows)
     val previous = messages.chronological
     val arrival = arrivalStart(previous, rows, wasEmpty)
     val atBottom = !newer && atPageEnd()

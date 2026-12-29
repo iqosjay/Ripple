@@ -1,6 +1,7 @@
 package com.roy.android.ripple.modules.chat.message
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
@@ -30,6 +31,7 @@ import com.roy.android.ripple.modules.chat.emoji.EmojiText
 import com.roy.android.ripple.modules.media.ChatAttachment
 import com.roy.android.ripple.modules.media.ChatPlayback
 import com.roy.android.ripple.modules.media.audioTime
+import com.roy.android.ripple.modules.media.videoSize
 import com.roy.android.ripple.modules.profile.UserProfile
 import com.roy.android.ripple.modules.theme.palette
 import com.roy.android.ripple.utils.dpf
@@ -37,6 +39,7 @@ import com.roy.android.ripple.utils.dpi
 import com.roy.android.ripple.widgets.AvatarView
 import java.util.Date
 import java.util.TimeZone
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -321,12 +324,13 @@ internal class ChatMessageAdapter(
           background = null
           setPadding(0, 2.dpi, 0, 0)
         }
-        val icon = when (status) {
-          SendStatus.SENDING                    -> R.drawable.ic_chat_sending
-          SendStatus.DELIVERED, SendStatus.READ -> R.drawable.ic_chat_read
-          else                                  -> R.drawable.ic_chat_sent
+        when (status) {
+          SendStatus.SENDING                    -> if (drawable !is SendingClockDrawable) {
+            setImageDrawable(SendingClockDrawable())
+          }
+          SendStatus.DELIVERED, SendStatus.READ -> setImageResource(R.drawable.ic_chat_read)
+          else                                  -> setImageResource(R.drawable.ic_chat_sent)
         }
-        setImageResource(icon)
         setColorFilter(when {
           SendStatus.READ == status -> if (row.isImage) { 0xFF7ED9FF.toInt() } else { colors.actionIcon }
           row.isImage               -> Color.WHITE
@@ -394,13 +398,14 @@ internal class ChatMessageAdapter(
             photo.run {
               isVisible = true
               contentDescription = description
-              val size = if (row.isVideo) { 232.dpi } else { 260.dpi }
-              (background as GradientDrawable).cornerRadius = if (row.isVideo) { size / 2f } else { 12.dpf }
-              val scale = size.toFloat() / maxOf(1, row.width, row.height)
-              layoutParams = FrameLayout.LayoutParams(
-                if (row.isVideo) { size } else { maxOf(80.dpi, (row.width * scale).toInt()) },
-                if (row.isVideo) { size } else { maxOf(64.dpi, (row.height * scale).toInt()) }
-              )
+              if (row.isVideo) {
+                // The file descriptor carries no video dimensions. Reuse the decoded cover when possible.
+                val cover = presenter.outbox.find(peer, row)?.media?.preview ?: presenter.cache.thumbnail(peer, row.id)
+                sizeVideo(cover)
+              } else {
+                val scale = 260.dpf / maxOf(1, row.width, row.height)
+                layoutParams = FrameLayout.LayoutParams(maxOf(80.dpi, (row.width * scale).toInt()), maxOf(64.dpi, (row.height * scale).toInt()))
+              }
               bindPreview(row)
             }
           }
@@ -416,6 +421,13 @@ internal class ChatMessageAdapter(
     }
     if (holder.itemView.isAttachedToWindow) {
       loadMedia(holder)
+    }
+  }
+
+  private fun ImageView.sizeVideo(cover: Bitmap?) {
+    val size = videoSize(cover?.width ?: 9, cover?.height ?: 16, 260.dpi, 260.dpi)
+    if (size.width != layoutParams.width || size.height != layoutParams.height) {
+      layoutParams = FrameLayout.LayoutParams(size.width, size.height)
     }
   }
 
@@ -442,7 +454,7 @@ internal class ChatMessageAdapter(
     if (row.isAudio && row.sizeBytes in 1L..2L * 1024 * 1024) {
       holder.loading = scope.launch {
         // Ignore rows that only cross the screen during a fling.
-        delay(220L)
+        delay(220.milliseconds)
         if (active && holder.itemView.isAttachedToWindow && holder.row?.id == row.id) {
           presenter.download(row, prefetch = true)
         }
@@ -479,6 +491,9 @@ internal class ChatMessageAdapter(
         if (null == bitmap) {
           holder.photo.setImageDrawable(null)
         } else {
+          if (row.isVideo) {
+            holder.photo.sizeVideo(bitmap)
+          }
           holder.photo.setImageBitmap(bitmap)
         }
         holder.message.let {

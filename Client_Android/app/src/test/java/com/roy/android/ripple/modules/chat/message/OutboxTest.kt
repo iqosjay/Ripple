@@ -49,6 +49,19 @@ class OutboxTest {
   }
 
   @Test
+  fun openPreviewFollowsOnlyItsOwnAcknowledgementAndClosesOnDeletion() {
+    val upload = box.add(2, 1, text)
+    val other = box.add(2, 1, text)
+    val echo = confirmed(upload, 13)
+    val unrelated = listOf(confirmed(upload, 3, sender = 2), confirmed(other, 12))
+    assertEquals(upload.row, listOf(upload.row).previewMessage(upload.row))
+    assertNull(unrelated.previewMessage(upload.row))
+    assertEquals(echo, (unrelated + echo).previewMessage(upload.row))
+    assertNull(listOf(confirmed(upload, 14)).previewMessage(echo))
+    assertNull(emptyList<ChatMessage>().previewMessage(echo))
+  }
+
+  @Test
   fun failedSendRetriesTheSameOperationWithoutLosingNextDraft() = runBlocking {
     direct.select(2)
     direct.edit(2, text)

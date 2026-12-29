@@ -63,21 +63,28 @@ internal class FloatingButtonDrag(private val slop: Int) {
   }
 }
 
-internal class ArchivePull(private val slop: Int, private val density: Float) {
+internal class ArchivePull(private val slop: Int, density: Float) {
   val height = 72f * density
   private val threshold = 60f * density
+  private val resetThreshold = 56f * density
   var offset = 0f
     private set
-  val ready get() = threshold <= offset
+  var ready = false
+    private set
   val progress get() = (offset / threshold).coerceAtMost(1f)
 
-  fun drag(distance: Float) {
+  // A small dead band keeps finger jitter from replaying the haptic and the reveal.
+  fun drag(distance: Float): Boolean {
+    val previous = ready
     offset = ((distance - slop) * .55f).coerceIn(0f, height)
+    ready = if (ready) { resetThreshold <= offset } else { threshold <= offset }
+    return previous != ready
   }
 
   fun release(allowed: Boolean): Boolean {
     val reveal = ready && allowed
     offset = 0f
+    ready = false
     return reveal
   }
 }

@@ -29,7 +29,11 @@
   <string name="video_switch">カメラ切り替え</string>
   <string name="video_flash">ライトの切り替え</string>
   <string name="video_play">▶  動画を再生</string>
-  <string name="video_close">動画を閉じる</string>
+  <string name="video_controls">再生コントロールを表示または非表示</string>
+  <string name="video_pause">動画を一時停止</string>
+  <string name="video_resume">動画を再生</string>
+  <string name="video_seek">動画の再生位置</string>
+  <string name="video_full_frame">円の外側も動画に含まれます</string>
   <string name="video_message">ビデオメッセージ</string>
   <string name="media_finish">停止して確認</string>
   <string name="media_invalid">画像または録音・録画を読み込めません。</string>

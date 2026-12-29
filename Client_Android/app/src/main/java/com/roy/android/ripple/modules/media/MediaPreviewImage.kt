@@ -16,7 +16,6 @@ import android.view.View
 import android.widget.ImageView
 import androidx.core.graphics.withClip
 import com.roy.android.ripple.utils.dpf
-import com.roy.android.ripple.utils.dpi
 
 internal class MediaPreviewImage(context: Context, attrs: AttributeSet?, style: Int, res: Int) : View(context, attrs, style, res) {
   constructor(context: Context, attrs: AttributeSet?, style: Int) : this(context, attrs, style, 0)
@@ -71,9 +70,9 @@ internal class MediaPreviewImage(context: Context, attrs: AttributeSet?, style: 
 
   override fun performClick() = super.performClick()
 
-  fun display(bitmap: Bitmap?, circular: Boolean) {
+  fun display(bitmap: Bitmap?, video: Boolean) {
     image = bitmap
-    video = circular
+    this.video = video
     if (null == bitmap) {
       viewport.reset()
     }
@@ -88,9 +87,7 @@ internal class MediaPreviewImage(context: Context, attrs: AttributeSet?, style: 
 
   private fun fit() {
     val bitmap = image ?: return
-    if (!video) {
-      viewport.fit(width, height, bitmap.width, bitmap.height)
-    }
+    viewport.fit(width, height, bitmap.width, bitmap.height)
   }
 
   // Capture geometry only. A RecyclerView can bind the same ImageView to a new message before return.
@@ -111,7 +108,7 @@ internal class MediaPreviewImage(context: Context, attrs: AttributeSet?, style: 
     thumbRadius = when {
       source !is ImageView -> minOf(source.width, source.height) / 2f
       draft                -> 12.dpf
-      else                 -> 8.dpf
+      else                 -> 12.dpf
     }
     val origin = IntArray(2)
     val point = IntArray(2)
@@ -125,21 +122,16 @@ internal class MediaPreviewImage(context: Context, attrs: AttributeSet?, style: 
 
   override fun onDraw(canvas: Canvas) {
     val bitmap = image ?: return
-    val side = (minOf(width, height) - 2 * VIDEO_MARGIN_DP.dpi).coerceAtLeast(1).toFloat()
-    val targetWidth = if (video) { side } else { viewport.imageWidth }
-    val targetHeight = if (video) { side } else { viewport.imageHeight }
-    val targetX = if (video) { width / 2f } else { viewport.centerX }
-    val targetY = if (video) { height / 2f } else { viewport.centerY }
     val remaining = 1f - progress
-    val x = start.centerX() * remaining + targetX * progress
-    val y = start.centerY() * remaining + targetY * progress
-    val halfWidth = (start.width() * remaining + targetWidth * progress) / 2f
-    val halfHeight = (start.height() * remaining + targetHeight * progress) / 2f
+    val x = start.centerX() * remaining + viewport.centerX * progress
+    val y = start.centerY() * remaining + viewport.centerY * progress
+    val halfWidth = (start.width() * remaining + viewport.imageWidth * progress) / 2f
+    val halfHeight = (start.height() * remaining + viewport.imageHeight * progress) / 2f
     if (0f >= halfWidth || 0f >= halfHeight) {
       return
     }
     bounds.set(x - halfWidth, y - halfHeight, x + halfWidth, y + halfHeight)
-    val radius = if (video) { halfWidth } else { thumbRadius * remaining }
+    val radius = thumbRadius * remaining
     mask.rewind()
     mask.addRoundRect(bounds, radius, radius, Path.Direction.CW)
     // Match the bubble's CENTER_CROP at the start and reveal the full aspect ratio as it opens.
@@ -156,9 +148,5 @@ internal class MediaPreviewImage(context: Context, attrs: AttributeSet?, style: 
       }
       drawBitmap(bitmap, null, crop, paint)
     }
-  }
-
-  companion object {
-    const val VIDEO_MARGIN_DP = 8
   }
 }

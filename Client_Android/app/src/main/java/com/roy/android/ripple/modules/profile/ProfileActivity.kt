@@ -146,7 +146,7 @@ internal class ProfileActivity(
     } else {
       user?.photo
     } ?: return
-    val viewer = preview ?: ChatMediaPreview(context, chat).also {
+    val viewer = preview ?: ChatMediaPreview(context).also {
       it.onVisibility = ::previewVisibility
       preview = it
       stage.addView(it.root, MATCH_PARENT, MATCH_PARENT)

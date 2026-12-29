@@ -29,7 +29,12 @@
   <string name="video_switch">Switch camera</string>
   <string name="video_flash">Toggle flashlight</string>
   <string name="video_play">▶  Play video</string>
-  <string name="video_close">Close video</string>
+  <string name="video_controls">Show or hide playback controls</string>
+  <string name="video_pause">Pause video</string>
+  <string name="video_resume">Play video</string>
+  <string name="video_seek">Video playback position</string>
+  <string name="video_full_frame">The video includes the area outside the circle</string>
+  <string name="video_time" translatable="false">%1$s / %2$s</string>
   <string name="video_message">Video message</string>
   <string name="media_finish">Stop and review</string>
   <string name="media_invalid">Could not read this picture or recording.</string>

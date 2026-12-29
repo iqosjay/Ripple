@@ -13,7 +13,7 @@
   <string name="dialogs_unarchive">移出归档</string>
   <string name="dialogs_archived">已归档的会话</string>
   <string name="dialogs_pull">下拉查看归档</string>
-  <string name="dialogs_release">松开显示已归档的会话</string>
+  <string name="dialogs_release">松开显示归档</string>
   <string name="dialogs_no_archived">暂无已归档的会话</string>
   <string name="dialogs_archive_hint">在会话上向左滑动即可归档</string>
   <string name="dialogs_separator">、</string>

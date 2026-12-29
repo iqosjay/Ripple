@@ -138,16 +138,17 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 键盘和 [Telegram 离线表情面板](Emoji.md) 共用输入栏下方的一块区域。[ChatKeyboard](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/composer/ChatKeyboard.kt) 从 IME 底部插入量扣除导航栏等系统留白，按屏幕方向、可用宽度和密度把高度保存在应用私有 SharedPreferences。首次使用原有屏幕高度的 36%，限制在 144–320 dp。换面板时保留原有高度，输入法实际高度有变化时用动画过渡。输入框、消息气泡和会话摘要使用 Unicode 文本。首次点击笑脸先展开面板，再异步加载目录和表情资源。首屏表情就绪后按从左到右、从上到下的顺序错开弹出。未打开时不初始化面板。笑脸和键盘通过自绘 Drawable 动画切换，录音与发送图标缩放淡变。语音播放自然结束后恢复播放按钮。
 
-录音和圆形视频共用自定义 [RecordModeDrawable](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/recording/RecordModeDrawable.kt)。内置图标为 24 dp，按钮保留 48 dp 触控区域，按下显示无边框波纹。
+录音和视频共用自定义 [RecordModeDrawable](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/recording/RecordModeDrawable.kt)。内置图标为 24 dp，按钮保留 48 dp 触控区域，按下显示无边框波纹。
 
 - 私聊和群聊点击回形针直接调用系统图片选择器，不申请相册读取权限。系统选择器打开期间保留发起选图的聊天页引用，返回时核对登录状态与当前聊天页，取消时不更改草稿。图片按最长边不超过 2048 像素采样，校正 EXIF 方向，去除原始元数据并编码为 JPEG。透明背景铺白色，动态图仅保留静态画面。预览后点发送，保留原有文字草稿。输入栏的图片点击区域为 48 dp，居中的缩略图为 36 dp，四周留 6 dp 空隙。输入栏和缩略图圆角均为 12 dp。图片不重复显示文字标签。点缩略图可进入全屏预览。
 - 发送时 [ChatActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/ChatActivity.kt) 按客户端消息标识跟踪待发项。确认后同一文本沿用原控件，继续保持列表底部，避免迟到回执或历史刷新把旧位置写进阅读记录。[ChatViewport](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/message/ChatViewport.kt) 在列表差异应用后提供目标行及其偏移，布局时直接定位。从历史位置发送时跳过跨屏移动，已在底部时保留新消息入场。拖动、滚轮、加载更早消息、退出或发送失败会结束跟随。
 - 输入为空时轻点右侧按钮切换语音和视频，按住开始录制。语音需要麦克风权限，视频还需要相机权限。首次授权后要重新按住。录制不足半秒会丢弃。在线时松手即发送，离线时保留待确认的附件。
 - [录制手势](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/recording/HoldToRecord.kt) 支持左滑取消、上滑锁定。锁定后松手继续录制，可直接发送、取消或点停止后预览。返回、窗口失焦或离开页面均取消正在进行的录制。计时从录制就绪开始。
 - 列表里的语音气泡使用上下 2 dp 内边距和 48 dp 触控区，仅展示向上取整的录音时长秒数，不显示文件大小。[语音图标](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/media/VoicePlaybackDrawable.kt) 在播放和停止之间以 180° 旋转同步变形。播放时将波形原位换成可拖动的进度条，显示已播放秒数。两者共用 48 dp 触控区，时间标签尺寸固定，避免输入法打开时播放引起列表跳动和顶栏阴影变化。按住暂停并预览时间，松开后从目标位置继续播放。播完、停止、切换消息、失去音频焦点或列表项被回收时收起进度条。录音草稿继续使用输入区原来的预览控件。
-- 语音使用单声道 AAC，封装为 M4A，最长 5 分钟。[视频](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/recording/RoundVideoRecorder.kt) 使用 CameraX，最长 60 秒，优先前置镜头，按硬件能力提供切换镜头和补光。预览和播放采用圆形裁剪，保存的标准 MP4 可能包含圆外画面。
-- 点按图片或圆形视频时，[ChatMediaPreview](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/media/ChatMediaPreview.kt) 从气泡内的缩略图或视频封面展开，过渡时长 280 毫秒。大图按比例完整显示，支持双指放大至 4 倍及拖动。视频封面在首帧开始渲染时让位给圆形播放器。语音点按播放或停止。
-- 点按预览或返回时按消息 ID 重新查找气泡，目标仍可见时收回原处。消息被删除、页面退出或目标已离屏时直接清理预览。预览期间暂停可见已读判定和新消息自动跟随，列表项解绑会取消缩略图加载。
+- 语音使用单声道 AAC，封装为 M4A，最长 5 分钟。[视频](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/recording/RoundVideoRecorder.kt) 使用 CameraX，最长 60 秒，优先前置镜头，按硬件能力提供切换镜头和补光。录制取景框保留圆形，明确提示发出的 MP4 会包含圆外画面。录制后的封面和播放画面按原始宽高比显示为矩形。已有的正方形视频保持其实际比例。
+- 聊天中的图片和视频由 [ChatMediaPreview](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/media/ChatMediaPreview.kt) 从缩略图展开，过渡时长 280 毫秒。预览覆盖整个窗口并隐藏顶栏与状态栏，保留系统导航。图片可双指放大至 4 倍及拖动，轻点或系统返回收起。预览期间暂停可见已读判定和新消息自动跟随。
+- 视频首帧就绪后接替封面。点画面切换控件，中心图标在播放三角和暂停双竖线之间变形，底部可拖动定位。播放时静置 3 秒隐藏控件。暂停后拖动保持暂停，播放结束可重播，点画面不会退出。通过系统返回手势或返回键关闭。
+- 上传完成后，预览依照当前会话内的发送者、客户端 UUID 和媒体类型跟随服务端确认的消息，不打断播放。关闭时按最新消息 ID 重新查找气泡，目标仍可见时收回原处。消息被删除、页面退出或返回目标已离屏时直接清理预览。退出时恢复顶栏和系统栏，释放播放器与音频焦点。
 
 [ChatPresenter](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/ChatPresenter.kt) 在同一条已鉴权的 TLS 连接上串行处理收发、回执、删除、资料和下载。历史只存附件引用。列表可见时下载图片和视频并提取缩略图，语音在可见区域停留 220 ms 后允许低优先级预取，预取上限 2 MiB。点播时先读本地，未命中可复用当前下载。发送和交互请求优先于尚未发起的预取。同一 RPC 连接上已经开始的传输不会被强行中断。当前待发队列、已读上报、删除和资料编辑请求只保存在内存中，进程被终止时未完成的操作可能丢失。已获得服务器确认的内容可由重新同步恢复。上传和下载见 [原生传输](../Client_Android/lib_core/README.md) 和 [服务端说明](../Server/README.md)。
 
@@ -157,7 +158,7 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 [DraftStore](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/storage/DraftStore.kt) 使用应用私有的 `drafts.sqlite`，由客户端 SQLite 封装串行读写。Android Keystore 保护独立草稿密钥，数据通过 AES-GCM 绑定账号、服务器、CA、设备、会话和字段。登出后清理内存索引，同一设备重新登录原账号可重新打开该账号的密文。文字在停输约 1.1 秒、离开聊天、发送或清空时按账号同步，未发送附件留在本机。草稿不纳入缓存清理和附件容量淘汰。见[同步时机与冲突处理](Dialogs.md#文字草稿的保存时机)。首页仅加载文字与附件类型并以强调色显示。私聊图片摘要和图片草稿使用 Material 相册图标，列表不下载原图。服务端当前用画框表情表示图片摘要，同一表情单独作为整条私聊文本发送时，首页也可能将其显示为图片图标，聊天正文不变。
 
-点发送后，提交的内容从输入栏转入 [Outbox](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/message/Outbox.kt)。本地行使用负 ID，重试沿用原客户端 UUID，按会话、发送者及 UUID 与服务端历史合并。相同文本可以连续发送。发送中的图标为时钟，失败时显示红色重试按钮，点击后保留后来输入的新草稿。当前重试行只保留在本次进程中。群聊没有逐成员送达或已读展示。
+点发送后，提交的内容从输入栏转入 [Outbox](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/message/Outbox.kt)。本地行使用负 ID，重试沿用原客户端 UUID，按会话、发送者及 UUID 与服务端历史合并。相同文本可以连续发送。发送中的时钟分针每 2 秒转一圈，时针同期转 30°，两针共用调度时钟。关闭系统动画时静止显示。失败时显示红色重试按钮，点击后保留后来输入的新草稿。当前重试行只保留在本次进程中。群聊没有逐成员送达或已读展示。
 
 ## 私聊已读、未读和删除
 
@@ -165,7 +166,7 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 [VisibleMessages](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/message/VisibleMessages.kt) 仅在私聊处于前台、窗口有焦点、列表静止且没有被预览或录制界面遮挡时检查实际可见的气泡。至少展示气泡和列表两者较小高度的一半，稳定 250 毫秒后再核对。图片和视频需已显示缩略图。切换页面、返回手势、失焦或进入后台时停止判定。滚动经过、预加载以及只看到日期分隔符都不会触发已读。每次只提交实际看到的消息 ID，每批最多 256 条，同步游标不参与未读数计算。
 
-长按消息正文可拖动系统选区手柄，复制选中的文字或全选。选区菜单的「删除消息」针对整条消息，仍需二次确认。长按文字气泡留白可复制原文或删除，长按图片、语音或圆形视频可删除。默认只删除当前账号的服务器副本，其他设备下次同步时移除。本人发送的私聊消息可勾选「同时为对方删除」，默认不勾选。对方自行保存的文件或截图不受影响。
+长按消息正文可拖动系统选区手柄，复制选中的文字或全选。选区菜单的「删除消息」针对整条消息，仍需二次确认。长按文字气泡留白可复制原文或删除，长按图片、语音或视频可删除。默认只删除当前账号的服务器副本，其他设备下次同步时移除。本人发送的私聊消息可勾选「同时为对方删除」，默认不勾选。对方自行保存的文件或截图不受影响。
 
 删除成功后按消息身份移除对应行，单条删除走 `BaseListAdapter.removeItem` 和差异更新，保留移除和移动动画。同步清除关联附件与解码预览，更新可见窗口与会话摘要，重新计算未读、时间和日期分隔。删除范围与撤回限制见[消息说明](Message.md)。
 
@@ -175,7 +176,11 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 登录与注册的邮箱、密码和确认密码使用 [LoginField](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/auth/LoginField.kt) 的 Material 3 描边输入框。表单错误显示在对应字段下方，描边标红并聚焦。密码长度按 Unicode 码点计数。更正后移除错误，保留密码可见性开关。验证码错误由六格描边和下方文字共同提示。
 
-注册使用 [LoginCodeInput](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/auth/LoginCodeInput.kt)。六格按可用宽度居中，预留焦点描边。输入或粘贴到六位时收起键盘，提交仍由用户确认。旋转时，宿主保留原登录请求和倒计时，另用 [LoginDraft](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/auth/LoginDraft.kt) 暂存密码、确认密码和已输入的数字。仅恢复到同一服务、账号和表单，验证码还要求同一次验证。恢复或丢弃后擦除临时字符数组。注册密码与验证码不进入 Bundle、路由或磁盘，进程被回收后需重填。
+注册使用 [LoginCodeInput](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/auth/LoginCodeInput.kt)。六格按可用宽度居中，预留焦点描边。输入验证码时，[注册页](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/auth/RegisterActivity.kt) 使用宿主已经避开输入法的可见高度，按六格描边的下沿与键盘之间 24 dp 的间距定位。键盘高度变化或从密码框切换焦点时重新计算。可视区域不足以容纳边框和间距时优先保留完整描边。若输入法只报告可见状态、底部占用高度为零，则以系统导航栏上方的可视区域下沿为准。输入或粘贴到六位时收起键盘，提交仍由用户确认。
+
+验证码被拒绝时，六格描边变红并作为整体左右摇动两次，约 420 毫秒内逐渐回到原位。同一错误重复渲染或恢复时不重播，重新输入或离开注册页时停止动画并归位。
+
+旋转时，宿主保留原登录请求和倒计时，另用 [LoginDraft](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/auth/LoginDraft.kt) 暂存密码、确认密码和已输入的数字。仅恢复到同一服务、账号和表单，验证码还要求同一次验证。恢复或丢弃后擦除临时字符数组。注册密码与验证码不进入 Bundle、路由或磁盘，进程被回收后需重填。
 
 登录成功后，[LoginMemory](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/auth/LoginMemory.kt) 保存最近一次成功登录的邮箱。只有勾选「记住密码」时才保存密码。取消勾选即清除已保存密码，邮箱被修改时清空自动填入的密码。邮箱和密码分别经 Android Keystore 密钥与 AES-GCM 加密，绑定账号、设备及服务端点，密码额外绑定邮箱。登录预填独立于静默恢复和草稿，退出后仍按选择回填。
 
@@ -240,7 +245,7 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 
 [DayNightDrawable](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/theme/DayNightDrawable.kt) 沿用 Reader 的 24 dp 绘制路径。月牙、圆面和八道光芒通过同一 `sunFraction` 在 240 ms 内变形。截图不含静态图标，覆盖层和实际按钮各持一个 Drawable，跟随同一动画进度，反向时插值同步反转。明暗外观相同的模式切换只保存偏好。
 
-「+ → 联系人」与侧栏「联系人」使用 [ContactsActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/contacts/ContactsActivity.kt)。从加号进入后，点右上角搜索图标输入对方 ID 或完整邮箱地址。邮箱账号向本服务的其他用户发起申请，对方从侧栏「陌生人」点击申请同意或拒绝。菜单和对应条目上的红色数字只统计本账号未查看的收到申请。进入「陌生人」标记为已查看，待处理状态不变。点击好友资料页底部「发送消息」进入私聊，可收发文字、载入历史、按可见消息标为已读、删除本账号副本或撤回自己的消息。邮箱私聊提供附件选择、按住录音、切换圆形视频、消息预览和播放控件。下载和发送均绑定最初的好友及会话，切换好友时不带入未发送的附件。私聊资料页的「发消息」返回已有会话，保留当前草稿和滚动位置。本人资料页提供头像编辑入口和可复制的用户 ID。
+「+ → 联系人」与侧栏「联系人」使用 [ContactsActivity](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/contacts/ContactsActivity.kt)。从加号进入后，点右上角搜索图标输入对方 ID 或完整邮箱地址。邮箱账号向本服务的其他用户发起申请，对方从侧栏「陌生人」点击申请同意或拒绝。菜单和对应条目上的红色数字只统计本账号未查看的收到申请。进入「陌生人」标记为已查看，待处理状态不变。点击好友资料页底部「发送消息」进入私聊，可收发文字、载入历史、按可见消息标为已读、删除本账号副本或撤回自己的消息。邮箱私聊提供附件选择、按住录音、切换到视频录制、消息预览和播放控件。下载和发送均绑定最初的好友及会话，切换好友时不带入未发送的附件。私聊资料页的「发消息」返回已有会话，保留当前草稿和滚动位置。本人资料页提供头像编辑入口和可复制的用户 ID。
 
 聊天背景使用 `surfaceContainerLow`。输入栏采用 `surfaceContainerHighest` 和 12 dp 圆角。发送气泡使用 `primaryContainer` 与 `onPrimaryContainer`，接收气泡使用 `surfaceContainerLowest` 与 `onSurface`。气泡圆角半径 16 dp，尾部一角 4 dp。发送侧重试容器允许阴影绘制到边界外，时间按连续消息分组显示在气泡下方。跟随列表底部时，[ChatItemAnimator](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/message/ChatItemAnimator.kt) 把从适配器位置 0 开始的新增消息移到可视区下方，与原有行一起向上移动。首次加载、向前翻页与回执替换不重播入场动画。语音条的波形图标用作媒体类型标识，不代表实际振幅。
 

@@ -55,6 +55,8 @@ import com.roy.android.ripple.modules.debug.DebugPresenter
 import com.roy.android.ripple.modules.group.GroupCreateActivity
 import com.roy.android.ripple.modules.group.GroupDetailActivity
 import com.roy.android.ripple.modules.media.ChatAttachment
+import com.roy.android.ripple.modules.media.ChatMediaHost
+import com.roy.android.ripple.modules.media.MediaPreviewWindow
 import com.roy.android.ripple.modules.profile.AvatarCropActivity
 import com.roy.android.ripple.modules.profile.AvatarCropPresenter
 import com.roy.android.ripple.modules.profile.ProfileActivity
@@ -79,7 +81,7 @@ import java.io.File
 import lib.roy.android.ktv.base.VirtualActivity
 import lib.roy.android.ktv.widget.ActivityLayout
 
-class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, MediaPicker, ScanPermission, QRPermission {
+class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, MediaPicker, ChatMediaHost, ScanPermission, QRPermission {
   private companion object {
     const val DEBUG_PROMPT_SOURCE = "debug_prompt_source"
   }
@@ -90,6 +92,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, MediaP
   private var configurationPending = false
   private val configurationRefresh = Runnable { refreshConfiguration() }
   private lateinit var stage: FrameLayout
+  private lateinit var mediaWindow: MediaPreviewWindow
   private lateinit var reveal: ThemeReveal
   private lateinit var activityLayout: ActivityLayout
   private lateinit var bars: ActionbarHost
@@ -357,6 +360,10 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, MediaP
       override fun handleOnBackPressed() {
         handleOnBackCancelled()
         reveal.cancel()
+        val activeChat = activityLayout.currentActivity as? ChatActivity
+        if (null != activeChat && activeChat.dismissPreview()) {
+          return
+        }
         val state = (activityLayout.currentActivity as? BaseActivity<*>)?.actionbar
         if (drawer.closeIfOpen() || (presenters.debug?.saving ?: false)) {
           return
@@ -385,7 +392,6 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, MediaP
         if (null != profile && profile.consumeBack()) {
           return
         }
-        val activeChat = activityLayout.currentActivity as? ChatActivity
         if (null != activeChat && activeChat.consumeBack()) {
           return
         }
@@ -402,6 +408,8 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, MediaP
       }
     })
   }
+
+  override fun presentMedia(root: View) = mediaWindow.present(root)
 
   private fun mount(routes: List<String>, openDrawer: Boolean) {
     resources.configuration.let {
@@ -463,8 +471,10 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, MediaP
       val bars = WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
       // The chat composer shares one bottom space between the keyboard and the emoji picker.
       val edges = insets.getInsets(if (activityLayout.currentActivity is ChatActivity) { bars } else { bars or WindowInsetsCompat.Type.ime() })
-      header.setPadding(0, edges.top, 0, 0)
-      adaptive.insets(edges.top)
+      // The thumbnail must stay at its original window coordinates while the status bar hides.
+      val top = maxOf(edges.top, insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.statusBars()).top)
+      header.setPadding(0, top, 0, 0)
+      adaptive.insets(top)
       view.setPadding(edges.left, 0, edges.right, edges.bottom)
       insets
     }
@@ -503,6 +513,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, MediaP
       sharedDrawer || sharedBar || masterOnly
     }
     stage.addView(drawer.root, MATCH_PARENT, MATCH_PARENT)
+    mediaWindow = MediaPreviewWindow(window, stage, drawer.root, header)
     bindActivities(routes)
     if (openDrawer) {
       drawer.openImmediately()

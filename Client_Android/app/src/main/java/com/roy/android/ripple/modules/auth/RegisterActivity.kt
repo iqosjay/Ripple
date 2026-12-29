@@ -8,8 +8,10 @@ import android.view.inputmethod.EditorInfo
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.doOnPreDraw
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
@@ -27,6 +29,10 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+// When the window is too short, preserve the whole outline before reserving the keyboard gap.
+internal fun registrationScrollY(top: Int, bottom: Int, viewport: Int, gap: Int): Int =
+  (bottom + gap - viewport).coerceIn(0, top.coerceAtLeast(0))
 
 internal class RegisterActivity(override val presenter: LoginPresenter) : BaseActivity<LoginPresenter>(), LoginPresenter.View {
   override val route = RippleRoutes.REGISTER
@@ -63,6 +69,8 @@ internal class RegisterActivity(override val presenter: LoginPresenter) : BaseAc
     val colors = context.palette()
     val content = LinearLayout(context).apply {
       this.orientation = LinearLayout.VERTICAL
+      // The row moves slightly into the side padding when a code is rejected.
+      this.clipToPadding = false
       this.setPadding(24.dpi, 16.dpi, 24.dpi, 20.dpi)
     }
     fun row(view: View, gap: Int = 8) {
@@ -111,6 +119,50 @@ internal class RegisterActivity(override val presenter: LoginPresenter) : BaseAc
       this.setBackgroundColor(colors.surface)
       this.isFillViewport = true
       this.addView(content, MATCH_PARENT, WRAP_CONTENT)
+      this.followCode()
+    }
+  }
+
+  private fun ScrollView.followCode() {
+    val editor = code
+    val gap = 24.dpi
+    val ime = WindowInsetsCompat.Type.ime()
+    var showing = false
+    fun align() {
+      if (!started || !editor.isFocused || !editor.isShown || 0 >= height) {
+        return
+      }
+      val insets = ViewCompat.getRootWindowInsets(this) ?: return
+      if (!insets.isVisible(ime)) {
+        return
+      }
+      // The host already ends this viewport at the IME. Use content coordinates, not the caret.
+      val inset = editor.outlineInset
+      val target = registrationScrollY(editor.top + inset, editor.bottom - inset, height, gap)
+      scrollTo(0, target)
+    }
+    val geometry = View.OnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+      if (left != oldLeft || right != oldRight || top != oldTop || bottom != oldBottom) {
+        align()
+      }
+    }
+    addOnLayoutChangeListener(geometry)
+    editor.addOnLayoutChangeListener(geometry)
+    ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
+      // A floating keyboard may change visibility without changing the viewport height.
+      val visible = insets.isVisible(ime)
+      if (visible && !showing && editor.isFocused) {
+        doOnPreDraw { align() }
+      }
+      showing = visible
+      insets
+    }
+    editor.setOnFocusChangeListener { _, focused ->
+      // ScrollView otherwise finishes its caret-only animation after our final layout.
+      isSmoothScrollingEnabled = !focused
+      if (focused) {
+        doOnPreDraw { align() }
+      }
     }
   }
 
@@ -125,6 +177,7 @@ internal class RegisterActivity(override val presenter: LoginPresenter) : BaseAc
 
   override fun onStop() {
     started = false
+    code.stopShake()
     submit.removeCallbacks(returnToLogin)
     countdown?.cancel()
     countdown = null
@@ -144,6 +197,8 @@ internal class RegisterActivity(override val presenter: LoginPresenter) : BaseAc
     busy = state.busy
     progress.isVisible = busy
     code.isVisible = state.challenge
+    val hadChallenge = null != previous
+    val wasInvalid = code.invalid
     form.render(state)
     if (previous !== state.pending) {
       previous = state.pending
@@ -151,6 +206,10 @@ internal class RegisterActivity(override val presenter: LoginPresenter) : BaseAc
       if (state.challenge && started) {
         code.requestFocus()
       }
+    }
+    // A restored error remains red, but only a new rejection should move the editor.
+    if (started && hadChallenge && !wasInvalid && code.invalid) {
+      code.shakeError()
     }
     updateSubmit()
     countdown?.cancel()

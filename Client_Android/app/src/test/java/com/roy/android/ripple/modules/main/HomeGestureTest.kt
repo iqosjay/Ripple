@@ -71,6 +71,25 @@ class HomeGestureTest {
   }
 
   @Test
+  fun thresholdFeedbackIgnoresJitterAndOnlyRepeatsAfterPullingBack() {
+    val pull = ArchivePull(8, 1f)
+    assertFalse(pull.drag(117f))
+    assertTrue(pull.drag(118f))
+    assertFalse(pull.drag(117f))
+    assertFalse(pull.drag(110f))
+    assertTrue(pull.ready)
+    assertTrue(pull.drag(109f))
+    assertFalse(pull.ready)
+    assertFalse(pull.drag(117f))
+    assertTrue(pull.drag(118f))
+    assertFalse(pull.drag(160f))
+    assertFalse(pull.release(false))
+    assertFalse(pull.ready)
+    assertFalse(pull.drag(117f))
+    assertFalse(pull.release(true))
+  }
+
+  @Test
   fun cancellationAndDensityAreRespected() {
     val pull = ArchivePull(24, 3f)
     pull.drag(120f)

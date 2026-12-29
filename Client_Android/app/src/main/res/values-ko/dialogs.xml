@@ -12,8 +12,8 @@
   <string name="dialogs_archive">보관</string>
   <string name="dialogs_unarchive">보관 해제</string>
   <string name="dialogs_archived">보관된 대화</string>
-  <string name="dialogs_pull">아래로 당겨 보관된 대화 보기</string>
-  <string name="dialogs_release">손을 떼어 보관된 대화 보기</string>
+  <string name="dialogs_pull">아래로 당겨 보관함 보기</string>
+  <string name="dialogs_release">놓아서 보관함 보기</string>
   <string name="dialogs_no_archived">보관된 대화가 없습니다</string>
   <string name="dialogs_archive_hint">대화를 왼쪽으로 밀어 보관하세요.</string>
   <string name="dialogs_separator">", "</string>

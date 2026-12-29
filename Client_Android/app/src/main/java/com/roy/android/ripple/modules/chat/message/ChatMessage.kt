@@ -25,6 +25,16 @@ internal fun List<ChatMessage>.message(id: Long): ChatMessage? {
 // An echoed send replaces its optimistic row, even if the server assigns a different ID.
 internal val ChatMessage.rowKey: Any get() = clientId?.let { sender to it } ?: id
 
+// An upload may finish while its preview is open. Only its own echo can replace the local row.
+internal fun List<ChatMessage>.previewMessage(current: ChatMessage): ChatMessage? {
+  message(current.id)?.let { return it }
+  val operation = current.clientId ?: return null
+  if (0L <= current.id) {
+    return null
+  }
+  return lastOrNull { 0L < it.id && current.sender == it.sender && operation == it.clientId && current.mimeType == it.mimeType }
+}
+
 internal fun arrivalStart(previous: List<ChatMessage>, rows: List<ChatMessage>, wasEmpty: Boolean): Int? {
   val last = rows.lastOrNull() ?: return null
   val tail = previous.lastOrNull() ?: return if (wasEmpty || 0L > last.id) { 0 } else { null }

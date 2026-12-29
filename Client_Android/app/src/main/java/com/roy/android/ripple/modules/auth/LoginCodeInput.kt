@@ -1,13 +1,16 @@
 package com.roy.android.ripple.modules.auth
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.text.InputFilter
 import android.text.InputType
 import android.util.AttributeSet
+import android.view.animation.LinearInterpolator
 import android.view.inputmethod.EditorInfo
 import androidx.appcompat.widget.AppCompatEditText
+import androidx.core.animation.doOnEnd
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.widget.doOnTextChanged
@@ -17,6 +20,15 @@ import com.roy.android.ripple.modules.theme.palette
 import com.roy.android.ripple.modules.theme.themeHost
 import com.roy.android.ripple.utils.dpf
 import com.roy.android.ripple.utils.dpi
+import kotlin.math.PI
+import kotlin.math.floor
+import kotlin.math.sin
+
+// Two complete swings with a soft stop. All six cells share the same displacement.
+internal fun codeShakeOffset(progress: Float): Float {
+  val remaining = 1f - progress
+  return -sin(4.0 * PI * progress).toFloat() * remaining * remaining
+}
 
 // Keep one native editor for paste, deletion, accessibility and IME actions. Never draw the code itself.
 internal class LoginCodeInput(context: Context, attrs: AttributeSet?, style: Int) : AppCompatEditText(context, attrs, style) {
@@ -34,6 +46,9 @@ internal class LoginCodeInput(context: Context, attrs: AttributeSet?, style: Int
     set(value) {
       if (value != field) {
         field = value
+        if (!value) {
+          stopShake()
+        }
         invalidate()
       }
     }
@@ -42,6 +57,13 @@ internal class LoginCodeInput(context: Context, attrs: AttributeSet?, style: Int
   private val inset = 2.dpf
   private val radius = 8.dpf
   private val dot = 4.dpf
+  private val focusedStroke = 2.dpf
+  private var shake: ValueAnimator? = null
+  private val gaps = gap * (DIGITS - 1)
+  private val cellSize get() = minOf(48.dpf, (width - 2f * inset - gaps) / DIGITS, height - 2f * inset)
+
+  // The editor is taller than the drawn cells, especially on narrow screens.
+  val outlineInset get() = floor((height - cellSize - focusedStroke) / 2f).toInt().coerceAtLeast(0)
 
   init {
     background = null
@@ -61,11 +83,41 @@ internal class LoginCodeInput(context: Context, attrs: AttributeSet?, style: Int
     }
   }
 
+  fun shakeError() {
+    stopShake()
+    if (!isShown || !invalid) {
+      return
+    }
+    val amplitude = 10.dpf
+    val motion = ValueAnimator.ofFloat(0f, 1f)
+    shake = motion
+    motion.run {
+      duration = 420L
+      interpolator = LinearInterpolator()
+      addUpdateListener { translationX = amplitude * codeShakeOffset(it.animatedFraction) }
+      doOnEnd {
+        translationX = 0f
+        shake = null
+      }
+      start()
+    }
+  }
+
+  fun stopShake() {
+    shake?.cancel()
+    shake = null
+    translationX = 0f
+  }
+
+  override fun onDetachedFromWindow() {
+    stopShake()
+    super.onDetachedFromWindow()
+  }
+
   override fun onDraw(canvas: Canvas) {
     val count = length()
     // Strokes straddle the path. Reserve the same space for every cell, including the focused one.
-    val gaps = gap * (DIGITS - 1)
-    val size = minOf(48.dpf, (width - 2f * inset - gaps) / DIGITS, height - 2f * inset)
+    val size = cellSize
     if (0f >= size) {
       return
     }
@@ -75,7 +127,7 @@ internal class LoginCodeInput(context: Context, attrs: AttributeSet?, style: Int
       val active = hasFocus() && isEnabled && index == count
       val left = first + index * (size + gap)
       cell.style = Paint.Style.STROKE
-      cell.strokeWidth = if (active) { 2.dpf } else { 1.dpf }
+      cell.strokeWidth = if (active) { focusedStroke } else { 1.dpf }
       cell.color = when {
         invalid -> errorColor
         active  -> colors.actionIcon

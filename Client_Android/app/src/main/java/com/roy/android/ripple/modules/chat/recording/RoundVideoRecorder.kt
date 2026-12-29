@@ -4,7 +4,6 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
-import android.util.Rational
 import android.view.Surface
 import android.view.View
 import androidx.annotation.MainThread
@@ -12,8 +11,6 @@ import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.MirrorMode
 import androidx.camera.core.Preview
-import androidx.camera.core.UseCaseGroup
-import androidx.camera.core.ViewPort
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.lifecycle.awaitInstance
 import androidx.camera.video.ExperimentalPersistentRecording
@@ -154,25 +151,15 @@ internal class RoundVideoRecorder(
     val cameras = provider ?: return false
     val feed = stream ?: return false
     val capture = video ?: return false
-    val square = ViewPort.Builder(Rational(1, 1), capture.targetRotation).setScaleType(ViewPort.FILL_CENTER).build()
-    val group = UseCaseGroup.Builder().addUseCase(feed).addUseCase(capture).setViewPort(square).build()
+    // Only the live viewfinder is round. A shared square viewport would crop the encoded MP4 too.
     camera = try {
-      cameras.bindToLifecycle(host, selector, group)
+      cameras.bindToLifecycle(host, selector, feed, capture)
     } catch (x: Throwable) {
       if (x !is IllegalArgumentException && x !is IllegalStateException) {
         throw x
       }
       cameras.unbind(feed, capture)
-      // Older encoders may reject square dimensions. Preview and playback still center crop.
-      try {
-        cameras.bindToLifecycle(host, selector, feed, capture)
-      } catch (x: Throwable) {
-        if (x !is IllegalArgumentException && x !is IllegalStateException) {
-          throw x
-        }
-        cameras.unbind(feed, capture)
-        return false
-      }
+      return false
     }
     lens = selector
     return true

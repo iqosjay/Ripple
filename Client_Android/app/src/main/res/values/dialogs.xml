@@ -12,8 +12,8 @@
   <string name="dialogs_archive">Archive</string>
   <string name="dialogs_unarchive">Unarchive</string>
   <string name="dialogs_archived">Archived chats</string>
-  <string name="dialogs_pull">Pull down for archived chats</string>
-  <string name="dialogs_release">Release to show archived chats</string>
+  <string name="dialogs_pull">Pull down for archive</string>
+  <string name="dialogs_release">Release for archive</string>
   <string name="dialogs_no_archived">No archived chats</string>
   <string name="dialogs_archive_hint">Swipe left on a chat to archive it.</string>
   <string name="dialogs_separator">", "</string>
