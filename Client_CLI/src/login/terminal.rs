@@ -9,6 +9,7 @@ use crossterm::{
     terminal,
 };
 mod chat;
+mod notifications;
 mod profile;
 mod sidebar;
 mod workspace;
@@ -22,6 +23,7 @@ enum Mode {
     Edit(profile::Dialog),
     Settings(usize),
     Confirm(Action),
+    Center(notifications::Panel),
 }
 
 struct Screen {
@@ -85,9 +87,9 @@ impl Screen {
                     Key::Home => *index = 0,
                     Key::End => *index = end,
                     Key::Enter if key.kind == KeyEventKind::Press => {
-                        if crate::language::select(*index).is_err() {
+                        crate::language::select(*index).unwrap_or_else(|_| {
                             home.notice = t::save_language_failed().into();
-                        }
+                        });
                     }
                     Key::Esc => self.mode = Mode::Browse,
                     _ => {}
@@ -230,6 +232,10 @@ impl Screen {
         let group = home.groups.get(self.index).map(|g| g.group_id);
         home.load(client, vault, Tab::Contacts).await?;
         home.load(client, vault, Tab::Groups).await?;
+        home.refresh_center(client, vault).await?;
+        if let Mode::Center(panel) = &self.mode {
+            panel.seen(home);
+        }
         if self.tab == Tab::Groups {
             self.index = home
                 .groups
@@ -251,6 +257,9 @@ impl Screen {
             return Ok(());
         }
         let h = p.height;
+        if let Mode::Center(panel) = &self.mode {
+            return panel.draw(home, p);
+        }
         let pending = home
             .contacts
             .iter()
@@ -281,7 +290,9 @@ impl Screen {
         let hint = match &self.mode {
             Mode::Help => {
                 p.line(3, SKY, BG, t::shortcuts())?;
+                let center = format!("F8 {} · D {}", t::notifications(), t::devices());
                 for (i, s) in [
+                    center.as_str(),
                     t::focus_keys(),
                     t::nav_keys(),
                     t::scroll_keys(),
@@ -412,6 +423,10 @@ pub(super) async fn run<S: AsyncRead + AsyncWrite + Unpin>(
     let (_guard, mut input) = Console::open()?;
     home.load(client, vault, Tab::Contacts).await?;
     home.load(client, vault, Tab::Groups).await?;
+    home.refresh_center(client, vault).await?;
+    if home.notice.is_empty() && home.previews.values().any(|r| r.text.missing()) {
+        home.notice = format!("F8 → D  {}", t::sync_short());
+    }
     chat::run(client, vault, home, &mut input).await
 }
 

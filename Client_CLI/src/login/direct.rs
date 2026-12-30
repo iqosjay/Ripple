@@ -24,6 +24,13 @@ pub(super) enum Caption {
 }
 
 impl Caption {
+    pub fn missing(&self) -> bool {
+        matches!(
+            self,
+            Self::Issue(ripple_client_core::MessageIssue::MissingKey)
+        )
+    }
+
     pub fn render(&self) -> std::borrow::Cow<'_, str> {
         use ripple_client_core::MessageIssue;
         match self {

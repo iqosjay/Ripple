@@ -24,7 +24,9 @@ GRANT SELECT, INSERT, UPDATE ON ripple_layer1.ripple_group_actors TO 'ripple_lay
 GRANT SELECT, INSERT, UPDATE ON ripple_layer1.ripple_groups TO 'ripple_layer1'@'127.0.0.1';
 GRANT SELECT, INSERT, UPDATE ON ripple_layer1.ripple_group_periods TO 'ripple_layer1'@'127.0.0.1';
 
-GRANT SELECT, INSERT, DELETE, UPDATE (public_key) ON ripple_layer1.ripple_sessions TO 'ripple_layer1'@'127.0.0.1';
+GRANT SELECT, INSERT, DELETE, UPDATE (public_key,access_tag,refresh_tag,previous_tag,expires_ms,refresh_expires_ms,sealed) ON ripple_layer1.ripple_sessions TO 'ripple_layer1'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE, DELETE ON ripple_layer1.ripple_history_transfers TO 'ripple_layer1'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE, DELETE ON ripple_layer1.ripple_history_grants TO 'ripple_layer1'@'127.0.0.1';
 GRANT SELECT, INSERT, DELETE ON ripple_layer1.ripple_group_requests TO 'ripple_layer1'@'127.0.0.1';
 GRANT SELECT, INSERT, DELETE ON ripple_layer1.ripple_profile_outbox TO 'ripple_layer1'@'127.0.0.1';
 

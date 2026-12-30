@@ -24,6 +24,32 @@ fn signed_room(uid: i32, conversation: i64) -> i32 {
     }
 }
 
+fn applications(c: &mut Client, room: i32) -> Result<Value> {
+    if room >= 0 {
+        return Err(Status::Invalid);
+    }
+    let Reply::ListJoinApplications(list) = c.group(
+        Method::ListJoinApplications as i32,
+        -room,
+        &[],
+        "",
+        &[],
+        "",
+        &[],
+        0,
+        0,
+    )?
+    else {
+        return Err(Status::Protocol);
+    };
+    Ok(Value::Array(
+        list.applications
+            .iter()
+            .filter_map(|a| Some(json!({"id":a.application_id,"user":card(a.applicant.as_ref()?)})))
+            .collect(),
+    ))
+}
+
 fn picture(id: i32, data: &[u8]) {
     emit(json!({"event":"avatar","id":id,"data":STANDARD.encode(data)}));
 }
@@ -131,27 +157,7 @@ impl Session {
             }
             "applications" => {
                 let room = req.int("room")?;
-                let Reply::ListJoinApplications(list) = c.group(
-                    Method::ListJoinApplications as i32,
-                    -room,
-                    &[],
-                    "",
-                    &[],
-                    "",
-                    &[],
-                    0,
-                    0,
-                )?
-                else {
-                    return Err(Status::Protocol);
-                };
-                let entries: Vec<_> = list
-                    .applications
-                    .iter()
-                    .filter_map(|a| {
-                        Some(json!({"id":a.application_id,"user":card(a.applicant.as_ref()?)}))
-                    })
-                    .collect();
+                let entries = applications(c, room)?;
                 return Ok(json!({"room":room,"applications":entries}));
             }
             "approve" => {
@@ -294,9 +300,34 @@ impl Session {
                 self.tips.get(&id),
                 group.unread_count.into(),
             );
+            if row.is_null() && group.owner_id == uid && group.pending_count > 0 {
+                // A dismissed conversation must not hide approval requests from the owner.
+                row = json!({"hidden":true,"room":id,"name":group.name,"draft":""});
+            }
             if !row.is_null() {
                 row["pending"] = json!(group.pending_count);
                 row["owner"] = json!(group.owner_id == uid);
+                if group.owner_id == uid && group.pending_count > 0 {
+                    // Fetch only the owner's actionable requests, without opening the room or
+                    // reporting its messages as read. A removed group must lose its cached list.
+                    let previous = self.home["rooms"].as_array().and_then(|rooms| {
+                        rooms
+                            .iter()
+                            .find(|r| r["room"] == id && r["pending"] == group.pending_count)
+                    });
+                    if let Some(cached) =
+                        previous.filter(|r| !update_tips && r["applications"].is_array())
+                    {
+                        row["applications"] = cached["applications"].clone();
+                    } else {
+                        match applications(c, id) {
+                            Ok(entries) => row["applications"] = entries,
+                            Err(Status::PermissionDenied | Status::NotFound) => continue,
+                            Err(Status::Unavailable | Status::RateLimited) => {}
+                            Err(error) => return Err(error),
+                        }
+                    }
+                }
                 row["description"] = json!(group.description);
                 rooms.push(row);
             }

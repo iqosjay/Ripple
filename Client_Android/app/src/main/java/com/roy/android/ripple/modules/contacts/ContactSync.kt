@@ -5,6 +5,7 @@ import com.roy.android.ripple.R
 import com.roy.android.ripple.core.ContactReply
 import com.roy.android.ripple.core.RippleClient
 import com.roy.android.ripple.modules.connection.newOperationId
+import com.roy.android.ripple.modules.notifications.NoticeStatus
 import com.roy.android.ripple.modules.profile.UserProfile
 import com.roy.android.ripple.modules.storage.HomeSnapshot
 import kotlinx.coroutines.Dispatchers
@@ -12,8 +13,7 @@ import kotlinx.coroutines.withContext
 
 internal class ContactSync(
   private val wake: () -> Unit,
-  private val seen: () -> Set<Long>,
-  private val save: (Set<Long>) -> Unit,
+  private val decision: (ContactReply.Contact, NoticeStatus) -> Unit,
   private val changed: () -> Unit
 ) {
   private class Command(val method: Int, val id: Long, val accept: Boolean = false, val key: ByteArray = newOperationId())
@@ -36,10 +36,6 @@ internal class ContactSync(
   var contacts: List<ContactReply.Contact> = emptyList()
     private set
   private var status = 0
-
-  private var reviewing = false
-  var unseen = 0
-    private set
 
   var loaded = false
     private set
@@ -77,23 +73,6 @@ internal class ContactSync(
       // A temporarily empty list must not evict message history while permissions are being checked.
       loaded = false
       refreshAt = 0L
-    }
-  }
-
-  fun review(active: Boolean) {
-    reviewing = active
-    if (active) {
-      updateUnseen()
-    }
-  }
-
-  private fun updateUnseen() {
-    val incoming = contacts.filter { it.pending && it.incoming }.map { it.applicationId }.toSet()
-    val previous = seen()
-    val viewed = if (reviewing) { incoming } else { previous.intersect(incoming) }
-    unseen = incoming.size - viewed.size
-    if (viewed != previous) {
-      save(viewed)
     }
   }
 
@@ -190,6 +169,12 @@ internal class ContactSync(
         RippleClient.PROTOCOL_ERROR, RippleClient.REJECTED -> return result.status
       }
       command = null
+      if (ContactReply.DECIDE == action.method && RippleClient.OK == result.status) {
+        contacts.firstOrNull { it.pending && it.incoming && action.id == it.applicationId }?.let { record ->
+          decision(record, if (action.accept) { NoticeStatus.ACCEPTED } else { NoticeStatus.DECLINED })
+          contacts = contacts - record
+        }
+      }
       refreshing = true
       refreshAt = 0
       status = when (result.status) {
@@ -243,8 +228,9 @@ internal class ContactSync(
       RippleClient.OK          -> {
         refreshing = false
         loaded = true
+        val friends = result.entries.filterNot { it.pending }.mapTo(hashSetOf()) { it.id }
+        contacts.filter { it.pending && !it.incoming && it.id in friends }.forEach { decision(it, NoticeStatus.CONNECTED) }
         contacts = result.entries.sortedByDescending { it.pending && it.incoming }
-        updateUnseen()
       }
       RippleClient.UNSUPPORTED -> status = R.string.contact_unsupported
       RippleClient.UNAVAILABLE -> Unit

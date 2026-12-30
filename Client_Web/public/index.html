@@ -26,6 +26,9 @@
     <symbol id="read" viewBox="0 0 24 24"><path d="m1 12 5 5L16 7m-4 10L22 7"/></symbol>
     <symbol id="chat" viewBox="0 0 24 24"><path d="M4 17A9.5 9.5 0 1 1 8 20l-6 2zM8 11v2m4-5v8m4-6v4"/></symbol>
     <symbol id="group" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 20q0-6 7-6t7 6m0-16q7 4 0 8m2 3q4 1 4 5"/></symbol>
+    <symbol id="bell" viewBox="0 0 24 24"><path d="M10 4V3a2 2 0 1 1 4 0v1M5 11a7 7 0 1 1 14 0q0 4 2 6v1H3v-1q2-2 2-6m4 10q3 3 6 0"/></symbol>
+    <symbol id="computer" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M12 18v3m-4 0h8"/></symbol>
+    <symbol id="phone" viewBox="0 0 24 24"><rect x="6" y="1.5" width="12" height="21" rx="2"/><path d="M11 19h2"/></symbol>
   </svg>
   <noscript>请启用 JavaScript 后打开涟音。</noscript>
   <section id="entrance" aria-label="登录">
@@ -45,7 +48,7 @@
         <p id="login-error" role="alert"></p>
         <button id="login" type="submit" class="primary" disabled><span>正在连接</span><svg><use href="#arrow"/></svg></button>
         <div class="secure"><svg><use href="#lock"/></svg>好友私聊端到端加密</div>
-        <p class="note">首次在此浏览器登录后，只能解密此后收到的好友消息。</p>
+        <p class="note">登录后，可向能查看旧消息的设备申请同步私聊记录。</p>
       </form>
     </div>
   </section>
@@ -53,6 +56,7 @@
     <aside id="sidebar" aria-label="会话列表">
       <header>
         <div class="brand"><img src="./ripple.svg" width="34" height="34" alt="">涟音 <span>Ripple</span></div>
+        <button id="notifications" class="icon" aria-label="通知中心" aria-haspopup="dialog"><svg><use href="#bell"/></svg><span hidden></span></button>
         <button class="icon theme" aria-label="切换主题"><svg><use href="#moon"/></svg></button>
         <button id="profile" class="icon" aria-label="我的账号"></button>
       </header>
@@ -66,6 +70,10 @@
         <button data-filter="people" aria-pressed="false">联系人</button>
         <button data-filter="group" aria-pressed="false">群聊</button>
       </nav>
+      <div id="restore-banner" hidden>
+        <button id="restore"><svg><use href="#lock"/></svg>恢复加密聊天记录</button>
+        <button id="later" class="icon" aria-label="稍后恢复"><svg><use href="#close"/></svg></button>
+      </div>
       <div id="dialogs"></div>
     </aside>
     <section id="thread" aria-label="聊天">
@@ -111,11 +119,28 @@
     <div id="account-face"></div>
     <h2 id="account-name"></h2>
     <p id="account-meta"></p>
+    <button id="security"><svg><use href="#lock"/></svg>设备与安全</button>
     <button id="logout">退出登录</button>
     <div id="confirmation" hidden>
-      <p>退出后将删除此浏览器的私聊密钥。再次登录时，之前的好友消息将无法解密。</p>
+      <p>退出后将删除此浏览器的私聊密钥。请先确保另一台已登录设备能查看需要保留的私聊，否则这些内容将无法恢复。</p>
       <div><button id="cancel">取消</button><button id="confirm-logout">退出登录</button></div>
     </div>
+  </dialog>
+  <dialog id="center" aria-labelledby="center-title">
+    <header>
+      <button id="center-back" class="icon" aria-label="返回" hidden><svg><use href="#arrow"/></svg></button>
+      <h2 id="center-title">通知中心</h2>
+      <button id="center-security" class="icon" aria-label="设备与安全"><svg><use href="#lock"/></svg></button>
+      <button id="center-close" class="icon" aria-label="关闭"><svg><use href="#close"/></svg></button>
+    </header>
+    <nav id="center-tabs" aria-label="筛选通知">
+      <button data-kind="all">全部</button>
+      <button data-kind="friends">好友</button>
+      <button data-kind="groups">群聊</button>
+      <button data-kind="security">安全</button>
+    </nav>
+    <div id="center-content"></div>
+    <div id="center-feedback" role="status" hidden></div>
   </dialog>
 </body>
 </html>

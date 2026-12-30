@@ -12,6 +12,7 @@ use zeroize::Zeroizing;
 type Private = <X25519 as Kem>::PrivateKey;
 type Public = <X25519 as Kem>::PublicKey;
 type Capsule = <X25519 as Kem>::EncappedKey;
+const GRANT_INFO: &[u8] = b"Ripple/history/grant-v1";
 const INFO: &[u8] = b"Ripple/Layer1/private/HPKE-v1";
 const MAX_MESSAGE_CIPHER: usize = 4800;
 const OVERHEAD: usize = 12 + 16;
@@ -60,7 +61,10 @@ impl Context<'_> {
             ensure(crate::valid_uuid(id))?;
             out.extend(id);
         }
-        ensure(envelope.sender_key.len() == 32 && (1..=10).contains(&envelope.keys.len()))?;
+        ensure(
+            envelope.sender_key.len() == 32
+                && (1..=2 * ripple_wire::MAX_ACTIVE_SESSIONS).contains(&envelope.keys.len()),
+        )?;
         out.extend(&envelope.sender_key);
         out.push(envelope.keys.len() as u8);
         let mut prev: &[u8] = &[];
@@ -146,29 +150,126 @@ impl Context<'_> {
         local: &[u8],
         envelope: &rl::SealedMessage,
     ) -> Result<Zeroizing<Vec<u8>>> {
+        self.open_granted(secret, local, envelope, None)
+    }
+
+    pub(super) fn open_granted(
+        &self,
+        secret: &[u8],
+        local: &[u8],
+        envelope: &rl::SealedMessage,
+        grant: Option<&rl::HistoryGrant>,
+    ) -> Result<Zeroizing<Vec<u8>>> {
+        let key = self.material(secret, local, envelope, grant)?;
+        self.decrypt(envelope, &key)
+    }
+
+    fn grant_aad(
+        &self,
+        envelope: &rl::SealedMessage,
+        grant: &rl::HistoryGrant,
+        target: &[u8],
+    ) -> Result<Vec<u8>> {
+        let mut aad = self.aad(envelope)?;
+        let key = grant.key.ok_or(Status::Protocol)?;
+        ensure(
+            crate::valid_uuid(&grant.ticket)
+                && grant.source_key.len() == 32
+                && target.len() == 32
+                && key.conversation_id == self.room
+                && key.message_id > 0
+                && self.operation.is_some(),
+        )?;
+        aad.extend(key.message_id.to_be_bytes());
+        aad.extend(&grant.ticket);
+        aad.extend(&grant.source_key);
+        aad.extend(target);
+        Ok(aad)
+    }
+
+    fn material(
+        &self,
+        secret: &[u8],
+        local: &[u8],
+        envelope: &rl::SealedMessage,
+        grant: Option<&rl::HistoryGrant>,
+    ) -> Result<Zeroizing<Vec<u8>>> {
         ensure((OVERHEAD..=self.cipher_limit()).contains(&envelope.ciphertext.len()))?;
-        let aad = self.aad(envelope)?;
-        let slot = envelope
-            .keys
-            .iter()
-            .find(|k| k.public_key == local)
-            .ok_or(Status::PermissionDenied)?;
-        let sender = Public::from_bytes(&envelope.sender_key).map_err(|_| Status::Protocol)?;
-        let enc = Capsule::from_bytes(&slot.encapsulated).map_err(|_| Status::Protocol)?;
+        let (sender, enc, wrapped, info, aad) =
+            if let Some(slot) = envelope.keys.iter().find(|k| k.public_key == local) {
+                (
+                    &envelope.sender_key,
+                    &slot.encapsulated,
+                    &slot.wrapped_key,
+                    INFO,
+                    self.aad(envelope)?,
+                )
+            } else {
+                let g = grant.ok_or(Status::PermissionDenied)?;
+                (
+                    &g.source_key,
+                    &g.encapsulated,
+                    &g.wrapped_key,
+                    GRANT_INFO,
+                    self.grant_aad(envelope, g, local)?,
+                )
+            };
+        let sender = Public::from_bytes(sender).map_err(|_| Status::Protocol)?;
+        let enc = Capsule::from_bytes(enc).map_err(|_| Status::Protocol)?;
         let key = Zeroizing::new(
             hpke::single_shot_open::<AesGcm256, HkdfSha256, X25519>(
                 &OpModeR::Auth(sender),
                 &private(secret)?,
                 &enc,
-                INFO,
-                &slot.wrapped_key,
+                info,
+                wrapped,
                 &aad,
             )
             .map_err(|_| Status::Protocol)?,
         );
+        ensure(key.len() == 32)?;
+        Ok(key)
+    }
+
+    pub(super) fn rewrap(
+        &self,
+        secret: &[u8],
+        envelope: &rl::SealedMessage,
+        prior: Option<&rl::HistoryGrant>,
+        destination: &[u8],
+        mut grant: rl::HistoryGrant,
+    ) -> Result<rl::HistoryGrant> {
+        // Only unreadable source messages are skippable. Destination failures must stop the batch.
+        let key = self
+            .material(secret, &grant.source_key, envelope, prior)
+            .map_err(|_| Status::PermissionDenied)?;
+        self.decrypt(envelope, &key)
+            .map_err(|_| Status::PermissionDenied)?;
+        let aad = self.grant_aad(envelope, &grant, destination)?;
+        let mode = OpModeS::Auth((
+            private(secret)?,
+            Public::from_bytes(&grant.source_key).map_err(|_| Status::Protocol)?,
+        ));
+        let recipient = Public::from_bytes(destination).map_err(|_| Status::Protocol)?;
+        let (enc, wrapped) = hpke::single_shot_seal::<AesGcm256, HkdfSha256, X25519, _>(
+            &mode,
+            &recipient,
+            GRANT_INFO,
+            &key,
+            &aad,
+            &mut OsRng.unwrap_err(),
+        )
+        .map_err(|_| Status::Protocol)?;
+        grant.encapsulated = enc.to_bytes().to_vec();
+        grant.wrapped_key = wrapped;
+        Ok(grant)
+    }
+
+    fn decrypt(&self, envelope: &rl::SealedMessage, key: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
+        let aad = self.aad(envelope)?;
         let (prefix, data) = envelope.ciphertext.split_at(12);
         let mut bytes = Zeroizing::new(data.to_vec());
-        let size = content_key(&key)?
+        let size = content_key(key)?
             .open_in_place(
                 Nonce::try_assume_unique_for_key(prefix).map_err(|_| Status::Protocol)?,
                 Aad::from(&aad),

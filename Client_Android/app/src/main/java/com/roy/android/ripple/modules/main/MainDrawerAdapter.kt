@@ -34,7 +34,7 @@ internal enum class DrawerEntry(val label: Int = 0, val icon: Int = 0, val divid
   HEADER,
   THEME(R.string.drawer_theme, R.drawable.ic_drawer_theme),
   CONTACTS(R.string.chat_contacts, R.drawable.ic_contacts),
-  REQUESTS(R.string.contact_strangers, R.drawable.ic_contact_new),
+  REQUESTS(R.string.notice_title, R.drawable.ic_notice_bell),
   SETTINGS(R.string.settings_title, R.drawable.ic_settings),
   ABOUT(R.string.drawer_about, R.drawable.ic_drawer_about, true),
   LICENSES(R.string.drawer_licenses, R.drawable.ic_drawer_licenses),

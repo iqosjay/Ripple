@@ -19,7 +19,7 @@ use crate::{
 
 type Result<T> = std::result::Result<T, ErrorCode>;
 type Slot = (Vec<u8>, i64, i64, Option<Vec<u8>>);
-// Even a full inbox (129 latest messages, ten device keys each) must fit in a 1 MiB frame.
+// Even a full inbox with every device key must fit in a 1 MiB frame.
 const MAX_CIPHERTEXT: usize = 4800;
 const MAX_DRAFT_CIPHERTEXT: usize = 16384 + 28;
 pub(super) const MAX_DRAFT: usize = 24576;
@@ -28,7 +28,12 @@ fn valid_key(bytes: &[u8]) -> bool {
     bytes.len() == 32 && bytes != [0; 32]
 }
 
-pub(super) fn publish(pool: &Pool, caller: &Identity, public_key: Vec<u8>) -> Result<Response> {
+pub(super) fn publish(
+    pool: &Pool,
+    caller: &Identity,
+    public_key: Vec<u8>,
+    events: &super::change_events::ChangeEvents,
+) -> Result<Response> {
     if !valid_key(&public_key) {
         return Err(ErrorCode::InvalidArgument);
     }
@@ -48,6 +53,7 @@ pub(super) fn publish(pool: &Pool, caller: &Identity, public_key: Vec<u8>) -> Re
     if expires <= unix_millis() {
         return Err(ErrorCode::Unauthenticated);
     }
+    let fresh = saved.is_none();
     if let Some(key) = saved {
         if key != public_key {
             return Err(ErrorCode::Conflict);
@@ -62,6 +68,9 @@ pub(super) fn publish(pool: &Pool, caller: &Identity, public_key: Vec<u8>) -> Re
         })?;
     }
     tx.commit().map_err(unavailable)?;
+    if fresh {
+        events.publish(&[caller.key.user_id]);
+    }
     Ok(Response::PublishDeviceKey(rl::PublishDeviceKeyResponse {}))
 }
 

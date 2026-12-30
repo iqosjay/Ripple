@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string-array name="sync_platforms">
+    <item>Android</item>
+    <item>Windows CLI</item>
+    <item>Windows 데스크톱</item>
+    <item>Linux CLI</item>
+    <item>Linux 데스크톱</item>
+    <item>Web</item>
+  </string-array>
+  <string name="sync_title">기기 및 보안</string>
+  <string name="sync_manage">로그인한 기기 및 암호화된 대화 기록</string>
+  <string name="sync_history">암호화된 대화 기록 동기화</string>
+  <string name="sync_requested">비공개 대화 기록 동기화 요청</string>
+  <string name="sync_waiting">다른 기기의 승인 대기 중</string>
+  <string name="sync_progress">동기화 중 · 메시지 %1$d개 공유됨</string>
+  <string name="sync_finished">완료 · 메시지 %1$d개 공유됨</string>
+  <string name="sync_declined">요청이 거절 또는 취소되었습니다</string>
+  <string name="sync_expired">기간 만료 또는 기기 로그아웃</string>
+  <string name="sync_login">새 기기 로그인</string>
+  <string name="sync_failed">업데이트하지 못했습니다. 요청 상태를 확인하세요.</string>
+  <string name="sync_retry">새로고침</string>
+  <string name="sync_compare">두 기기의 보안 코드 확인</string>
+  <string name="sync_allow_hint">코드가 일치할 때만 승인하세요. 이 기기에서 복호화할 수 있는 모든 개인 메시지와 첨부 파일이 공유됩니다. 중지해도 이미 공유한 내용은 취소되지 않습니다.</string>
+  <string name="sync_verify">다른 기기의 알림에서 코드가 일치하는지 확인한 뒤 승인하세요.</string>
+  <string name="sync_approve">코드 일치 · 동기화 허용</string>
+  <string name="sync_deny">거절 또는 중지</string>
+  <string name="sync_cancel">요청 취소</string>
+  <string name="sync_deadline">만료 %1$s</string>
+  <string name="sync_alone">로그인한 다른 기기가 없습니다. 이전 메시지를 읽을 수 있는 기기가 없으면 복구할 수 없습니다.</string>
+  <string name="sync_explain">이전 기록을 읽을 수 있는 기기를 선택한 뒤 양쪽에서 코드를 확인하세요.</string>
+  <string name="sync_details">상세 보기</string>
+  <string name="sync_here">%1$s · 이 기기</string>
+  <string name="sync_since">로그인 시간 %1$s</string>
+  <string name="sync_request">동기화 요청</string>
+</resources>

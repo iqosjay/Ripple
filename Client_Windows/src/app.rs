@@ -15,6 +15,8 @@ use windows_sys::Win32::{
 use zeroize::Zeroizing;
 #[path = "bubble.rs"]
 mod bubble;
+#[path = "center.rs"]
+mod center;
 #[path = "feedback.rs"]
 mod feedback;
 #[path = "emoji/picker.rs"]
@@ -40,6 +42,9 @@ enum Pane {
     Detail,
     Manage,
     Remark,
+    Center,
+    Devices,
+    Transfer,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Action {
@@ -47,6 +52,7 @@ enum Action {
     Login,
     Code,
     Nav(Tab),
+    Center(center::Control),
     Panel(Pane),
     Open(Room),
     Back,
@@ -126,6 +132,7 @@ pub struct App {
     info: Option<(&'static str, Instant)>,
     home: Snapshot,
     feedback: feedback::Feedback,
+    center: center::State,
     tab: Tab,
     pane: Pane,
     room: Room,
@@ -191,6 +198,7 @@ impl App {
             info: None,
             home: Snapshot::default(),
             feedback: feedback::Feedback::default(),
+            center: Default::default(),
             tab: Tab::Chats,
             pane: Pane::None,
             room: 0,
@@ -321,7 +329,10 @@ impl App {
             WM_LBUTTONUP | WM_LBUTTONDBLCLK => front(self.hwnd),
             NIN_BALLOONUSERCLICK => {
                 front(self.hwnd);
-                if self.notification != 0 && self.ringing().is_none() {
+                if self.center.tray && self.home.uid() > 0 && self.ringing().is_none() {
+                    self.center.tray = false;
+                    self.panel(Pane::Center);
+                } else if self.notification != 0 && self.ringing().is_none() {
                     self.open(self.notification)
                 }
             }
@@ -464,6 +475,7 @@ impl App {
                     }
                 }
                 Event::Login => {
+                    self.center = Default::default();
                     self.feedback = Default::default();
                     self.stop_player();
                     self.reset_bubbles();
@@ -500,6 +512,30 @@ impl App {
                     self.older = false
                 }
                 Event::Info(msg) => self.notice(msg),
+                Event::CenterPreferences(preferences) => self.center.preferences = preferences,
+                Event::Security(state, active) => self.security_update(state, active),
+                Event::SecurityUnavailable => self.center.lost_verification(),
+                Event::HistoryReady => self.center.busy = false,
+                Event::HistoryRequested => self.show_requested_transfer(),
+                Event::HistoryRestored => {
+                    self.center.reset_history = self.room > BOT;
+                }
+                Event::Missing(r, issues) if r == self.room => {
+                    for (id, missing) in issues {
+                        if missing {
+                            self.center.missing.insert(id);
+                        } else {
+                            self.center.missing.remove(&id);
+                        }
+                    }
+                }
+                Event::MissingSummary(missing) => self.center.missing_summary = missing,
+                Event::Reviewed(id, accept) => self.center.reviewed(id, accept),
+                Event::ReviewReady => self.center.reviewing = None,
+                Event::GroupRequests(r, items) => {
+                    self.center.groups.insert(r, items);
+                    self.update_center();
+                }
                 Event::Applications(r, items) if r == self.room && self.pane == Pane::Manage => {
                     if items.is_empty() {
                         self.notice("暂无待审批的入群申请。");
@@ -543,6 +579,7 @@ impl App {
                         self.reading.clear();
                         self.bubbles.retry_failed();
                     } else if !value {
+                        self.center.disconnect();
                         self.feedback = Default::default();
                         self.cancel_thumbnail();
                     }
@@ -571,6 +608,9 @@ impl App {
                     self.notice("密码已重设，请使用新密码登录。");
                 }
                 Event::ProfilesInvalidated => {
+                    self.center.groups.clear();
+                    self.center.handled.clear();
+                    self.update_center();
                     self.found = None;
                     self.members.clear();
                     self.avatars.clear();
@@ -633,7 +673,13 @@ impl App {
                             }
                         }
                     }
+                    let refresh_center = first
+                        || self.home.contacts != new.contacts
+                        || self.home.groups != new.groups;
                     self.home = *new;
+                    if refresh_center {
+                        self.update_center();
+                    }
                     self.feedback.retain_contacts(&self.home);
                     self.loading = false;
                     if first {
@@ -671,7 +717,11 @@ impl App {
                 Event::History(r, page, earlier) if r == self.room => {
                     let mut rows = page.messages;
                     let mut cursor = page.page.map(|p| p.next_cursor).unwrap_or_default();
-                    if earlier {
+                    if !earlier && std::mem::take(&mut self.center.reset_history) {
+                        // Keep the last page on screen until its decrypted replacement arrives.
+                        self.reset_bubbles();
+                        self.older = false;
+                    } else if earlier {
                         self.older = false;
                         let top = self.history.first().map_or(i64::MAX, message_id);
                         rows.retain(|m| message_id(m) < top);
@@ -692,6 +742,14 @@ impl App {
                     });
                     self.cursor = cursor;
                     self.history = rows;
+                    if !self.center.missing.is_empty() {
+                        self.center.missing = self
+                            .history
+                            .iter()
+                            .map(message_id)
+                            .filter(|id| self.center.missing.contains(id))
+                            .collect();
+                    }
                     self.prune_bubbles();
                 }
                 Event::Members(r, items) if r == self.room => self.members = items,
@@ -753,6 +811,7 @@ impl App {
                             && self.pane == Pane::None) =>
                 {
                     self.notification = r;
+                    self.center.tray = false;
                     tray(
                         self.hwnd,
                         NIM_MODIFY,
@@ -831,6 +890,8 @@ impl App {
         self.cursor.clear();
         self.members.clear();
         self.history.clear();
+        self.center.missing.clear();
+        self.center.reset_history = false;
         self.reading.clear();
         let text = self
             .edits
@@ -858,6 +919,7 @@ impl App {
         self.stop_player();
         self.cancel_thumbnail();
         self.capture();
+        self.center.navigate(self.pane, pane);
         self.pane = pane;
         self.emoji = false;
         self.found = None;
@@ -907,6 +969,12 @@ impl App {
                 self.input.focus(FIRST)
             }
             Pane::None if self.room != 0 => self.input.focus(CHAT),
+            Pane::Center | Pane::Devices => {
+                self.update_center();
+                if self.online {
+                    self.bridge.send(UserAction::Sync);
+                }
+            }
             _ => {}
         }
     }
@@ -922,6 +990,11 @@ impl App {
             }
         } else if matches!(self.pane, Pane::Remark | Pane::Manage) {
             self.panel(Pane::Detail)
+        } else if self.pane == Pane::Transfer {
+            self.panel(self.center.return_to.unwrap_or(Pane::Center))
+        } else if self.pane == Pane::Devices && self.center.devices_from.is_some() {
+            let previous = self.center.devices_from.take().unwrap_or(Pane::None);
+            self.panel(previous)
         } else if self.pane != Pane::None {
             if self.home.contact(self.room).is_some_and(|c| c.state == 1) {
                 self.open(0)
@@ -1150,6 +1223,10 @@ impl App {
         let Some(m) = self.history.iter().find(|m| message_id(m) == id) else {
             return;
         };
+        if !context && self.center.missing.contains(&id) {
+            self.panel(Pane::Devices);
+            return;
+        }
         let file = file_of(m);
         let mut items = vec![(1, "复制")];
         if file.is_some() {
@@ -1247,6 +1324,7 @@ impl App {
                 self.open(0)
             }
             Panel(p) => self.panel(p),
+            Center(command) => self.center_action(command),
             New => self.new_menu(),
             Open(r) => self.open(r),
             Back => self.back(),
@@ -1585,6 +1663,7 @@ impl App {
                 self.input.focus(SEARCH)
             }
             VK_N if chat && down(VK_CONTROL) => self.panel(Pane::Add),
+            VK_I if chat && down(VK_CONTROL) => self.panel(Pane::Center),
             VK_O if self.writable() && down(VK_CONTROL) => self.action(Action::Attach),
             VK_V if self.writable() && self.input.focused() == Some(CHAT) && down(VK_CONTROL) => {
                 if let Some(data) = paste_photo(self.hwnd) {
@@ -1672,6 +1751,8 @@ impl App {
             self.picker.scroll((-delta * 3.).round() as i32);
         } else if self.w >= 780. && x < self.split() || self.room == 0 && self.pane == Pane::None {
             self.scroll = (self.scroll - delta * 62.).clamp(0., self.max_scroll);
+        } else if matches!(self.pane, Pane::Center | Pane::Devices) {
+            self.center.scroll = (self.center.scroll - delta * 60.).clamp(0., self.center.limit);
         } else {
             self.offset = (self.offset + delta * 65.).clamp(0., self.max_offset);
         }

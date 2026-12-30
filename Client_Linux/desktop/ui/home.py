@@ -2,6 +2,7 @@
 import base64
 
 from chat import Chat
+from security import Notifications
 from dialogs import add_contact, detail, edit_profile, group_form, sign_out
 from widgets import Gdk, GLib, Gtk, box, button, clear, clock, column, icon, label, logo, portrait, scroll
 
@@ -35,8 +36,9 @@ class Home(Chat):
             actions.append(button(title, lambda f=callback: (popover.popdown(), f())))
         popover.set_child(actions)
         add.set_popover(popover)
+        self.notices = Notifications(self)
         header = box(self.account, column(label("涟音", "section"), self.status, hexpand=True,
-                     valign=Gtk.Align.CENTER), add, gap=10)
+                     valign=Gtk.Align.CENTER), self.notices.widget, add, gap=8)
         self.search = Gtk.SearchEntry(placeholder_text="搜索昵称、群名或 ID", hexpand=True)
         self.search.connect("search-changed", lambda _: self.render_list())
         self.tabs = [button(text, lambda i=i: self.tab_changed(i), "flat tab", hexpand=True)
@@ -49,7 +51,7 @@ class Home(Chat):
                      icon("document-edit", "编辑资料", lambda: edit_profile(self)),
                      icon("system-log-out", "退出登录", lambda: sign_out(self)), style="bottom", gap=4)
         self.sidebar = column(column(header, self.search, switches, style="side-top", gap=12),
-                              scroll(self.list, vexpand=True), bottom, width_request=302, style="side")
+                              self.notices.offer, scroll(self.list, vexpand=True), bottom, width_request=302, style="side")
         self.widget = box(self.sidebar, self.content)
         self.back.set_visible(False)
 
@@ -74,8 +76,7 @@ class Home(Chat):
         self.actions = {uid: item for uid, item in self.actions.items() if uid == 1 or self.is_friend(uid)}
         if not self.is_friend(self.room):
             self.stop_typing()
-        pending = sum(row["state"] == "incoming" for row in self.contacts.values())
-        self.tabs[1].set_label(f"联系人 {pending}" if pending else "联系人")
+        self.notices.refresh()
         for uid, row in self.rooms.items():
             if self.drafts.get(uid) == row.get("draft", "") and not (self.timer and uid == self.room):
                 self.drafts.pop(uid, None)
@@ -110,7 +111,7 @@ class Home(Chat):
         if self.tab == 1:
             rows = sorted(self.contacts.values(), key=lambda x: (x["state"] != "incoming", x["name"]))
         else:
-            rows = [r for r in self.rooms.values() if self.tab == 0 or r["room"] < 0]
+            rows = [r for r in self.rooms.values() if not r.get("hidden") and (self.tab == 0 or r["room"] < 0)]
         for item in rows:
             uid = item.get("room", item.get("id"))
             name = item["name"]
@@ -131,7 +132,7 @@ class Home(Chat):
                 summary = "[归档] " + summary
             head = box(label(name, "bold", hexpand=True), label(when, "dim small"), gap=5)
             tail = box(label(" ".join(summary.splitlines()), "dim preview", hexpand=True), gap=4)
-            unread = item.get("unread", 0) + item.get("pending", 0)
+            unread = item.get("unread", 0)
             if unread:
                 tail.append(label(str(unread) if unread < 100 else "99+", "badge", xalign=0.5))
             body = box(portrait(uid, name, self.pictures, 44), column(head, tail, gap=5,
@@ -163,6 +164,7 @@ class Home(Chat):
         if self.timer:
             GLib.source_remove(self.timer)
             self.timer = 0
+        self.notices.clear()
         self.pictures.clear()
         self.drafts.clear()
         self.messages.clear()

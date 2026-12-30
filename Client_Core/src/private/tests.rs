@@ -7,6 +7,67 @@ fn device() -> Device {
     d
 }
 
+#[test]
+fn grants_bind_original_message_and_destination_without_mutating_the_envelope() {
+    let author = device();
+    let old = device();
+    let new = device();
+    let other = device();
+    let op = operation();
+    let context = Context {
+        room: conversation(23, 42),
+        author: 23,
+        operation: Some(&op),
+    };
+    let payload = text("authorized").encode_to_vec().unwrap();
+    for file in [vec![], operation()] {
+        let sealed = context
+            .seal(
+                &author.secret,
+                devices(&[(&author, 23), (&old, 42)]),
+                file,
+                &payload,
+            )
+            .unwrap();
+        let original = sealed.clone();
+        let row = |source: &Device| rl::HistoryGrant {
+            key: Some(rl::MessageKey {
+                conversation_id: context.room,
+                message_id: 7,
+            }),
+            ticket: operation(),
+            source_key: source.public.clone(),
+            ..Default::default()
+        };
+        let grant = context
+            .rewrap(&old.secret, &sealed, None, &new.public, row(&old))
+            .unwrap();
+        let read = |device: &Device, grant: &rl::HistoryGrant| {
+            context.open_granted(&device.secret, &device.public, &sealed, Some(grant))
+        };
+        assert_eq!(read(&new, &grant).unwrap().as_slice(), payload.as_slice());
+        assert!(read(&other, &grant).is_err());
+        let mut moved = grant.clone();
+        moved.key.as_mut().unwrap().message_id += 1;
+        assert!(read(&new, &moved).is_err());
+        let next = context
+            .rewrap(&new.secret, &sealed, Some(&grant), &other.public, row(&new))
+            .unwrap();
+        assert_eq!(read(&other, &next).unwrap().as_slice(), payload.as_slice());
+        assert_eq!(sealed, original);
+        let mut broken = sealed.clone();
+        broken.ciphertext[12] ^= 1;
+        assert!(matches!(
+            context.rewrap(&old.secret, &broken, None, &new.public, row(&old)),
+            Err(Status::PermissionDenied)
+        ));
+        assert!(matches!(
+            context.rewrap(&old.secret, &sealed, None, &[], row(&old)),
+            Err(Status::Invalid)
+        ));
+    }
+}
+
 fn devices(keys: &[(&Device, i32)]) -> Vec<rl::DeviceKey> {
     let mut rows: Vec<_> = keys
         .iter()

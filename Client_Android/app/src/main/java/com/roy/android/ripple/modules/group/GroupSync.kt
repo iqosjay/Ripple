@@ -106,6 +106,7 @@ internal class GroupSync(
   private val now: () -> Long = { SystemClock.elapsedRealtime() },
   private val history: ChatHistory? = null,
   private val outbox: Outbox = Outbox(),
+  private val decision: (GroupThread, GroupJoinRequest, Boolean) -> Unit = { _, _, _ -> },
   private val changed: () -> Unit
 ) : GroupRepository {
   private val pending = ArrayDeque<GroupCall>()
@@ -121,6 +122,7 @@ internal class GroupSync(
   private var closed = false
   private var watching = false
   private var backlog = false
+  private val reviewQueue = linkedSetOf<Int>()
   var threads: Map<Int, GroupThread> = emptyMap()
     private set
 
@@ -271,6 +273,7 @@ internal class GroupSync(
     closed = true
     pending.forEach { it.result.cancel() }
     pending.clear()
+    reviewQueue.clear()
     errors.clear()
     snapshots.value = emptyMap()
     threads = emptyMap()
@@ -337,7 +340,9 @@ internal class GroupSync(
           update(threads + (id to room.copy(messages = messages)))
         }
         GroupReply.DECIDE                         -> if (null != room) {
-          update(threads + (id to room.copy(applications = room.applications.filterNot { it.applicationId == call.application })))
+          room.applications.firstOrNull { it.applicationId == call.application }?.let { decision(room, it, call.accept) }
+          val remaining = room.applications.filterNot { it.applicationId == call.application }
+          update(threads + (id to room.copy(applications = remaining, requestCount = remaining.size)))
         }
         GroupReply.UPDATE                         -> if (null != room) {
           val group = reply.groups.single()
@@ -433,6 +438,13 @@ internal class GroupSync(
     this.loaded = true
     update(next.toMap())
     val current = selection
+    val owners = next.values.filter { viewer == it.owner && 0 < it.requestCount && GroupJoinPolicy.APPROVAL == it.policy }
+    reviewQueue.retainAll(owners.mapTo(hashSetOf()) { it.id })
+    for (room in owners) {
+      if (force || room.members.isEmpty() || room.applications.size != room.requestCount) {
+        reviewQueue.add(room.id)
+      }
+    }
     // Yield to private sends and incoming events between batches on accounts with many groups.
     var loaded = 0
     var failed = false
@@ -442,7 +454,9 @@ internal class GroupSync(
       // Avoid downloading every image on every list invalidation. Limit catch-up to two rooms at a time.
       val needsAvatar = room.avatarPending
       val stale = group.revision != room.revision
-      if (stale || needsAvatar) {
+      val review = viewer == group.owner && 0 < group.requests && GroupJoinPolicy.APPROVAL == room.policy &&
+        (id in reviewQueue || stale || (active == id && refreshMembers))
+      if (stale || needsAvatar || review) {
         if (2 <= loaded) {
           backlog = !failed
           break
@@ -503,17 +517,22 @@ internal class GroupSync(
         }
         next[id] = room
       }
-      if (active == id && viewer == group.owner && 0 < group.requests && (force || stale || refreshMembers || room.applications.size != group.requests)) {
+      // The notification center can approve joins without visiting a chat. Verify the roster
+      // with the same access checks as group details, including changes at an unchanged count.
+      if (review) {
         val requests = request(GroupCall(GroupReply.APPLICATIONS, id))
         if (retryable(requests.status)) {
           return requests.status
         }
-        if (RippleClient.OK == requests.status) {
-          room = room.copy(applications = requests.applications.map { GroupJoinRequest(it.id, it.applicant, it.nickname) })
-          next[id] = room
+        if (RippleClient.OK != requests.status) {
+          next[id] = room.copy(applications = emptyList())
+          failed = true
+          continue
         }
+        room = room.copy(applications = requests.applications.map { GroupJoinRequest(it.id, it.applicant, it.nickname) })
+        next[id] = room
       }
-      if (active == id && (force || stale || refreshMembers || room.members.isEmpty())) {
+      if (review || (active == id && (force || stale || refreshMembers || room.members.isEmpty()))) {
         val members = request(GroupCall(GroupReply.MEMBERS, id))
         if (retryable(members.status)) {
           return members.status
@@ -521,9 +540,13 @@ internal class GroupSync(
         if (RippleClient.OK != members.status) {
           if (RippleClient.PERMISSION_DENIED == members.status || RippleClient.NOT_FOUND == members.status) {
             next.remove(id)
+          } else if (review) {
+            next[id] = room.copy(applications = emptyList())
+            failed = true
           }
           continue
         }
+        reviewQueue.remove(id)
         room = room.copy(members = members.members, memberProfiles = members.profiles)
         if (active == id) {
           refreshMembers = false

@@ -74,6 +74,47 @@ fn check_foreground_sync(bridge: &Bridge, uid: i32, version: &[u8]) {
     }
 }
 
+fn check_security_center(bridge: &Bridge, uid: i32) {
+    let markers = model::CenterPreferences {
+        viewed: vec!["synthetic".into()],
+        dismissed: true,
+    };
+    bridge.send(UserAction::CenterPreferences(uid, markers));
+    bridge.send(UserAction::HistoryRequest(Platform::Android as i32));
+    let mut pending = None;
+    wait(bridge, |event| {
+        if let Event::Security(center, active) = event {
+            assert_eq!(center.platform, Platform::WindowsDesktop as i32);
+            assert!(active.is_none());
+            pending = center
+                .tickets
+                .iter()
+                .find(|item| {
+                    item.source == Platform::Android as i32
+                        && item.target == center.platform
+                        && item.state == 1
+                })
+                .cloned();
+        }
+        matches!(event, Event::HistoryRequested)
+    });
+    let pending = pending.expect("desktop request missing");
+    assert!(!pending.code.is_empty());
+    let id = pending.id.clone();
+    bridge.send(UserAction::HistoryReview(Box::new(pending), false));
+    wait(
+        bridge,
+        |event| matches!(event, Event::Security(center, None) if center.tickets.iter().any(|t| t.id == id && t.state == 4)),
+    );
+    let db = Storage::open().unwrap();
+    let restored = db
+        .get::<model::CenterPreferences>(&format!("{uid}.center"))
+        .unwrap()
+        .unwrap();
+    assert!(restored.dismissed);
+    assert_eq!(restored.viewed, ["synthetic"]);
+}
+
 #[test]
 #[ignore = "Run with the loopback fixture in tools/check_desktop.py"]
 fn restore_encrypted_session() {
@@ -108,6 +149,7 @@ fn restore_encrypted_session() {
     let bridge = Bridge::start(0);
     wait(&bridge, |event| matches!(event, Event::Online(true)));
     check_foreground_sync(&bridge, uid, &avatar);
+    check_security_center(&bridge, uid);
     bridge.send(UserAction::Open(BOT));
     wait(
         &bridge,

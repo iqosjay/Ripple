@@ -136,6 +136,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncClient<S> {
     /// Return typed business errors intact for interactive clients.
     pub async fn request(&mut self, input: Input) -> Result<Output> {
         let mut output = self.protected_request(input).await?;
+        self.load_grants(&output).await?;
         self.unprotect(&mut output)?;
         Ok(output)
     }

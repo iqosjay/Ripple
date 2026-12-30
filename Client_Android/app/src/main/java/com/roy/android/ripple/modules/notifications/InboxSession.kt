@@ -112,5 +112,7 @@ internal class InboxSession(private val app: Application) {
     service?.showConnection()
   }
 
+  fun securityTarget(action: String?) = service?.securityTarget(action)
+
   fun resumed(action: String?) = service?.resumed(action)
 }

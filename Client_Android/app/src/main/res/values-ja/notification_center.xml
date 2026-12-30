@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="notice_title">通知センター</string>
+  <string name="notice_all">すべて</string>
+  <string name="notice_friends">友だち</string>
+  <string name="notice_groups">グループ</string>
+  <string name="notice_security">セキュリティ</string>
+  <string name="notice_none">通知はありません</string>
+  <string name="notice_no_groups">参加リクエストはありません</string>
+  <string name="notice_no_security">セキュリティ通知はありません</string>
+  <string name="notice_devices">デバイスとセキュリティ</string>
+  <string name="notice_pending">対応待ち</string>
+  <string name="notice_recent">最近の通知</string>
+  <string name="notice_details">詳細を表示</string>
+  <string name="notice_badge">新しい通知 %1$d 件</string>
+  <string name="notice_add">友だちリクエストが届きました</string>
+  <string name="notice_join">「%1$s」への参加を希望しています</string>
+  <string name="notice_join_approved">「%1$s」への参加を承認しました</string>
+  <string name="notice_join_declined">「%1$s」への参加を拒否しました</string>
+  <string name="notice_accepted">友だちリクエストを承認しました</string>
+  <string name="notice_declined">友だちリクエストを拒否しました</string>
+  <string name="notice_connected">友だちリクエストが承認されました</string>
+  <string name="notice_summary">%1$s · %2$s</string>
+  <string name="notice_restore">別のデバイスから暗号化された履歴を復元</string>
+  <string name="notice_later">後で復元</string>
+  <string name="notice_request">別のデバイスから暗号化された履歴の同期リクエストが届きました。タップして確認してください。</string>
+  <string name="notice_activity">新しい通知があります</string>
+  <string name="notice_security_update">アカウントのセキュリティ通知が届きました</string>
+</resources>

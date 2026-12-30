@@ -56,11 +56,16 @@
 
 `ripple_sessions` 的主键是 `(user_id, platform)`。约束 `ripple_sessions_platform` 允许 [RL 平台编号](../Protocol/ripple/v1/common.rl) 1 至 6，依次为 Android、Windows CLI、Windows 桌面、Linux CLI、Linux 桌面和 Web。已有库启用 Web 前需核对这一约束，保留当前账号与会话，避免重跑全量建表脚本。
 
-[服务端登录事务](../Server/src/service/email_auth.rs)控制[每个账号同时登录五个平台](Protocol.md#平台与登录名额)的上限。
+[服务端登录事务](../Server/src/service/email_auth.rs)按[每平台一个登录会话](Protocol.md#平台与登录名额)处理，六端可同时登录。
 
-1. 验证密码后，在读已提交事务中排他锁定该账号的登录限频行，串行分配名额。在 `ripple_accounts` 上以共享锁复核密码校验值，避免等待同一账号尚未提交的资料编辑，保证替换登录能及时撤销原会话。
-2. 按 `(user_id, platform)` 主键锁定其他平台的会话行，统计本账号除当前登录平台外仍满足 `refresh_expires_ms > 当前时间` 的会话。访问令牌过期但仍能续期的会话继续计数。达到五个时返回 `permission_denied`（103），保留已有会话。
-3. 未满时在同一事务内写入新会话，仅替换同平台记录。[凭据续期](../Server/src/session/durable.rs)保留原设备公钥，重新登录需重新登记公钥。服务端确认退出或刷新令牌到期后释放名额，重设密码撤销所有平台会话。
+1. 密码验证后，锁定当前账号的限频行并复核密码校验值。登录时仅替换相同平台的记录。新会话登记 `login_ms`，需再次发布设备公钥。
+2. [凭据续期](../Server/src/session/durable.rs)原地更新令牌和有效期，保留原会话 ID、设备公钥、登录时间和加密历史授权。重设密码撤销所有平台的会话。
+
+## 可信设备授权
+
+[同步申请](../Server/src/service/history_sync.rs)按账号和申请 ID 去重。`ripple_history_transfers` 绑定两次登录及各自公钥，固定申请时的副本序号上界，保存有效期、状态、已处理边界和授权条数。只允许申请两端读取，源设备确认，任一端均可停止。两端会话发生替换或撤销时，未完成的申请失效。
+
+[分批授权](../Server/src/service/history_sync/batches.rs)在取件、提交和读取时核对好友关系与副本可见性。`ripple_history_grants` 按目标会话、会话标识和消息 ID 唯一，关联本人的消息副本，只存重新封装的消息密钥和验证所需的公开信息。批次提交和游标推进在同一事务完成。目标会话删除后附加授权级联删除，原始消息、回执与其他设备授权保持独立。
 
 ## 邮箱好友私聊
 

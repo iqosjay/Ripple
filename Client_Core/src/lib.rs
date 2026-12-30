@@ -16,6 +16,7 @@ pub use chat::nickname as valid_nickname;
 pub use media::{ChatUpload, Download};
 mod async_client;
 mod private;
+pub use private::history::{HistoryTicket, SecurityCenter, SecurityDevice};
 pub use private::{MessageIssue, MessageIssues};
 mod transport;
 mod validation;

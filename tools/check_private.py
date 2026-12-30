@@ -1,4 +1,4 @@
-"""Check admission to the last login slot and encrypted messages with five devices per account."""
+"""Check six simultaneous platforms and consent-based recovery with isolated accounts."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 import os
@@ -13,7 +13,7 @@ from check_reset import platform_client
 from sealed_fixture import devices, publish
 
 
-def last_slot(port, connect, listener, folder):
+def independent_platforms(port, connect, listener, folder):
     with connect(port) as phone, ExitStack() as stack:
         uid, address, password = register(phone, listener)
         fields = dict(email=address.decode(), password=password)
@@ -28,39 +28,37 @@ def last_slot(port, connect, listener, folder):
             publish(client)
         barrier = Barrier(2, timeout=10)
 
-        def compete(client):
+        def simultaneous_login(client):
             barrier.wait()
-            try:
-                client.call("password_login", **fields)
-                return True
-            except AssertionError as exc:
-                if exc.args != (("password_login", error.ERROR_CODE_PERMISSION_DENIED),):
-                    raise
-                return False
+            return client.call("password_login", **fields).session.session_id
 
         competitors = clients[-2:]
         with ThreadPoolExecutor(2) as pool:
-            outcomes = list(pool.map(compete, competitors))
-        assert outcomes.count(True) == 1
-        winner = competitors[outcomes.index(True)]
-        denied = competitors[outcomes.index(False)]
-        publish(winner)
-        # A wrong password must not reveal whether an account is at capacity.
-        expect_error(denied, "password_login", error.ERROR_CODE_UNAUTHENTICATED,
+            sessions = list(pool.map(simultaneous_login, competitors))
+        assert len(set(sessions)) == 2
+        for client in competitors:
+            publish(client)
+        active.extend(competitors)
+        assert len(active) == 6
+        assert {item.public_key for item in devices(phone, uid)} == {c.public_key for c in active}
+        web = active.pop()
+        replacement = stack.enter_context(platform_client(phone.frames, folder, port, "PLATFORM_WEB"))
+        expect_error(replacement, "password_login", error.ERROR_CODE_UNAUTHENTICATED,
                      email=address.decode(), password=password + b"x")
-        roster = {item.public_key for item in devices(phone, uid)}
-        assert roster == {client.public_key for client in [*active, winner]}
-        assert all(client.call("get_profile").account.profile.user_id == uid for client in [*active, winner])
-        winner.call("logout")
-        denied.call("password_login", **fields)
-        publish(denied)
-        assert {item.public_key for item in devices(phone, uid)} == {c.public_key for c in [*active, denied]}
-    print("One last-slot winner, no eviction, password check and immediate reuse after logout passed.")
+        assert web.call("get_profile").account.profile.user_id == uid
+        replacement.call("password_login", **fields)
+        publish(replacement)
+        expect_error(web, "get_profile", error.ERROR_CODE_SESSION_REPLACED)
+        assert {item.public_key for item in devices(phone, uid)} == {c.public_key for c in [*active, replacement]}
+        replacement.call("logout")
+        assert {item.public_key for item in devices(phone, uid)} == {c.public_key for c in active}
+        assert all(client.call("get_profile").account.profile.user_id == uid for client in active)
+    print("Six simultaneous logins, failed password, same-platform replacement and independent logout passed.")
 
 
 def suite(server, connect, listener, *, binaries, folder, tls):
     with server() as port, connect(port) as first, connect(port) as second:
-        last_slot(port, connect, listener, folder)
+        independent_platforms(port, connect, listener, folder)
         _, address_a, password_a = register(first, listener)
         uid_b, address_b, password_b = register(second, listener)
         request = first.call("request_contact", target_id=uid_b, operation_id=operation()).contact

@@ -45,6 +45,7 @@ CREATE TABLE ripple_sessions (
     user_id INT NOT NULL,
     platform INT NOT NULL,
     session_id BINARY(16) NOT NULL UNIQUE,
+    login_ms BIGINT NOT NULL,
     device_id BINARY(16) NOT NULL,
     access_tag BINARY(32) NULL UNIQUE,
     refresh_tag BINARY(32) NULL UNIQUE,
@@ -56,6 +57,28 @@ CREATE TABLE ripple_sessions (
     PRIMARY KEY (user_id, platform),
     KEY session_expiration (expires_ms),
     CONSTRAINT ripple_sessions_platform CHECK (platform IN (1, 2, 3, 4, 5, 6))
+) ENGINE=InnoDB;
+
+-- Approval is tied to two exact logins. A target replacement drops its grants.
+CREATE TABLE ripple_history_transfers (
+    user_id INT NOT NULL,
+    ticket BINARY(16) NOT NULL,
+    source INT NOT NULL,
+    target INT NOT NULL,
+    source_session BINARY(16) NOT NULL,
+    target_session BINARY(16) NOT NULL,
+    source_key BINARY(32) NOT NULL,
+    target_key BINARY(32) NOT NULL,
+    created_ms BIGINT NOT NULL,
+    expires_ms BIGINT NOT NULL,
+    state TINYINT NOT NULL,
+    sent BIGINT NOT NULL DEFAULT 0,
+    through_seq BIGINT NOT NULL,
+    after_seq BIGINT NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id,ticket),
+    KEY recent (user_id,created_ms),
+    FOREIGN KEY (user_id) REFERENCES ripple_accounts(user_id),
+    CHECK (source <> target AND state BETWEEN 1 AND 5 AND after_seq BETWEEN 0 AND through_seq)
 ) ENGINE=InnoDB;
 
 CREATE TABLE ripple_contact_locks (
@@ -214,6 +237,22 @@ CREATE TABLE ripple_message_copies (
     FOREIGN KEY (conversation_id, message_id)
         REFERENCES ripple_messages (conversation_id, message_id),
     CHECK (user_id > 0 AND sync_seq > 0)
+) ENGINE=InnoDB;
+
+-- Only a recipient-specific HPKE capsule is stored, never a private key or plaintext.
+CREATE TABLE ripple_history_grants (
+    user_id INT NOT NULL,
+    target_session BINARY(16) NOT NULL,
+    conversation_id BIGINT NOT NULL,
+    message_id BIGINT NOT NULL,
+    ticket BINARY(16) NOT NULL,
+    source_key BINARY(32) NOT NULL,
+    encapsulated BINARY(32) NOT NULL,
+    wrapped_key BINARY(48) NOT NULL,
+    PRIMARY KEY (target_session,conversation_id,message_id),
+    FOREIGN KEY (target_session) REFERENCES ripple_sessions(session_id) ON DELETE CASCADE,
+    FOREIGN KEY (conversation_id,message_id,user_id)
+        REFERENCES ripple_message_copies(conversation_id,message_id,user_id)
 ) ENGINE=InnoDB;
 
 CREATE TABLE ripple_message_events (

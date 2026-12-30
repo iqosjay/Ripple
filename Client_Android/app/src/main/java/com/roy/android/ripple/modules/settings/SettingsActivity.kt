@@ -14,6 +14,7 @@ import com.roy.android.ripple.modules.storage.CacheSource
 
 internal class SettingsActivity : BaseSettingsActivity<SettingsPresenter>() {
   var cache: CacheSource? = null
+  var chat: com.roy.android.ripple.modules.chat.ChatPresenter? = null
   override val route = RippleRoutes.SETTINGS
   override val presenter = SettingsPresenter()
   override val titleRes = R.string.settings_title
@@ -32,6 +33,11 @@ internal class SettingsActivity : BaseSettingsActivity<SettingsPresenter>() {
     val label = if (inbox.enabled && inbox.permitted) { R.string.inbox_on } else { R.string.inbox_off }
     val host = context.themeHost() as LauncherActivity
     return buildList {
+      chat?.let { session ->
+        add(SettingsRow(R.string.sync_title, R.string.sync_manage) {
+          session.securityDetail("")?.let(::presentActivity)
+        })
+      }
       add(SettingsRow(R.string.inbox_title, label) { host.toggleNotifications() })
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
         add(ConnectionSettings.row(host))

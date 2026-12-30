@@ -282,9 +282,7 @@ impl Snapshot {
     }
     pub fn unread(&self, r: Room) -> u64 {
         if r < 0 {
-            self.group(r).map_or(0, |g| {
-                u64::from(g.unread_count) + u64::from(g.pending_count)
-            })
+            self.group(r).map_or(0, |g| u64::from(g.unread_count))
         } else {
             self.conversations
                 .iter()
@@ -410,8 +408,27 @@ pub struct EmailChallenge {
     pub resend_at: std::time::Instant,
 }
 
+// Only opaque event references are persisted. Device details and verification
+// codes are always obtained from the active authenticated connection.
+rl_runtime::record! {
+    #[derive(Clone, Default)]
+    pub struct CenterPreferences {
+        pub viewed: Vec<String>,
+        pub dismissed: bool,
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Application {
+    Friend(i64),
+    Group(Room, i64),
+}
+
 #[derive(Clone)]
 pub enum UserAction {
+    CenterPreferences(i32, CenterPreferences),
+    HistoryRequest(i32),
+    HistoryReview(Box<ripple_client_core::HistoryTicket>, bool),
     Typing(Room, bool, std::time::Instant),
     Call(CallAction),
     Remark(Room, String),
@@ -460,6 +477,17 @@ pub enum Playback {
     Failed,
 }
 pub enum Event {
+    CenterPreferences(CenterPreferences),
+    Security(ripple_client_core::SecurityCenter, Option<String>),
+    SecurityUnavailable,
+    HistoryRequested,
+    HistoryRestored,
+    HistoryReady,
+    Missing(Room, Vec<(i64, bool)>),
+    MissingSummary(bool),
+    GroupRequests(Room, Vec<rl::JoinApplication>),
+    Reviewed(Application, bool),
+    ReviewReady,
     ChatAction(Room, rl::ChatAction, std::time::Instant),
     Call(Option<CallInfo>),
     RemarkSaved(Room, String),

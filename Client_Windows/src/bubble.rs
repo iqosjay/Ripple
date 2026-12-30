@@ -85,7 +85,12 @@ pub(super) enum ContentView {
 }
 
 impl ContentView {
-    pub fn measure(m: &rl::ChatMessage, c: &Canvas, max: f32) -> (Self, f32, f32) {
+    pub fn measure(
+        m: &rl::ChatMessage,
+        c: &Canvas,
+        max: f32,
+        missing_key: bool,
+    ) -> (Self, f32, f32) {
         // Derive bounds only from message metadata. Arrival of pixels or progress never reflows history.
         match m.body.as_ref().and_then(|body| body.content.as_ref()) {
             Some(Content::Image(i)) => {
@@ -112,6 +117,7 @@ impl ContentView {
             ),
             _ => {
                 let icon = match m.body.as_ref().and_then(|b| b.content.as_ref()) {
+                    _ if missing_key => Some("\u{E72E}"),
                     Some(Content::Call(call)) if call.kind() == rl::CallKind::Video => {
                         Some("\u{E714}")
                     }
@@ -119,7 +125,11 @@ impl ContentView {
                     _ if file_of(m).is_some() => Some("\u{E8A5}"),
                     _ => None,
                 };
-                let text = bubble_label(m);
+                let text = if missing_key {
+                    "此设备缺少密钥，点击请求同步".into()
+                } else {
+                    bubble_label(m)
+                };
                 let (tw, th) = c.measure(
                     &text,
                     15,

@@ -42,6 +42,20 @@ deviceKey user_id:int public_key:bytes = DeviceKey;
 publishDeviceKeyResponse = PublishDeviceKeyResponse;
 getDeviceKeysResponse devices:Vector<DeviceKey> = GetDeviceKeysResponse;
 
+// Only the two participating logins see the request. No session tokens leave the service.
+@since(2) securityDevice platform:int public_key:bytes login_ms:long = SecurityDevice;
+@since(2) historyTicket ticket:bytes source:int target:int source_key:bytes target_key:bytes
+  created_ms:long expires_ms:long state:int count:long = HistoryTicket;
+@since(2) securityCenterData devices:Vector<SecurityDevice> tickets:Vector<HistoryTicket> = SecurityCenter;
+@since(2) securityCenterResponse flags:# center:flags.0?SecurityCenter = SecurityCenterResponse;
+@since(2) requestHistoryResponse flags:# center:flags.0?SecurityCenter = RequestHistoryResponse;
+@since(2) reviewHistoryResponse flags:# center:flags.0?SecurityCenter = ReviewHistoryResponse;
+@since(2) submitHistoryResponse flags:# center:flags.0?SecurityCenter = SubmitHistoryResponse;
+@since(2) historyGrant flags:# key:flags.0?MessageKey ticket:bytes source_key:bytes
+  encapsulated:bytes wrapped_key:bytes = HistoryGrant;
+@since(2) historyBatchResponse messages:Vector<ChatMessage> grants:Vector<HistoryGrant> cursor:long = HistoryBatchResponse;
+@since(2) historyGrantsResponse grants:Vector<HistoryGrant> = HistoryGrantsResponse;
+
 // One HPKE wrapping per device. Only the opaque attachment handle is visible to the store.
 sealedKey public_key:bytes encapsulated:bytes wrapped_key:bytes = SealedKey;
 sealedMessage sender_key:bytes keys:Vector<SealedKey> ciphertext:bytes file_id:bytes = SealedMessage;
@@ -79,6 +93,12 @@ messagesDeleted conversation_id:long message_ids:Vector<long> = MessagesDeleted;
 
 publishDeviceKey public_key:bytes = PublishDeviceKeyResponse;
 getDeviceKeys peer_id:int = GetDeviceKeysResponse;
+@since(2) securityCenter = SecurityCenterResponse;
+@since(2) requestHistory source_key:bytes ticket:bytes = RequestHistoryResponse;
+@since(2) reviewHistory ticket:bytes approve:Bool = ReviewHistoryResponse;
+@since(2) historyBatch ticket:bytes = HistoryBatchResponse;
+@since(2) submitHistory ticket:bytes cursor:long grants:Vector<HistoryGrant> = SubmitHistoryResponse;
+@since(2) historyGrants keys:Vector<MessageKey> = HistoryGrantsResponse;
 
 // The server assigns identity and time. Clients cannot submit system events or call records.
 sendMessage flags:#

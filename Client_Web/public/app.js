@@ -1,4 +1,5 @@
 import { RippleClient } from './client.js';
+import { notificationCenter } from './notifications.js';
 
 const $ = selector => document.querySelector(selector);
 const mobile = matchMedia('(max-width: 740px)');
@@ -25,13 +26,14 @@ let accountGeneration = 0;
 let preference;
 let previousMessages = [];
 let readFrame = 0;
+const center = notificationCenter({ client, element, icon, avatar, select, scheduleRead, showNotice });
 
 function scheduleRead() {
   if (readFrame) return;
   readFrame = requestAnimationFrame(() => {
     readFrame = 0;
     // Sample the active DOM at paint time. A room change may have replaced every row.
-    if (!state.peer || !state.me || state.status !== 'online' || account.open ||
+    if (!state.peer || !state.me || state.status !== 'online' || account.open || center.open ||
         !document.hasFocus() || document.visibilityState !== 'visible') return;
     const viewport = scroller.getBoundingClientRect();
     if (viewport.height <= 0 || viewport.width <= 0) return;
@@ -295,6 +297,11 @@ function messageNode(message, group) {
     meta.append(tick);
   }
   bubble.append(body, meta);
+  if (message.missing) {
+    const restore = element('button', 'recover-message', '恢复聊天记录');
+    restore.onclick = center.devices;
+    bubble.append(restore);
+  }
   row.append(bubble);
   return row;
 }
@@ -320,13 +327,14 @@ function renderMessages(room, changed) {
     ? '向 Ripple Bot 发送一条消息开始对话' : '还没有消息，打个招呼吧';
   if (!changed && messages.length === previousMessages.length && messages.every((m, i) => {
     const last = previousMessages[i];
-    return m.id === last.id && m.text === last.text && m.read === last.read && m.sender === last.sender;
+    return m.id === last.id && m.text === last.text && m.missing === last.missing && m.read === last.read && m.sender === last.sender;
   })) return;
 
   const stream = $('#messages');
   const first = previousMessages[0];
   const anchor = first && stream.querySelector('[data-message]')?.getBoundingClientRect().top;
   const oldTail = previousMessages.at(-1);
+  const priorMissing = new Set(previousMessages.filter(m => m.missing).map(m => m.id));
   const tail = messages.at(-1);
   const nodes = [];
   let day;
@@ -336,7 +344,9 @@ function renderMessages(room, changed) {
       day = nextDay;
       nodes.push(element('time', 'day', day));
     }
-    nodes.push(messageNode(message, room.kind === 'group'));
+    const node = messageNode(message, room.kind === 'group');
+    if (priorMissing.has(message.id) && !message.unavailable) node.classList.add('restored');
+    nodes.push(node);
   }
   previousMessages = messages.map(m => ({ ...m }));
   stream.replaceChildren(...nodes);
@@ -354,6 +364,7 @@ function resetAccount() {
   ++accountGeneration;
   ++selection;
   account.close();
+  center.reset();
   sends.clear();
   drafts.clear();
   previousMessages = [];
@@ -410,6 +421,7 @@ function render(next) {
     showNotice(connectionMessage(), true);
   }
   renderDialogs();
+  center.update(state);
   const room = state.dialogs.find(item => item.peer === state.peer);
   renderThread(room, switched || previous.peer !== state.peer);
 }
@@ -454,11 +466,13 @@ $('#reveal').onclick = () => {
   $('#reveal').replaceChildren(icon(reveal ? 'hidden-eye' : 'eye'));
 };
 $('#profile').onclick = () => {
+  $('#security').hidden = false;
   $('#confirmation').hidden = true;
   $('#logout').hidden = false;
   account.showModal();
 };
 $('#logout').onclick = () => {
+  $('#security').hidden = true;
   $('#confirmation').hidden = false;
   $('#logout').hidden = true;
   $('#cancel').focus();
@@ -614,7 +628,7 @@ $('#dismiss').onclick = () => {
   composer.focus();
 };
 document.addEventListener('keydown', event => {
-  if (!state.me || account.open || event.isComposing) return;
+  if (!state.me || account.open || center.open || event.isComposing) return;
   if (event.key === 'Escape') {
     if (!$('#emoji-panel').hidden) setEmoji(false);
     else if (!$('#lookup').hidden) closeLookup();

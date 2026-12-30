@@ -30,7 +30,7 @@ Android 使用[完整 Release 校验](Android.md)生成的五个独立安装包�
 
 保持 `current` 的指向不变。上传前核对线上文件及目标版本，在同一目录写入临时文件，核对大小、权限和 SHA-256 后逐个原子替换。先更新安装包，再按需替换样式和页面，最后清理临时文件。按本次要求不复制站点或保留旧包。核对其他文件和符号链接未变，再从公网完整下载并与本机发布物比对。真机安装的 APK 应与同架构的官网下载包及 `Builds/Android/` 中的同名文件一致。
 
-先用五个平台标识验证服务端的 Layer 1 连接，再发布有变动的下载文件与页面。下载区只保留平台、最低系统要求、选包说明和下载操作，不放升级、协议版本或旧账号提示。Windows 和 Linux 下载按钮的可见大小和无障碍标签须一致。Linux 终端包用 [打包脚本](../Client_Linux/package.py) 生成后复制到 `Builds/Linux/`，验证解压后的两个程序可执行。按 [GTK 说明](../Client_Linux/desktop/README.md)构建 Linux 桌面包，解压在 `Ripple-Desktop` 目录运行 `./ripple-desktop`，再检查按用户安装后的菜单入口。
+先用五个原生平台标识验证服务端的 Layer 1 与 Layer 2 连接，单独核对 Web 的 WSS 握手，再发布有变动的下载文件与页面。下载区只保留平台、最低系统要求、选包说明和下载操作，不放升级、协议版本或旧账号提示。Windows 和 Linux 下载按钮的可见大小和无障碍标签须一致。Linux 终端包用 [打包脚本](../Client_Linux/package.py) 生成后复制到 `Builds/Linux/`，验证解压后的两个程序可执行。按 [GTK 说明](../Client_Linux/desktop/README.md)构建 Linux 桌面包，解压在 `Ripple-Desktop` 目录运行 `./ripple-desktop`，再检查按用户安装后的菜单入口。
 
 ## 整站发布与回滚
 

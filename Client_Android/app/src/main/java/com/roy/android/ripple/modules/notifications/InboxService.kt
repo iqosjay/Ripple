@@ -36,6 +36,7 @@ internal class InboxService : Service(), ChatPresenter.Background {
   private val events = InboxEvents()
   private val taps = mutableMapOf<Int, String>()
   private var chat: ChatPresenter? = null
+  private var securityTarget: String? = null
   private var foregroundId = 0
   private var invitation: CallSession? = null
   private var answer: String? = null
@@ -193,6 +194,8 @@ internal class InboxService : Service(), ChatPresenter.Background {
     reject = null
   }
 
+  internal fun securityTarget(action: String?): String? = securityTarget?.takeIf { null != action && action == taps[0] }
+
   internal fun resumed(action: String?): Int? {
     // Resolve the one-use tap before removing alerts. Dismissal never changes unread state.
     val room = handle(action)
@@ -215,6 +218,9 @@ internal class InboxService : Service(), ChatPresenter.Background {
   }
 
   private fun cancelMessage(room: Int) {
+    if (0 == room) {
+      securityTarget = null
+    }
     if (null != taps.remove(room)) {
       manager.cancel(room.toString(), MESSAGE)
     }
@@ -235,9 +241,17 @@ internal class InboxService : Service(), ChatPresenter.Background {
       val last = room.recent ?: room.messages.lastOrNull()
       val policy = settings[-id]
       val muted = if (0 == policy.dirty and DialogReply.MUTED) { room.muted } else { policy.muted }
-      tips[-id] = InboxTip(last?.id ?: 0L, room.unread, null != last && last.sender != chat.userId, muted, room.requestCount)
+      tips[-id] = InboxTip(last?.id ?: 0L, room.unread, null != last && last.sender != chat.userId, muted)
     }
-    tips[0] = InboxTip(0L, 0, false, false, chat.contacts.unseen)
+    val center = chat.notifications
+    val entries = center.entries(chat).filter { event ->
+      val group = event.group
+      0 == group || true != tips[-group]?.muted
+    }
+    val unread = center.summary(entries).unread
+    val notices = entries.filter { it.seenId in unread }
+    val transfer = notices.singleOrNull()?.security?.takeIf { it.action && it.pending }
+    tips[0] = InboxTip(0L, 0, false, false, unread.size, unread)
     events.update(tips, foreground, ::cancelMessage) { room, request ->
       val title = when {
         0 == room -> getString(R.string.app_name)
@@ -245,9 +259,13 @@ internal class InboxService : Service(), ChatPresenter.Background {
         else      -> chat.contacts.friend(room)?.nickname
       }
       val body = when {
-        0 == room -> R.string.inbox_friend
-        request   -> R.string.inbox_request
-        else      -> R.string.inbox_message
+        !request                                       -> R.string.inbox_message
+        null != transfer                               -> R.string.notice_request
+        1 != notices.size                              -> R.string.notice_activity
+        NoticeTab.SECURITY == notices.first().tab      -> R.string.notice_security_update
+        NoticeTab.GROUPS == notices.first().tab        -> R.string.inbox_request
+        NoticeStatus.INCOMING == notices.first().status -> R.string.inbox_friend
+        else                                           -> R.string.notice_activity
       }
       val token = UUID.randomUUID().toString()
       val notice = builder(MESSAGES)
@@ -259,6 +277,9 @@ internal class InboxService : Service(), ChatPresenter.Background {
         .build()
       if (post(MESSAGES, room.toString(), MESSAGE, notice)) {
         taps[room] = token
+        if (0 == room) {
+          securityTarget = transfer?.id
+        }
       }
     }
   }

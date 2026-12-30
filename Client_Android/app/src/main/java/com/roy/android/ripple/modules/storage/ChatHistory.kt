@@ -125,6 +125,11 @@ internal class ChatHistory(private val directory: () -> File) {
 
   suspend fun versions(): Map<Int, HistoryVersion>? = cached(null) { it.versions() }
 
+  suspend fun invalidatePrivateVersions() = cached(false) {
+    it.invalidatePrivateVersions()
+    true
+  }
+
   suspend fun storePage(room: Int, rows: List<ChatMessage>, range: LongRange, version: HistoryVersion?, generation: Long) = cached(false) {
     if (generation != clearGeneration) {
       return@cached false

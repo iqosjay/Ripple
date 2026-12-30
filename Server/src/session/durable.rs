@@ -65,7 +65,7 @@ impl DurableSessions {
             return Err(ErrorCode::Internal);
         }
         conn.query_drop(
-            "SELECT access_tag, refresh_tag, previous_tag, refresh_expires_ms, public_key, sealed
+            "SELECT access_tag, refresh_tag, previous_tag, refresh_expires_ms, public_key, sealed, login_ms
              FROM ripple_sessions LIMIT 0",
         )
         .map_err(unavailable)
@@ -84,7 +84,7 @@ impl DurableSessions {
 
     pub(crate) fn replace(
         &self,
-        tx: &mut impl Queryable,
+        tx: &mut mysql::Transaction<'_>,
         session: &Session,
     ) -> Result<(), ErrorCode> {
         let identity = session.identity()?;
@@ -104,15 +104,30 @@ impl DurableSessions {
             .previous_refresh
             .as_ref()
             .and_then(|r| self.token(b"refresh", &r.refresh_token));
-        // A refresh rotates tokens, not the device identity. A new login starts without a key.
-        let public_key: Option<Vec<u8>> = if session.previous_refresh.is_some() {
-            tx.exec_first(
-                "SELECT public_key FROM ripple_sessions WHERE user_id=? AND platform=? AND session_id=? FOR UPDATE",
-                (identity.key.user_id, identity.key.platform, &identity.session_id),
-            ).map_err(unavailable)?.ok_or(ErrorCode::SessionReplaced)?
-        } else {
-            None
-        };
+        // Deleting the session cascades to its history grants. Rotate credentials in place.
+        if session.previous_refresh.is_some() {
+            tx.exec_drop(
+                "UPDATE ripple_sessions SET access_tag=?,refresh_tag=?,previous_tag=?,expires_ms=?,
+                 refresh_expires_ms=?,sealed=? WHERE user_id=? AND platform=? AND session_id=?",
+                (
+                    access,
+                    refresh,
+                    previous,
+                    current.access_expires_at,
+                    current.refresh_expires_at,
+                    sealed,
+                    identity.key.user_id,
+                    identity.key.platform,
+                    &identity.session_id,
+                ),
+            )
+            .map_err(unavailable)?;
+            return if tx.affected_rows() == 1 {
+                Ok(())
+            } else {
+                Err(ErrorCode::SessionReplaced)
+            };
+        }
         tx.exec_drop(
             "DELETE FROM ripple_sessions WHERE user_id = ? AND platform = ?",
             (identity.key.user_id, identity.key.platform),
@@ -121,7 +136,7 @@ impl DurableSessions {
         tx.exec_drop(
             "INSERT INTO ripple_sessions
              (user_id, platform, session_id, device_id, access_tag, refresh_tag, previous_tag,
-              expires_ms, refresh_expires_ms, public_key, sealed)
+              expires_ms, refresh_expires_ms, login_ms, sealed)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 identity.key.user_id,
@@ -133,7 +148,7 @@ impl DurableSessions {
                 previous,
                 current.access_expires_at,
                 current.refresh_expires_at,
-                public_key,
+                unix_millis(),
                 sealed,
             ),
         )

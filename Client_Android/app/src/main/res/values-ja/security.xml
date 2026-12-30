@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string-array name="sync_platforms">
+    <item>Android</item>
+    <item>Windows CLI</item>
+    <item>Windows デスクトップ</item>
+    <item>Linux CLI</item>
+    <item>Linux デスクトップ</item>
+    <item>Web</item>
+  </string-array>
+  <string name="sync_title">端末とセキュリティ</string>
+  <string name="sync_manage">ログイン端末と暗号化された履歴</string>
+  <string name="sync_history">暗号化された履歴の同期</string>
+  <string name="sync_requested">個別チャット履歴の同期リクエスト</string>
+  <string name="sync_waiting">別の端末の承認待ち</string>
+  <string name="sync_progress">同期中 · %1$d 件を共有済み</string>
+  <string name="sync_finished">完了 · %1$d 件を共有済み</string>
+  <string name="sync_declined">リクエストは拒否またはキャンセルされました</string>
+  <string name="sync_expired">期限切れまたはログアウト済み</string>
+  <string name="sync_login">新しい端末でログイン</string>
+  <string name="sync_failed">更新できません。状態を確認してください。</string>
+  <string name="sync_retry">更新</string>
+  <string name="sync_compare">両方の端末でコードを照合</string>
+  <string name="sync_allow_hint">コードが一致する場合のみ承認してください。この端末で読める個別チャットと添付ファイルを共有します。停止しても共有済みの内容は取り消せません。</string>
+  <string name="sync_verify">別の端末の通知でコードの一致を確認して承認してください。</string>
+  <string name="sync_approve">コードが一致・同期を許可</string>
+  <string name="sync_deny">拒否・同期を停止</string>
+  <string name="sync_cancel">リクエストを取り消す</string>
+  <string name="sync_deadline">期限 %1$s</string>
+  <string name="sync_alone">他のログイン端末がありません。以前の履歴を読める端末がなければ復元できません。</string>
+  <string name="sync_explain">以前の履歴を読める端末を選択し、両方の端末でコードを確認してください。</string>
+  <string name="sync_details">詳細を表示</string>
+  <string name="sync_here">%1$s · この端末</string>
+  <string name="sync_since">ログイン日時 %1$s</string>
+  <string name="sync_request">同期をリクエスト</string>
+</resources>

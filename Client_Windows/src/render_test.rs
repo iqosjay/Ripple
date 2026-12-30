@@ -23,6 +23,94 @@ fn scene(dark: bool) -> App {
     app.h = 740.;
     app
 }
+
+#[test]
+fn security_details_require_a_fresh_comparison_before_approval() {
+    use center::Control;
+    use ripple_client_core::{HistoryTicket, SecurityCenter, SecurityDevice};
+    for (width, dark, scale) in [(420., false, 1.), (780., true, 1.5), (1140., false, 2.)] {
+        let mut app = scene(dark);
+        let (bridge, commands) = Bridge::detached_with_requests();
+        app.bridge = bridge;
+        app.w = width;
+        app.h = 530.;
+        app.home.me = Some(person(11000, "测试"));
+        app.pane = Pane::Center;
+        let mut data = SecurityCenter {
+            platform: 3,
+            devices: (1..=6)
+                .map(|platform| SecurityDevice {
+                    platform,
+                    id: format!("platform-{platform}"),
+                    login_ms: i64::from(platform),
+                })
+                .collect(),
+            tickets: vec![HistoryTicket {
+                id: "example".into(),
+                code: "0123 4567 89AB".into(),
+                state: 1,
+                source: 3,
+                target: 1,
+                ..Default::default()
+            }],
+        };
+        app.security_update(data.clone(), None);
+        let draw = |app: &mut App| {
+            app.hits.clear();
+            render_offscreen(
+                (width * scale) as u32,
+                (530. * scale) as u32,
+                96. * scale,
+                app.p.bg,
+                |c| app.paint(c),
+            )
+            .expect("notification center should render");
+            assert!(app.hits.iter().all(|(r, _)| r.0 >= 0.
+                && r.1 >= 0.
+                && r.0 + r.2 <= width + 1.
+                && r.1 + r.3 <= app.h + 1.));
+        };
+        let has = |app: &App, cmd| {
+            app.hits
+                .iter()
+                .any(|(r, a)| r.3 > 0. && *a == Action::Center(cmd))
+        };
+        draw(&mut app);
+        assert!(has(&app, Control::Select(0)));
+        app.center_action(Control::Select(0));
+        draw(&mut app);
+        assert!(has(&app, Control::Match));
+        assert!(!has(&app, Control::Review(true)));
+        app.center_action(Control::Review(true));
+        assert!(commands.try_recv().is_err());
+        app.center_action(Control::Match);
+        draw(&mut app);
+        assert!(has(&app, Control::Review(true)));
+        data.tickets[0].code = "AAAA BBBB CCCC".into();
+        app.security_update(data.clone(), None);
+        app.center_action(Control::Review(true));
+        assert!(commands.try_recv().is_err());
+        app.center_action(Control::Match);
+        app.center_action(Control::Review(true));
+        assert!(
+            matches!(commands.try_recv(), Ok(UserAction::HistoryReview(ticket,true))
+            if ticket.id == "example" && ticket.code == "AAAA BBBB CCCC")
+        );
+        app.center_action(Control::Review(true));
+        assert!(commands.try_recv().is_err());
+        app.center.busy = false;
+        app.pane = Pane::Devices;
+        draw(&mut app);
+        // The local device is first, then remote devices from newest to oldest.
+        assert!(has(&app, Control::Request(6)));
+        assert!(!has(&app, Control::Request(1)));
+        assert!(!has(&app, Control::Request(3)));
+        app.wheel(width - 12., 300., -10.);
+        draw(&mut app);
+        assert!(has(&app, Control::Request(1)));
+        assert!(!has(&app, Control::Request(6)));
+    }
+}
 fn message(owner: i32, other: i32, n: i64, sender: i32, text: &str) -> rl::ChatMessage {
     rl::ChatMessage {
         key: Some(rl::MessageKey {

@@ -1,10 +1,10 @@
 use ripple_client_core::{
     operation,
     rl::{
-        self, download_chunk_request::Source, message_body::Content, response::Payload as Out,
-        Method, Platform,
+        self, download_chunk_request::Source, message_body::Content, request::Payload as In,
+        response::Payload as Out, Method, Platform,
     },
-    Client, Status,
+    Client, HistoryTicket, MessageIssue, SecurityCenter, Status,
 };
 use std::{env, fs};
 
@@ -14,6 +14,7 @@ const SLOTS: [Platform; ripple_wire::MAX_ACTIVE_SESSIONS] = [
     Platform::WindowsDesktop,
     Platform::Web,
     Platform::LinuxDesktop,
+    Platform::LinuxCli,
 ];
 
 fn open(slot: Platform, device: &[u8]) -> Client {
@@ -22,17 +23,13 @@ fn open(slot: Platform, device: &[u8]) -> Client {
     Client::open("127.0.0.1", port, &ca, device, slot).unwrap()
 }
 
-fn try_login(role: &str, slot: Platform, device: &[u8]) -> Result<Client, Status> {
+fn login(role: &str, slot: Platform, device: &[u8]) -> Client {
     let mut client = open(slot, device);
     let email = env::var(format!("RIPPLE_TEST_{role}_EMAIL")).unwrap();
     let password = env::var(format!("RIPPLE_TEST_{role}_PASSWORD")).unwrap();
     assert!(email.ends_with("@example.test"));
-    client.login(&email, password.as_bytes())?;
-    Ok(client)
-}
-
-fn login(role: &str, slot: Platform, device: &[u8]) -> Client {
-    try_login(role, slot, device).unwrap()
+    client.login(&email, password.as_bytes()).unwrap();
+    client
 }
 
 fn send(client: &mut Client, peer: i32, op: &[u8], value: &str) -> Result<Out, Status> {
@@ -50,6 +47,10 @@ fn send(client: &mut Client, peer: i32, op: &[u8], value: &str) -> Result<Out, S
 }
 
 fn history(client: &mut Client, peer: i32) -> Vec<rl::ChatMessage> {
+    history_at(client, peer, 0)
+}
+
+fn history_at(client: &mut Client, peer: i32, around: i64) -> Vec<rl::ChatMessage> {
     let Out::GetHistory(page) = client
         .direct(
             Method::GetHistory as i32,
@@ -59,7 +60,7 @@ fn history(client: &mut Client, peer: i32) -> Vec<rl::ChatMessage> {
             &[],
             &[],
             false,
-            0,
+            around,
             0,
         )
         .unwrap()
@@ -96,6 +97,138 @@ fn download(client: &mut Client, m: &rl::ChatMessage) -> Result<Vec<u8>, Status>
     )
 }
 
+fn request(target: &mut Client, source: Platform) -> HistoryTicket {
+    let center = target.request_history(source as i32).unwrap();
+    center
+        .tickets
+        .into_iter()
+        .find(|t| t.source == source as i32 && t.target == center.platform && t.state == 1)
+        .expect("pending transfer")
+}
+
+fn ticket(center: SecurityCenter, id: &str) -> HistoryTicket {
+    center
+        .tickets
+        .into_iter()
+        .find(|t| t.id == id)
+        .expect("missing ticket")
+}
+
+fn finish(source: &mut Client, pending: &HistoryTicket, expected: i64) {
+    let approved = source.review_history(pending, true).unwrap();
+    let mut active = ticket(approved, &pending.id);
+    assert_eq!(active.state, 2);
+    for batch in 1..=3 {
+        let next = source.continue_history(&active).unwrap();
+        active = ticket(next, &pending.id);
+        if active.state == 3 {
+            assert!(batch > 1);
+            assert_eq!(active.count, expected);
+            assert!(matches!(
+                source.continue_history(&active),
+                Err(Status::PermissionDenied)
+            ));
+            return;
+        }
+        assert_eq!(active.state, 2);
+        assert!(active.count <= 64 * batch);
+    }
+    panic!("history transfer did not finish")
+}
+
+fn grant_count(client: &mut Client, key: rl::MessageKey) -> usize {
+    let Out::HistoryGrants(response) = client
+        .call(In::HistoryGrants(rl::HistoryGrantsRequest {
+            keys: vec![key],
+        }))
+        .unwrap()
+    else {
+        panic!("missing history grant response")
+    };
+    response.grants.len()
+}
+
+fn check_approval(clients: &mut [Client], outsider: &mut Client, device: &[u8], expected: i64) {
+    let (source, rest) = clients.split_first_mut().unwrap();
+    let target = &mut rest[3];
+    assert!(matches!(
+        target.request_history(Platform::LinuxDesktop as i32),
+        Err(Status::Invalid)
+    ));
+    let denied = request(target, Platform::Android);
+    target
+        .call(In::RequestHistory(rl::RequestHistoryRequest {
+            source_key: denied.raw.source_key.clone(),
+            ticket: denied.raw.ticket.clone(),
+        }))
+        .unwrap();
+    assert_eq!(target.security_center().unwrap().tickets.len(), 1);
+    let source_copy = ticket(source.security_center().unwrap(), &denied.id);
+    assert!(!denied.code.is_empty() && denied.code == source_copy.code);
+    let wire = || {
+        In::ReviewHistory(rl::ReviewHistoryRequest {
+            ticket: denied.raw.ticket.clone(),
+            approve: true,
+        })
+    };
+    assert!(matches!(target.call(wire()), Err(Status::PermissionDenied)));
+    assert!(matches!(
+        outsider.call(wire()),
+        Err(Status::PermissionDenied)
+    ));
+    let mut wrong = source_copy.clone();
+    wrong.code.clear();
+    assert!(source.review_history(&wrong, true).is_err());
+    assert!(matches!(
+        source.continue_history(&source_copy),
+        Err(Status::PermissionDenied)
+    ));
+    assert!(matches!(
+        source.call(In::HistoryBatch(rl::HistoryBatchRequest {
+            ticket: denied.raw.ticket.clone(),
+        })),
+        Err(Status::PermissionDenied)
+    ));
+    for _ in 0..2 {
+        assert_eq!(
+            ticket(
+                source.review_history(&source_copy, false).unwrap(),
+                &denied.id
+            )
+            .state,
+            4
+        );
+    }
+    assert!(source.review_history(&source_copy, true).is_err());
+    let canceled = request(target, Platform::Android);
+    target.review_history(&canceled, false).unwrap();
+    assert!(source.review_history(&canceled, true).is_err());
+
+    let pending = request(target, Platform::Android);
+    assert_ne!(pending.id, denied.id);
+    let active = ticket(source.review_history(&pending, true).unwrap(), &pending.id);
+    assert!(matches!(
+        target.call(In::HistoryBatch(rl::HistoryBatchRequest {
+            ticket: active.raw.ticket.clone(),
+        })),
+        Err(Status::PermissionDenied)
+    ));
+    // An interrupted export must wait for renewed consent even on the original source.
+    let mut resumed = open(Platform::Android, device);
+    resumed.set_device_secret(source.device_secret()).unwrap();
+    resumed.resume(source.token(false)).unwrap();
+    *source = resumed;
+    assert!(matches!(
+        source.continue_history(&active),
+        Err(Status::PermissionDenied)
+    ));
+    finish(source, &active, expected);
+    assert_eq!(
+        ticket(target.security_center().unwrap(), &pending.id).state,
+        3
+    );
+}
+
 #[test]
 #[ignore = "Run through tools/check_private.py with isolated MySQL and simulated email"]
 fn private_messages() {
@@ -104,10 +237,8 @@ fn private_messages() {
     let mut second = SLOTS.map(|slot| login("B", slot, &device));
     let a = first[0].user_id();
     let b = second[0].user_id();
-    assert!(matches!(
-        try_login("A", Platform::LinuxCli, &operation()),
-        Err(Status::PermissionDenied)
-    ));
+    assert_eq!(first[0].security_center().unwrap().devices.len(), 6);
+    assert_eq!(second[0].security_center().unwrap().devices.len(), 6);
     let web = SLOTS
         .iter()
         .position(|slot| *slot == Platform::Web)
@@ -211,12 +342,26 @@ fn private_messages() {
     restored.resume(second[4].token(false)).unwrap();
     let audio_message = &previous[SLOTS.len() + 1];
     assert!(download(&mut restored, audio_message).unwrap() == audio);
+    drop(restored);
+    // Force at least two bounded batches and retain both text and media in the first one.
+    const OLD_COUNT: i64 = 66;
+    for n in previous.len()..OLD_COUNT as usize {
+        send(
+            &mut first[0],
+            b,
+            &operation(),
+            &format!("before replacement {n}"),
+        )
+        .unwrap();
+    }
     // A fresh login with the same device identifier must still have a different key.
     second[4] = login("B", Platform::LinuxDesktop, &device);
     let replacement = &mut second[4];
-    assert!(history(replacement, a)
+    let locked = history(replacement, a);
+    assert!(!locked.is_empty());
+    assert!(locked
         .iter()
-        .all(|m| is_text(m, "此设备没有这条消息的密钥")));
+        .all(|m| replacement.message_issues().get(m) == Some(MessageIssue::MissingKey)));
     assert_eq!(
         download(replacement, audio_message),
         Err(Status::PermissionDenied)
@@ -231,20 +376,78 @@ fn private_messages() {
         history(&mut first[4], b).last().unwrap(),
         "acknowledged"
     ));
+    let stale = request(&mut second[web], Platform::Android);
     let old_browser_access = second[web].token(false).to_vec();
     second[web] = login("B", Platform::Web, &device);
     assert_eq!(
         open(Platform::Web, &device).resume(&old_browser_access),
         Err(Status::Rejected)
     );
-    assert!(history(&mut second[web], a)
+    assert_eq!(
+        ticket(second[0].security_center().unwrap(), &stale.id).state,
+        5
+    );
+    assert!(second[0].review_history(&stale, true).is_err());
+    assert!(second[web].security_center().unwrap().tickets.is_empty());
+    let locked = history(&mut second[web], a);
+    assert!(!locked.is_empty());
+    assert!(locked
         .iter()
-        .all(|m| is_text(m, "此设备没有这条消息的密钥")));
+        .all(|m| second[web].message_issues().get(m) == Some(MessageIssue::MissingKey)));
     assert!(is_text(
         history(&mut second[4], a).last().unwrap(),
         "acknowledged"
     ));
-    for endpoint in &mut second {
+    check_approval(&mut second, &mut first[0], &device, OLD_COUNT);
+    let oldest = previous[0].key.unwrap();
+    assert_eq!(grant_count(&mut second[4], oldest), 1);
+    assert_eq!(grant_count(&mut second[web], oldest), 0);
+    assert_eq!(grant_count(&mut first[0], oldest), 0);
+    let page = history_at(&mut second[4], a, oldest.message_id);
+    assert!(is_text(&page[0], "private 🌊\n0"));
+    assert!(page
+        .iter()
+        .all(|m| second[4].message_issues().get(m).is_none()));
+    let mut cold = open(Platform::LinuxDesktop, &device);
+    cold.set_device_secret(second[4].device_secret()).unwrap();
+    cold.resume(second[4].token(false)).unwrap();
+    for (m, expected) in previous[SLOTS.len()..].iter().zip([&jpeg, &audio, &video]) {
+        assert!(download(&mut cold, m).unwrap() == *expected);
+    }
+    drop(cold);
+    // A recovered login may later authorize another device, without exporting its private key.
+    let chained = request(&mut second[web], Platform::LinuxDesktop);
+    finish(&mut second[4], &chained, OLD_COUNT + 2);
+    assert!(is_text(
+        &history_at(&mut second[web], a, oldest.message_id)[0],
+        "private 🌊\n0"
+    ));
+    second[4]
+        .direct(
+            Method::DeleteMessages as i32,
+            a,
+            &operation(),
+            "",
+            &[],
+            &[oldest.message_id],
+            false,
+            0,
+            0,
+        )
+        .unwrap();
+    assert_eq!(grant_count(&mut second[web], oldest), 0);
+    assert!(is_text(
+        &history_at(&mut first[0], b, oldest.message_id)[0],
+        "private 🌊\n0"
+    ));
+    let revoked = request(&mut second[5], Platform::Android);
+    second[0].logout().unwrap();
+    assert!(second[0].device_secret().is_empty());
+    assert_eq!(
+        ticket(second[5].security_center().unwrap(), &revoked.id).state,
+        5
+    );
+    for endpoint in &mut second[1..] {
         endpoint.logout().unwrap();
         assert!(endpoint.device_secret().is_empty());
     }

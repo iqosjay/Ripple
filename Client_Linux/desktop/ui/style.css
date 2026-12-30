@@ -6,6 +6,8 @@ window.ripple {
 }
 .ripple .headline { font-size: 24px; font-weight: 750; margin: 3px 0 10px; }
 .ripple .bold { font-weight: 650; }
+.ripple .verification { padding: 14px; border-radius: 16px; background: alpha(#8856ff, .10); }
+.ripple .security-code { font-size: 23px; font-family: monospace; font-weight: 700; padding: 12px; }
 .ripple .section { font-size: 18px; font-weight: 700; }
 .ripple .caption { font-size: 13px; font-weight: 600; }
 .ripple .dim { opacity: .71; }

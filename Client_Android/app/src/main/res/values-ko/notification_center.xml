@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="notice_title">알림 센터</string>
+  <string name="notice_all">전체</string>
+  <string name="notice_friends">친구</string>
+  <string name="notice_groups">그룹</string>
+  <string name="notice_security">보안</string>
+  <string name="notice_none">아직 알림이 없습니다</string>
+  <string name="notice_no_groups">그룹 가입 요청이 없습니다</string>
+  <string name="notice_no_security">보안 알림이 없습니다</string>
+  <string name="notice_devices">기기 및 보안</string>
+  <string name="notice_pending">처리 대기 중</string>
+  <string name="notice_recent">최근 알림</string>
+  <string name="notice_details">자세히 보기</string>
+  <string name="notice_badge">새 알림 %1$d개</string>
+  <string name="notice_add">친구 요청을 보냈습니다</string>
+  <string name="notice_join">‘%1$s’에 가입을 요청했습니다</string>
+  <string name="notice_join_approved">‘%1$s’ 가입을 승인했습니다</string>
+  <string name="notice_join_declined">‘%1$s’ 가입을 거절했습니다</string>
+  <string name="notice_accepted">친구 요청을 수락했습니다</string>
+  <string name="notice_declined">친구 요청을 거절했습니다</string>
+  <string name="notice_connected">내 친구 요청을 수락했습니다</string>
+  <string name="notice_summary">%1$s · %2$s</string>
+  <string name="notice_restore">다른 기기에서 암호화된 대화 기록 복원</string>
+  <string name="notice_later">나중에 복원</string>
+  <string name="notice_request">다른 기기에서 암호화된 대화 기록을 요청했습니다. 눌러서 확인하세요.</string>
+  <string name="notice_activity">새 알림이 있습니다</string>
+  <string name="notice_security_update">새 계정 보안 알림이 있습니다</string>
+</resources>

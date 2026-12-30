@@ -17,6 +17,254 @@ label!(
     "시스템 설정 따르기"
 );
 label!(settings, 1, "Settings", "设置", "設定", "設定", "설정");
+label!(
+    notifications,
+    0,
+    "Notifications",
+    "通知中心",
+    "通知中心",
+    "通知センター",
+    "알림 센터"
+);
+label!(
+    security,
+    0,
+    "Security",
+    "安全",
+    "安全",
+    "セキュリティ",
+    "보안"
+);
+label!(
+    devices,
+    0,
+    "Devices",
+    "设备与安全",
+    "裝置與安全",
+    "端末とセキュリティ",
+    "기기 및 보안"
+);
+label!(
+    this_device,
+    0,
+    "This device",
+    "当前设备",
+    "目前裝置",
+    "この端末",
+    "이 기기"
+);
+label!(
+    history_request,
+    0,
+    "Request chat history",
+    "请求同步聊天记录",
+    "請求同步聊天記錄",
+    "履歴の同期をリクエスト",
+    "채팅 기록 동기화 요청"
+);
+label!(
+    history_in,
+    0,
+    "Wants your encrypted history",
+    "请求读取加密私聊记录",
+    "請求讀取加密私聊記錄",
+    "暗号化履歴の共有依頼",
+    "암호화된 기록 공유 요청"
+);
+label!(
+    history_wait,
+    0,
+    "Waiting for approval",
+    "等待另一台设备确认",
+    "等待另一台裝置確認",
+    "別の端末での承認待ち",
+    "다른 기기 승인 대기 중"
+);
+label!(
+    history_check,
+    0,
+    "Compare these codes on both screens.",
+    "请核对两台设备上的安全码",
+    "請核對兩台裝置上的安全碼",
+    "両方の端末でコードを確認",
+    "두 기기의 코드를 확인하세요"
+);
+label!(
+    history_warn,
+    0,
+    "Allow only if both match. Shares readable private chats and attachments.",
+    "仅在完全一致时授权。对方设备将能读取这里可解密的私聊与附件。",
+    "僅在完全一致時授權。對方裝置將能讀取此處可解密的私聊與附件。",
+    "一致する場合にのみ許可。読み取れる個人チャットと添付ファイルを共有します。",
+    "일치할 때만 허용하세요. 읽을 수 있는 개인 채팅과 첨부 파일이 공유됩니다."
+);
+label!(
+    history_shared,
+    0,
+    "Stopping now will not revoke access to messages already shared.",
+    "停止同步后，已授权的消息仍可在另一台设备上查看。",
+    "停止同步後，已授權的訊息仍可在另一台裝置上查看。",
+    "同期を停止しても共有済みのメッセージは引き続き閲覧できます。",
+    "동기화를 중지해도 이미 공유한 메시지는 계속 볼 수 있습니다."
+);
+label!(
+    history_none,
+    0,
+    "No other device. Lost keys cannot be recovered.",
+    "暂无其他设备。旧密钥已丢失时无法恢复。",
+    "暫無其他裝置。舊金鑰已遺失時無法恢復。",
+    "他の端末がありません。紛失した鍵は復元できません。",
+    "다른 기기 없음. 분실한 키는 복원할 수 없습니다."
+);
+label!(
+    history_transfer,
+    0,
+    "Syncing",
+    "正在同步",
+    "正在同步",
+    "同期中",
+    "동기화 중"
+);
+label!(
+    history_done,
+    0,
+    "Messages synced",
+    "已同步消息",
+    "已同步訊息",
+    "同期したメッセージ",
+    "동기화된 메시지"
+);
+label!(
+    history_declined,
+    0,
+    "Declined / cancelled",
+    "已拒绝或取消",
+    "已拒絕或取消",
+    "拒否または取消済み",
+    "거절 또는 취소됨"
+);
+label!(
+    history_expired,
+    0,
+    "Expired",
+    "请求已失效",
+    "請求已失效",
+    "期限切れ",
+    "만료됨"
+);
+label!(
+    history_stop,
+    0,
+    "N Cancel request",
+    "N 取消同步",
+    "N 取消同步",
+    "N 同期を取消",
+    "N 동기화 취소"
+);
+label!(
+    history_failure,
+    0,
+    "Request changed. Refresh and retry.",
+    "请求已变化，请刷新重试",
+    "請求已變更，請重新整理後重試",
+    "状態が変わりました。更新してください",
+    "요청이 변경되었습니다. 새로 고치세요"
+);
+label!(
+    new_login,
+    0,
+    "New sign-in",
+    "新设备登录",
+    "新裝置登入",
+    "新規ログイン",
+    "새 로그인"
+);
+label!(
+    group_application,
+    0,
+    "Join request",
+    "入群申请",
+    "入群申請",
+    "参加申請",
+    "가입 신청"
+);
+label!(
+    no_notifications,
+    0,
+    "No notifications",
+    "暂无通知",
+    "暫無通知",
+    "通知はありません",
+    "알림 없음"
+);
+label!(all_events, 0, "All", "全部", "全部", "すべて", "전체");
+label!(friends_tab, 0, "Friends", "好友", "好友", "友だち", "친구");
+label!(
+    review_keys,
+    0,
+    "Y Allow   N Decline   Esc Back",
+    "Y 同意   N 拒绝   Esc 返回",
+    "Y 同意   N 拒絕   Esc 返回",
+    "Y 許可  N 拒否  Esc 戻る",
+    "Y 허용  N 거절  Esc 뒤로"
+);
+label!(
+    center_keys,
+    0,
+    "←→ Filter  ↑↓ Select  Enter View  Esc",
+    "←→ 分类  ↑↓ 选择  Enter 查看  Esc 返回",
+    "←→ 分類  ↑↓ 選擇  Enter 查看  Esc 返回",
+    "←→ 分類  ↑↓ 選択  Enter 詳細  Esc 戻る",
+    "←→ 필터  ↑↓ 선택  Enter 보기  Esc 뒤로"
+);
+label!(
+    accepted_label,
+    0,
+    "Accepted",
+    "已同意",
+    "已同意",
+    "承認済み",
+    "승인됨"
+);
+label!(
+    declined_label,
+    0,
+    "Declined",
+    "已拒绝",
+    "已拒絕",
+    "拒否済み",
+    "거절됨"
+);
+label!(
+    sync_short,
+    0,
+    "Sync history",
+    "同步记录",
+    "同步記錄",
+    "履歴同期",
+    "기록 동기화"
+);
+label!(
+    verified_action,
+    0,
+    "Allow sync",
+    "允许同步",
+    "允許同步",
+    "同期を許可",
+    "동기화 허용"
+);
+label!(decline_action, 0, "Decline", "拒绝", "拒絕", "拒否", "거절");
+label!(accept_action, 0, "Accept", "同意", "同意", "承認", "승인");
+label!(
+    send_chat,
+    0,
+    "Message",
+    "发送消息",
+    "傳送訊息",
+    "メッセージ",
+    "메시지 보내기"
+);
+label!(alerts_short, 0, "Alerts", "通知", "通知", "通知", "알림");
 label!(language, 1, "Language", "语言", "語言", "言語", "언어");
 label!(
     select_language,

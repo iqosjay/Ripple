@@ -24,6 +24,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
 mod calls;
 #[path = "profile.rs"]
 mod profile;
+#[path = "security.rs"]
+mod security;
 
 pub const DATA: u32 = WM_APP + 4;
 type Rpc<T = ()> = Result<T, Status>;
@@ -91,6 +93,7 @@ impl Bridge {
                 observed: false,
                 profiles_dirty: false,
                 calls: calls::Calls::default(),
+                center: security::Jobs::default(),
             };
             if w.db.id.uid > 0 {
                 w.restore()
@@ -189,6 +192,7 @@ struct Worker {
     observed: bool,
     profiles_dirty: bool,
     calls: calls::Calls,
+    center: security::Jobs,
 }
 fn message(s: Status) -> &'static str {
     match s {
@@ -233,6 +237,14 @@ fn avatar_changes(
 impl Worker {
     fn restore(&mut self) {
         let uid = self.db.id.uid;
+        self.restore_history_markers(uid);
+        self.notify.send(Event::CenterPreferences(
+            self.db
+                .get(&format!("{uid}.center"))
+                .ok()
+                .flatten()
+                .unwrap_or_default(),
+        ));
         self.home = self
             .db
             .get::<Snapshot>(&format!("{uid}.home"))
@@ -273,6 +285,7 @@ impl Worker {
             return;
         }
         self.home = Default::default();
+        self.center = Default::default();
         self.drafts.0.clear();
         self.observed = false;
         self.profiles_dirty = false;
@@ -338,7 +351,25 @@ impl Worker {
             });
             let implicit = request.is_none();
             let hint = matches!(request, Some(Typing(..)));
+            let transfer = matches!(request, Some(HistoryRequest(_) | HistoryReview(..)));
+            let review = matches!(request, Some(DecideGroup(..)))
+                || matches!(request,
+                Some(Contact(method, _, _)) if method == Method::DecideContact as i32);
+            if transfer && (client.is_none() || self.db.id.uid == 0) {
+                self.notify.send(Event::HistoryReady);
+                self.notify.send(Event::Info("请重新连接后核对设备。"));
+                continue;
+            }
             match request.as_ref() {
+                Some(CenterPreferences(uid, state)) => {
+                    if *uid > 0
+                        && self.db.id.uid == *uid
+                        && self.db.put(&format!("{uid}.center"), state).is_err()
+                    {
+                        self.notify.send(Event::Info("未能保存通知已读状态。"));
+                    }
+                    continue;
+                }
                 Some(Quit) => {
                     self.calls.disconnect(&self.notify);
                     media::purge_previews();
@@ -542,6 +573,7 @@ impl Worker {
                     {
                         self.calls.disconnect(&self.notify);
                         self.thumbnail = None;
+                        self.center.next = None;
                         client = None;
                         retry = Instant::now() + Duration::from_secs(delay);
                         delay = (delay * 2).min(30);
@@ -550,13 +582,27 @@ impl Worker {
                         }
                         self.notify.send(Event::Online(false));
                     }
-                    if !hint && (!implicit || e == Status::Rejected) {
+                    if transfer
+                        && matches!(
+                            e,
+                            Status::Invalid | Status::NotFound | Status::PermissionDenied
+                        )
+                    {
+                        self.notify
+                            .send(Event::Info("请求已失效或设备已变更，请刷新通知中心。"));
+                    } else if !hint && (!implicit || e == Status::Rejected) {
                         self.notify.send(Event::Info(message(e)))
                     }
                 }
             }
             if !implicit && !hint {
                 self.notify.send(Event::Ready)
+            }
+            if transfer {
+                self.notify.send(Event::HistoryReady);
+            }
+            if review {
+                self.notify.send(Event::ReviewReady);
             }
         }
     }
@@ -620,6 +666,10 @@ impl Worker {
             } else {
                 self.drafts.0.remove(&r);
             }
+        } else if let Some(ticket) = self.center.next.take() {
+            self.transfer_batch(c, ticket)?;
+        } else if let Some(r) = self.center.groups.pop_front() {
+            self.load_applications(c, r)?;
         } else if let Some((r, observed)) = self.room_jobs.pop_front() {
             if r != self.room {
                 let result = c.group(Method::GetHistory as i32, -r, &[], "", &[], "", &[], 0, 0);
@@ -682,6 +732,7 @@ impl Worker {
     }
     fn sync(&mut self, c: &mut Client, groups: bool, history: bool) -> Rpc {
         let previous = self.home.clone();
+        let restored = self.sync_security(c)?;
         let R::ListContacts(contacts) = c.contacts(Method::ListContacts as i32, 0, &[], false)?
         else {
             return Err(Status::Protocol);
@@ -705,6 +756,13 @@ impl Worker {
             return Err(Status::Protocol);
         };
         self.home.conversations = list.conversations;
+        self.notify.send(Event::MissingSummary(
+            self.home
+                .conversations
+                .iter()
+                .filter_map(|v| v.last_message.as_ref())
+                .any(|msg| security::missing(c, msg)),
+        ));
         if groups {
             let R::ListGroups(list) =
                 c.group(Method::ListGroups as i32, 0, &[], "", &[], "", &[], 0, 0)?
@@ -712,6 +770,13 @@ impl Worker {
                 return Err(Status::Protocol);
             };
             self.home.groups = list.groups;
+            self.center.groups = self
+                .home
+                .groups
+                .iter()
+                .filter(|g| g.owner_id == self.home.uid() && g.pending_count > 0)
+                .map(|g| -g.group_id)
+                .collect();
             self.room_jobs = self
                 .home
                 .groups
@@ -760,7 +825,10 @@ impl Worker {
         self.refresh_avatars();
         self.publish();
         if self.room != 0
-            && (history || groups || self.home.last(self.room) != previous.last(self.room))
+            && (history
+                || groups
+                || restored
+                || self.home.last(self.room) != previous.last(self.room))
         {
             if self.home.group(self.room).is_none()
                 && self.home.contact(self.room).is_none_or(|c| c.state != 2)
@@ -888,6 +956,15 @@ impl Worker {
         }) else {
             return Err(Status::Protocol);
         };
+        if r > BOT {
+            self.notify.send(Event::Missing(
+                r,
+                page.messages
+                    .iter()
+                    .map(|msg| (message_id(msg), security::missing(c, msg)))
+                    .collect(),
+            ));
+        }
         let delivered: Vec<_> = page
             .messages
             .iter()
@@ -998,6 +1075,23 @@ impl Worker {
                 return Ok(());
             }
             _ if self.db.id.uid == 0 => return Err(Status::Rejected),
+            HistoryRequest(platform) => {
+                let state = c.request_history(platform)?;
+                self.update_security(state);
+                self.notify.send(Event::HistoryRequested);
+                return Ok(());
+            }
+            HistoryReview(ticket, approve) => {
+                if approve && self.center.next.is_some() {
+                    return Err(Status::Unavailable);
+                }
+                let state = c.review_history(&ticket, approve)?;
+                if approve {
+                    self.center.next = Some(*ticket);
+                }
+                self.update_security(state);
+                return Ok(());
+            }
             Find(query) => {
                 let user = c.lookup_user(&query)?;
                 if !self.profile_changes(c) {
@@ -1007,6 +1101,10 @@ impl Worker {
             }
             Contact(method, id, accept) => {
                 c.contacts(method, id, &operation(), accept)?;
+                if method == Method::DecideContact as i32 {
+                    self.notify
+                        .send(Event::Reviewed(Application::Friend(id), accept));
+                }
             }
             Remark(peer, remark) => {
                 if self.home.friend(peer).is_none() {
@@ -1109,6 +1207,8 @@ impl Worker {
                         ..Default::default()
                     },
                 )?;
+                self.notify
+                    .send(Event::Reviewed(Application::Group(r, application), accept));
                 self.notify.send(Event::Info(if accept {
                     "已同意入群申请。"
                 } else {

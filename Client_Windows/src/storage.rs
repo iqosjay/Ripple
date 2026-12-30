@@ -214,6 +214,16 @@ impl Storage {
         )?;
         Ok(())
     }
+    pub fn clear_history_pages(&self) -> Stored<()> {
+        self.db.execute(
+            "DELETE FROM store WHERE k GLOB ?1 AND k <> ?2",
+            [
+                format!("{}.history.[0-9]*", self.id.uid),
+                format!("{}.history.1", self.id.uid),
+            ],
+        )?;
+        Ok(())
+    }
     pub fn purge(&self) -> Stored<()> {
         self.db.execute(
             "DELETE FROM store WHERE k LIKE ?1",
@@ -313,11 +323,10 @@ mod tests {
         restored.device_secret.zeroize();
         assert!(!restored.valid());
     }
-    #[test]
-    fn logout_erases_only_the_previous_session_and_its_local_records() {
+    fn signed_in_storage() -> Storage {
         let mut id = Identity::default();
         id.uid = 10001;
-        let mut storage = Storage {
+        let storage = Storage {
             db: Connection::open_in_memory().unwrap(),
             key: cipher(&[7; 32]).unwrap(),
             server: String::new(),
@@ -329,9 +338,43 @@ mod tests {
             .db
             .execute_batch("CREATE TABLE store(k TEXT PRIMARY KEY, v BLOB NOT NULL)")
             .unwrap();
+        storage
+    }
+
+    #[test]
+    fn restoring_history_invalidates_only_this_accounts_private_pages() {
+        let storage = signed_in_storage();
+        let data = vec![1u8, 3, 5];
+        let keep = [
+            "10001.home",
+            "10001.center",
+            "10001.history.1",
+            "10001.history.-10002",
+            "10002.history.10001",
+            "session",
+        ];
+        for name in keep {
+            storage.put(name, &data).unwrap();
+        }
+        storage.put("10001.history.10002", &data).unwrap();
+        storage.clear_history_pages().unwrap();
+        assert!(storage
+            .get::<Vec<u8>>("10001.history.10002")
+            .unwrap()
+            .is_none());
+        for name in keep {
+            assert_eq!(storage.get::<Vec<u8>>(name).unwrap().as_ref(), Some(&data));
+        }
+    }
+
+    #[test]
+    fn logout_erases_only_the_previous_session_and_its_local_records() {
+        let mut storage = signed_in_storage();
         let data = vec![1u8, 3, 5];
         for name in [
             "10001.home",
+            "10001.center",
+            "10001.restored",
             "10001.history.10002",
             "10002.home",
             "session",
@@ -343,6 +386,8 @@ mod tests {
         storage.sign_out().unwrap();
         for name in [
             "10001.home",
+            "10001.center",
+            "10001.restored",
             "10001.history.10002",
             "session",
             "profile_edit",

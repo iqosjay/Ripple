@@ -51,6 +51,8 @@ import com.roy.android.ripple.modules.chat.composer.MediaPicker
 import com.roy.android.ripple.modules.chat.friendChat
 import com.roy.android.ripple.modules.connection.ServerStore
 import com.roy.android.ripple.modules.contacts.ContactsActivity
+import com.roy.android.ripple.modules.notifications.NotificationCenterActivity
+import com.roy.android.ripple.modules.notifications.SecurityBanner
 import com.roy.android.ripple.modules.debug.DebugAccess
 import com.roy.android.ripple.modules.debug.DebugActivity
 import com.roy.android.ripple.modules.debug.DebugPresenter
@@ -243,6 +245,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, MediaP
 
   private val inbox get() = (application as App).inbox
   private var notificationAction: String? = null
+  private val securityBanner = SecurityBanner()
   private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
     if (granted && chat.signedIn) {
       inbox.enable(true)
@@ -303,6 +306,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, MediaP
   }
 
   override fun onPause() {
+    securityBanner.dismiss()
     chat.resumed = false
     inbox.paused()
     super.onPause()
@@ -311,6 +315,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, MediaP
   override fun onPostResume() {
     super.onPostResume()
     openCrop()
+    val security = inbox.securityTarget(notificationAction)
     val room = inbox.resumed(notificationAction)
     notificationAction = null
     if (null != room && chat.signedIn && !chat.calls.active && prepareCall()) {
@@ -324,11 +329,25 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, MediaP
         if (null != target) {
           currentList()?.openChat(target)
         } else {
-          currentList()?.openContacts(strangers = true)
+          currentList()?.openNotifications(security)
         }
       }
     }
+    (activityLayout.currentActivity as? NotificationCenterActivity)?.markViewed()
     stage.post { checkNotifications() }
+  }
+
+  private fun showSecurityRequest(id: String) {
+    if (chat.calls.active || !chat.resumed || activityLayout.currentActivity is NotificationCenterActivity ||
+        activityLayout.currentActivity?.route == RippleRoutes.SECURITY + id) {
+      return
+    }
+    securityBanner.show(stage, activityLayout) {
+      if (chat.signedIn && !chat.calls.active && prepareCall() && chat.securityNotices.any { it.id == id && it.pending }) {
+        showRoot()
+        currentList()?.openNotifications(id)
+      }
+    }
   }
 
   private val debugAccess = DebugAccess(this)
@@ -674,31 +693,34 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, MediaP
 
   private fun restoreActivity(route: String, previous: VirtualActivity): VirtualActivity? {
     return when (route) {
-      RippleRoutes.REGISTER     -> if (previous is LoginActivity && !chat.signedIn) { RegisterActivity(chat.auth) } else { null }
-      RippleRoutes.RESET        -> if (previous is LoginActivity && !chat.signedIn) { ResetPasswordActivity(chat.auth) } else { null }
+      RippleRoutes.REGISTER      -> if (previous is LoginActivity && !chat.signedIn) { RegisterActivity(chat.auth) } else { null }
+      RippleRoutes.RESET         -> if (previous is LoginActivity && !chat.signedIn) { ResetPasswordActivity(chat.auth) } else { null }
       // Only a retained, verified presenter can reopen the debug activity.
-      RippleRoutes.DEBUG        -> presenters.debug?.takeIf { it.signedIn == chat.signedIn }?.let(::debugActivity)
-      RippleRoutes.CONTACTS     -> if (previous is DialogListActivity) { ContactsActivity(chat, strangers = false) } else { null }
-      RippleRoutes.GROUP_CREATE -> (previous as? DialogListActivity)?.takeIf { chat.signedIn }?.groupCreate()
-      RippleRoutes.STRANGERS    -> if (previous is DialogListActivity) { ContactsActivity(chat, strangers = true) } else { null }
-      RippleRoutes.SCAN         -> (previous as? DialogListActivity)?.scanner()
-      RippleRoutes.ARCHIVED     -> (previous as? DialogListActivity)?.archivePage()
-      RippleRoutes.AVATAR_CROP  -> presenters.crop?.takeIf {
+      RippleRoutes.DEBUG         -> presenters.debug?.takeIf { it.signedIn == chat.signedIn }?.let(::debugActivity)
+      RippleRoutes.CONTACTS      -> if (previous is DialogListActivity) { ContactsActivity(chat) } else { null }
+      RippleRoutes.GROUP_CREATE  -> (previous as? DialogListActivity)?.takeIf { chat.signedIn }?.groupCreate()
+      RippleRoutes.NOTIFICATIONS -> if (previous is DialogListActivity) { NotificationCenterActivity(chat) } else { null }
+      RippleRoutes.SCAN          -> (previous as? DialogListActivity)?.scanner()
+      RippleRoutes.ARCHIVED      -> (previous as? DialogListActivity)?.archivePage()
+      RippleRoutes.AVATAR_CROP   -> presenters.crop?.takeIf {
         chat.signedIn && chat.userId == it.owner && it.parent == previous.route
       }?.let { AvatarCropActivity(chat, it) }
-      RippleRoutes.QR_CODE      -> when (previous) {
+      RippleRoutes.QR_CODE       -> when (previous) {
         is ProfileActivity     -> previous.qrCode()
         is GroupDetailActivity -> previous.qrCode()
         else                   -> null
       }
-      RippleRoutes.SETTINGS     -> SettingsActivity().apply { this.cache = chat.cache.takeIf { chat.signedIn } }
-      RippleRoutes.CACHE        -> (previous as? SettingsActivity)?.cacheActivity()
-      RippleRoutes.LANGUAGE     -> (previous as? SettingsActivity)?.languageActivity()
-      RippleRoutes.HELP         -> HelpActivity()
-      RippleRoutes.ABOUT        -> if (chat.signedIn) { AboutActivity() } else { null }
-      RippleRoutes.LICENSES     -> if (chat.signedIn) { LicensesActivity() } else { null }
-      RippleRoutes.THEME        -> ThemeActivity()
-      else                      -> restoreTarget(route, previous)
+      RippleRoutes.SETTINGS      -> SettingsActivity().apply {
+        this.chat = this@LauncherActivity.chat.takeIf { it.signedIn }
+        this.cache = this.chat?.cache
+      }
+      RippleRoutes.CACHE         -> (previous as? SettingsActivity)?.cacheActivity()
+      RippleRoutes.LANGUAGE      -> (previous as? SettingsActivity)?.languageActivity()
+      RippleRoutes.HELP          -> HelpActivity()
+      RippleRoutes.ABOUT         -> if (chat.signedIn) { AboutActivity() } else { null }
+      RippleRoutes.LICENSES      -> if (chat.signedIn) { LicensesActivity() } else { null }
+      RippleRoutes.THEME         -> ThemeActivity()
+      else                       -> restoreTarget(route, previous)
     }
   }
 
@@ -706,11 +728,14 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, MediaP
     if (!chat.signedIn) {
       return null
     }
+    if (route.startsWith(RippleRoutes.SECURITY)) {
+      return chat.securityDetail(route.removePrefix(RippleRoutes.SECURITY))
+    }
     if (previous is LicensesActivity) {
       return LicenseNotice.fromRoute(route)?.let(::LicenseDetailActivity)
     }
     RippleRoutes.lookupId(route)?.let {
-      return if (previous is DialogListActivity) { ContactsActivity(chat, strangers = false).apply { this.initialQuery = it.toString() } } else { null }
+      return if (previous is DialogListActivity) { ContactsActivity(chat).apply { this.initialQuery = it.toString() } } else { null }
     }
     RippleRoutes.directId(route)?.let { id ->
       return chat.friendChat(id)?.let { ChatActivity(chat, it) }
@@ -735,6 +760,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, MediaP
   }
 
   private fun showRoot() {
+    securityBanner.dismiss()
     if (chat.signedIn) {
       stage.post { checkNotifications() }
     }
@@ -906,6 +932,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, MediaP
     super.onStart()
     scheduleConfigurationRefresh()
     chat.calls.attach(this, ::prepareCall) { callPermissions.launch(it) }
+    chat.onSecurityRequest = ::showSecurityRequest
     chat.start(::showRoot)
     if (chat.signedIn != (RippleRoutes.DIALOGS == activityLayout.routes.firstOrNull())) {
       showRoot()
@@ -921,6 +948,7 @@ class LauncherActivity : AppCompatActivity(), PaletteHost, ProfilePicker, MediaP
   }
 
   override fun onStop() {
+    chat.onSecurityRequest = null
     chat.calls.detach(isChangingConfigurations && !isFinishing)
     recordingActivity = null
     reveal.cancel()

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string-array name="sync_platforms">
+    <item>Android</item>
+    <item>Windows CLI</item>
+    <item>Windows 桌面版</item>
+    <item>Linux CLI</item>
+    <item>Linux 桌面版</item>
+    <item>Web</item>
+  </string-array>
+  <string name="sync_title">设备与安全</string>
+  <string name="sync_manage">登录设备与加密聊天记录</string>
+  <string name="sync_history">同步加密聊天记录</string>
+  <string name="sync_requested">请求同步加密私聊记录</string>
+  <string name="sync_waiting">等待另一台设备确认</string>
+  <string name="sync_progress">同步中 · 已授权 %1$d 条消息</string>
+  <string name="sync_finished">同步完成 · 已授权 %1$d 条消息</string>
+  <string name="sync_declined">申请已拒绝或取消</string>
+  <string name="sync_expired">申请已过期或设备已退出登录</string>
+  <string name="sync_login">新设备登录</string>
+  <string name="sync_failed">更新失败，请刷新并检查申请状态。</string>
+  <string name="sync_retry">刷新</string>
+  <string name="sync_compare">核对两台设备上的安全码</string>
+  <string name="sync_allow_hint">仅当两端显示的安全码完全一致时才允许。对方设备可读取本机能解密的历史私聊与附件。中止不会收回已授权的内容。</string>
+  <string name="sync_verify">在另一台设备打开通知中心，确认安全码一致后再授权。</string>
+  <string name="sync_approve">安全码一致，允许同步</string>
+  <string name="sync_deny">拒绝或停止同步</string>
+  <string name="sync_cancel">取消申请</string>
+  <string name="sync_deadline">有效期至 %1$s</string>
+  <string name="sync_alone">没有其他已登录设备。若没有仍能读取旧消息的设备，就无法恢复这些记录。</string>
+  <string name="sync_explain">选择仍能读取旧消息的设备发起申请。在两端核对安全码后，由该设备授权。</string>
+  <string name="sync_details">查看详情</string>
+  <string name="sync_here">%1$s · 当前设备</string>
+  <string name="sync_since">登录时间 %1$s</string>
+  <string name="sync_request">请求同步</string>
+</resources>

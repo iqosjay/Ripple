@@ -10,6 +10,7 @@ mod direct_service;
 pub(crate) mod email_auth;
 mod file_service;
 mod group_service;
+mod history_sync;
 mod mailer;
 mod password;
 mod profile_events;

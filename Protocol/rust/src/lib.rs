@@ -42,5 +42,5 @@ impl rl::Platform {
     }
 }
 
-// The five native clients accept at most five device keys per account.
-pub const MAX_ACTIVE_SESSIONS: usize = 5;
+// A login replaces only the previous session on that platform.
+pub const MAX_ACTIVE_SESSIONS: usize = rl::Platform::SUPPORTED.len();

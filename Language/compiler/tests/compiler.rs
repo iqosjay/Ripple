@@ -172,8 +172,58 @@ fn layers_freeze_the_typed_contract_including_wire_equivalent_fields() {
     let schema = Program::load(&dir).unwrap().schema();
     let mut model: serde_json::Value = serde_json::from_str(&schema).unwrap();
     assert_eq!(model["layer"], 2);
-    assert_eq!(model["constructors"].as_array().unwrap().len(), 200);
-    assert_eq!(crc32fast::hash(schema.as_bytes()), 0x5b3094a3);
+    // Keep the published Layer 2 checksum independent of additive transfer methods.
+    let constructors = model["constructors"].as_array_mut().unwrap();
+    assert_eq!(constructors.len(), 216);
+    let additions = [
+        "securityDevice",
+        "historyTicket",
+        "securityCenterData",
+        "historyGrant",
+        "securityCenter",
+        "requestHistory",
+        "reviewHistory",
+        "historyBatch",
+        "submitHistory",
+        "historyGrants",
+        "securityCenterResponse",
+        "requestHistoryResponse",
+        "reviewHistoryResponse",
+        "historyBatchResponse",
+        "submitHistoryResponse",
+        "historyGrantsResponse",
+    ];
+    for name in additions {
+        let index = constructors.iter().position(|c| c["name"] == name).unwrap();
+        assert_eq!(constructors.remove(index)["since"], 2);
+    }
+    let types = model["types"].as_object_mut().unwrap();
+    for name in [
+        "SecurityDevice",
+        "HistoryTicket",
+        "SecurityCenter",
+        "HistoryGrant",
+    ] {
+        assert!(types.remove(name).is_some());
+    }
+    for method in [
+        "SecurityCenter",
+        "RequestHistory",
+        "ReviewHistory",
+        "HistoryBatch",
+        "SubmitHistory",
+        "HistoryGrants",
+    ] {
+        for kind in ["Request", "Response"] {
+            let name = format!("{method}{kind}");
+            assert!(types.remove(&name).is_some());
+            types.get_mut(kind).unwrap()["members"]
+                .as_array_mut()
+                .unwrap()
+                .retain(|member| member["type"] != name.as_str());
+        }
+    }
+    assert_eq!(crc32fast::hash(format!("{model}\n").as_bytes()), 0x5b3094a3);
     // Adding a login slot must leave all published Layer 2 layouts intact.
     let web = model["types"]["Platform"]["members"]
         .as_array_mut()

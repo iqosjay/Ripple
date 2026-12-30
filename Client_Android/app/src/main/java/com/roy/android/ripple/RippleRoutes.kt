@@ -8,7 +8,8 @@ internal object RippleRoutes {
   const val RESET = "reset-password"            // Verify a mailbox before replacing the password.
   const val DIALOGS = "dialogs"                 // Root for a signed-in account.
   const val CONTACTS = "contacts"               // Available private chat recipients.
-  const val STRANGERS = "strangers"             // Incoming and outgoing friend requests.
+  const val NOTIFICATIONS = "notifications"     // Friend, group and device notices.
+  const val SECURITY = "security/"              // Device list or a single approval request.
   const val SCAN = "scan"                      // Scan a Ripple contact or group code.
   const val ARCHIVED = "archived"
   const val AVATAR_CROP = "avatar_crop"       // Valid only with a retained crop session.

@@ -19,6 +19,17 @@ internal class SessionVault(context: Context) {
   }
 
   private val preferences = context.getSharedPreferences(KEY, Context.MODE_PRIVATE)
+  val application: Context = context.applicationContext
+  var syncDismissed: Boolean
+    get() = preferences.getBoolean("syncDismissed", false)
+    set(value) {
+      preferences.edit().putBoolean("syncDismissed", value).apply()
+    }
+  var restoredHistory: Set<String>
+    get() = preferences.getStringSet("restoredHistory", null).orEmpty().toSet()
+    set(value) {
+      preferences.edit().putStringSet("restoredHistory", value.toSet()).apply()
+    }
   val login = LoginMemory(context, ::key)
 
   // The account marker alone can select the first screen but cannot unlock history.
@@ -56,11 +67,11 @@ internal class SessionVault(context: Context) {
     preferences.edit().putInt(ACCOUNT, id).putString(ENVELOPE, encoded).apply()
   }
 
-  // Only pending application identifiers are retained. Sign-out clears the entire account namespace.
-  fun seenRequests(): Set<Long> = preferences.getStringSet("seenRequests", null).orEmpty().mapNotNull { it.toLongOrNull() }.toSet()
+  // Retain only opaque event identifiers. Sign-out clears this namespace along with the credentials.
+  fun seenNotices(): Set<String> = preferences.getStringSet("seenNotices", null).orEmpty().toSet()
 
-  fun markRequests(ids: Set<Long>) {
-    preferences.edit().putStringSet("seenRequests", ids.map { it.toString() }.toSet()).apply()
+  fun markNotices(ids: Set<String>) {
+    preferences.edit().putStringSet("seenNotices", ids.toSet()).apply()
   }
 
   fun clear() {

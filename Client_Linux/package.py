@@ -80,7 +80,7 @@ def entries(binaries: Path, desktop: bool):
     yield "ripple-desktop", DESKTOP / "ripple-desktop", 0o755
     yield "ripple-desktop-linux", binaries / "ripple-desktop-linux", 0o755
     yield "ui/ripple.svg", ROOT / "Website/ripple/ripple.svg", 0o644
-    for name in ("auth.py", "bridge.py", "chat.py", "dialogs.py", "home.py", "main.py", "style.css", "widgets.py"):
+    for name in ("auth.py", "bridge.py", "chat.py", "dialogs.py", "home.py", "main.py", "security.py", "style.css", "widgets.py"):
         yield f"ui/{name}", DESKTOP / "ui" / name, 0o644
 
 

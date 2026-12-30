@@ -28,6 +28,12 @@ pub(in crate::login::terminal) fn idle(p: &mut Canvas) -> io::Result<()> {
     centered(p, mid + 1, MUTED, t::home_keys())?;
     centered(p, mid + 2, MUTED, t::home_tabs())?;
     centered(p, mid + 3, SKY, t::settings_keys())?;
+    centered(
+        p,
+        mid + 4,
+        SKY,
+        &format!("F8 {} · D {}", t::notifications(), t::sync_short()),
+    )?;
     p.line(p.height - 1, MUTED, PANEL, t::home_help())
 }
 
@@ -61,7 +67,14 @@ fn title<'a>(p: &mut Canvas, home: &'a Home, activity: &str, focused: bool) -> i
     } else {
         t::private_chat()
     };
-    if activity.is_empty() {
+    if activity.is_empty() && peer > 1 && home.direct.rows.iter().any(|r| r.text.missing()) {
+        p.line(
+            1,
+            SKY,
+            BG,
+            &format!("F8 → D {}  ·  {privacy}", t::sync_short()),
+        )?;
+    } else if activity.is_empty() {
         p.line(1, MUTED, BG, &format!("{kind}  ·  {privacy}"))?;
     } else {
         p.line(1, MINT, BG, &format!("{activity}  ·  {privacy}"))?;

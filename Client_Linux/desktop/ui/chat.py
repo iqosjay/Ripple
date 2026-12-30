@@ -336,6 +336,9 @@ class Chat:
 
     def bubble(self, message):
         mine = message["sender"] == self.me["id"]
+        if message.get("missing"):
+            return button("此设备没有该消息的密钥 · 请求同步", lambda: self.notices.open(3), "flat link",
+                          halign=Gtk.Align.CENTER)
         if message["kind"] == "system":
             return label(message["text"], "small dim", xalign=0.5)
         bubble = column(style="bubble outgoing" if mine else "bubble incoming", gap=4,

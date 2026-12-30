@@ -29,7 +29,7 @@ impl App {
         self.hits.push((r, a));
         self.hover == Some(a)
     }
-    fn button(&mut self, c: &Canvas, r: Rect, label: &str, a: Action, primary: bool) {
+    pub(super) fn button(&mut self, c: &Canvas, r: Rect, label: &str, a: Action, primary: bool) {
         let p = self.p;
         let hover = self.hitbox(r, a);
         let color = if primary {
@@ -72,7 +72,7 @@ impl App {
         self.input
             .show(id, Rect(r.0 + 13., r.1 + (r.3 - 21.) / 2., r.2 - 26., 21.))
     }
-    fn avatar(&self, c: &Canvas, id: i32, r: Rect) {
+    pub(super) fn avatar(&self, c: &Canvas, id: i32, r: Rect) {
         if id == BOT {
             c.icon_mark(r);
             return;
@@ -351,7 +351,8 @@ impl App {
         .enumerate()
         {
             let r = Rect(7., 84. + i as f32 * 68., 54., 58.);
-            let active = self.tab == tab;
+            let active = self.tab == tab
+                && !matches!(self.pane, Pane::Center | Pane::Devices | Pane::Transfer);
             let hot = self.hitbox(r, Nav(tab));
             if active || hot {
                 c.fill(r, 10., if active { p.pane } else { p.hot });
@@ -363,6 +364,7 @@ impl App {
             c.icon(Rect(r.0, r.1 + 4., 54., 29.), icon, 20, tint);
             c.center(Rect(r.0, r.1 + 33., 54., 18.), name, 11, tint)
         }
+        self.center_rail(c);
         self.tool(
             c,
             Rect(14., h - 124., 40., 40.),
@@ -415,7 +417,12 @@ impl App {
         let rooms = self
             .home
             .rooms(self.tab == Tab::People, self.tab == Tab::Archive, &query);
-        let top = 119.;
+        let top = if self.tab == Tab::Chats && query.is_empty() && self.center.has_hint() {
+            self.recovery_hint(c, Rect(start + 10., 114., width - 20., 60.));
+            180.
+        } else {
+            119.
+        };
         let step = 72.;
         self.max_scroll = (rooms.len() as f32 * step + top - h + 8.).max(0.);
         self.scroll = self.scroll.min(self.max_scroll);
@@ -684,7 +691,8 @@ impl App {
         for m in self.history.iter().rev() {
             let id = message_id(m);
             let mine = m.sender_id == self.home.uid();
-            let (content, bw, bh) = bubble::ContentView::measure(m, c, max);
+            let (content, bw, bh) =
+                bubble::ContentView::measure(m, c, max, self.center.missing.contains(&id));
             let author = if r < 0 && !mine { 24. } else { 0. };
             y -= bh + 31.;
             let left = if mine { x + w - bw - 26. } else { x + 68. };
@@ -835,6 +843,9 @@ impl App {
     fn panel_view(&mut self, c: &Canvas, x: f32, w: f32) {
         let p = self.p;
         let title = match self.pane {
+            Pane::Center => "通知中心",
+            Pane::Devices => "设备与安全",
+            Pane::Transfer => "同步聊天记录",
             Pane::Detail => "聊天详情",
             Pane::Remark => "设置备注",
             Pane::Manage => "群管理",
@@ -857,9 +868,13 @@ impl App {
         };
         let d = self.home.dialog(r);
         match self.pane {
+            Pane::Center => self.center_view(c, x, w),
+            Pane::Devices => self.devices_view(c, x, w),
+            Pane::Transfer => self.transfer_view(c, x, w),
             Pane::Settings => {
                 let items = [
                     ("个人资料", "", Panel(Pane::Profile)),
+                    ("设备与安全", "", Panel(Pane::Devices)),
                     (
                         "外观",
                         match self.settings.theme {

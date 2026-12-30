@@ -1,5 +1,6 @@
 //! Apply private-chat protection at the shared RPC boundary, including CLI requests.
 mod envelope;
+pub(crate) mod history;
 #[cfg(test)]
 mod tests;
 
@@ -72,6 +73,8 @@ pub(super) struct Device {
     public: Vec<u8>,
     files: VecDeque<(Vec<u8>, Zeroizing<Vec<u8>>)>,
     pending: VecDeque<Pending>,
+    grants: BTreeMap<(i64, i64), rl::HistoryGrant>,
+    approved: Option<history::HistoryTicket>,
 }
 
 impl Device {
@@ -106,7 +109,9 @@ impl Device {
             author: m.sender_id,
             operation: Some(&m.client_message_id),
         };
-        let bytes = context.open(&self.secret, &self.public, envelope)?;
+        let key = m.key.ok_or(Status::Protocol)?;
+        let grant = self.grants.get(&(id, key.message_id));
+        let bytes = context.open_granted(&self.secret, &self.public, envelope, grant)?;
         let split = if envelope.file_id.is_empty() {
             0
         } else {
@@ -275,8 +280,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncClient<S> {
         };
         let mine = devices.iter().filter(|d| d.user_id == self.id).count();
         let theirs = devices.iter().filter(|d| d.user_id == peer_id).count();
-        if mine > 5
-            || theirs > 5
+        if mine > ripple_wire::MAX_ACTIVE_SESSIONS
+            || theirs > ripple_wire::MAX_ACTIVE_SESSIONS
             || !devices
                 .iter()
                 .any(|d| d.user_id == self.id && d.public_key == self.private.public)

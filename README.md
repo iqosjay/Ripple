@@ -4,7 +4,7 @@
 
 [涟音官网与下载](https://www.stupidxp.icu/ripple) · [Roy 空间](https://www.stupidxp.icu/)
 
-> [官网下载](https://www.stupidxp.icu/ripple/#downloads)提供 Android、Windows 桌面、Windows CLI、Linux 桌面和 Linux CLI。网页版沿用 [RL Layer 2](Docs/Protocol.md)，这次接入无需替换五个原生客户端的安装包。官网实际发布情况见[部署记录](Docs/Deployment.md)。
+> [官网下载](https://www.stupidxp.icu/ripple/#downloads)提供 Android、Windows 桌面、Windows CLI、Linux 桌面和 Linux CLI。[网页版](https://www.stupidxp.icu/ripple/web/)和五个原生客户端均使用 [RL Layer 2](Docs/Protocol.md)。使用六端登录与可信设备同步前，请更新原生客户端。官网实际发布情况见[部署记录](Docs/Deployment.md)。
 
 ## 开始使用
 
@@ -26,9 +26,9 @@ Windows 与 Linux [命令行客户端](Client_CLI/README.md#语言与个人资�
 
 官网提供的原生客户端默认连接正式服务，内置公开 CA。首次注册需要邮箱验证码，之后使用邮箱和密码登录。使用网页版前，请先在原生客户端注册、添加好友或加入群聊。附件收发、通话、重设密码和跨端草稿也请使用原生客户端。
 
-**一个账号可在六种平台中同时登录五种。** 同一平台重新登录会替换该平台的原会话。不同浏览器共用一个 Web 名额。关闭浏览器仍会保留登录，名额已满时，请先在一个已登录的平台联网退出。详见[登录限制](Docs/Protocol.md#平台与登录名额)。
+每个平台保留一个会话，六端可以同时登录。同一平台重新登录会替换原会话，不同浏览器共用一个 Web 名额。通知中心汇集好友申请、入群审批和设备安全提醒。新设备可向仍能读取旧消息的设备申请[同步加密历史](Docs/PrivateChats.md)。换机前请确认至少有另一个平台能读取需要保留的历史。
 
-在 Android 或 Windows 桌面登录页选择[重设密码](Docs/Email.md#重设密码)，CLI 登录菜单按 F。重设成功后，所有设备都需要使用新密码重新登录。新登录会创建新的设备密钥，只能解密此后发给该设备的[真人私聊内容](Docs/PrivateChats.md)。
+在 Android 或 Windows 桌面登录页选择[重设密码](Docs/Email.md#重设密码)，CLI 登录菜单按 F。重设成功后，所有设备都需要使用新密码重新登录。重设密码同时撤销所有原会话，无法用它们为新设备授权。未提供离线备份或恢复密钥。
 
 **只有一个账号也能试聊。** 在联系人中打开 **Ripple Bot**，发送 `/echo 你好` 测试回声。服务端配置[智谱问答](Server/bot/README.md)后，阅读提示并发送 `/agree` 即可直接用普通文字对话。智谱会收到本条文字和最近最多六轮有效问答。`/reset` 清空上下文，`/stop` 关闭 AI。图片、语音和视频只回声。
 
@@ -56,7 +56,7 @@ Windows 与 Linux [命令行客户端](Client_CLI/README.md#语言与个人资�
 
 ## 开发与自建
 
-接手开发请先读[开发交接](Docs/Handoff.md)和[工程约定](AGENTS.md)。各端的[真人私聊文字](Docs/PrivateChats.md)强制端到端加密，原生客户端还加密私聊附件和同步草稿。服务器保存密文，新登录设备只能解密登记密钥后收到的内容。群聊、机器人、通话记录和投递元数据仍由服务端处理。当前源码包含[群主编辑资料、入群审批及群消息已读统计](Docs/Groups.md)，支持[私聊输入、录制和 Bot 思考提示](Docs/Protocol.md#私聊动态)。Android 在系统允许时支持[后台来电与消息提醒](Docs/Calls.md#android-后台接收)。后续计划包括 @ 提及和逐条群已读名单。
+接手开发请先读[开发交接](Docs/Handoff.md)和[工程约定](AGENTS.md)。各端的[真人私聊文字](Docs/PrivateChats.md)强制端到端加密，原生客户端还加密私聊附件和同步草稿。服务器保存密文。新登录设备默认只能解密登记密钥后收到的消息，经另一台设备核对安全码并授权后，还可读取该设备能解密且仍有权访问的旧私聊。群聊、机器人、通话记录和投递元数据仍由服务端处理。当前源码包含[群主编辑资料、入群审批及群消息已读统计](Docs/Groups.md)，支持[私聊输入、录制和 Bot 思考提示](Docs/Protocol.md#私聊动态)。Android 在系统允许时支持[后台来电与消息提醒](Docs/Calls.md#android-后台接收)。后续计划包括 @ 提及和逐条群已读名单。
 
 自建网页版时，HTTPS 站点提供静态页面，反向代理将同源的 `/ripple/web/rpc` 升级请求经 TLS 转发到本机 Ripple 服务。官网方案复用 TCP 7444，见[浏览器连接](Docs/Protocol.md#浏览器连接)。
 

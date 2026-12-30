@@ -40,7 +40,7 @@ pub(super) struct Contact {
     pub bio: String,
     pub gender: String,
     pub relation: Relation,
-    application: i64,
+    pub(super) application: i64,
 }
 
 impl Contact {
@@ -106,6 +106,7 @@ pub(super) struct Home {
     pub unread: HashMap<i32, u64>,
     pub previews: HashMap<i32, direct::Preview>,
     pub pending_previews: VecDeque<i32>,
+    pub center: center::Center,
 }
 
 pub(super) fn public_details(bio: &str, gender: &str) -> String {
@@ -161,6 +162,7 @@ impl Home {
             unread: Default::default(),
             previews: Default::default(),
             pending_previews: Default::default(),
+            center: Default::default(),
         }
     }
 
@@ -392,6 +394,13 @@ impl Home {
                 {
                     return Err(unexpected());
                 }
+                if let Some(contact) = self.contacts.iter().find(|c| c.id == peer) {
+                    self.center.handled(
+                        format!("#{peer} {}", contact.nickname),
+                        accept,
+                        Some(peer),
+                    );
+                }
                 self.notice = if accept {
                     t::accepted(peer)
                 } else {
@@ -456,7 +465,7 @@ impl Home {
         const HELP: &str = concat!(
             "P Profile | C Contacts | G Groups | /find <id|email> | /add <id|email> | /bio <text> | /clear-bio | /gender <public text> | /clear-gender | accept <user-id> | ",
             "decline <user-id> | /chat <user-id> | /group <group-id> | /draft [text] | /clear-draft | ",
-            "/send [text] | /file <path> | /save <id> <path> | /back | Q Close | L Sign out"
+            "/send [text] | /file <path> | /save <id> <path> | /back | /notifications | /devices | Q Close | L Sign out"
         );
         println!("  Ripple   /   Account #{}\n  {HELP}", self.uid);
         println!("  {}  |  {}", self.name, self.email);
@@ -469,7 +478,9 @@ impl Home {
             };
             let command = line.trim_end_matches(['\r', '\n']);
             self.notice.clear();
-            if let Some(id) = command.strip_prefix("/chat ").and_then(user_id) {
+            if self.center_command(client, vault, command).await? {
+                continue;
+            } else if let Some(id) = command.strip_prefix("/chat ").and_then(user_id) {
                 self.load(client, vault, Tab::Contacts).await?;
                 self.open(client, vault, id).await?;
             } else if let Some(id) = command

@@ -19,6 +19,9 @@ import com.roy.android.ripple.modules.connection.ServerStore
 import com.roy.android.ripple.modules.connection.connect
 import com.roy.android.ripple.modules.connection.rpcError
 import com.roy.android.ripple.modules.contacts.ContactSync
+import com.roy.android.ripple.modules.notifications.NotificationState
+import com.roy.android.ripple.modules.security.DeviceAuthorizationActivity
+import com.roy.android.ripple.modules.security.SecuritySync
 import com.roy.android.ripple.modules.group.GroupSync
 import com.roy.android.ripple.modules.media.ChatAttachment
 import com.roy.android.ripple.modules.media.MediaTooLarge
@@ -102,6 +105,7 @@ internal class ChatPresenter(
     fun signedOut()
   }
 
+  var onSecurityRequest: ((String) -> Unit)? = null
   private var background: Background? = null
   fun background(listener: Background?) {
     if (background !== listener) {
@@ -150,8 +154,23 @@ internal class ChatPresenter(
   private val preparations = mutableMapOf<Int, Job>()
   private val downloads = ArrayDeque<Download>()
   val cache = MessageCache(history)
+  var security = newSecurity()
+    private set
+  val securityNotices get() = security.notices()
+  val offerHistorySync get() = security.offer
+
+  fun dismissHistoryOffer() {
+    vault.syncDismissed = true
+    renderViews(state)
+  }
+
+  fun securityDetail(id: String) = if (signedIn) { DeviceAuthorizationActivity(this, id) } else { null }
+
+  private fun newSecurity() = SecuritySync(vault, ::retry) { renderViews(state) }
   private var profiles = newProfiles()
-  var groups = GroupSync(::retry, history = history, outbox = outbox) { renderViews(state) }
+  var notifications = NotificationState(vault.seenNotices(), vault::markNotices)
+    private set
+  var groups = newGroups()
     private set
   var direct = newDirect()
     private set
@@ -183,7 +202,9 @@ internal class ChatPresenter(
     renderViews(state)
   }
 
-  private fun newContacts() = ContactSync(::retry, vault::seenRequests, vault::markRequests) { renderViews(state) }
+  private fun newContacts() = ContactSync(::retry, notifications::friendDecision) { renderViews(state) }
+
+  private fun newGroups() = GroupSync(::retry, history = history, outbox = outbox, decision = notifications::groupDecision) { renderViews(state) }
 
   private var validation = 0
   private var savedHome: HomeSnapshot? = null
@@ -757,7 +778,7 @@ internal class ChatPresenter(
       request.result.complete(data)
     }
     val pendingHistory = !calls.active && refreshHistory.hasWork
-    val poll = catchUp || null != message || null != request || groupWork || calls.hasWork || pendingHistory
+    val poll = catchUp || null != message || null != request || groupWork || calls.hasWork || pendingHistory || security.hasWork
     val timeout = actions.timeoutMs(groups.timeoutMs, SystemClock.elapsedRealtime())
     val result = withContext(Dispatchers.IO) {
       if (poll) {
@@ -794,6 +815,15 @@ internal class ChatPresenter(
         contacts.revalidateSearch()
       }
       val refresh = link.takeInboxChange() || verify
+      val recovered = security.exchange(link, refresh)
+      if (recovered) {
+        if (history.invalidatePrivateVersions()) {
+          security.markRestored()
+        }
+        refreshHistory.invalidatePrivate()
+        savedHome = null
+        direct.historyAuthorized()
+      }
       val dialogs = history.drafts.dialogs
       val updating = dialogs.hasWork
       val resultDialogs = dialogs.synchronize(link, refresh)
@@ -826,7 +856,7 @@ internal class ChatPresenter(
         history.retain(::accessible)
         cache.retain { peer, _ -> accessible(peer) }
       }
-      val synced = direct.synchronize(refresh || null != message) { call ->
+      val synced = direct.synchronize(refresh || recovered || null != message) { call ->
         val reply = withContext(Dispatchers.IO) {
           link.direct(call.method, call.peer, call.operation, call.text, call.cursor, call.ids, call.everyone, call.around, call.after)
         }
@@ -839,6 +869,10 @@ internal class ChatPresenter(
         return synced
       }
       profiles.consume(link)
+      val approval = notifications.incomingRequest(securityNotices)
+      if (resumed && null != approval) {
+        onSecurityRequest?.invoke(approval)
+      }
       background?.synced(this, resumed)
       saveHome()
       val previous = profile(state.userId)?.data
@@ -1020,7 +1054,9 @@ internal class ChatPresenter(
     refreshHistory = HistoryRefresh(history)
     room = 0
     groups.close()
-    groups = GroupSync(::retry, history = history, outbox = outbox) { renderViews(state) }
+    notifications = NotificationState(vault.seenNotices(), vault::markNotices)
+    security = newSecurity()
+    groups = newGroups()
     contacts = newContacts()
     direct = newDirect()
     profiles.close()

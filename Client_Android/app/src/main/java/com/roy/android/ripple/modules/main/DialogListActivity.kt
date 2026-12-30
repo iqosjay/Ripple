@@ -6,6 +6,7 @@ import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.recyclerview.widget.DefaultItemAnimator
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -29,6 +30,9 @@ import com.roy.android.ripple.modules.contacts.ContactsActivity
 import com.roy.android.ripple.modules.debug.DebugActivity
 import com.roy.android.ripple.modules.group.GroupCreateActivity
 import com.roy.android.ripple.modules.group.GroupThread
+import com.roy.android.ripple.modules.notifications.NoticeTab
+import com.roy.android.ripple.modules.notifications.NotificationCenterActivity
+import com.roy.android.ripple.modules.notifications.historyOffer
 import com.roy.android.ripple.modules.profile.ProfileActivity
 import com.roy.android.ripple.modules.profile.ProfileOrigin
 import com.roy.android.ripple.modules.profile.UserProfile
@@ -58,6 +62,7 @@ internal class DialogListActivity(
 
   private val chatViews = ChatViewCache()
   private var menu: FloatingMenu? = null
+  private var offer: View? = null
   private var entering = 0
   private lateinit var list: RecyclerListView
   private var pendingPosition: Parcelable? = null
@@ -278,7 +283,7 @@ internal class DialogListActivity(
 
   private fun openCode(code: RippleCode) {
     when (code.kind) {
-      RippleCode.Kind.USER, RippleCode.Kind.EMAIL -> presentActivity(ContactsActivity(presenter, strangers = false).apply {
+      RippleCode.Kind.USER, RippleCode.Kind.EMAIL -> presentActivity(ContactsActivity(presenter).apply {
         this.initialQuery = code.email ?: code.id.toString()
       })
       RippleCode.Kind.GROUP                       -> {
@@ -324,10 +329,23 @@ internal class DialogListActivity(
     }
   }
 
-  fun openContacts(strangers: Boolean = false) {
+  fun openContacts() {
     if (presenter.signedIn) {
-      presentActivity(ContactsActivity(presenter, strangers))
+      presentActivity(ContactsActivity(presenter))
     }
+  }
+
+  fun openNotifications(securityId: String? = null) {
+    if (!presenter.signedIn) {
+      return
+    }
+    val center = presenter.notifications
+    center.selectedTab = NoticeTab.ALL
+    if (!securityId.isNullOrEmpty()) {
+      center.viewed(center.entries(presenter).filter { it.security?.id == securityId }, NoticeTab.SECURITY)
+    }
+    val detail = securityId?.let { presenter.securityDetail(it) }
+    presentActivity(detail ?: NotificationCenterActivity(presenter))
   }
 
   fun openArchive() {
@@ -342,7 +360,10 @@ internal class DialogListActivity(
     }
   }
 
-  fun openSettings() = presentActivity(SettingsActivity().apply { this.cache = this@DialogListActivity.presenter.cache })
+  fun openSettings() = presentActivity(SettingsActivity().apply {
+    this.chat = this@DialogListActivity.presenter
+    this.cache = this.chat?.cache
+  })
   fun openAbout() = presentActivity(AboutActivity())
   fun openLicenses() = presentActivity(LicensesActivity())
   fun openTheme() = presentActivity(ThemeActivity())
@@ -415,7 +436,20 @@ internal class DialogListActivity(
       }
     }
     body.setBackgroundColor(colors.surface)
-    return body
+    if (archived) {
+      return body
+    }
+    val card = historyOffer(context, { openNotifications("") }) {
+      offer?.visibility = View.GONE
+      presenter.dismissHistoryOffer()
+    }
+    offer = card
+    return LinearLayout(context).apply {
+      this.orientation = LinearLayout.VERTICAL
+      this.setBackgroundColor(colors.surface)
+      this.addView(card)
+      this.addView(body, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+    }
   }
 
   override fun onStart() {
@@ -446,7 +480,9 @@ internal class DialogListActivity(
   override fun render(state: ChatState) {
     latest = state
     onProfileChanged?.invoke(state.profiles.entries[state.userId])
-    val requests = presenter.contacts.unseen
+    val center = presenter.notifications
+    val requests = center.summary(center.entries(presenter)).badge
+    offer?.visibility = if (presenter.offerHistorySync) { View.VISIBLE } else { View.GONE }
     actionbar.requests = requests
     onRequestsChanged?.invoke(requests)
     val offline = !state.online && !state.connecting
@@ -497,7 +533,7 @@ internal class DialogListActivity(
       }
     }
     for (group in presenter.groups.threads.values) {
-      items.add(DialogSummary(state.userId, group.id, group.recent ?: group.messages.lastOrNull(), draftPreview(-group.id), group.unread + group.requestCount, null, group.name,
+      items.add(DialogSummary(state.userId, group.id, group.recent ?: group.messages.lastOrNull(), draftPreview(-group.id), group.unread, null, group.name,
         groupPhoto = group.photo, photoDraft = "image/jpeg" == presenter.history.drafts.mime(-group.id)))
     }
     val visible = items.mapNotNull { row ->

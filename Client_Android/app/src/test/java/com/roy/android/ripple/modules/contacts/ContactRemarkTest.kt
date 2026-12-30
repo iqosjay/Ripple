@@ -14,7 +14,7 @@ class ContactRemarkTest {
 
   @Test
   fun accessChangesRemoveCachedContactsEvenAtTheSameProfileRevision() {
-    val sync = ContactSync({}, { emptySet() }, {}) {}
+    val sync = ContactSync({}, { _, _ -> }) {}
     val contact = ContactReply.Contact(0L, profile(10011), false, false)
     val snapshot = HomeSnapshot(null, listOf(contact), emptyMap(), emptyMap())
     sync.restore(snapshot)

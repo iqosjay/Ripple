@@ -31,6 +31,7 @@ pub(super) enum Intent {
     Edit(Event),
     Refresh,
     Tool(Action),
+    Notification(center::Item, bool),
 }
 
 #[derive(Default)]
@@ -223,6 +224,18 @@ impl Workspace {
         if key.modifiers.contains(Mods::CONTROL) && key.code == Key::Char('c') {
             return Intent::Tool(Action::Quit);
         }
+        if let Mode::Center(panel) = &mut screen.mode {
+            if key.code == Key::Esc && !panel.back() {
+                self.focus = self.before_settings;
+                screen.mode = Mode::Browse;
+                return Intent::None;
+            }
+            let intent = panel.key(home, key);
+            if matches!(intent, Intent::Open(_)) {
+                screen.mode = Mode::Browse;
+            }
+            return intent;
+        }
         if modal {
             if matches!(screen.mode, Mode::Settings(_)) && key.code == Key::Esc {
                 self.focus = self.before_settings;
@@ -231,6 +244,18 @@ impl Workspace {
         }
         home.notice.clear();
         let searching = self.focus == Focus::List && self.sidebar.searching();
+        if key.code == Key::F(8)
+            || (!searching
+                && !self.chatting()
+                && matches!(key.code, Key::Char('n' | 'N'))
+                && self.focus == Focus::List)
+        {
+            self.before_settings = self.focus;
+            self.focus = Focus::Tools;
+            screen.mode = Mode::Center(notifications::Panel::default());
+            home.view_notifications(0);
+            return Intent::Refresh;
+        }
         if key.code == Key::F(7)
             || (!searching && !self.chatting() && matches!(key.code, Key::Char('s' | 'S')))
         {
@@ -387,5 +412,62 @@ mod tests {
             view.route(&mut screen, &mut home, press(Key::Enter)),
             Intent::Tool(Action::Logout)
         ));
+    }
+
+    #[test]
+    fn notification_fingerprint_requires_details_and_explicit_confirmation() {
+        let mut home = Home::new(10001);
+        home.center.security.platform = 2;
+        home.center
+            .security
+            .tickets
+            .push(ripple_client_core::HistoryTicket {
+                id: "a".into(),
+                source: 2,
+                target: 6,
+                state: 1,
+                code: "ABCD 1234 EEEE".into(),
+                ..Default::default()
+            });
+        home.direct.peer = 1;
+        let mut screen = Screen::new();
+        let mut view = Workspace::default();
+        view.activate(1);
+        assert!(home.notification_badge().contains('1'));
+        assert!(matches!(
+            view.route(&mut screen, &mut home, press(Key::F(8))),
+            Intent::Refresh
+        ));
+        assert_eq!(home.notification_badge(), " •");
+        for key in [Key::Char('y'), Key::Enter, Key::Enter, Key::Char('y')] {
+            assert!(matches!(
+                view.route(&mut screen, &mut home, press(key)),
+                Intent::None
+            ));
+        }
+        let mut canvas = Canvas::new(41, 16);
+        view.compose(&mut canvas, &screen, &home, |_, _| unreachable!())
+            .unwrap();
+        assert!(matches!(
+            view.route(&mut screen, &mut home, press(Key::Enter)),
+            Intent::Notification(_, true)
+        ));
+        view.route(&mut screen, &mut home, press(Key::Char('y')));
+        home.center.security.tickets[0].code = "FFFF 0000 1111".into();
+        assert!(matches!(
+            view.route(&mut screen, &mut home, press(Key::Enter)),
+            Intent::None
+        ));
+        home.center.security.tickets[0].code = "ABCD 1234 EEEE".into();
+        view.route(&mut screen, &mut home, press(Key::Char('y')));
+        home.center.security.tickets[0].raw.target_key = vec![77; 32];
+        assert!(matches!(
+            view.route(&mut screen, &mut home, press(Key::Enter)),
+            Intent::None
+        ));
+        view.route(&mut screen, &mut home, press(Key::Esc));
+        view.route(&mut screen, &mut home, press(Key::Esc));
+        assert!(view.chatting());
+        assert_eq!(home.direct.peer, 1);
     }
 }

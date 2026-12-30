@@ -49,7 +49,11 @@ def temporary_database(bin_dir, folder):
     try:
         deadline = time.monotonic() + 40
         while process.poll() is None and time.monotonic() < deadline:
-            status = subprocess.run([*mysql, "--execute=SELECT @@datadir"], env=env, capture_output=True, timeout=5)
+            try:
+                status = subprocess.run([*mysql, "--execute=SELECT @@datadir"], env=env, capture_output=True, timeout=5)
+            except subprocess.TimeoutExpired:
+                # The first TLS connection can stall while the temporary server starts.
+                continue
             if status.returncode == 0:
                 if not data.samefile(Path(os.fsdecode(status.stdout.strip()))):
                     raise RuntimeError("Unexpected test server data directory")

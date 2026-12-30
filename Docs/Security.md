@@ -18,7 +18,7 @@ Hello 的能力字段用于协商。读取联系人、聊天、资料与文件�
 
 [本地会话](../Client_Web/public/session.js)将会话凭据和设备私钥加密后，与不可导出的 Web Crypto 密钥一起写入 IndexedDB，记录不含登录密码。相同来源的脚本可以调用该密钥，整个站点的脚本与发布流程都属于信任边界。Web Locks 限制同一浏览器配置下的同源标签页并发刷新。关闭页面仍保留会话，共用设备上使用后应联网退出。
 
-[Web 首版](PrivateChats.md#浏览器会话)支持好友文字端到端加密。群聊和 Bot 消息由服务端读取。浏览器界面仅在页面内存中保留当前聊天记录和输入草稿。清除网站数据会丢失该浏览器的设备私钥，重新用密码登录无法解密此前的好友文字。
+[Web 首版](PrivateChats.md#浏览器会话)支持好友文字端到端加密。群聊和 Bot 消息由服务端读取。浏览器界面仅在页面内存中保留当前聊天记录和输入草稿。清除网站数据会丢失该浏览器的设备私钥。重新登录后，须由另一台仍能读取旧消息的设备[核对安全码并授权同步](PrivateChats.md#可信设备同步)。
 
 ## Windows 与 Linux CLI
 
@@ -69,7 +69,7 @@ Android 的 [SessionController](../Client_Android/lib_core/src/main/java/com/roy
 2. Hello 成功时调用 `onTransportReady()`。按照返回的 `RESUME` 或 `REFRESH` 发送一次 RPC，捕获 `getAttempt()`。收到对应响应时检查当前账号、连接、尝试号和会话，丢弃旧回调。刷新成功的凭证必须在发布为当前状态前安全写入。
 3. 把结果映射为 `ACCEPTED`、`CREDENTIAL_REJECTED`、`TEMPORARY_FAILURE`，调用 `onReply(attempt, result)`。只有明确的最终凭证拒绝映射为 `CREDENTIAL_REJECTED`。断线调用 `onTransportLost()`，同一时刻只保留一个重试定时器。续期临时失败后仍重试续期，不重新要求输入登录凭据。
 4. SessionRevoked 只作用于匹配的 session_id，调用 `onRevoked()`。收到 `RETRY_LATER` 后按照退避策略重新建立连接或重试。收到 `SYNCHRONIZE` 后开始同步，收到 `CLEAR_SESSION` 后删除本机凭证并隔离账号缓存。用户退出调用 `onLogout()`，不要等待服务器响应。
-5. 六种平台各允许一个有效会话，同一账号[最多占用五个登录名额](Database.md#登录会话)。同平台重新登录会原子替换该平台的旧会话，旧凭证随之失效。新增平台超过上限时，密码校验通过后返回 `permission_denied`（103），保留其他会话。续期重试使用同一个 `operation_id`，确保响应丢失后仍可恢复。
+5. 同一账号可在[六个平台同时登录](Database.md#登录会话)，每个平台保留一个有效会话。同平台重新登录会原子替换该平台的旧会话并撤销它的历史授权，其他平台不受影响。续期重试使用同一个 `operation_id`，确保响应丢失后仍可恢复。
 
 ## 连接与本地持久化
 

@@ -31,17 +31,10 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
-internal class ContactsActivity(
-  override val presenter: ChatPresenter,
-  private val strangers: Boolean
-) : BaseActivity<ChatPresenter>(), ChatPresenter.View {
+internal class ContactsActivity(override val presenter: ChatPresenter) : BaseActivity<ChatPresenter>(), ChatPresenter.View {
   var initialQuery: String? = null
-  override val route get() = if (strangers) {
-    RippleRoutes.STRANGERS
-  } else {
-    submitted?.toIntOrNull()?.takeIf { 0 < it }?.let(RippleRoutes::lookup) ?: RippleRoutes.CONTACTS
-  }
-  override val titleRes = if (strangers) { R.string.contact_strangers } else { R.string.chat_contacts }
+  override val route get() = submitted?.toIntOrNull()?.takeIf { 0 < it }?.let(RippleRoutes::lookup) ?: RippleRoutes.CONTACTS
+  override val titleRes = R.string.chat_contacts
   private lateinit var list: RecyclerListView
   private var query = ""
   private var submitted: String? = null
@@ -52,15 +45,12 @@ internal class ContactsActivity(
   private var online = false
   private val contacts = DialogListAdapter(contacts = true).apply {
     this.onPreviewProfile = presenter::previewProfile
-    this.onAddContact = if (strangers) { null } else { ::add }
+    this.onAddContact = ::add
     this.onOpen = ::select
   }
 
   override fun configureActionbar() {
     super.configureActionbar()
-    if (strangers) {
-      return
-    }
     actionbar.let { bar ->
       bar.searchBackDescription = context.getString(R.string.back)
       bar.enableSearch(
@@ -170,7 +160,6 @@ internal class ContactsActivity(
     if (null == submitted && null == initial) {
       presenter.contacts.search()
     }
-    presenter.contacts.review(strangers)
     presenter.contacts.show(true)
     presenter.attach(this)
     if (null != initial) {
@@ -181,7 +170,6 @@ internal class ContactsActivity(
   override fun onStop() {
     review?.cancel()
     review = null
-    presenter.contacts.review(false)
     presenter.contacts.show(false)
     presenter.detach(this)
     latest = null
@@ -208,9 +196,7 @@ internal class ContactsActivity(
       else                                                                         -> sync.message
     }
     list.isEmptyViewEnabled = 0 == hint
-    list.emptyState = if (strangers) {
-      RecyclerListView.EmptyState(R.drawable.ic_contact_new, context.getText(R.string.contact_requests_empty), context.getText(R.string.list_contacts_hint))
-    } else if (filtering) {
+    list.emptyState = if (filtering) {
       RecyclerListView.EmptyState(R.drawable.ic_bar_search, context.getText(R.string.contact_search_title), context.getText(R.string.contact_search_hint))
     } else {
       RecyclerListView.EmptyState(R.drawable.ic_group_people, context.getText(R.string.chat_no_contacts), context.getText(R.string.list_contacts_hint))
@@ -227,7 +213,7 @@ internal class ContactsActivity(
     val match = rows.firstOrNull { it.peerId == target }
     val profile = sync.found
     val visible = when {
-      !filtering                                   -> rows.filter { (it.contact?.pending ?: false) == strangers }
+      !filtering                                   -> rows.filterNot { it.contact?.pending ?: false }
       null == key                                  -> rows.filter { row -> row.contact?.let { !it.pending && it.matchesContact(query) } ?: false }
       target == presenter.userId                   -> emptyList()
       null != match                                -> listOf(match)

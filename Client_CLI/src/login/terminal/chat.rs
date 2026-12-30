@@ -345,10 +345,25 @@ pub(super) async fn run<S: AsyncRead + AsyncWrite + Unpin>(
         if client.inbox_dirty && !matches!(tools.mode, Mode::Confirm(_)) {
             client.inbox_dirty = false;
             tools.refresh(client, vault, home).await?;
+            let restored = home.center.take_restored();
             if peer != 0 {
                 if !home.can_chat(peer) {
                     home.direct = Default::default();
                     home.notice = t::unavailable().into();
+                } else if restored
+                    && peer > 1
+                    && !chat.attachments.modal()
+                    && home.direct.rows.iter().any(|r| r.text.missing())
+                {
+                    // Refresh the reader's existing window when an older page gains keys.
+                    let pages = home.direct.rows.len().div_ceil(64);
+                    home.history(client, vault, false).await?;
+                    for _ in 1..pages {
+                        if home.direct.cursor.is_empty() {
+                            break;
+                        }
+                        home.history(client, vault, true).await?;
+                    }
                 } else if chat.skip == 0 && chat.attachments.selected.is_none() {
                     home.history(client, vault, false).await?;
                 }
@@ -419,6 +434,10 @@ pub(super) async fn run<S: AsyncRead + AsyncWrite + Unpin>(
                 home.next_preview(client, vault).await?;
                 continue;
             }
+            _ = tokio::time::sleep(Duration::from_millis(20)), if home.center.sending() => {
+                home.advance_history(client).await?;
+                continue;
+            }
             event = input.recv() => event.ok_or(io::ErrorKind::UnexpectedEof)??,
         };
         match event {
@@ -464,6 +483,13 @@ pub(super) async fn run<S: AsyncRead + AsyncWrite + Unpin>(
         }
         let event = match intent {
             Intent::None => continue,
+            Intent::Notification(item, accept) => {
+                home.handle_item(client, vault, &item, accept).await?;
+                if let Mode::Center(panel) = &mut tools.mode {
+                    panel.after(home, &item);
+                }
+                continue;
+            }
             Intent::Edit(event) => {
                 let Mode::Edit(dialog) = &mut tools.mode else {
                     continue;

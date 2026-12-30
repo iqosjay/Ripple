@@ -74,6 +74,33 @@ def group_chat(page, group_id, other):
     no_actions(other)
 
 
+def notifications(page, phone, other, owner, peer):
+    page.locator("#notifications").click()
+    center = page.locator("#center")
+    expect(center).to_be_visible()
+    expect(center.locator(".event").filter(has_text="请求添加你为好友")).to_have_count(1)
+    expect(page.locator("#notifications span")).to_have_text("")
+    expect(page.locator("#notifications span")).to_be_visible()
+    center.get_by_text("好友", exact=True).click()
+    center.get_by_text("同意", exact=True).click()
+    expect(center.get_by_text("发送消息")).to_be_visible()
+    center.get_by_text("群聊", exact=True).click()
+    center.get_by_text("同意", exact=True).click()
+    expect(center).to_contain_text("已同意加入")
+    page.locator("#center-close").click()
+    expect(page.locator("#notifications span")).to_be_hidden()
+    assert any(row.target_id == owner and row.applicant_id == peer for row in other.call("list_contacts").contacts)
+    assert other.call("list_groups").groups
+    page.locator("#profile").click()
+    page.locator("#security").click()
+    page.locator("#center-content .event-actions button").first.click()
+    expect(page.locator(".fingerprint")).to_be_visible()
+    page.get_by_text("取消请求", exact=True).click()
+    expect(center).to_contain_text("已拒绝或取消")
+    assert phone.call("security_center").center.tickets[0].state == 4
+    page.locator("#center-close").click()
+
+
 def bot_chat(page, folder):
     select(page, 1)
     replies = page.locator("#messages .message:not(.own) .body")
@@ -115,10 +142,8 @@ def suite(server, connect, listener, *, binaries, folder, tls):
                 peer, _, _ = register(other, listener)
                 publish(phone)
                 publish(other)
-                pending = phone.call("request_contact", target_id=peer, operation_id=operation()).contact
-                other.call("decide_contact", application_id=pending.application_id,
-                           accept=True, operation_id=operation())
-                group = phone.call("create_group", name="Web loopback", join_policy="JOIN_POLICY_OPEN",
+                other.call("request_contact", target_id=owner, operation_id=operation())
+                group = phone.call("create_group", name="Web loopback",
                                    operation_id=operation()).group.group_id
                 other.call("join_group", group_id=group, operation_id=operation())
                 page = browser.new_page(service_workers="block")
@@ -130,6 +155,8 @@ def suite(server, connect, listener, *, binaries, folder, tls):
                 page.locator("#password").fill(password.decode())
                 page.locator("#login").click()
                 page.locator("#workspace").wait_for()
+                expect(page.locator("#notifications span")).to_have_text("2")
+                notifications(page, phone, other, owner, peer)
                 private_activity(page, owner, peer, other)
                 group_chat(page, group, other)
                 bot_chat(page, folder)

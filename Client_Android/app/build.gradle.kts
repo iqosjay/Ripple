@@ -106,6 +106,7 @@ dependencies {
   implementation("androidx.camera:camera-view:$cameraVersion")
   implementation("androidx.core:core-ktx:1.19.1")
   implementation("androidx.drawerlayout:drawerlayout:1.2.0")
+  implementation("androidx.viewpager2:viewpager2:1.1.0")
   implementation("com.google.android.material:material:1.14.0")
   implementation("com.google.zxing:core:3.5.4")
   implementation("org.commonmark:commonmark:0.33.0")

@@ -14,6 +14,7 @@ import com.roy.android.ripple.base.BaseActivity
 import com.roy.android.ripple.core.ContactReply
 import com.roy.android.ripple.modules.chat.ChatPresenter
 import com.roy.android.ripple.modules.chat.ChatState
+import com.roy.android.ripple.modules.notifications.NoticeTab
 import com.roy.android.ripple.modules.chat.ChatTarget
 import com.roy.android.ripple.modules.profile.ProfileActivity
 import com.roy.android.ripple.modules.profile.ProfileOrigin
@@ -122,6 +123,12 @@ internal class GroupDetailActivity(
 
   override fun render(rows: List<GroupRow>) {
     content = rows
+    if (chat.resumed && rows.any { it is GroupRow.Applicant }) {
+      chat.notifications.let { center ->
+        val visible = center.entries(chat).filter { it.group == presenter.groupId }
+        center.viewed(visible, NoticeTab.GROUPS)
+      }
+    }
     actionbar.findReturnAvatar = { id ->
       val index = rows.memberIndex(id)
       if (0 > index) { null } else { holder(index)?.avatar }

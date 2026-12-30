@@ -3,10 +3,12 @@ import { DhkemX25519HkdfSha256, X25519 } from "@hpke/dhkem-x25519";
 
 // The private-message envelope retains its own version across RL layer upgrades.
 const info = new TextEncoder().encode("Ripple/Layer1/private/HPKE-v1");
+const grantInfo = new TextEncoder().encode("Ripple/history/grant-v1");
+const verifyInfo = new TextEncoder().encode("Ripple/history/verify-v1");
 const kem = new DhkemX25519HkdfSha256();
 const curve = new X25519(new HkdfSha256());
 const suite = new CipherSuite({ kem, kdf: new HkdfSha256(), aead: new Aes256Gcm() });
-const MAX_PLATFORMS = 5;
+const MAX_PLATFORMS = 6;
 const MAX_DEVICES = MAX_PLATFORMS * 2;
 const MAX_CIPHERTEXT = 4800;
 const NONCE_SIZE = 12;
@@ -56,11 +58,16 @@ function peerOf({ room, author }) {
 
 // Match Client_Core/src/private/envelope.rs. The authenticated integers here are
 // big-endian even though the enclosing RL record uses little-endian integers.
-function authenticatedData({ room, author, operation }, sender, keys) {
-  check(sized(operation, 16) && (operation[6] & 0xf0) === 0x40 && (operation[8] & 0xc0) === 0x80);
+function checkUUID(bytes) {
+  check(sized(bytes, 16) && (bytes[6] & 0xf0) === 0x40 && (bytes[8] & 0xc0) === 0x80);
+}
+
+function authenticatedData({ room, author, operation }, sender, keys, file = new Uint8Array()) {
+  checkUUID(operation);
+  if (!sized(file, 0)) checkUUID(file);
   checkKey(sender);
   check(Array.isArray(keys) && keys.length >= 2 && keys.length <= MAX_DEVICES);
-  const data = new Uint8Array(info.length + 1 + 8 + 4 + 16 + 32 + 1 + keys.length * 32);
+  const data = new Uint8Array(info.length + 1 + 8 + 4 + 16 + 32 + 1 + keys.length * 32 + file.length);
   const view = new DataView(data.buffer);
   data.set(info);
   let offset = info.length;
@@ -85,6 +92,7 @@ function authenticatedData({ room, author, operation }, sender, keys) {
     previous = key;
   }
   check(keys.some(slot => comparePublicKeys(slot.public_key, sender) === 0));
+  data.set(file, offset);
   return data;
 }
 
@@ -118,29 +126,94 @@ export async function seal(secret, context, devices, bytes) {
   }
 }
 
-export async function open(secret, context, { sender_key: sender, keys, ciphertext, file_id: file }) {
+function historyBinding({ ticket, source_key: source }, target) {
+  checkUUID(ticket);
+  checkKey(source);
+  checkKey(target);
+  check(comparePublicKeys(source, target) !== 0);
+  return new Uint8Array([...ticket, ...source, ...target]);
+}
+
+export async function verificationCode(account, transfer) {
+  check(Number.isInteger(account) && account > 1 && account <= 0x7fff_ffff);
+  const uid = new Uint8Array(4);
+  new DataView(uid.buffer).setInt32(0, account);
+  const bytes = new Uint8Array([...verifyInfo, ...uid, ...historyBinding(transfer, transfer.target_key)]);
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return Array.from(digest.slice(0, 6), n => n.toString(16).padStart(2, '0'))
+    .join('').toUpperCase().match(/.{4}/g).join(' ');
+}
+
+function grantData(aad, id, transfer, target) {
+  check(typeof id === 'bigint' && id > 0n && id <= 0x7fff_ffff_ffff_ffffn);
+  const mid = new Uint8Array(8);
+  new DataView(mid.buffer).setBigInt64(0, id);
+  return new Uint8Array([...aad, ...mid, ...historyBinding(transfer, target)]);
+}
+
+export class UnreadableHistoryMessage extends Error {}
+
+// Authenticate the original ciphertext before displaying it or transferring its content key.
+// The original envelope (including its authenticated recipient list) stays byte-for-byte intact.
+async function decrypt(secret, context, envelope, grant, use) {
   peerOf(context);
-  check(sized(file, 0) && ciphertext instanceof Uint8Array);
+  const { sender_key: sender, keys, ciphertext, file_id: file } = envelope;
+  check(ciphertext instanceof Uint8Array);
   check(ciphertext.length > NONCE_SIZE + TAG_SIZE && ciphertext.length <= MAX_CIPHERTEXT);
-  const aad = authenticatedData(context, sender, keys);
+  const aad = authenticatedData(context, sender, keys, file);
   check(keys.every(slot => sized(slot.encapsulated, 32) && sized(slot.wrapped_key, 48)));
   const local = await publicKey(secret);
-  const slot = keys.find(item => comparePublicKeys(item.public_key, local) === 0);
-  if (!slot) {
+  const direct = keys.find(item => comparePublicKeys(item.public_key, local) === 0);
+  if (!direct && !grant) {
     throw Object.assign(new Error("Message unavailable on this device"), { code: "MISSING_KEY" });
   }
+  if (!direct) {
+    check(grant.key?.message_id === context.id && grant.key.conversation_id === context.room);
+    check(sized(grant.encapsulated, 32) && sized(grant.wrapped_key, 48));
+  }
+  const slot = direct ?? grant;
+  const binding = direct ? aad : grantData(aad, context.id, grant, local);
   const recipientKey = await kem.deserializePrivateKey(secret);
-  const senderPublicKey = await kem.deserializePublicKey(sender);
+  const senderPublicKey = await kem.deserializePublicKey(direct ? sender : grant.source_key);
+  const unreadable = error => {
+    if (!use) throw error;
+    throw new UnreadableHistoryMessage("Cannot authenticate the source message", { cause: error });
+  };
   const material = new Uint8Array(await suite.open({
-    recipientKey, senderPublicKey, enc: slot.encapsulated, info,
-  }, slot.wrapped_key, aad));
+    recipientKey, senderPublicKey, enc: slot.encapsulated, info: direct ? info : grantInfo,
+  }, slot.wrapped_key, binding).catch(unreadable));
   try {
     check(sized(material, 32));
     const key = await crypto.subtle.importKey("raw", material, "AES-GCM", false, ["decrypt"]);
     const iv = ciphertext.subarray(0, NONCE_SIZE);
     const encrypted = ciphertext.subarray(NONCE_SIZE);
-    return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv, additionalData: aad }, key, encrypted));
+    const bytes = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv, additionalData: aad }, key, encrypted).catch(unreadable));
+    if (!use) return bytes;
+    bytes.fill(0);
+    return await use(material, aad, local);
   } finally {
     material.fill(0);
   }
+}
+
+export async function open(secret, context, envelope, grant) {
+  check(sized(envelope.file_id, 0));
+  return decrypt(secret, context, envelope, grant);
+}
+
+export async function transferGrant(secret, account, transfer, message, prior) {
+  const { source_key, target_key, ticket } = transfer;
+  const { key, sender_id: author, client_message_id: operation } = message;
+  const context = { room: key.conversation_id, id: key.message_id, author, operation };
+  const peer = peerOf(context);
+  check(account === author || account === peer);
+  check(transfer.state === 2);
+  return decrypt(secret, context, message.body.sealed, prior, async (material, aad, local) => {
+    const binding = grantData(aad, context.id, transfer, target_key);
+    check(comparePublicKeys(source_key, local) === 0);
+    const recipientPublicKey = await kem.deserializePublicKey(target_key);
+    const senderKey = await kem.deserializePrivateKey(secret);
+    const { enc, ct } = await suite.seal({ recipientPublicKey, senderKey, info: grantInfo }, material, binding);
+    return { key, ticket, source_key, encapsulated: new Uint8Array(enc), wrapped_key: new Uint8Array(ct) };
+  });
 }

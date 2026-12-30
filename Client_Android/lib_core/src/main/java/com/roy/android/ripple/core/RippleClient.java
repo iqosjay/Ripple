@@ -421,6 +421,15 @@ public final class RippleClient implements AutoCloseable {
   private static native CallEvent nativeTakeCallEvent(final long handle);
   private static native CallIce nativeTakeCallIce(final long handle, final byte[] id);
 
+  public synchronized byte[] security(final int method, final int platform, final String ticket, final String code) {
+    if (0 == handle) {
+      return null;
+    }
+    return nativeSecurity(handle, method, platform, ticket.getBytes(java.nio.charset.StandardCharsets.US_ASCII), code.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+  }
+
+  private static native byte[] nativeSecurity(final long handle, final int method, final int platform, final byte[] ticket, final byte[] code);
+
   public synchronized boolean takeInboxChange() {
     return 0 != handle && nativeTakeInboxChange(handle);
   }

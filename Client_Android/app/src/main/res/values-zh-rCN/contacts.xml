@@ -34,9 +34,7 @@
   <string name="qr_no_code">图片中未找到二维码</string>
   <string name="qr_ambiguous">请选择只有一个二维码的图片</string>
   <string name="qr_open_error">无法打开相册</string>
-  <string name="contact_strangers">陌生人</string>
   <string name="contact_requests_empty">暂无好友申请</string>
-  <string name="contact_badge">%1$d 条新好友申请</string>
   <string name="private_failed">暂时无法更新私聊，请重试。</string>
   <string name="contact_search_name">昵称、备注、ID 或邮箱</string>
   <string name="contact_search_hint">可按昵称或备注搜索好友。查找新朋友时，输入 ID 或完整邮箱地址后按搜索。</string>

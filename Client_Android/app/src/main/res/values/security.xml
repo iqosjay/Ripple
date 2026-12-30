@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string-array name="sync_platforms">
+    <item>Android</item>
+    <item>Windows CLI</item>
+    <item>Windows Desktop</item>
+    <item>Linux CLI</item>
+    <item>Linux Desktop</item>
+    <item>Web</item>
+  </string-array>
+  <string name="sync_title">Devices and security</string>
+  <string name="sync_manage">Signed-in devices and encrypted history</string>
+  <string name="sync_history">Sync encrypted history</string>
+  <string name="sync_requested">Requests access to private chat history</string>
+  <string name="sync_waiting">Waiting for the other device</string>
+  <string name="sync_progress">Syncing · Messages shared so far  %1$d</string>
+  <string name="sync_finished">Finished · Messages shared  %1$d</string>
+  <string name="sync_declined">Request declined or cancelled</string>
+  <string name="sync_expired">Request expired or device signed out</string>
+  <string name="sync_login">New device signed in</string>
+  <string name="sync_failed">Could not update. Check the request and try again.</string>
+  <string name="sync_retry">Refresh</string>
+  <string name="sync_compare">Compare the codes on both devices</string>
+  <string name="sync_allow_hint">Approve only if both codes match. This device will share all private messages and attachments it can decrypt with the requesting device. Stopping will not revoke messages already shared.</string>
+  <string name="sync_verify">Open Notifications on the other device. Only approve if both codes match.</string>
+  <string name="sync_approve">Codes match · Allow sync</string>
+  <string name="sync_deny">Decline or stop</string>
+  <string name="sync_cancel">Cancel request</string>
+  <string name="sync_deadline">Expires %1$s</string>
+  <string name="sync_alone">No other signed-in device is available. History cannot be restored without a device that can still read it.</string>
+  <string name="sync_explain">Choose a device that can read your old messages. Compare the codes on both devices before approving.</string>
+  <string name="sync_details">View details</string>
+  <string name="sync_here">%1$s · This device</string>
+  <string name="sync_since">Signed in %1$s</string>
+  <string name="sync_request">Request sync</string>
+</resources>

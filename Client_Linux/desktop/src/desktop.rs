@@ -3,6 +3,7 @@ mod auth;
 mod chat;
 mod contacts;
 mod ipc;
+mod security;
 
 use auth::Endpoint;
 use ipc::{emit, Request};
@@ -40,6 +41,7 @@ struct Session {
     group_jobs: VecDeque<i32>,
     dirty: bool,
     reload: bool,
+    security: security::Security,
 }
 
 pub fn run() {
@@ -164,6 +166,10 @@ pub fn run() {
             ) || (c.user_id() != 0 && vault.owner().is_none())
             {
                 client = None;
+                state.security.disconnected();
+                if state.room > 1 {
+                    state.history = chat::History::default();
+                }
                 *wake.lock().unwrap() = None;
                 if vault.owner().is_some() {
                     ipc::auth("offline", ipc::error(e));
@@ -231,6 +237,9 @@ impl Session {
                 self.dirty = true;
                 self.reload = true;
             }
+            "security_refresh" | "history_request" | "history_review" => {
+                self.security_action(c, cmd)?;
+            }
             "typing" => {
                 let peer = cmd.int("room")?;
                 let active = cmd.0["active"].as_bool().ok_or(Status::Invalid)?;
@@ -269,6 +278,9 @@ impl Session {
                 c,
                 groups || periodic || !changes.is_empty() || self.home.is_null(),
             )?;
+            if inbox || periodic || self.security.uninitialized() {
+                self.security_refresh(c)?;
+            }
             self.reload = self.room != 0 && (self.reload || changed);
             *updated = Instant::now();
         } else if self.reload && self.room != 0 {
@@ -282,6 +294,8 @@ impl Session {
                 }
                 result => result?,
             }
+        } else if self.security.uploading() {
+            self.security_batch(c)?;
         } else if let Some(photo) = self.photos.pop_front() {
             // A stale file reference is independent of the active conversation.
             match self.portrait(c, photo) {

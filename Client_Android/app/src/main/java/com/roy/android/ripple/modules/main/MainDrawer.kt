@@ -269,8 +269,8 @@ internal class MainDrawer(
     when (item) {
       DrawerEntry.HEADER   -> context.toggleMode(source)
       DrawerEntry.THEME    -> currentList()?.openTheme()
-      DrawerEntry.CONTACTS -> currentList()?.openContacts(false)
-      DrawerEntry.REQUESTS -> currentList()?.openContacts(true)
+      DrawerEntry.CONTACTS -> currentList()?.openContacts()
+      DrawerEntry.REQUESTS -> currentList()?.openNotifications()
       DrawerEntry.SETTINGS -> currentList()?.openSettings()
       DrawerEntry.ABOUT    -> currentList()?.openAbout()
       DrawerEntry.LICENSES -> currentList()?.openLicenses()

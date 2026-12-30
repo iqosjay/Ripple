@@ -112,6 +112,7 @@ class Ripple(Gtk.Application):
             elif self.home:
                 if not self.ready:
                     self.home.clear_feedback()
+                    self.home.notices.changed({})
                 self.home.status.set_label("已连接" if self.ready else "连接中断，正在重试…")
             elif state in ("ready", "resuming"):
                 self.wait.set_label("正在同步会话…" if self.ready else "正在恢复登录…")
@@ -126,6 +127,8 @@ class Ripple(Gtk.Application):
                 self.stack.set_visible_child(self.home.widget)
                 self.home.layout()
             self.home.refresh(data)
+        elif kind == "security" and self.ready and self.home:
+            self.home.notices.changed(data)
         elif kind == "chat_action" and self.ready and self.home:
             self.home.receive_action(data)
         elif kind == "history" and self.home:

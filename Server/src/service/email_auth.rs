@@ -263,18 +263,6 @@ impl EmailAuth {
         )
         .map_err(unavailable)?
         .ok_or(ErrorCode::Unauthenticated)?;
-        // A replacement reuses its slot. An offline device keeps its key until refresh expires.
-        let deadlines: Vec<i64> = tx
-            .exec(
-                "SELECT refresh_expires_ms FROM ripple_sessions
-                 WHERE user_id=? AND platform<>? FOR UPDATE",
-                (user_id, device.platform),
-            )
-            .map_err(unavailable)?;
-        let now = unix_millis();
-        if deadlines.iter().filter(|&&end| end > now).count() >= ripple_wire::MAX_ACTIVE_SESSIONS {
-            return Err(ErrorCode::PermissionDenied);
-        }
         self.store.replace(&mut tx, &session)?;
         tx.commit().map_err(unavailable)?;
         Ok(session)
@@ -370,6 +358,7 @@ impl EmailClient {
                 let (identity, account) = self.bound.as_ref().ok_or(ErrorCode::Unauthenticated)?;
                 if matches!(other, Request::Logout(_)) {
                     self.service.store.logout(identity)?;
+                    self.service.inbox_events.publish(&[identity.key.user_id]);
                     self.service.calls.credentials_changed(identity, true);
                     self.service.actions.credentials_changed(identity, true);
                     self.actions = None;
@@ -406,6 +395,15 @@ impl EmailClient {
                         &self.service.store.pool,
                         identity,
                         input.public_key,
+                        &self.service.inbox_events,
+                    );
+                }
+                if super::history_sync::handles(&other) {
+                    return super::history_sync::request(
+                        &self.service.store.pool,
+                        identity,
+                        other,
+                        &self.service.inbox_events,
                     );
                 }
                 if let Request::GetDeviceKeys(input) = other {

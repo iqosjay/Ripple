@@ -34,9 +34,7 @@
   <string name="qr_no_code">이미지에서 QR 코드를 찾을 수 없습니다</string>
   <string name="qr_ambiguous">QR 코드가 하나인 이미지를 선택하세요</string>
   <string name="qr_open_error">갤러리를 열 수 없습니다</string>
-  <string name="contact_strangers">친구 요청</string>
   <string name="contact_requests_empty">대기 중인 요청 없음</string>
-  <string name="contact_badge">새 친구 요청 %1$d개</string>
   <string name="private_failed">대화를 업데이트하지 못했습니다. 다시 시도하세요.</string>
   <string name="contact_search_name">닉네임, 별명, ID 또는 이메일</string>
   <string name="contact_search_hint">닉네임이나 별명으로 친구를 검색하세요. 새 친구를 찾으려면 ID 또는 전체 이메일 주소를 입력하고 검색을 누르세요.</string>

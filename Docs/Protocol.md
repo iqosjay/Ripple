@@ -4,7 +4,7 @@
 
 ## 私聊动态
 
-[activity.rl](../Protocol/ripple/v1/activity.rl) 和 [frame.rl](../Protocol/ripple/v1/frame.rl) 通过 `@since(2)` 增加一个方法、空响应和一个事件。第 1 层的 197 个构造器仍按原布局编码。第 2 层共有 200 个构造器和 52 组 RPC。网关将首包声明的层固定在连接上，第 1 层连接不订阅动态，其他通知仍按接收连接的层编码。
+[activity.rl](../Protocol/ripple/v1/activity.rl) 和 [frame.rl](../Protocol/ripple/v1/frame.rl) 通过 `@since(2)` 增加一个方法、空响应和一个事件。第 1 层的 197 个构造器仍按原布局编码。[设备授权](#设备授权-rpc)在第 2 层再加入 16 个构造器，合计 216 个构造器和 58 组 RPC。网关将首包声明的层固定在连接上，第 1 层连接不订阅动态，其他通知仍按接收连接的层编码。
 
 - 已登录用户调用 `setChatAction(peer_id, action)`，其中 `peer_id` 是对方账号。仅允许真人好友，0 为停止、1 为输入、2 为录音、3 为录像。4 为 Bot 思考，仅服务端可生成。状态不携带输入文字、音视频或草稿。
 - 接收方收到 `event.chatAction(peer_id, action, ttl_ms)`，此处 `peer_id` 是状态来源。接收端以单调时钟计算剩余时间，停止事件的时长为 0。真人状态最多 6 秒，发送消息、主动停止、断线均清除对应连接的状态，多端取仍然有效的最新状态。
@@ -12,7 +12,7 @@
 
 ## 真人私聊与通话记录
 
-Layer 1 在 [message.rl](../Protocol/ripple/v1/message.rl) 定义 `publishDeviceKey`、`getDeviceKeys` 和 `messageBodyContent.sealed`。真人私聊的消息和附件必须采用[加密格式](PrivateChats.md)，客户端不能提交普通正文或自行生成通话记录。服务器按 [call.rl](../Protocol/ripple/v1/call.rl) 生成 `CallRecord`，在双方历史和会话摘要中展示[通话结果](Calls.md#通话记录)。第 2 层沿用此格式，无需更改数据库。
+Layer 1 在 [message.rl](../Protocol/ripple/v1/message.rl) 定义 `publishDeviceKey`、`getDeviceKeys` 和 `messageBodyContent.sealed`。真人私聊的消息和附件必须采用[加密格式](PrivateChats.md)，客户端不能提交普通正文或自行生成通话记录。服务器按 [call.rl](../Protocol/ripple/v1/call.rl) 生成 `CallRecord`，在双方历史和会话摘要中展示[通话结果](Calls.md#通话记录)。可信设备同步沿用原始消息格式，在数据库中单独保存申请和附加的密钥封装。
 
 ## 邮箱重设密码
 
@@ -58,13 +58,16 @@ Ping 的请求号为 1 时，依次写入大端长度 20、`frame` ID、8 字节
 
 ### 平台与登录名额
 
-> 以下为当前线上行为。已确认[下次服务端部署前取消跨平台总上限](Deployment.md#下次服务端部署前取消跨平台登录总上限)，仅保留同一账号每个平台一个会话。
+[平台编号](../Protocol/ripple/v1/common.rl)为 Android 1、Windows CLI 2、Windows 桌面 3、Linux CLI 4、Linux 桌面 5、Web 6。账号在每个平台保留一个会话。登录事务锁定该账号的登录限频行并复核密码，同平台登录原子替换，其他平台不受影响。设备 UUID 相同也不能跨平台复用凭据。关闭网页会保留登录，密码重置撤销全部会话。
 
-[平台编号](../Protocol/ripple/v1/common.rl)为 Android 1、Windows CLI 2、Windows 桌面 3、Linux CLI 4、Linux 桌面 5、Web 6。增加 `web` 只扩展平台枚举，`Device` 字段布局、构造器 ID 和当前层号不变。五个原生客户端的安装包可继续使用。[会话表](../Server/migrations/mysql/0001_layer1.sql)的平台约束需允许 1 至 6。只有 Android 和 Windows 桌面可订阅来电。
+### 设备授权 RPC
 
-- 每账号每个平台只有一个登录会话，六种平台合计最多五个。两个浏览器使用同一账号重新登录时，后者替换前者的 Web 会话。即使设备 UUID 相同，凭据也不能跨平台复用。
-- [密码登录](../Server/src/service/email_auth.rs)在密码校验后以账号登录限频行串行分配名额，共享锁复核密码，并统计其他平台仍可续期的会话。计数与替换在同一事务内完成。断网或访问令牌过期时，只要刷新令牌仍有效，该平台就占用名额。已满时，同平台仍可重新登录，新增平台返回 `permission_denied`（103），已有会话保留。
-- 服务端确认退出或刷新令牌到期后释放名额。关闭网页或仅清理本地数据无法通知服务端退出。重设密码会撤销该账号所有平台的会话。
+[message.rl](../Protocol/ripple/v1/message.rl) 在第 2 层添加六个方法。所有方法都要求已登录且已登记设备公钥，收件箱事件只提示客户端重新读取状态。
+
+- `securityCenter` 返回本账号有效设备，以及当前会话参与的申请。状态 1 待核对、2 传输中、3 完成、4 拒绝或取消、5 已失效。
+- `requestHistory` 由目标端指定源公钥和随机申请 ID。仅源端可以通过 `reviewHistory` 授权。双方均可终止。
+- `historyBatch` 和 `submitHistory` 由已同意的源端分批执行。服务端保存进度，即使本批无可授权消息也提交游标。重新连接后不得仅凭服务端的传输状态恢复导出。
+- `historyGrants` 按消息键批量读取当前会话的封装，每次最多 128 个。详见[私聊说明](PrivateChats.md)。
 
 ## 分派规则
 

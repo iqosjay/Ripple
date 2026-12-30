@@ -30,11 +30,35 @@ internal class RequestBadge(context: Context, attrs: AttributeSet?, defStyleAttr
     }
   }
 
+  private var lastCount = 0
+
   fun show(count: Int) {
-    isVisible = 0 < count
-    if (isVisible) {
-      text = if (99 < count) { context.getText(R.string.chat_unread_limit) } else { count.toString() }
-      contentDescription = context.getString(R.string.contact_badge, count)
+    if (lastCount == count) {
+      return
+    }
+    lastCount = count
+    isVisible = 0 != count
+    if (!isVisible) {
+      return
+    }
+    val dot = 0 > count
+    val diameter = if (dot) { 8.dpi } else { 16.dpi }
+    minWidth = diameter
+    minHeight = diameter
+    setPaddingRelative(if (dot) { 0 } else { 4.dpi }, 1.dpi, if (dot) { 0 } else { 4.dpi }, 1.dpi)
+    text = when {
+      dot        -> null
+      99 < count -> context.getText(R.string.chat_unread_limit)
+      else       -> count.toString()
+    }
+    contentDescription = if (dot) { context.getText(R.string.notice_pending) } else { context.getString(R.string.notice_badge, count) }
+  }
+
+  override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+    if (text.isNullOrEmpty()) {
+      setMeasuredDimension(8.dpi, 8.dpi)
+    } else {
+      super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
   }
 }

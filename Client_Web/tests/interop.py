@@ -5,6 +5,7 @@ from contextlib import contextmanager
 import base64
 import hashlib
 import os
+import re
 from pathlib import Path
 import socket
 import subprocess
@@ -75,6 +76,7 @@ def cli(executable, port, tls, folder, account, commands=(), *, login=False, exp
     assert (b"Signed in." if login else b"Session restored.") in result.stdout
     assert f"Account #{uid}".encode() in result.stdout
     assert all(text.encode() in result.stdout for text in expected), "CLI could not read the expected text"
+    return result.stdout
 
 
 def sealed_history(phone, room, expected):
@@ -139,6 +141,44 @@ def exchange(page, origin, first, second, run_cli, phone, room):
     page.locator("#email").wait_for()
     assert observed and all(observed), "Cleartext appeared in a private-chat WebSocket frame"
     run_cli(first, [f"/chat {peer}"], expected=[browser_text, native_text])
+    restore(page, first, peer, run_cli, messages, browser_text, native_text)
+    assert observed and all(observed), "Cleartext appeared during encrypted history sync"
+
+
+def restore(page, first, peer, run_cli, messages, *texts):
+    # A new browser key starts with unreadable history. The native CLI can authorize it.
+    _, address, password = first
+    page.locator("#email").fill(address.decode())
+    page.locator("#password").fill(password.decode())
+    page.locator("#login").click()
+    page.locator(f'#dialogs [data-peer="{peer}"]').click()
+    expect(page.locator(".recover-message")).to_have_count(len(texts))
+    page.locator(".recover-message").first.click()
+    page.locator('[data-row="platform-2"] button').click()
+    code = page.locator(".fingerprint").inner_text()
+    assert re.fullmatch(r"[0-9A-F]{4}(?: [0-9A-F]{4}){2}", code)
+    listing = run_cli(first, ["/notifications"])
+    assert code.encode() in listing, "CLI and Web fingerprints did not match"
+    run_cli(first, ["/approve invalid"])
+    expect(page.locator(".recover-message")).to_have_count(len(texts))
+    run_cli(first, ["/approve " + code])
+    expect(messages).to_have_text(list(texts), timeout=15_000)
+    page.locator("#center-close").click()
+    page.reload()
+    page.locator(f'#dialogs [data-peer="{peer}"]').click()
+    expect(messages).to_have_text(list(texts))
+
+    # Replace the CLI. Web can now grant access to *previously restored* messages.
+    run_cli(first, ["l"])
+    output = run_cli(first, ["/sync 6"], login=True)
+    page.locator("#notifications").click()
+    page.get_by_text("请求同步加密聊天记录", exact=True).locator("..").get_by_role("button").click()
+    code = page.locator(".fingerprint").inner_text()
+    assert b"Code " + code.encode() in output, "Web and CLI fingerprints did not match"
+    page.get_by_text("安全码一致，允许同步", exact=True).click()
+    expect(page.locator("#center-content")).to_contain_text("已同步 2 条加密消息", timeout=15_000)
+    run_cli(first, [f"/chat {peer}"], expected=texts)
+    page.locator("#center-close").click()
 
 
 def suite(server, connect, listener, *, binaries, folder, tls):
@@ -154,15 +194,19 @@ def suite(server, connect, listener, *, binaries, folder, tls):
                 owner, peer = first[0], second[0]
                 publish(phone)
                 publish(other)
-                request = phone.call("request_contact", target_id=peer, operation_id=operation()).contact
-                other.call("decide_contact", application_id=request.application_id, accept=True, operation_id=operation())
+                other.call("request_contact", target_id=owner, operation_id=operation())
+                group = phone.call("create_group", name="CLI approvals", operation_id=operation()).group.group_id
+                pending = other.call("join_group", group_id=group, operation_id=operation()).application
                 room = (max(owner, peer) << 32) | min(owner, peer)
 
                 def run_cli(*args, **kwargs):
-                    cli(executable, port, tls, folder, *args, **kwargs)
+                    return cli(executable, port, tls, folder, *args, **kwargs)
 
                 run_cli(first, login=True)
                 run_cli(second, login=True)
+                run_cli(first, ["/notifications"], expected=[f"#{peer} ", f"Join {group} {pending.application_id} "])
+                run_cli(first, [f"accept {peer}", f"/accept-join {group} {pending.application_id}"])
+                assert any(g.group_id == group for g in other.call("list_groups").groups)
                 page = browser.new_page()
                 page.set_default_timeout(12_000)
                 exchange(page, origin, first, second, run_cli, phone, room)
@@ -170,10 +214,12 @@ def suite(server, connect, listener, *, binaries, folder, tls):
                 assert other.call("get_profile").account.profile.user_id == peer
         except BrowserError as exc:
             # Do not print form field values or the browser's credential-bearing call log.
-            raise AssertionError("Web client interop failed: " + type(exc).__name__) from None
+            import traceback
+            line = [f.lineno for f in traceback.extract_tb(exc.__traceback__) if f.filename == __file__]
+            raise AssertionError(f"Web client interop failed at {line}: {type(exc).__name__}") from None
         finally:
             browser.close()
-    print("Chromium and Windows CLI encrypted round trip, browser reload and platform-isolated logout passed.")
+    print("Chromium and Windows CLI contact and group approvals, private round trip and both directions of history sync passed.")
 
 
 if __name__ == "__main__":

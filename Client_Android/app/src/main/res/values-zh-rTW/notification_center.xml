@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="notice_title">通知中心</string>
+  <string name="notice_all">全部</string>
+  <string name="notice_friends">好友</string>
+  <string name="notice_groups">群組</string>
+  <string name="notice_security">安全</string>
+  <string name="notice_none">目前沒有通知</string>
+  <string name="notice_no_groups">目前沒有入群申請</string>
+  <string name="notice_no_security">目前沒有安全通知</string>
+  <string name="notice_devices">裝置與安全性</string>
+  <string name="notice_pending">待處理</string>
+  <string name="notice_recent">最近的通知</string>
+  <string name="notice_details">查看詳情</string>
+  <string name="notice_badge">%1$d 則新通知</string>
+  <string name="notice_add">想加你為好友</string>
+  <string name="notice_join">申請加入「%1$s」</string>
+  <string name="notice_join_approved">已同意加入「%1$s」</string>
+  <string name="notice_join_declined">已拒絕加入「%1$s」</string>
+  <string name="notice_accepted">已同意好友申請</string>
+  <string name="notice_declined">已拒絕好友申請</string>
+  <string name="notice_connected">已通過你的好友申請</string>
+  <string name="notice_summary">%1$s · %2$s</string>
+  <string name="notice_restore">從其他裝置還原加密聊天記錄</string>
+  <string name="notice_later">稍後還原</string>
+  <string name="notice_request">其他裝置要求同步加密聊天記錄，點一下進行核對。</string>
+  <string name="notice_activity">你有新的通知</string>
+  <string name="notice_security_update">收到新的帳號安全通知</string>
+</resources>

@@ -340,7 +340,11 @@ impl Session {
                     .or_else(|| self.members.get(&m.sender_id))
                     .cloned()
                     .unwrap_or_else(|| format!("ID {}", m.sender_id));
-                message(m, c.user_id(), &name)
+                let mut row = message(m, c.user_id(), &name);
+                if c.message_issues().get(m) == Some(ripple_client_core::MessageIssue::MissingKey) {
+                    row["missing"] = json!(true);
+                }
+                row
             })
             .collect();
         emit(

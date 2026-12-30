@@ -1,15 +1,19 @@
 import { Link, NetworkError, uuid } from './rpc.js';
 import { generateSecret, publicKey } from './encryption.js';
-import { display, listDialogs, pages, prepare, roomId } from './messages.js';
+import { display, listDialogs, pages, prepare, roomId, listApplications, decideApplication } from './messages.js';
+import { grantsFor, readCenter, requestHistory, reviewHistory } from './history.js';
 import * as vault from './session.js';
 
 const initial = status => ({
-  status, me: null, dialogs: [], peer: 0, messages: [], loading: false, hasMore: false, error: ''
+  status, me: null, dialogs: [], peer: 0, messages: [], loading: false, hasMore: false, error: '',
+  applications: [], center: null, centerError: '', transfer: '', fresh: false, offset: 0
 });
 const rejected = error => [100, 102].includes(error.code);
 const same = (a, b) => a.length === b.length && a.every((byte, i) => byte === b[i]);
 const byTime = (a, b) => a.time - b.time || (BigInt(a.id) < BigInt(b.id) ? -1 : 1);
 const activity = ['', '正在输入', '正在录音', '正在录制视频', 'Thinking'];
+const hasNewHistory = (previous, next) => next.tickets.some(t => !t.incoming && t.state > 2 && t.count > 0n &&
+  !previous?.tickets.some(p => p.id === t.id && p.state > 2));
 
 export class RippleClient {
   #state = initial('starting');
@@ -37,6 +41,8 @@ export class RippleClient {
   #saving = Promise.resolve();
   #writing = false;
   #logoutNotice = '';
+  #revision = 0;
+  #sending;
 
   constructor(onState) {
     this.#notify = onState;
@@ -91,6 +97,7 @@ export class RippleClient {
   }
 
   #detach() {
+    this.#sending = null;
     clearTimeout(this.#renewal);
     clearTimeout(this.#retry);
     clearTimeout(this.#watch);
@@ -105,6 +112,7 @@ export class RippleClient {
     this.#refresh = null;
     this.#reading.clear();
     this.#reads.clear();
+    ++this.#revision;
     ++this.#roomVersion;
     link?.close();
     for (const item of this.#active.values()) clearTimeout(item.timer);
@@ -116,7 +124,7 @@ export class RippleClient {
     this.#detach();
     // A password login may still be committing its first session to IndexedDB.
     if (!this.#credentials) return;
-    this.#set({ status: 'offline', loading: false,
+    this.#set({ status: 'offline', loading: false, transfer: '',
       dialogs: this.#state.dialogs.map(item => ({ ...item, activity: '' })) });
     this.#retryLater();
   }
@@ -237,7 +245,6 @@ export class RippleClient {
           result = await link.call('password_login', { email: login.email, password });
         } catch (error) {
           secret.fill(0);
-          if (error.code === 103) throw Error('此账号已登录 5 个平台，请先在其他平台退出登录。');
           throw error;
         } finally {
           password.fill(0);
@@ -269,7 +276,7 @@ export class RippleClient {
       this.#check(link);
       this.#backoff = 700;
       this.#scheduleRenewal(link);
-      this.#set({ status: 'online', me: this.#profile(), error: '' });
+      this.#set({ status: 'online', me: this.#profile(), error: '', fresh: !!login || this.#state.fresh, offset: link.timeOffset });
       await this.#sync(link);
     } catch (error) {
       this.#offline(link);
@@ -358,7 +365,8 @@ export class RippleClient {
     link.sync = (async () => {
       do {
         link.again = false;
-        const dialogs = await listDialogs(this.#credentials, (m, a) => this.#call(link, m, a), this.#state.dialogs);
+        const call = (m, a) => this.#call(link, m, a);
+        const { dialogs, contacts, groups } = await listDialogs(this.#credentials, call, this.#state.dialogs);
         this.#check(link);
         for (const item of dialogs) item.activity = this.#active.get(item.peer)?.text || '';
         if (this.#state.peer && !dialogs.some(item => item.peer === this.#state.peer)) {
@@ -369,10 +377,86 @@ export class RippleClient {
           ++this.#roomVersion;
           this.#set({ dialogs, peer: 0, messages: [], hasMore: false, loading: false });
         } else this.#set({ dialogs });
-        if (this.#state.peer) await this.#history(link);
+        const restored = await this.#center(link, call, contacts, groups);
+        const reload = restored || link.receivedHistory;
+        link.receivedHistory = false;
+        if (this.#state.peer) await this.#history(link, false, reload);
       } while (link.again && link === this.#link);
     })();
     try { await link.sync; } finally { link.sync = null; }
+  }
+
+  async #center(link, call, contacts, groups) {
+    const revision = ++this.#revision;
+    const credentials = this.#credentials;
+    const [security, social] = await Promise.allSettled([
+      call('security_center').then(result => readCenter(credentials, result)),
+      listApplications(this.#state.me.id, contacts, groups, call)
+    ]);
+    this.#check(link);
+    if (this.#revision !== revision) return false;
+    const changes = { centerError: '' };
+    let restored = false;
+    if (security.status === 'fulfilled') {
+      const previous = this.#state.center;
+      changes.center = security.value;
+      restored = hasNewHistory(previous, changes.center);
+    } else changes.centerError = '无法刷新设备与安全信息';
+    if (social.status === 'fulfilled') changes.applications = social.value;
+    else changes.centerError = '无法刷新申请，请稍后重试';
+    this.#set(changes);
+    return restored;
+  }
+
+  refreshCenter() {
+    this.#invalidate();
+  }
+
+  async decide(item, accept) {
+    const link = this.#link;
+    if (this.#state.status !== 'online') throw new NetworkError();
+    if (!this.#state.applications.some(a => a.id === item.id && a.incoming && a.peer === item.peer)) {
+      throw Error('申请状态已变化，请重新查看');
+    }
+    try {
+      await decideApplication(item, accept, (m, a) => this.#call(link, m, a));
+      this.#check(link);
+      this.#set({ applications: this.#state.applications.filter(a => a.id !== item.id) });
+    } finally {
+      if (this.#link === link) this.#invalidate();
+    }
+  }
+
+  stopTransfer(id) {
+    if (this.#state.transfer === id) this.#sending?.abort();
+  }
+
+  async transfer(action, row) {
+    const link = this.#link;
+    if (this.#state.status !== 'online') throw new NetworkError();
+    if (this.#state.transfer) throw Error('正在处理另一项同步操作');
+    const call = (m, a) => this.#call(link, m, a);
+    const update = center => {
+      this.#check(link);
+      ++this.#revision;
+      // A local cancellation can end a partially delivered transfer before the inbox event.
+      link.receivedHistory ||= hasNewHistory(this.#state.center, center);
+      this.#set({ center });
+    };
+    const sending = action === 'approve' ? new AbortController() : null;
+    this.#sending = sending;
+    this.#set({ transfer: row.id || 'request' });
+    try {
+      const next = action === 'request' ? await requestHistory(this.#credentials, call, row)
+        : await reviewHistory(this.#credentials, call, row, action === 'approve', update, sending?.signal);
+      update(next);
+    } finally {
+      if (this.#link === link) {
+        this.#sending = null;
+        this.#set({ transfer: '' });
+        this.#invalidate();
+      }
+    }
   }
 
   async select(peer) {
@@ -402,7 +486,7 @@ export class RippleClient {
     finally { this.#set({ loading: false }); }
   }
 
-  async #history(link, older = false) {
+  async #history(link, older = false, restored = false) {
     const { peer } = this.#state;
     const version = this.#roomVersion;
     if (!peer) return;
@@ -416,7 +500,19 @@ export class RippleClient {
     ]);
     if (version !== this.#roomVersion) return;
     if (members) this.#names = new Map(members.filter(m => m.user).map(m => [m.user.user_id, m.user.nickname]));
-    const rows = await Promise.all(result.messages.map(m => display(credentials, peer, m, this.#names)));
+    // Re-read the visible history window after authorization, including pages above the tail.
+    if (restored && peer > 1 && this.#state.messages.some(m => m.missing)) {
+      while (result.messages.length < this.#state.messages.length && result.page?.next_cursor?.length) {
+        const pagination = { page: { limit: page.limit, cursor: result.page.next_cursor } };
+        const more = await request('get_history', { conversation_id: roomId(me, peer), pagination, include_media: true });
+        if (version !== this.#roomVersion) return;
+        if (!more.messages.length) break;
+        result.messages.push(...more.messages);
+        result.page = more.page;
+      }
+    }
+    const grants = peer > 1 ? await grantsFor(credentials.secret, result.messages, request) : new Map();
+    const rows = await Promise.all(result.messages.map(m => display(credentials, peer, m, this.#names, grants.get(m))));
     if (version !== this.#roomVersion) return;
     const messages = rows.sort(byTime);
     const changes = { messages, loading: false };

@@ -2,7 +2,7 @@
 
 Android、两个桌面端与两种 CLI 使用[共享 Rust 核心](../Client_Core/)通过 TCP、TLS 1.3 和 RL RPC 连接服务端。CLI 直接使用异步接口，Android 和桌面端在工作线程调用阻塞接口。[网页版](../Client_Web/)通过同源 [WSS](#websocket-握手约定) 连接同一 Rust 服务。六种客户端均使用 RL Layer 2，原生安装包无需更新。服务端调用云邮件服务的流程见[邮箱](Email.md)。
 
-平台 1 至 5 沿用原生编号，Web 使用平台 6。[每个账号最多同时登录五个平台](Protocol.md#平台与登录名额)。不同浏览器共用一个 Web 名额。关闭网页后会话仍可恢复，需释放名额时请联网退出登录。实际发布范围见[部署记录](Deployment.md)。
+平台 1 至 5 沿用原生编号，Web 使用平台 6。[每个账号六端可同时登录，每个平台保留一个会话](Protocol.md#平台与登录名额)。不同浏览器共用一个 Web 名额。关闭网页后会话仍可恢复，需释放名额时请联网退出登录。实际发布范围见[部署记录](Deployment.md)。
 
 ## 使用内置服务
 
@@ -25,9 +25,9 @@ Android 默认使用内置地址和公开 CA。Windows CLI 可直接运行[官�
 
 推荐使用[一键隔离联调](../tools/check_rl.py)，在 Windows 上为每个套件新建独立实例和临时数据目录，结束后自动清理。见[验证命令](../Language/README.md#验证)。
 
-[密文权限](../tools/check_e2ee.py)、[多端私聊](../tools/check_private.py)和[通话记录](../tools/check_calls.py)分别覆盖收件设备校验、登录名额竞争和十个会话之间的消息与附件收发、模拟信令后的双方历史。测试使用回环地址与临时数据库，不打开摄像头或麦克风。
+[密文权限](../tools/check_e2ee.py)、[多端私聊](../tools/check_private.py)和[通话记录](../tools/check_calls.py)分别覆盖收件设备校验、六平台同时登录、两账号十二个会话的消息与附件收发以及可信设备授权、模拟信令后的双方历史。测试使用回环地址与临时数据库，不打开摄像头或麦克风。
 
-[桌面会话](../tools/check_desktop.py)、[密码重设](../tools/check_reset.py)与[机器人](../tools/check_bot.py)也可单独运行，均接受 `--mysql-bin <MySQL-8.4-bin> --binaries target/release`。前两项分别验证五个原生平台的会话隔离与包含 Web 的五个会话统一撤销，机器人套件仅使用本机模拟模型。
+[桌面会话](../tools/check_desktop.py)、[密码重设](../tools/check_reset.py)与[机器人](../tools/check_bot.py)也可单独运行，均接受 `--mysql-bin <MySQL-8.4-bin> --binaries target/release`。前两项分别验证五个原生平台的会话隔离与包含 Web 的六个会话统一撤销，机器人套件仅使用本机模拟模型。
 
 浏览器测试独立运行。先构建 [Web 客户端](../Client_Web/)、Windows CLI、Rust 服务端和 `rlc`，准备本机 Chrome 与 Python Playwright。以下脚本也接受上述两个参数，使用临时 HTTPS 证书、回环代理和独立 MySQL。
 
@@ -35,7 +35,7 @@ Android 默认使用内置地址和公开 CA。Windows CLI 可直接运行[官�
 | --- | --- |
 | [interop.py](../Client_Web/tests/interop.py) | 浏览器与 Windows CLI 的双向加密文字、刷新恢复与独立退出 |
 | [browser.py](../Client_Web/tests/browser.py) | 输入与录制提示、群聊文字、模拟 Bot 和思考状态 |
-| [recovery.py](../Client_Web/tests/recovery.py) | 空闲续期、断线恢复、同平台替换、五个名额、标签页互斥和跨源拒绝 |
+| [recovery.py](../Client_Web/tests/recovery.py) | 空闲续期、断线恢复、同平台替换、六端并存、标签页互斥和跨源拒绝 |
 
 单独使用下表中的邮箱和群聊脚本时，每个套件需要单独的本机空库。通过环境提供 `RIPPLE_MYSQL_URL`，目标必须为 `127.0.0.1`、显式端口及以 `_test` 结尾的数据库名。准备 Python 3、`rlc.exe` 和 Windows Release 程序，伪终端用例还需 pywinpty 与 pyte。[本机 TLS 测试工具](../tools/check_mysql.py) 使用宿主 `openssl.exe` 生成临时证书，可复用 Git for Windows 自带的命令。该工具仅供联调，Android 的 Rust 核心使用 rustls 和 ring。套件独立启动回环服务，使用临时密钥和模拟邮件，不需要生产凭据。
 

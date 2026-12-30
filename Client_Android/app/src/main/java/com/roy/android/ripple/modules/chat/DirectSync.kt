@@ -137,6 +137,17 @@ internal class DirectSync(
     wake()
   }
 
+  fun historyAuthorized() {
+    // A key grant leaves the conversation revision unchanged, including in parked windows.
+    windows.clear()
+    ++selection
+    revision = -1L
+    after = 0L
+    loading = false
+    stale = true
+    wake()
+  }
+
   private fun enqueue(call: DirectCall) {
     queue.addLast(call)
     errors.remove(call.peer)

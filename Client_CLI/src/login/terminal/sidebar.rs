@@ -196,11 +196,7 @@ impl Sidebar {
             .first
             .min(rows.len().saturating_sub(self.page))
             .clamp((current + 1).saturating_sub(self.page), current);
-        let pending = home
-            .contacts
-            .iter()
-            .filter(|c| c.relation == Relation::Incoming)
-            .count();
+        let badge = home.notification_badge();
         let accent = if focused { MINT } else { SKY };
         p.line(0, accent, PANEL, t::chat_list())?;
         let id = format!("#{}", home.uid);
@@ -214,17 +210,18 @@ impl Sidebar {
             Some(edit) => p.line(2, SKY, PANEL, &format!("{} {}", t::search(), edit.text))?,
             None => p.line(2, MUTED, PANEL, t::search_chats())?,
         }
-        let summary = if pending > 0 {
-            format!(
-                "{} {}   {} {pending}",
-                t::chats(),
-                rows.len(),
-                t::requests()
-            )
-        } else {
-            format!("{} {}", t::chats(), rows.len())
-        };
-        p.line(3, if pending > 0 { WARN } else { MUTED }, BG, &summary)?;
+        let summary = format!(
+            "F8 {}{badge}   {} {}",
+            t::alerts_short(),
+            t::chats(),
+            rows.len()
+        );
+        p.line(
+            3,
+            if !badge.is_empty() { WARN } else { MUTED },
+            BG,
+            &summary,
+        )?;
         if rows.is_empty() {
             let empty = if self.searching() {
                 t::no_results()

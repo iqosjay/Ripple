@@ -34,9 +34,7 @@
   <string name="qr_no_code">No QR code found in this image.</string>
   <string name="qr_ambiguous">Choose a picture with one QR code.</string>
   <string name="qr_open_error">Could not open the gallery.</string>
-  <string name="contact_strangers">Strangers</string>
   <string name="contact_requests_empty">No pending requests</string>
-  <string name="contact_badge">%1$d new friend requests</string>
   <string name="private_failed">Could not update this chat. Try again.</string>
   <string name="contact_search_name">Name, note, ID or email</string>
   <string name="contact_search_hint">Find friends by name or private name. To find someone new, enter their ID or full email address and press Search.</string>

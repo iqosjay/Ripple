@@ -32,7 +32,7 @@
 
 根目录 [Cargo 工作区](../Cargo.toml) 包含 ripple-wire、ripple-server、ripple-cli、ripple-client-core、ripple-android、ripple-desktop 和 ripple-desktop-linux。服务端为单进程，具体文件见[服务端代码入口](../Server/README.md)。`application` 组装服务，`network` 管理 Tokio 网络任务，`gateway` 负责协商和分派，`session` 管理同平台登录，`service` 处理业务，`repository` 访问 [MySQL 与附件目录](Database.md)。
 
-六种平台共用[五个登录名额](Protocol.md#平台与登录名额)。登录后订阅变更通知。客户端在前台、重连或收到通知时按账号刷新列表和授权历史。连接断开结束收发任务，未注销的设备可以恢复会话。邮件用于注册与重设密码。
+[六个平台可同时登录](Protocol.md#平台与登录名额)，每个平台保留一个会话。登录后订阅变更通知。客户端在前台、重连或收到通知时按账号刷新列表和授权历史。连接断开结束收发任务，未注销的设备可以恢复会话。邮件用于注册与重设密码。
 
 网页版在 Cargo 工作区之外[单独构建](../Client_Web/build.mjs)。HTTPS 站点在 `/ripple/web/` 提供静态文件，`/ripple/web/rpc` 的 [WebSocket 升级](Connection.md#websocket-握手约定)由同机反向代理经 TLS 转发给 Rust。官网方案复用 7444 端口，网页与原生客户端均使用 RL Layer 2。
 

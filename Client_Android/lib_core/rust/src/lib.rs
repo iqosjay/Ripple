@@ -24,10 +24,12 @@ mod jni_sqlite;
 mod jvm_test;
 mod messaging;
 mod projection;
+mod security;
 mod session;
 
 struct State {
     client: Client,
+    security: ripple_client_core::SecurityCenter,
     challenge: rl::RegistrationCodeResponse,
     profile: Option<rl::User>,
 }
@@ -164,6 +166,7 @@ pub extern "system" fn ripple_open(
             signal: client.signal(),
             state: Mutex::new(State {
                 client,
+                security: Default::default(),
                 challenge: Default::default(),
                 profile: None,
             }),

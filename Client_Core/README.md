@@ -18,7 +18,7 @@
 
 ## 真人私聊
 
-[支持的六种平台](../Protocol/rust/src/lib.rs)中，Web 使用独立的平台编号 6。每个账号同时最多保留五个可续期的登录会话，同一平台重新登录会替换原会话。名额已满时，新增平台的密码登录返回 `permission_denied`（103），核心映射为 `Status::PermissionDenied`。用户需先联网退出一个平台或等刷新令牌到期。本人草稿最多封装 5 份密钥，好友消息最多封装 10 份。
+六个平台分别保留一个登录会话，同平台重新登录替换原登录。本人草稿最多 6 份封装，好友消息最多 12 份。可信设备同步由 [history.rs](src/private/history.rs) 提供异步和阻塞接口，见[协议与安全边界](../Docs/PrivateChats.md)。
 
 [private.rs](src/private.rs) 在公共 RPC 接口处理[多设备私聊](../Docs/PrivateChats.md)和本人草稿。各平台将 `device_secret()` 与会话一起保存在受保护的本地存储中，恢复或续期连接前先调用 `set_device_secret()`。设备私钥不进入 RL 请求。退出登录会销毁当前会话和密钥缓存。服务端生成的通话记录属于可见元数据，用户消息不能冒充通话记录。
 

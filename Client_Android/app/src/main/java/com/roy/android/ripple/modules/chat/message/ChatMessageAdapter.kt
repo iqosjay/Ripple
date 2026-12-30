@@ -71,6 +71,7 @@ internal class ChatMessageAdapter(
 ) : BaseListAdapter<ChatMessage, ChatMessageAdapter.Holder>({ it.rowKey }) {
   var onSender: ((SenderAnchor, AvatarView) -> Unit)? = null
   var onPreview: ((ChatMessage) -> Unit)? = null
+  var onRecover: (() -> Unit)? = null
   var onMenu: ((View, ChatMessage, Boolean) -> Unit)? = null
 
   private val groupId = target.groupId
@@ -98,6 +99,7 @@ internal class ChatMessageAdapter(
     val time: TextView,
     val receipt: ImageView?
   ) : RecyclerView.ViewHolder(root) {
+    val normalTextColor = message.textColors
     var row: ChatMessage? = null
     var sender: GroupSenderStamp? = null
     var retry: AppCompatImageButton? = null
@@ -355,7 +357,7 @@ internal class ChatMessageAdapter(
     val context = holder.itemView.context
     bindStamp(holder, position, row)
     // A receipt only changes the stamp. Do not interrupt media playback or reset a thumbnail.
-    if (holder.row?.id == row.id) {
+    if (holder.row?.id == row.id && holder.row?.messageIssue == row.messageIssue) {
       holder.row = row
       return
     }
@@ -428,7 +430,15 @@ internal class ChatMessageAdapter(
             setCompoundDrawablesRelative(drawable, null, null, null)
             text = summary
           }
-          0 != row.messageIssue      -> text = summary
+          0 != row.messageIssue      -> {
+            text = summary
+            if (ChatMessage.MISSING_KEY == row.messageIssue) {
+              setTextColor(colors.actionText)
+              isFocusable = true
+              contentDescription = context.getString(R.string.sync_history)
+              setOnClickListener { onRecover?.invoke() }
+            }
+          }
           else                       -> {
             val rendered = if (null != replies && BotMarkdown.isAnswer(peer, row.sender, row.text)) {
               replies.format(this, colors, row.text)
@@ -624,6 +634,7 @@ internal class ChatMessageAdapter(
         it.setOnClickListener(null)
       }
       message.let {
+        it.setTextColor(normalTextColor)
         it.setTextIsSelectable(false)
         it.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, null, null)
         it.setOnClickListener(null)

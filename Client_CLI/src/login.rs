@@ -18,6 +18,7 @@ use tokio::{
 #[cfg(test)]
 use uuid::Uuid;
 use zeroize::Zeroizing;
+mod center;
 mod direct;
 mod drafts;
 mod home;

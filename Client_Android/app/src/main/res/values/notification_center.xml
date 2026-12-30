@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="notice_title">Notification center</string>
+  <string name="notice_all">All</string>
+  <string name="notice_friends">Friends</string>
+  <string name="notice_groups">Groups</string>
+  <string name="notice_security">Security</string>
+  <string name="notice_none">No notifications yet</string>
+  <string name="notice_no_groups">No group requests</string>
+  <string name="notice_no_security">No security notifications</string>
+  <string name="notice_devices">Devices and security</string>
+  <string name="notice_pending">Pending requests</string>
+  <string name="notice_recent">Recent notifications</string>
+  <string name="notice_details">View details</string>
+  <string name="notice_badge">New notifications: %1$d</string>
+  <string name="notice_add">Wants to add you as a friend</string>
+  <string name="notice_join">Wants to join “%1$s”</string>
+  <string name="notice_join_approved">You approved their request to join “%1$s”</string>
+  <string name="notice_join_declined">You declined their request to join “%1$s”</string>
+  <string name="notice_accepted">You accepted their friend request</string>
+  <string name="notice_declined">You declined their friend request</string>
+  <string name="notice_connected">Accepted your friend request</string>
+  <string name="notice_summary">%1$s · %2$s</string>
+  <string name="notice_restore">Restore encrypted history from another device</string>
+  <string name="notice_later">Restore later</string>
+  <string name="notice_request">Another device has requested encrypted chat history. Tap to review.</string>
+  <string name="notice_activity">You have new notifications</string>
+  <string name="notice_security_update">New account security notification</string>
+</resources>

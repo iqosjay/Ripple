@@ -34,9 +34,7 @@
   <string name="qr_no_code">画像に QR コードがありません</string>
   <string name="qr_ambiguous">QR コードが 1 つの画像を選んでください</string>
   <string name="qr_open_error">ギャラリーを開けません</string>
-  <string name="contact_strangers">友だち申請</string>
   <string name="contact_requests_empty">申請はありません</string>
-  <string name="contact_badge">新しい友だち申請 %1$d 件</string>
   <string name="private_failed">チャットを更新できません。再試行してください。</string>
   <string name="contact_search_name">名前、メモ、ID、メールアドレス</string>
   <string name="contact_search_hint">友だちは名前やメモで検索できます。新しい友だちを探すには、ID またはメールアドレスをすべて入力して検索してください。</string>

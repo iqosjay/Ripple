@@ -24,6 +24,10 @@ internal class MessageStore(private val db: SQLiteDatabase, private val cipher: 
     db.execute("CREATE TABLE IF NOT EXISTS history_sync(room INTEGER PRIMARY KEY, sealed BLOB NOT NULL) STRICT")
   }
 
+  fun invalidatePrivateVersions() {
+    db.execute("DELETE FROM history_sync WHERE room > 1")
+  }
+
   fun versions(): Map<Int, HistoryVersion> = db.query("SELECT room, sealed FROM history_sync WHERE length(sealed)=45") {
     val room = it.getInt32(0)
     try {

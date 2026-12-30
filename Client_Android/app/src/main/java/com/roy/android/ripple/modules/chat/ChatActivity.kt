@@ -200,6 +200,7 @@ internal class ChatActivity(
     messages = ChatMessageAdapter(context, presenter, playback, target, cache).apply {
       this.onSender = ::openSender
       this.onPreview = ::showMedia
+      this.onRecover = { presenter.securityDetail("")?.let(::presentActivity) }
       this.onMenu = ::showMenu
     }
     val history = historyView()
