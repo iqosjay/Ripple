@@ -1,104 +1,120 @@
-# 涟音 · Ripple
+# Ripple
 
-涟音是一款支持自建服务的即时通信应用，支持好友私聊、群聊和逐条已读。五个原生客户端通过 TCP/TLS 连接 Rust 服务端，网页版通过 WSS 连接同一服务。各端使用 [Ripple Language](Language/README.md) 定义的二进制 RPC。
+**English** · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
 
-[涟音官网与下载](https://www.stupidxp.icu/ripple) · [Roy 空间](https://www.stupidxp.icu/)
+Ripple is a self-hostable messenger with private chats, groups and per-message read receipts. Five native clients connect to the Rust server over TCP with TLS. The web client connects to the same service over WSS. All six use binary RPCs defined in [Ripple Language](Language/README.md).
 
-> [官网下载](https://www.stupidxp.icu/ripple/#downloads)提供 Android、Windows 桌面、Windows CLI、Linux 桌面和 Linux CLI。[网页版](https://www.stupidxp.icu/ripple/web/)和五个原生客户端均使用 [RL Layer 2](Docs/Protocol.md)。使用六端登录与可信设备同步前，请更新原生客户端。官网实际发布情况见[部署记录](Docs/Deployment.md)。
+[Website](https://www.stupidxp.icu/ripple/) · [Download](https://www.stupidxp.icu/ripple/#downloads) · [Open Ripple Web](https://www.stupidxp.icu/ripple/web/) · [Roy Space](https://www.stupidxp.icu/)
 
-## 开始使用
+> All six clients use [RL Layer 2](Docs/Protocol.md). Update your native clients before signing in on all six platforms or syncing history between trusted devices. See the [deployment log](Docs/Deployment.md) for the builds currently available.
 
-| 平台 | 安装与启动 |
+## Getting started
+
+| Platform | Install and launch |
 | --- | --- |
-| Android 7.0 及以上 | 不确定设备架构时，下载[兼容包](Builds/Android/Ripple.apk)。也可单独安装 [arm64-v8a](Builds/Android/Ripple-arm64-v8a.apk)、[armeabi-v7a](Builds/Android/Ripple-armeabi-v7a.apk)、[x86_64](Builds/Android/Ripple-x86_64.apk) 或 [x86](Builds/Android/Ripple-x86.apk)。 |
-| Windows x64 桌面 | 解压 [RippleDesktop.zip](Builds/Windows/RippleDesktop.zip)，运行 `RippleDesktop.exe`。可与手机、CLI 同时登录。详见[桌面说明](Client_Windows/README.md)。 |
-| Ubuntu x86_64 桌面 | 解压 [Linux 桌面包](Builds/Linux/Ripple-Desktop-Linux-x86_64.tar.gz)，进入 `Ripple-Desktop` 目录运行 `./ripple-desktop`。支持 WSLg，需要 Python 3、PyGObject 和 GTK 4.8 及以上，见[安装说明](Client_Linux/desktop/README.md)。 |
-| Windows x64 命令行 | 直接运行 [ripple-email.exe](Builds/Windows/ripple-email.exe)。按 R 注册，F3 选择联系人，Enter 开始聊天，F1 查看快捷键。 |
-| Linux x86_64 命令行 | 解压 [Linux 终端包](Builds/Linux/Ripple-CLI-Linux-x86_64.tar.gz)，进入 `Ripple-CLI` 目录运行 `./ripple-email`。支持纯终端和 WSL，见[使用说明](Client_Linux/README.md)。 |
-| [网页版](Client_Web/) | 在[涟音官网](https://www.stupidxp.icu/ripple/)点击[打开网页版](https://www.stupidxp.icu/ripple/web/)，使用已有账号的邮箱和密码登录。支持会话列表、好友加密文字、已加入群聊的文字消息、Ripple Bot、未读与已读提示、私聊输入状态和 Bot 思考状态。 |
-| 自建服务 | 按[连接与运行](Docs/Connection.md)配置 MySQL、TLS 和发信服务，再启动 [Rust 服务端](Server/README.md)。首次切换至 RL 时请先核对[存储要求](Docs/Database.md)。 |
+| Android 7.0 or later | If you’re unsure which package to choose, download the [universal APK](Builds/Android/Ripple.apk). Smaller builds are available for [arm64-v8a](Builds/Android/Ripple-arm64-v8a.apk), [armeabi-v7a](Builds/Android/Ripple-armeabi-v7a.apk), [x86_64](Builds/Android/Ripple-x86_64.apk) and [x86](Builds/Android/Ripple-x86.apk). |
+| Windows desktop (x64) | Extract [RippleDesktop.zip](Builds/Windows/RippleDesktop.zip) and run `RippleDesktop.exe`. You can stay signed in on your phone and in the CLI. See the [desktop guide](Client_Windows/README.md). |
+| Ubuntu desktop (x86_64) | Extract the [Linux desktop package](Builds/Linux/Ripple-Desktop-Linux-x86_64.tar.gz), open `Ripple-Desktop` and run `./ripple-desktop`. WSLg is supported. You’ll need Python 3, PyGObject and GTK 4.8 or later. See the [installation guide](Client_Linux/desktop/README.md). |
+| Windows CLI (x64) | Run [ripple-email.exe](Builds/Windows/ripple-email.exe). Press R to register, F3 to select a contact, Enter to start chatting and F1 for shortcuts. |
+| Linux CLI (x86_64) | Extract the [Linux CLI package](Builds/Linux/Ripple-CLI-Linux-x86_64.tar.gz), open `Ripple-CLI` and run `./ripple-email`. It works in a plain terminal or WSL. See the [CLI guide](Client_Linux/README.md). |
+| [Web](Client_Web/) | [Open Ripple Web](https://www.stupidxp.icu/ripple/web/) from the [website](https://www.stupidxp.icu/ripple/) and sign in with an existing email address and password. You can browse chats, exchange encrypted texts with friends, post in groups you’ve joined and talk to Ripple Bot. The UI shows unread counts, read receipts, typing indicators and the Bot’s thinking status. |
+| Self-hosting | Follow the [connection guide](Docs/Connection.md) to configure MySQL, TLS and email delivery, then start the [Rust server](Server/README.md). Review the [storage requirements](Docs/Database.md) before switching to RL for the first time. |
 
-Windows 与 Linux [命令行客户端](Client_CLI/README.md#语言与个人资料)可用 F7 切换语言，F4 编辑个人资料。头像裁剪支持方向键移动和缩放。Android 端会排版 Ripple Bot 的 AI 回答，保留普通消息原文。帮助中心解释了换设备或重新登录后[部分历史消息无法解密](Docs/PrivateChats.md)的原因。
+In the [Windows and Linux CLI](Client_CLI/README.md#语言与个人资料), press F7 to change languages or F4 to edit your profile. Use the arrow keys to move the avatar crop and `+` or `-` to zoom. Android formats AI replies from Ripple Bot and leaves ordinary messages as written. The Help Center explains why [some messages may be unreadable](Docs/PrivateChats.md) after a device change or a new sign-in.
 
-`Builds/` 提供 MD3 版 Android 安装包、Windows 与 Linux 桌面和命令行客户端和[服务端](Builds/Windows/ripple-server.exe)。自建服务需按[数据库说明](Docs/Database.md#初始化与启动)在空库中执行 [Layer 1 建表脚本](Server/migrations/mysql/0001_layer1.sql)。MD2 版保存在 `dev_m2`。
+### Accounts and devices
 
-若克隆后拿到的是只有几行文字的指针文件，请安装 [Git LFS](https://git-lfs.com/) 并在仓库根目录执行 `git lfs pull --include="Builds/**"`。
+The official native builds connect to the public service by default and include its public CA certificate. Verify your email with a code when you register, then sign in with your email address and password. Before using the web client, register, add friends or join groups in a native client. Use the native apps for attachments, calls, password resets and synced drafts.
 
-官网提供的原生客户端默认连接正式服务，内置公开 CA。首次注册需要邮箱验证码，之后使用邮箱和密码登录。使用网页版前，请先在原生客户端注册、添加好友或加入群聊。附件收发、通话、重设密码和跨端草稿也请使用原生客户端。
+You can sign in on all six platforms at once. Each platform keeps one session. Signing in again on the same platform replaces its previous session. All browsers share one web session slot.
 
-每个平台保留一个会话，六端可以同时登录。同一平台重新登录会替换原会话，不同浏览器共用一个 Web 名额。通知中心汇集好友申请、入群审批和设备安全提醒。新设备可向仍能读取旧消息的设备申请[同步加密历史](Docs/PrivateChats.md)。换机前请确认至少有另一个平台能读取需要保留的历史。
+The **Notification center** brings together friend requests, group join requests and device security alerts. To [sync encrypted history](Docs/PrivateChats.md#可信设备同步), open **Devices and security** on the new device. On a device that can still read the messages, open the request in the notification center. Approve it only if the security codes on both screens match. In the CLI, press [F8, then D](Client_CLI/README.md#通知中心与历史授权). **Before switching devices, make sure another platform can still read the history you want to keep.**
 
-在 Android 或 Windows 桌面登录页选择[重设密码](Docs/Email.md#重设密码)，CLI 登录菜单按 F。重设成功后，所有设备都需要使用新密码重新登录。重设密码同时撤销所有原会话，无法用它们为新设备授权。未提供离线备份或恢复密钥。
+Choose [Reset password](Docs/Email.md#重设密码) on the Android or Windows desktop sign-in screen, or press F in the CLI sign-in menu. A reset revokes every session. You’ll need to sign in again on each device, and the old sessions can no longer authorize history sync. Ripple has no offline backup or recovery key.
 
-**只有一个账号也能试聊。** 在联系人中打开 **Ripple Bot**，发送 `/echo 你好` 测试回声。服务端配置[智谱问答](Server/bot/README.md)后，阅读提示并发送 `/agree` 即可直接用普通文字对话。智谱会收到本条文字和最近最多六轮有效问答。`/reset` 清空上下文，`/stop` 关闭 AI。图片、语音和视频只回声。
+### Send your first message
 
-使用两个账号联调时，用用户 ID 或完整邮箱查找对方，再申请好友，对方通过后打开私聊。停留在会话列表观察未读数，进入聊天核对逐条已读。手机可选图、录制语音或圆形视频，CLI 可用 Ctrl+O 选附件、F6 预览。
+**One account is enough to try Ripple.** Open **Ripple Bot** in Contacts and send `/echo Hello`. If the server has [Zhipu AI](Server/bot/README.md) configured, read the notice and send `/agree` to chat in plain text. Zhipu receives your current message and up to six recent successful exchanges. Use `/reset` to clear the context or `/stop` to turn off AI. The bot only echoes images, voice messages and videos.
 
-## Android 常用操作
+With two accounts, find the other person by user ID or full email address and send a friend request. Once they accept, open a private chat. Check unread counts in the chat list and read receipts on individual messages. On your phone, choose a photo or record a voice or round video message. In the CLI, press Ctrl+O to select a file or F6 to preview an attachment.
 
-- **管理会话**　长按进入多选，可置顶、免打扰、归档或删除。点左上角叉号或按返回退出选择。首页向右拖动可拉开侧栏。
-- **查看归档**　左滑会话即可归档。归档入口默认隐藏，在首页顶部下拉至提示变色后松手，再点「已归档的会话」。在归档页左滑可移回首页。
-- **好友通话**　Android 前台与 Windows 桌面支持[一对一语音和视频](Docs/Calls.md)。优先直连，支持自建 STUN/TURN。使用中继前请先验证云端监听和中继端口公网可达。
-- **搜索消息**　Android 首页搜索已缓存的聊天正文，点结果跳到对应消息。启动时后台刷新记录，断网可查已缓存部分。退出登录清除本地历史，草稿仍保留。
-- **群聊媒体**　Android 群聊可发送图片、语音和圆形视频，Windows 桌面可选取媒体文件。离群期间的消息和附件在重新加入后仍不可见。
-- **桌面媒体**　点击图片、语音或视频直接在涟音内查看或播放，支持在发送前预览。语音气泡只标注时长秒数。
-- **公开个签**　在本人资料编辑，最多 140 个字符，留空清除。所有登录用户都能查看。联系人列表第二行显示个签。
-- **联系人备注**　Android 好友资料页和 Windows 桌面聊天详情可修改备注，其他人看不到。清空会恢复昵称。
-- **继续写草稿**　输入暂停后，私聊或群聊的文字草稿同步到本人账号。可在 Android、Windows 桌面和 CLI 继续编辑。未发送的图片、语音和视频仅保存在本机。
-- **查看和更换头像**　点侧栏头像打开本人资料，或点私聊顶栏头像打开对方资料。点资料页头像看大图，双指缩放，拖动查看。点本人头像旁的相机可拍照或从相册选图，裁剪预览后再保存。
-- **分享二维码**　个人码默认使用 ID，手动切换到邮箱码后扫码者可以看到邮箱。打开个人码或群码，点底部「保存到相册」，图片会写入 `Pictures/Ripple`。
+## Everyday tasks on Android
 
-### 删除会话前
+- **Manage chats.** Long-press a chat to select it, then select others to pin, mute, archive or delete them together. Tap the × in the upper left or press Back to exit selection mode. Swipe right on the home screen to open the drawer.
+- **Find archived chats.** Swipe left on a chat to archive it. The archive is hidden by default. Pull down at the top of the chat list until the hint changes color, release and tap **Archived chats**. Swipe left on an archived chat to restore it.
+- **Call a friend.** Android in the foreground and Windows desktop support [one-to-one voice and video calls](Docs/Calls.md). Ripple tries a direct connection first. You can host your own STUN/TURN service. Check that its listening and relay ports are reachable from the internet before using the relay.
+- **Search messages.** Search cached message text from the home screen and tap a result to jump to it. Ripple refreshes history in the background at startup. Cached text is searchable offline. Signing out clears local history and keeps drafts.
+- **Send group media.** Send photos, voice messages and round video messages on Android, or select media files on Windows desktop. If you leave and rejoin a group, messages and attachments sent while you were away remain hidden.
+- **Preview media on desktop.** Click a photo, voice message or video to view or play it in Ripple. Preview files before sending. Voice bubbles show the duration in seconds.
+- **Write a public bio.** Edit up to 140 characters in your profile. Leave it blank to clear it. Anyone signed in can see it. It appears on the second line of your contact entry.
+- **Set a private contact name.** Edit it in a friend’s Android profile or the chat details on Windows desktop. Only you can see it. Clear it to show their nickname again.
+- **Resume a draft.** When you pause typing in a private or group chat, the text syncs to your account. Continue on Android, Windows desktop or the CLI. Unsent photos, voice messages and videos stay on the current device.
+- **View or change an avatar.** Tap your avatar in the drawer or your friend’s avatar in the private chat header to open a profile. Tap the profile picture to enlarge it, then pinch to zoom or drag to pan. Tap the camera next to your own avatar to take or pick a photo, crop it and review it before saving.
+- **Share a QR code.** Your personal code uses your ID by default. Switching to the email code reveals your address to anyone who scans it. Open a personal or group code and tap **Save to gallery** to save it in `Pictures/Ripple`.
 
-默认删除会话会从自己的列表中隐藏该聊天并清除自己的草稿，重新进入仍可查看历史。当所选项目全是有消息记录的私聊时，可以勾选「为对方删除」。**确认后，双方都会失去确认框打开时已有的全部聊天记录，包括对方发来的消息。** 之后到达的新消息、对方的草稿及好友关系保留。群聊和混合选择没有这个选项。
+### Before you delete a chat
 
-单条消息的撤回仍限本人发送的内容。删除或撤回无法清除他人已另存的文件或截图。详见[会话、草稿与机器人](Docs/Dialogs.md)和[消息语义](Docs/Message.md)。
+By default, deleting a chat hides it from your list and clears your draft. You can reopen it to see the history. If every selected chat is a private chat with messages, you can choose **Also delete for the other person**.
 
-## 开发与自建
+**If you confirm, both people lose the entire chat history up to the moment the dialog opened, including messages the other person sent.** Later messages, the other person’s draft and your friendship remain intact. This option is unavailable for groups or mixed selections.
 
-接手开发请先读[开发交接](Docs/Handoff.md)和[工程约定](AGENTS.md)。各端的[真人私聊文字](Docs/PrivateChats.md)强制端到端加密，原生客户端还加密私聊附件和同步草稿。服务器保存密文。新登录设备默认只能解密登记密钥后收到的消息，经另一台设备核对安全码并授权后，还可读取该设备能解密且仍有权访问的旧私聊。群聊、机器人、通话记录和投递元数据仍由服务端处理。当前源码包含[群主编辑资料、入群审批及群消息已读统计](Docs/Groups.md)，支持[私聊输入、录制和 Bot 思考提示](Docs/Protocol.md#私聊动态)。Android 在系统允许时支持[后台来电与消息提醒](Docs/Calls.md#android-后台接收)。后续计划包括 @ 提及和逐条群已读名单。
+You can only unsend individual messages you sent. Deleting or unsending cannot remove saved files or screenshots from someone else’s device. See [chats, drafts and bots](Docs/Dialogs.md) and [message behavior](Docs/Message.md).
 
-自建网页版时，HTTPS 站点提供静态页面，反向代理将同源的 `/ripple/web/rpc` 升级请求经 TLS 转发到本机 Ripple 服务。官网方案复用 TCP 7444，见[浏览器连接](Docs/Protocol.md#浏览器连接)。
+## Development and self-hosting
 
-Windows x64 首次打开 Android 工程前，在仓库根目录运行以下命令恢复 [SQLite 源码](Client_Android/lib_core/README.md#原生依赖快速恢复)。Rust 直接导出 JNI，静态链接官方 SQLite C 源码。每个架构仅生成一个自研 `libripple.so`，CameraX 自带库独立保留。默认 APK 包含 armeabi-v7a、arm64-v8a、x86 和 x86_64。
+Start with the [handoff notes](Docs/Handoff.md) and [project guidelines](AGENTS.md). Most technical guides are in Simplified Chinese.
+
+Every client uses end-to-end encryption for [private texts between people](Docs/PrivateChats.md). Native apps also encrypt private attachments and synced drafts. The server stores ciphertext. A new device can initially decrypt only messages sent after it registered its key. A trusted device can authorize access to older messages it can still read once you verify the security codes. The server processes group chats, bot messages, call records and delivery metadata.
+
+Ripple supports [group profile editing by owners, join approvals and read counts](Docs/Groups.md), along with [typing, recording and bot thinking indicators](Docs/Protocol.md#私聊动态). Android supports [incoming calls and message alerts in the background](Docs/Calls.md#android-后台接收) when the system permits. Planned features include @mentions and a list of readers for each group message.
+
+### Packages and source code
+
+`Builds/` contains the Material Design 3 Android packages, Windows and Linux desktop and CLI builds, and the [Windows server](Builds/Windows/ripple-server.exe). For a new server, follow the [database setup guide](Docs/Database.md#初始化与启动) and run the [Layer 1 schema](Server/migrations/mysql/0001_layer1.sql) against an empty database. The MD2 version remains on `dev_m2`.
+
+If cloned packages are short text pointers, install [Git LFS](https://git-lfs.com/) and run `git lfs pull --include="Builds/**"` from the repository root.
+
+To host the web client, serve the static files over HTTPS. Configure the reverse proxy to forward same-origin upgrade requests for `/ripple/web/rpc` over TLS to the local Ripple server. The public deployment shares TCP port 7444. See [browser connections](Docs/Protocol.md#浏览器连接).
+
+On Windows x64, run the following command from the repository root to restore the [SQLite source](Client_Android/lib_core/README.md#原生依赖快速恢复) before first opening the Android project. Rust exports JNI functions directly and links SQLite statically. Each ABI has one Ripple library, `libripple.so`. CameraX keeps its own libraries. The universal APK includes armeabi-v7a, arm64-v8a, x86 and x86_64.
 
 ```powershell
 powershell.exe -NoProfile -File .\Client_Android\tools\restore_native_deps.ps1
 ```
 
-从源码构建后，可使用 [launch_client_email.cmd](launch_client_email.cmd) 和 [launch_server.cmd](launch_server.cmd) 启动客户端及服务端。独立分发包的 `Ripple.exe` 与仓库内的 `ripple-email.exe` 对应。当前端口与上线记录见[部署记录](Docs/Deployment.md)。
+After building from source, use [launch_client_email.cmd](launch_client_email.cmd) and [launch_server.cmd](launch_server.cmd) to start the client and server. The standalone Windows CLI package distributes `ripple-email.exe` as `Ripple.exe`. See the [deployment log](Docs/Deployment.md) for current ports and releases.
 
-## 工程入口
+## Repository guide
 
-| 目录 | 职责 |
+| Directory | Contents |
 | --- | --- |
-| [Language](Language/README.md) | 自研 RL 编译器、二进制运行库及示例 |
-| [Protocol](Protocol/) | RL 契约、Rust 共享帧编解码、TLS 和互通检查 |
-| [Server](Server/) | Rust/Tokio 服务端、邮箱认证、消息与会话同步、机器人及 MySQL 8.4 存储 |
-| [Client_Core](Client_Core/) | Android、两个桌面端与两种 CLI 共享的 Rust 通信核心 |
-| [Client_Android](Client_Android/) | Android 7.0 起，标准 Material Design 3、MVP、Kotlin 布局和 Java/JNI 桥接 |
-| [Client_CLI](Client_CLI/) | Rust 命令行客户端，提供 `probe` 连接检查、`login` 邮箱账号和 `ripple-email` 独立分发入口 |
-| [Client_Linux](Client_Linux/) | Linux x86_64 的 [GTK 桌面版](Client_Linux/desktop/)和终端版，终端复用 Client_CLI |
-| [Client_Windows](Client_Windows/) | 原生 Rust 桌面端，Win32、Direct2D、DirectWrite 和系统输入框 |
-| [Client_Web](Client_Web/) | HTTPS 网页、WSS 连接、浏览器端 RL 编解码与好友文字加密 |
-| [Builds](Builds/) | Git LFS 托管的Android 四架构包和兼容包、Windows 桌面、CLI 和服务端程序及 Linux 桌面和终端压缩包 |
-| [Website](Website/) | Roy 空间、涟音官网及[下载发布说明](Docs/Website.md) |
-| [Docs](Docs/) | 交接、设计、验收和已确认的产品决策 |
+| [Language](Language/README.md) | RL compiler, binary runtime and examples |
+| [Protocol](Protocol/) | RL definitions, shared Rust frame codec, TLS and interoperability checks |
+| [Server](Server/) | Rust/Tokio server, email authentication, message and session sync, bots and MySQL 8.4 storage |
+| [Client_Core](Client_Core/) | Rust networking core shared by Android, both desktop apps and both CLIs |
+| [Client_Android](Client_Android/) | Android 7.0+, Material Design 3, MVP, Kotlin layouts and Java/JNI bridge |
+| [Client_CLI](Client_CLI/) | Rust terminal client with `probe` for connectivity checks, `login` for email accounts and `ripple-email` for standalone distribution |
+| [Client_Linux](Client_Linux/) | Linux x86_64 [GTK desktop app](Client_Linux/desktop/) and terminal packages built from Client_CLI |
+| [Client_Windows](Client_Windows/) | Native Rust desktop app using Win32, Direct2D, DirectWrite and system text controls |
+| [Client_Web](Client_Web/) | HTTPS pages, WSS transport, browser RL codec and private text encryption |
+| [Builds](Builds/) | Git LFS packages for four Android ABIs and the universal APK, Windows desktop, CLI and server binaries, and Linux desktop and CLI archives |
+| [Website](Website/) | Roy Space, the Ripple website and [publishing instructions](Docs/Website.md) |
+| [Docs](Docs/) | Handoff notes, design, acceptance criteria and product decisions |
 
-[设计与验收](Docs/Design.md) · [架构](Docs/Architecture.md) · [通信协议](Docs/Protocol.md) · [消息语义](Docs/Message.md) · [同步](Docs/Synchronization.md) · [安全](Docs/Security.md) · [数据库](Docs/Database.md) · [Android](Docs/Android.md)
+[Design and acceptance](Docs/Design.md) · [Architecture](Docs/Architecture.md) · [Protocol](Docs/Protocol.md) · [Messages](Docs/Message.md) · [Sync](Docs/Synchronization.md) · [Security](Docs/Security.md) · [Database](Docs/Database.md) · [Android](Docs/Android.md)
 
-## 设计参考与致谢
+## Design references and acknowledgments
 
-感谢 [pinealctx/nexus-proto](https://github.com/pinealctx/nexus-proto) 提供的协议设计参考，尤其是用两个用户 ID 确定性生成私聊会话 ID 的方法。Ripple 独立定义通信协议、逐条回执与同步逻辑。
+Thanks to [pinealctx/nexus-proto](https://github.com/pinealctx/nexus-proto) for the protocol design reference, especially the idea of deriving a stable private chat ID from two user IDs. Ripple defines its own protocol, per-message receipts and sync logic.
 
-Android 交互参考 [Reader](https://github.com/iqosjay/Reader)，扫码参考 [MFA](https://github.com/iqosjay/MFA)。聊天输入、长按消息操作和已读标记参考 [Telegram Android 的 ChatActivity](https://github.com/TelegramMessenger/Telegram-Android/blob/master/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java)。Android 与 Windows 桌面共用其静态表情和 Unicode 映射。来源、许可与公开分发前的注意事项见[离线表情](Docs/Emoji.md)。
+The Android interactions draw on [Reader](https://github.com/iqosjay/Reader), and the QR scanner draws on [MFA](https://github.com/iqosjay/MFA). [Telegram Android’s ChatActivity](https://github.com/TelegramMessenger/Telegram-Android/blob/master/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java) inspired the composer, long-press actions and read indicators. Android and Windows desktop share Telegram’s static emoji assets and Unicode mappings. See [offline emoji](Docs/Emoji.md) for sources, licenses and distribution considerations.
 
-## 开源许可
+## License
 
 Copyright © 2026 Roy (iqosjay)
 
-Ripple 自研代码按 [GNU General Public License v3.0](LICENSE)（SPDX `GPL-3.0-only`）发布。第三方组件及素材保留各自的许可和版权声明。
+Ripple’s original code is licensed under the [GNU General Public License v3.0](LICENSE) (SPDX `GPL-3.0-only`). Third-party components and assets retain their respective licenses and copyright notices.
 
-Android 工程包含 [Gradle Wrapper 9.5.0](https://github.com/gradle/gradle/tree/v9.5.0)，遵循 Apache-2.0。保留上游脚本中的声明和 Wrapper JAR 内的许可文本。
+The Android project includes [Gradle Wrapper 9.5.0](https://github.com/gradle/gradle/tree/v9.5.0) under Apache-2.0. Keep the upstream script notices and the license text in the Wrapper JAR.
 
-Android Debug 和 Release 共用 [Reader 的公开签名文件](https://github.com/iqosjay/Reader/blob/0bd63052d9a71c695546ddfce57eac286648c827/signing/roy_pub.jks)。任何人都能用这个身份签名，请从可信来源获取安装包。详见 [签名说明](Docs/Android.md)。
+Android Debug and Release builds use [Reader’s public signing keystore](https://github.com/iqosjay/Reader/blob/0bd63052d9a71c695546ddfce57eac286648c827/signing/roy_pub.jks). Anyone can sign a build with that identity. Download APKs only from trusted sources. See the [signing notes](Docs/Android.md).

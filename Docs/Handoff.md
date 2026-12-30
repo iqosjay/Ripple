@@ -1,5 +1,10 @@
 # 涟音 Ripple · 开发交接
 
+## 2026-12-30 · 五种语言的 README
+
+- **入口**　根目录默认显示 [English](../README.md)，另有[简体中文](../README.zh-CN.md)、[繁體中文](../README.zh-TW.md)、[日本語](../README.ja.md) 和 [한국어](../README.ko.md)。每版标题下按客户端语言顺序列出切换链接，当前语言加粗。更新安装、功能或许可说明时请同步五版。
+- **验证**　本地渲染后在 Chromium 中点击验证全部 20 条跨语言路径。五版的命令、11 个构建产物路径和 9 个仓库文档锚点一致，界面名称已对照 Android 资源。官网、网页版和 Roy 空间入口均返回 HTTP 200。仅修改文档，未编译程序。
+
 ## 2026-12-30 · 通知中心与可信设备同步
 
 - **已发布**　[官网](https://www.stupidxp.icu/ripple/#downloads)五个 Android 包、Windows 和 Linux 的 CLI 与桌面包、[网页版](https://www.stupidxp.icu/ripple/web/)及正式服务端已同步更新。六端可同时登录，同平台登录替换旧会话。正式库保留原账号、会话和消息。原会话缺少首次登录时间，使用最近一次签发时间近似显示。详见[部署与摘要](Deployment.md)。
