@@ -463,4 +463,72 @@ fn private_messages() {
     let mut peer = login("B", Platform::Android, &device);
     send(&mut first[0], b, &op, "retry").unwrap();
     assert!(is_text(history(&mut peer, a).last().unwrap(), "retry"));
+    // This login is new and has no prior private keys. Replay the full log, including
+    // withdrawals and old receipts, without treating undecryptable rows as gaps.
+    let state =
+        std::path::PathBuf::from(env::var("RIPPLE_TEST_CA").unwrap()).with_extension("state");
+    peer.configure_delivery(&state).unwrap();
+    peer.poll_current().unwrap();
+    let access = peer.token(false).to_vec();
+    let secret = peer.device_secret().to_vec();
+    let text_op = operation();
+    let file_op = operation();
+    let Out::SendMessage(accepted) = send(&mut peer, a, &text_op, "queued round trip").unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(accepted.state(), rl::SendState::Accepted);
+    assert!(accepted.key.is_none() && accepted.created_at == 0);
+    peer.send_media(a, &file_op, &jpeg, "image/jpeg", 1, 1, 0)
+        .unwrap();
+    drop(peer);
+    let mut resumed = open(Platform::Android, &device);
+    resumed.set_device_secret(&secret).unwrap();
+    resumed.resume(&access).unwrap();
+    resumed.configure_delivery(&state).unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        resumed.poll_current().unwrap();
+        let entries = resumed.delivery_records(a).unwrap();
+        assert_eq!(entries.len(), 2);
+        if entries
+            .iter()
+            .all(|entry| entry.state == rl::SendState::Sent)
+        {
+            assert!(entries[0].message_id > 0 && entries[0].message_id < entries[1].message_id);
+            assert_eq!(entries[0].operation, text_op);
+            assert_eq!(entries[1].operation, file_op);
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
+    let Out::SendMessage(sent) = send(&mut resumed, a, &text_op, "queued round trip").unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(sent.state(), rl::SendState::Sent);
+    let peer_history = history(&mut first[0], b);
+    assert_eq!(
+        peer_history
+            .iter()
+            .filter(|m| m.client_message_id == text_op)
+            .count(),
+        1
+    );
+    assert!(
+        download(
+            &mut first[0],
+            peer_history
+                .iter()
+                .find(|m| m.client_message_id == file_op)
+                .unwrap()
+        )
+        .unwrap()
+            == jpeg
+    );
+    for op in [text_op, file_op] {
+        resumed.acknowledge_delivery(&op).unwrap();
+    }
+    assert!(resumed.delivery_records(a).unwrap().is_empty());
 }

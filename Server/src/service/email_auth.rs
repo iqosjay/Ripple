@@ -10,6 +10,7 @@ use zeroize::Zeroizing;
 
 use super::mailer::Mailer;
 use super::profile_events::{ProfileEvents, Watch};
+use crate::repository::mysql_messages::MysqlMessages;
 use crate::repository::profile_notifications::Scope;
 use crate::repository::profile_repository as profiles;
 use crate::{
@@ -23,14 +24,15 @@ use challenge::{Proof, Purpose};
 
 pub(crate) struct EmailAuth {
     store: DurableSessions,
-    bot: super::bot::Bot,
+    pub(super) bot: super::bot::Bot,
+    pub(super) delivery: super::delivery::Delivery,
     actions: super::chat_actions::ChatActions,
     groups: super::Groups,
     pub(super) group_events: super::change_events::ChangeEvents,
     pub(super) inbox_events: super::change_events::ChangeEvents,
     pub(super) profile_events: ProfileEvents,
     calls: super::call_service::Calls,
-    files: Option<super::file_service::FileService>,
+    pub(super) files: Option<super::file_service::FileService>,
     mailer: Mailer,
 }
 
@@ -41,7 +43,6 @@ pub(crate) struct EmailClient {
     bound: Option<(Identity, rl::Account)>,
     group_watch: Option<super::change_events::ChangeWatch>,
     inbox_watch: Option<super::change_events::ChangeWatch>,
-    layer: u32,
     actions: Option<super::chat_actions::Watch>,
     profile_watch: Option<Watch>,
     reply_scope: Option<Scope>,
@@ -105,6 +106,12 @@ impl EmailAuth {
         self.bot.run(&self.store.pool, &self.inbox_events).await;
     }
 
+    pub(crate) async fn deliver_messages(&self) {
+        self.delivery
+            .run(&self.store.pool, &self.inbox_events)
+            .await;
+    }
+
     pub(crate) async fn deliver_profiles(self: &Arc<Self>) {
         self.profile_events.run(self.clone()).await;
     }
@@ -125,12 +132,13 @@ impl EmailAuth {
                     p.profile,o.method,o.digest_version,o.request_digest,v.generation,
                     e.event_id,e.subject_id,e.revision,e.viewer_id,d.revision,
                     t.applicant_remark,t.target_remark,g.join_policy,r.read_ms,j.requested_ms,b.submitted_ms,
-                    bc.enabled,bc.refill_ms,bt.question_id,bt.answer_id
+                    bc.enabled,bc.refill_ms,bt.question_id,bt.answer_id,
+                    q.queue_id,q.request_digest,q.ready_ms,cap.pending_count,cap.pending_bytes
              FROM ripple_accounts a,ripple_challenges c,ripple_mail_limits l,
                   ripple_profiles p,ripple_profile_operations o,ripple_profile_access v,
                   ripple_profile_outbox e,ripple_dialogs d,ripple_contacts t,ripple_groups g,
                   ripple_group_reads r,ripple_group_requests j,ripple_bot_jobs b,
-                  ripple_bot_chats bc,ripple_bot_turns bt LIMIT 0",
+                  ripple_bot_chats bc,ripple_bot_turns bt,ripple_send_queue q,ripple_send_capacity cap LIMIT 0",
         )
         .map_err(|_| io::Error::other("Check the fresh MySQL Layer 1 schema and grants"))?;
         drop(conn);
@@ -148,6 +156,7 @@ impl EmailAuth {
         Ok(Arc::new(Self {
             files,
             bot: super::bot::Bot::load(),
+            delivery: Default::default(),
             actions: Default::default(),
             store,
             mailer,
@@ -274,13 +283,12 @@ impl EmailClient {
         service: Arc<EmailAuth>,
         device: rl::Device,
         peer: IpAddr,
-        layer: u32,
+        _layer: u32,
     ) -> Self {
         Self {
             service,
             device,
             peer,
-            layer,
             actions: None,
             bound: None,
             group_watch: None,
@@ -440,12 +448,9 @@ impl EmailClient {
                 }
                 if super::direct_service::handles(&other) {
                     return super::direct_service::request(
-                        &self.service.store.pool,
+                        &self.service,
                         identity,
                         other,
-                        &self.service.inbox_events,
-                        self.service.files.as_ref(),
-                        &self.service.bot,
                         self.actions.as_ref(),
                     );
                 }
@@ -532,10 +537,10 @@ impl EmailClient {
                             profile: Some(profile),
                         }))
                     }
-                    Request::GetUpdates(input) if input.after_seq == 0 && input.limit <= 256 => {
-                        Ok(Response::GetUpdates(rl::GetUpdatesResponse::default()))
+                    Request::GetUpdates(input) => {
+                        MysqlMessages::updates(&self.service.store.pool, uid, input)
+                            .map(Response::GetUpdates)
                     }
-                    Request::GetUpdates(_) => Err(ErrorCode::InvalidArgument),
                     _ => Err(ErrorCode::UnsupportedMethod),
                 }
             }
@@ -551,6 +556,7 @@ impl EmailClient {
                 Scope::Audience(change.user_id)
             }
             rl::FramePacket::Event(rl::Event::ProfileAccessChanged(_)) => Scope::Session,
+            rl::FramePacket::Response(Response::GetUpdates(page)) => Scope::updates(page),
             rl::FramePacket::Response(Response::Error(_)) => return Ok(None),
             rl::FramePacket::Response(_) if self.reply_scope.is_some() => self
                 .reply_scope
@@ -560,6 +566,8 @@ impl EmailClient {
                 Response::PasswordLogin(_)
                 | Response::ResumeSession(_)
                 | Response::RefreshSession(_)
+                | Response::SendMessage(_)
+                | Response::GetSendStatus(_)
                 | Response::FindUser(_)
                 | Response::GetProfile(_)
                 | Response::UpdateProfile(_)
@@ -632,7 +640,7 @@ impl EmailClient {
         // active lease and rate limit through token rotation.
         if let Some(watch) = self.actions.as_mut() {
             watch.refresh(session.current.access_expires_at);
-        } else if self.layer >= 2 {
+        } else {
             self.actions = Some(self.service.actions.subscribe(
                 &identity,
                 session.current.access_expires_at,

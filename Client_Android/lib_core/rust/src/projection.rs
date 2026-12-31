@@ -155,7 +155,7 @@ fn message_id(message: &rl::ChatMessage) -> Result<i64> {
     Ok(message.key.as_ref().ok_or(Status::Protocol)?.message_id)
 }
 
-fn message<'local>(
+pub(crate) fn message<'local>(
     env: &mut JNIEnv<'local>,
     item: &rl::ChatMessage,
     issue: i32,
@@ -286,10 +286,12 @@ pub fn direct(
             }
             next(env, output, &page)?;
         }
-        Payload::SendMessage(_)
-        | Payload::ReportRead(_)
-        | Payload::DeleteMessages(_)
-        | Payload::ClearPrivateHistory(_) => {}
+        Payload::SendMessage(result) => {
+            if result.state == rl::SendState::Accepted as i32 {
+                env.call_method(output, "accept", "()V", &[])?;
+            }
+        }
+        Payload::ReportRead(_) | Payload::DeleteMessages(_) | Payload::ClearPrivateHistory(_) => {}
         _ => return Err(Status::Protocol.into()),
     }
     Ok(())

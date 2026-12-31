@@ -138,7 +138,7 @@ def profile_lifecycle(server, connect, listener, mysql_bin, url):
 
     with server() as port, connect(port) as first, connect(port) as outsider:
         error = first.frames.errors
-        assert first.layer == first.frames.layer == 2
+        assert first.layer == first.frames.layer == 1
         expect_error(first, "update_profile", error.ERROR_CODE_UNAUTHENTICATED,
                      operation_id=operation(), gender="test")
         uid, email, password = register(first, listener)
@@ -212,7 +212,7 @@ def profile_lifecycle(server, connect, listener, mysql_bin, url):
                 except ConnectionResetError:
                     pass
         assert first.call("get_profile").account.profile == updated
-        print("Cross-layer concurrent first edit, lost reply, restart replay, validation and raw patch masks passed.")
+        print("Concurrent first edit, lost reply, restart replay, validation and raw patch masks passed.")
         submit = dict(target_id=other_id, operation_id=operation())
         request = first.call("request_contact", **submit).contact
         assert request.peer is None and not request.remark

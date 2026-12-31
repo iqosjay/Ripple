@@ -15,6 +15,8 @@ mod media;
 pub use chat::nickname as valid_nickname;
 pub use media::{ChatUpload, Download};
 mod async_client;
+mod delivery;
+pub use delivery::DeliveryRecord;
 mod private;
 pub use private::history::{HistoryTicket, SecurityCenter, SecurityDevice};
 pub use private::{MessageIssue, MessageIssues};
@@ -41,6 +43,8 @@ pub enum Status {
     PermissionDenied,
     CallBusy,
     PeerOffline,
+    CursorExpired,
+    Pending,
 }
 
 type Result<T> = std::result::Result<T, Status>;
@@ -91,8 +95,9 @@ pub struct Client {
 fn classify(error: &rl::Error) -> Status {
     use rl::ErrorCode::*;
     match error.code() {
-        AlreadyDecided | Conflict | CursorExpired | InvalidArgument | IdempotencyMismatch
-        | ChunkOffset | DigestMismatch | FileTooLarge => Status::Invalid,
+        CursorExpired => Status::CursorExpired,
+        AlreadyDecided | Conflict | InvalidArgument | IdempotencyMismatch | ChunkOffset
+        | DigestMismatch | FileTooLarge => Status::Invalid,
         InvalidCode => Status::InvalidCode,
         RateLimited => Status::RateLimited,
         Unauthenticated | SessionReplaced if !error.retryable => Status::Rejected,
@@ -150,28 +155,6 @@ impl Client {
 
     pub fn take_group_change(&mut self) -> bool {
         self.inner.take_group_change()
-    }
-
-    pub fn poll(&mut self, after: i64) -> Result<()> {
-        ensure(self.user_id() > 0 && after >= 0)?;
-        match self.call(Input::GetUpdates(rl::GetUpdatesRequest {
-            after_seq: after,
-            limit: 64,
-        }))? {
-            Output::GetUpdates(updates) if updates.events.is_empty() => Ok(()),
-            _ => Err(Status::Protocol),
-        }
-    }
-
-    pub fn await_updates(&mut self, after: i64, timeout_ms: i32) -> Result<()> {
-        ensure(self.user_id() > 0 && after >= 0 && timeout_ms >= 0)?;
-        if self
-            .runtime
-            .block_on(self.inner.link.wait(timeout_ms as u64))?
-        {
-            self.poll(after)?;
-        }
-        Ok(())
     }
 }
 

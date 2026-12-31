@@ -15,13 +15,19 @@ use crate::{
 
 mod bot_context;
 mod bot_jobs;
+mod queue;
 pub(crate) use bot_jobs::Job;
 
 type PreviousSend = (i64, i64, i64, Vec<u8>, bool);
 
 impl MysqlMessages {
     fn lock(&self, tx: &mut impl Queryable) -> Result<i64, ErrorCode> {
-        self.lock_friends(tx)?;
+        self.lock_participants(tx)?;
+        self.lock_room(tx)
+    }
+
+    fn lock_room(&self, tx: &mut impl Queryable) -> Result<i64, ErrorCode> {
+        self.ensure_conversation(tx)?;
         tx.exec_first_opt(
             "SELECT last_message_id FROM ripple_conversations WHERE conversation_id = ? FOR UPDATE",
             (self.chat.id,),
@@ -109,6 +115,12 @@ impl MysqlMessages {
             .map_err(unavailable)?;
         let last = self.lock(&mut tx)?;
         if self
+            .queued_send(&mut tx, caller, &record.call_id, &body)?
+            .is_some()
+        {
+            return Err(ErrorCode::IdempotencyMismatch);
+        }
+        if self
             .previous_send(&mut tx, caller, &record.call_id, &body)?
             .is_none()
         {
@@ -150,6 +162,37 @@ impl MysqlMessages {
         input: rl::SendMessageRequest,
         answer: Option<Reply>,
     ) -> Result<(rl::SendMessageResponse, bool), ErrorCode> {
+        use std::time::{Duration, Instant};
+        let deadline = Instant::now() + Duration::from_secs(1);
+        loop {
+            let mut conn = connection(&self.pool)?;
+            let mut tx = conn
+                .start_transaction(TxOpts::default())
+                .map_err(unavailable)?;
+            self.lock_participants(&mut tx)?;
+            if !self.waiting_for_queue(&mut tx, identity.key.user_id, &input)? {
+                let response = self.append_locked(&mut tx, identity, input, answer, false)?;
+                tx.commit().map_err(unavailable)?;
+                return Ok(response);
+            }
+            // Do not pin either a participant lock or a connection behind a pending send.
+            tx.rollback().map_err(unavailable)?;
+            drop(conn);
+            if Instant::now() >= deadline {
+                return Err(ErrorCode::RateLimited);
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn append_locked(
+        &self,
+        tx: &mut impl Queryable,
+        identity: &Identity,
+        input: rl::SendMessageRequest,
+        answer: Option<Reply>,
+        queued: bool,
+    ) -> Result<(rl::SendMessageResponse, bool), ErrorCode> {
         let sender = identity.key.user_id;
         if !self.chat.can_read(sender, input.conversation_id) {
             return Err(ErrorCode::PermissionDenied);
@@ -157,16 +200,12 @@ impl MysqlMessages {
         let content = input.body.ok_or(ErrorCode::InvalidArgument)?;
         let body = content.encode_to_vec().map_err(|_| ErrorCode::Internal)?;
         let operation = input.client_message_id.as_slice();
-        let mut conn = connection(&self.pool)?;
-        let mut tx = conn
-            .start_transaction(TxOpts::default())
-            .map_err(unavailable)?;
-        let last = self.lock(&mut tx)?;
-        let mut positions = self.positions(&mut tx)?;
-        let existing = self.previous_send(&mut tx, sender, operation, &body)?;
+        let existing = self.previous_send(tx, sender, operation, &body)?;
         let (message_id, created_at) = if let Some(previous) = existing {
             previous
         } else {
+            let last = self.lock_room(tx)?;
+            let mut positions = self.positions(tx)?;
             // Acknowledging an exact replay must not depend on today's list of devices.
             let peer = self.chat.members[1 - self.chat.index(sender)?];
             if peer != bot::ID {
@@ -174,10 +213,10 @@ impl MysqlMessages {
                 else {
                     return Err(ErrorCode::InvalidArgument);
                 };
-                crate::service::device_keys::validate(&mut tx, identity, peer, message)?;
+                crate::service::device_keys::validate_send(tx, identity, peer, message, queued)?;
                 if !message.file_id.is_empty() {
                     crate::repository::durable_files::DurableFiles::claim_sealed(
-                        &mut tx,
+                        tx,
                         sender,
                         &message.file_id,
                     )?;
@@ -185,15 +224,7 @@ impl MysqlMessages {
             }
             let id = last.checked_add(1).ok_or(ErrorCode::Unavailable)?;
             let created = unix_millis();
-            self.insert_message(
-                &mut tx,
-                &mut positions,
-                sender,
-                id,
-                operation,
-                created,
-                &body,
-            )?;
+            self.insert_message(tx, &mut positions, sender, id, operation, created, &body)?;
             // Commit the immediate reply or queue admission with the message. Replays skip both.
             let tail = if let Some(answer) = answer {
                 let bot = crate::service::bot::ID;
@@ -210,10 +241,10 @@ impl MysqlMessages {
                     Reply::Echo => Some(content),
                     Reply::EchoText(payload) => Some(bot::text(&payload)),
                     Reply::Immediate(message) => Some(bot::text(message)),
-                    command => self.handle_bot(&mut tx, sender, id, created, command)?,
+                    command => self.handle_bot(tx, sender, id, created, command)?,
                 };
                 if let Some(reply) = immediate {
-                    self.insert_reply(&mut tx, &mut positions, id, &reply)?
+                    self.insert_reply(tx, &mut positions, id, &reply)?
                 } else {
                     id
                 }
@@ -227,17 +258,23 @@ impl MysqlMessages {
             .map_err(unavailable)?;
             (id, created)
         };
-        tx.commit().map_err(unavailable)?;
         Ok((
-            rl::SendMessageResponse {
-                key: Some(rl::MessageKey {
-                    conversation_id: self.chat.id,
-                    message_id,
-                }),
-                created_at,
-            },
+            self.sent(operation, message_id, created_at),
             existing.is_none(),
         ))
+    }
+
+    fn sent(&self, operation: &[u8], message_id: i64, created_at: i64) -> rl::SendMessageResponse {
+        rl::SendMessageResponse {
+            key: Some(rl::MessageKey {
+                conversation_id: self.chat.id,
+                message_id,
+            }),
+            created_at,
+            client_message_id: operation.to_vec(),
+            state: rl::SendState::Sent as i32,
+            ..Default::default()
+        }
     }
 
     #[allow(clippy::too_many_arguments)]

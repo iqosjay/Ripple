@@ -18,6 +18,7 @@ mod auth;
 mod calls;
 mod debug_password;
 mod debug_password_data;
+mod delivery;
 #[cfg(any(target_os = "android", feature = "host-sqlite"))]
 mod jni_sqlite;
 #[cfg(all(test, not(target_os = "android")))]
@@ -210,8 +211,8 @@ pub extern "system" fn ripple_wake(_env: JNIEnv, _class: JClass, handle: i64) {
 }
 
 #[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativePoll"]
-pub extern "system" fn ripple_poll(_env: JNIEnv, _class: JClass, handle: i64, after: i64) -> i32 {
-    request(handle, |s| Ok(s.client.poll(after)?))
+pub extern "system" fn ripple_poll(_env: JNIEnv, _class: JClass, handle: i64) -> i32 {
+    request(handle, |s| Ok(s.client.poll_current()?))
 }
 
 #[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativeAwaitUpdates"]
@@ -219,10 +220,9 @@ pub extern "system" fn ripple_await_updates(
     _env: JNIEnv,
     _class: JClass,
     handle: i64,
-    after: i64,
     timeout_ms: i32,
 ) -> i32 {
-    request(handle, |s| Ok(s.client.await_updates(after, timeout_ms)?))
+    request(handle, |s| Ok(s.client.await_current(timeout_ms)?))
 }
 
 #[export_name = "Java_com_roy_android_ripple_core_RippleClient_nativeTakeGroupChange"]

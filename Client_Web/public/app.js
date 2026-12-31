@@ -289,7 +289,16 @@ function messageNode(message, group) {
   const body = element('span', 'body', message.text);
   body.dir = 'auto';
   const meta = element('span', 'meta', sysTime.format(message.time));
-  if (message.own && !group) {
+  if (message.stage === 'failed') {
+    const retry = element('button', 'retry-send', '发送失败 · 重试');
+    retry.type = 'button';
+    retry.onclick = () => client.retry(message.id).catch(report);
+    meta.append(retry);
+  } else if (message.stage === 'sending' || message.stage === 'accepted') {
+    const status = element('span', 'send-stage', message.stage === 'accepted' ? '已受理' : '发送中');
+    status.setAttribute('role', 'status');
+    meta.append(status);
+  } else if (message.own && !group) {
     const tick = icon(message.read ? 'read' : 'tick');
     tick.removeAttribute('aria-hidden');
     tick.setAttribute('role', 'img');
@@ -318,7 +327,8 @@ function scrollDown() {
 function renderMessages(room, changed) {
   const wasAtBottom = atBottom();
   const oldHeight = scroller.scrollHeight;
-  const messages = state.messages;
+  const echoes = new Set(state.messages.filter(row => row.own).map(row => row.operation));
+  const messages = [...state.messages, ...state.outbox.filter(row => row.peer === room.peer && !echoes.has(row.operation))];
   $('#older').hidden = !state.hasMore;
   $('#older').disabled = state.loading;
   $('#older').textContent = state.loading ? '加载中…' : '加载更早的消息';
@@ -327,7 +337,8 @@ function renderMessages(room, changed) {
     ? '向 Ripple Bot 发送一条消息开始对话' : '还没有消息，打个招呼吧';
   if (!changed && messages.length === previousMessages.length && messages.every((m, i) => {
     const last = previousMessages[i];
-    return m.id === last.id && m.text === last.text && m.missing === last.missing && m.read === last.read && m.sender === last.sender;
+    return m.id === last.id && m.text === last.text && m.missing === last.missing && m.read === last.read &&
+      m.stage === last.stage && m.sender === last.sender;
   })) return;
 
   const stream = $('#messages');

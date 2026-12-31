@@ -124,7 +124,7 @@ impl Storage {
         let binding = digest(
             &SHA256,
             &[
-                b"Ripple.Desktop.Layer1.E2EE/",
+                b"Ripple.Desktop.Layer1.Delivery/",
                 server.as_bytes(),
                 ca.as_slice(),
             ]

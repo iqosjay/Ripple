@@ -2,6 +2,7 @@ package com.roy.android.ripple.modules.chat
 
 import android.os.SystemClock
 import com.roy.android.ripple.R
+import com.roy.android.ripple.core.DeliveryReply
 import com.roy.android.ripple.core.DirectReply
 import com.roy.android.ripple.core.RippleClient
 import com.roy.android.ripple.modules.chat.message.ChatMessage
@@ -40,6 +41,7 @@ internal class DirectSync(
   private val changed: () -> Unit
 ) {
   private val queue = ArrayDeque<DirectCall>()
+  private val withdrawn = mutableMapOf<Int, MutableSet<Long>>()
   private val errors = mutableMapOf<Int, Int>()
   private var active = 0
   private var revision = -1L
@@ -112,10 +114,65 @@ internal class DirectSync(
   fun showCached(peer: Int, page: LocalWindow) {
     // A live reply, even an empty one, always wins a race with disk.
     if (peer == active && messages.isEmpty() && 0L > revision && 0 == status) {
-      messages = page.rows
+      messages = visibleRows(peer, page.rows)
+      reconcile()
       newer = page.newer
       changed()
     }
+  }
+
+  private fun visibleRows(peer: Int, rows: List<ChatMessage>): List<ChatMessage> {
+    val ids = withdrawn[peer] ?: return rows
+    return rows.filterNot { it.id in ids }
+  }
+
+  fun removed(peer: Int, id: Long) = id in withdrawn[peer].orEmpty()
+
+  fun withdrawals(reply: DeliveryReply): Map<Int, Set<Long>> = buildMap {
+    for ((peer, ids) in reply.deleted) {
+      val unseen = ids.filterNotTo(mutableSetOf()) { removed(peer, it) }
+      if (unseen.isNotEmpty()) {
+        put(peer, unseen)
+      }
+    }
+  }
+
+  fun withdraw(changes: Map<Int, Set<Long>>) {
+    for ((peer, ids) in changes) {
+      withdrawn.getOrPut(peer) { mutableSetOf() }
+        .addAll(ids)
+      windows.remove(peer)
+      if (active == peer) {
+        messages = messages.filterNot { it.id in ids }
+        if (anchor in ids) {
+          anchor = 0L
+        }
+        if (messages.isEmpty()) {
+          cursor = byteArrayOf()
+          loading = false
+          newer = false
+          after = 0L
+        }
+        revision = -1L
+        stale = true
+      }
+      val dialog = dialogs[peer]
+      if (null != dialog && dialog.last?.id in ids) {
+        dialogs = dialogs + (peer to DirectReply.Dialog(peer, dialog.revision, dialog.unread, null))
+      }
+    }
+  }
+
+  fun restoreDeliveries(records: List<DeliveryReply.Record>) {
+    // Ownership transferred to the core before the socket failed. Never enqueue a second send.
+    queue.removeAll { command ->
+      null != command.outgoing && records.any { it.peer == command.peer && it.operation.contentEquals(command.operation) }
+    }
+    reconcile()
+  }
+
+  private fun reconcile() {
+    outbox.reconcile(active, messages) { row, media -> onMedia(active, row, media) }
   }
 
   fun moreRecent() {
@@ -264,14 +321,14 @@ internal class DirectSync(
         return response.status
       }
       queue.removeFirst()
-      outgoing?.let { outbox.complete(it, response.status) }
+      outgoing?.let { outbox.complete(it, response.status, response.accepted) }
       if (DirectReply.CLEAR_PRIVATE_HISTORY == command.method) {
         val success = RippleClient.OK == response.status
         if (success) {
           cleared(command.peer, command.ids.single())
         }
         command.cleared?.invoke(success)
-      } else if (RippleClient.OK != response.status) {
+      } else if (RippleClient.OK != response.status && RippleClient.PENDING != response.status) {
         if (null == outgoing) {
           errors[command.peer] = if (DirectReply.DELETE == command.method) { R.string.chat_delete_failed } else { R.string.private_failed }
         }
@@ -298,7 +355,14 @@ internal class DirectSync(
       return RippleClient.OK
     }
     nextRefresh = now() + 60_000
-    dialogs = list.dialogs.associateBy { it.peer }
+    dialogs = list.dialogs.associateBy({ it.peer }) { dialog ->
+      val last = dialog.last
+      if (null != last && removed(dialog.peer, last.id)) {
+        DirectReply.Dialog(dialog.peer, dialog.revision, dialog.unread, null)
+      } else {
+        dialog
+      }
+    }
     loaded = true
     windows.keys.retainAll(dialogs.keys)
     val peer = active
@@ -338,15 +402,16 @@ internal class DirectSync(
       if (reply.cursor.isNotEmpty() && (call.cursor.contentEquals(reply.cursor) || reply.messages.isEmpty())) {
         return RippleClient.PROTOCOL_ERROR
       }
+      val rows = visibleRows(peer, reply.messages)
       messages = when {
-        append  -> messages + reply.messages.filter { it.id > call.after }
-        prepend -> reply.messages.filter { it.id < messages.first().id } + messages
-        else    -> reply.messages.map { incoming ->
+        append  -> messages + rows.filter { it.id > call.after }
+        prepend -> rows.filter { it.id < messages.first().id } + messages
+        else    -> rows.map { incoming ->
           // Keeping unchanged rows avoids restarting playback or rebinding every bubble after a deletion.
           messages.message(incoming.id)?.takeIf { it.sameContent(incoming) } ?: incoming
         }
       }
-      outbox.reconcile(peer, messages) { row, media -> onMedia(peer, row, media) }
+      reconcile()
       if (!append) {
         cursor = reply.cursor
       }

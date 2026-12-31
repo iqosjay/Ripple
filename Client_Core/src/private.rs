@@ -358,6 +358,13 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncClient<S> {
         if !needs_keys {
             return self.transport_request(input).await;
         }
+        if let Input::SendMessage(send) = &input {
+            if let Some(store) = &self.delivery {
+                if let Some(saved) = store.retry(send)? {
+                    return self.submit_saved(saved).await;
+                }
+            }
+        }
         // A Conflict explicitly rejects a stale device roster before writing. Rewrap
         // once. A lost reply is ambiguous and must keep its original ciphertext.
         for attempt in 0..=1 {
@@ -369,6 +376,13 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncClient<S> {
                     return Ok(Output::Error(error));
                 }
                 Ok(()) => {}
+            }
+            if let (Some(store), Input::SendMessage(original), Input::SendMessage(sealed)) =
+                (&mut self.delivery, &input, &mut wire)
+            {
+                sealed.allow_pending = true;
+                let saved = store.enqueue(original, sealed)?;
+                return self.submit_saved(saved).await;
             }
             let output = self.transport_request(wire).await?;
             if !matches!(&output, Output::Error(e) if e.code() == rl::ErrorCode::Conflict) {
@@ -429,6 +443,13 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncClient<S> {
     pub(super) fn unprotect(&mut self, output: &mut Output) -> Result<()> {
         self.private.issues.0.clear();
         match output {
+            Output::GetUpdates(page) => {
+                for event in &mut page.events {
+                    if let Some(rl::sync_event::Update::Message(m)) = &mut event.update {
+                        self.private.receive(m)?;
+                    }
+                }
+            }
             Output::GetHistory(page) => {
                 for message in &mut page.messages {
                     self.private.receive(message)?;

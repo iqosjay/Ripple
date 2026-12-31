@@ -1,5 +1,6 @@
 package com.roy.android.ripple.modules.chat
 
+import com.roy.android.ripple.core.DeliveryReply
 import com.roy.android.ripple.core.DirectReply
 import com.roy.android.ripple.core.RippleClient
 import com.roy.android.ripple.modules.chat.message.ChatMessage
@@ -20,6 +21,46 @@ class DirectSyncTest {
 
   private fun row(id: Long, sender: Int = 2, read: Boolean = false) =
     ChatMessage(id, 1L, sender, byteArrayOf(65), null, 0, 0, 0L, 0L, null, null, read)
+
+  @Test
+  fun reconnectedCoreTakesOverTheExactQueuedOperation() = runBlocking {
+    sync.select(2)
+    sync.edit(2, "message")
+    sync.send(2, 1)
+    var id = byteArrayOf()
+    sync.synchronize(false) {
+      id = it.operation
+      DirectReply().apply { this.status = RippleClient.IO_ERROR }
+    }
+    assertTrue(sync.sending)
+    sync.restoreDeliveries(listOf(DeliveryReply.Record(3, DeliveryReply.ACCEPTED, 0, id, row(0))))
+    assertTrue(sync.sending)
+    sync.restoreDeliveries(listOf(DeliveryReply.Record(2, DeliveryReply.ACCEPTED, 0, id, row(0))))
+    assertFalse(sync.sending)
+    sync.synchronize(true) {
+      assertTrue(DirectReply.SEND != it.method)
+      success()
+    }
+    assertFalse(sync.hasWork)
+  }
+
+  @Test
+  fun parkedAndLiveWindowsNeverResurrectDeletedRows() = runBlocking {
+    sync.select(2)
+    sync.synchronize(true) { success(row(7), row(8)) }
+    sync.select(3)
+    sync.withdraw(mapOf(2 to setOf(8L)))
+    sync.select(2)
+    assertTrue(sync.messages.isEmpty())
+    sync.synchronize(true) {
+      success(row(7), row(8)).apply { this.dialogs.add(DirectReply.Dialog(2, 8L, 0, row(8))) }
+    }
+    assertEquals(listOf(7L), sync.messages.map { it.id })
+    assertEquals(null, sync.dialogs[2]?.last)
+    sync.select(3)
+    sync.synchronize(true) { success(row(8, 3)) }
+    assertEquals(8L, sync.messages.single().id)
+  }
 
   @Test
   fun clearingBothSidesRetriesTheSameBoundedRequest() = runBlocking {

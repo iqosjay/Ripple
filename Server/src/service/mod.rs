@@ -4,6 +4,7 @@ mod change_events;
 mod chat_actions;
 mod contact_service;
 pub(crate) mod conversation_service;
+mod delivery;
 pub(crate) mod device_keys;
 mod dialog_service;
 mod direct_service;

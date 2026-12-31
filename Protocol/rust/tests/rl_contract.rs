@@ -5,7 +5,7 @@ use ripple_wire::{
 use rl_runtime::Wire;
 
 #[test]
-fn activity_rpc_and_push_require_the_negotiated_layer() {
+fn activity_rpc_and_push_use_the_baseline_layer() {
     use rl::frame::Packet;
     let input = rl::SetChatActionRequest {
         peer_id: 22,
@@ -25,10 +25,9 @@ fn activity_rpc_and_push_require_the_negotiated_layer() {
         (0, Packet::Event(rl::Event::ChatAction(event))),
     ] {
         let frame = rl::Frame { request_id, packet };
-        assert!(codec::encode_at(&frame, 1).is_err());
-        let bytes = codec::encode_at(&frame, 2).unwrap();
-        assert!(codec::decode_body_at(&bytes[4..], 1).is_err());
-        assert_eq!(codec::decode_body_at(&bytes[4..], 2).unwrap(), frame);
+        let bytes = codec::encode_at(&frame, 1).unwrap();
+        assert_eq!(codec::decode_body_at(&bytes[4..], 1).unwrap(), frame);
+        assert!(codec::decode_body_at(&bytes[4..], 2).is_err());
     }
 }
 
@@ -69,6 +68,7 @@ fn malformed_frames_are_rejected_or_canonical() {
         packet: rl::frame::Packet::Request(rl::rpc::SendMessage::request(rl::SendMessageRequest {
             conversation_id: 2,
             client_message_id: vec![3; 16],
+            allow_pending: false,
             body: Some(rl::MessageBody {
                 content: Some(rl::message_body::Content::Text(rl::TextContent {
                     text: "Hello 🌊".into(),
@@ -94,7 +94,7 @@ fn malformed_frames_are_rejected_or_canonical() {
 
 #[test]
 fn public_profile_and_hints_match_the_layer_one_contract() {
-    assert_eq!(rl::LAYER, 2);
+    assert_eq!(rl::LAYER, 1);
     let user = rl::User {
         user_id: 56,
         nickname: "Kai".into(),

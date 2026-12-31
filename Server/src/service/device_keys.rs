@@ -18,7 +18,7 @@ use crate::{
 };
 
 type Result<T> = std::result::Result<T, ErrorCode>;
-type Slot = (Vec<u8>, i64, i64, Option<Vec<u8>>);
+type Slot = (i32, Vec<u8>, i64, i64, Option<Vec<u8>>);
 // Even a full inbox with every device key must fit in a 1 MiB frame.
 const MAX_CIPHERTEXT: usize = 4800;
 const MAX_DRAFT_CIPHERTEXT: usize = 16384 + 28;
@@ -81,7 +81,7 @@ struct Roster {
 
 // Lock both accounts in a stable order until commit. A login without a published key cannot
 // receive yet. Offline devices remain recipients while their session can still be refreshed.
-fn roster(tx: &mut impl Queryable, caller: &Identity, peer: i32) -> Result<Roster> {
+fn roster(tx: &mut impl Queryable, caller: &Identity, peer: i32, queued: bool) -> Result<Roster> {
     let uid = caller.key.user_id;
     let mut users = vec![uid];
     if peer != uid {
@@ -93,15 +93,16 @@ fn roster(tx: &mut impl Queryable, caller: &Identity, peer: i32) -> Result<Roste
     for user_id in users {
         let slots: Vec<Slot> = tx
             .exec(
-                "SELECT session_id,expires_ms,refresh_expires_ms,public_key FROM ripple_sessions
+                "SELECT platform,session_id,expires_ms,refresh_expires_ms,public_key FROM ripple_sessions
                  WHERE user_id=? ORDER BY platform FOR SHARE",
                 (user_id,),
             )
             .map_err(unavailable)?;
         let now = unix_millis();
-        for (session, access_until, refresh_until, key) in slots {
-            if user_id == uid && session == caller.session_id {
-                if access_until <= now || refresh_until <= now {
+        for (platform, session, access_until, refresh_until, key) in slots {
+            if user_id == uid && platform == caller.key.platform && session == caller.session_id {
+                // An accepted operation is bound to the login, not the short-lived access token.
+                if (!queued && access_until <= now) || refresh_until <= now {
                     return Err(ErrorCode::Unauthenticated);
                 }
                 sender = Some(key.clone().ok_or(ErrorCode::Conflict)?);
@@ -134,7 +135,7 @@ pub(super) fn get(pool: &Pool, caller: &Identity, peer: i32) -> Result<Response>
             PrivateChat::new([caller.key.user_id, peer]).map_err(|_| ErrorCode::InvalidArgument)?;
         MysqlMessages::friends(pool.clone(), pair).authorize(&mut tx)?;
     }
-    let devices = roster(&mut tx, caller, peer)?.devices;
+    let devices = roster(&mut tx, caller, peer, false)?.devices;
     tx.commit().map_err(unavailable)?;
     Ok(Response::GetDeviceKeys(rl::GetDeviceKeysResponse {
         devices,
@@ -173,8 +174,18 @@ pub(crate) fn validate(
     peer: i32,
     message: &rl::SealedMessage,
 ) -> Result<()> {
+    validate_send(tx, caller, peer, message, false)
+}
+
+pub(crate) fn validate_send(
+    tx: &mut impl Queryable,
+    caller: &Identity,
+    peer: i32,
+    message: &rl::SealedMessage,
+    queued: bool,
+) -> Result<()> {
     validate_shape(message, peer == caller.key.user_id)?;
-    let current = roster(tx, caller, peer)?;
+    let current = roster(tx, caller, peer, queued)?;
     if current.sender != message.sender_key {
         return Err(ErrorCode::PermissionDenied);
     }

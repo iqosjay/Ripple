@@ -18,6 +18,11 @@
 -keep class com.roy.android.ripple.core.DirectReply {
     private void add(int, long, int, com.roy.android.ripple.core.RippleClient$Message);
     private void next(byte[], boolean);
+    private void accept();
+}
+-keep class com.roy.android.ripple.core.DeliveryReply {
+    private void add(int, int, int, byte[], com.roy.android.ripple.core.RippleClient$Message);
+    private void remove(int, long[]);
 }
 -keep class com.roy.android.ripple.core.ContactReply {
     private void add(long, com.roy.android.ripple.core.RippleClient$Profile, boolean, boolean, java.lang.String);

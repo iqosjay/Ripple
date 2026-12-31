@@ -283,4 +283,4 @@ async fn write_profile_reply(connection, task) -> Result<()> {
 - [ ] A 账号断网后切换 B 账号、切换服务、同账号重新认证、排队时撤销可见权限、另一端有迟到回复。不得串号，失效视图不得继续显示。撤权后不再发送被撤权对象的提示。
 - [ ] 模型与协议编解码均来自 RL。把字段简写替换为等价的展开式后，生成结果和上述行为保持一致。
 
-以上为设计阶段的验收清单。实际服务采用 Tokio 和 MySQL 8.4，见[协议](Protocol.md)、[存储](Database.md)和[发布记录](Deployment.md)。首发服务只接受 Layer 1。当前服务同时接受 Layer 1、2，以[私聊动态](Protocol.md#私聊动态)和[混合实测](../tools/check_actions.py)为准。
+以上为设计阶段的验收清单。实际服务采用 Tokio 和 MySQL 8.4，见[协议](Protocol.md)、[存储](Database.md)和[发布记录](Deployment.md)。本次业务基线仅接受 Layer 1，包含[私聊动态](Protocol.md#私聊动态)。上文多层并行仅用于说明未来演进方案。

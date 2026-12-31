@@ -1,6 +1,7 @@
 module message;
 import call;
 import common;
+import error;
 import receipt;
 import transfer;
 
@@ -43,18 +44,18 @@ publishDeviceKeyResponse = PublishDeviceKeyResponse;
 getDeviceKeysResponse devices:Vector<DeviceKey> = GetDeviceKeysResponse;
 
 // Only the two participating logins see the request. No session tokens leave the service.
-@since(2) securityDevice platform:int public_key:bytes login_ms:long = SecurityDevice;
-@since(2) historyTicket ticket:bytes source:int target:int source_key:bytes target_key:bytes
+securityDevice platform:int public_key:bytes login_ms:long = SecurityDevice;
+historyTicket ticket:bytes source:int target:int source_key:bytes target_key:bytes
   created_ms:long expires_ms:long state:int count:long = HistoryTicket;
-@since(2) securityCenterData devices:Vector<SecurityDevice> tickets:Vector<HistoryTicket> = SecurityCenter;
-@since(2) securityCenterResponse flags:# center:flags.0?SecurityCenter = SecurityCenterResponse;
-@since(2) requestHistoryResponse flags:# center:flags.0?SecurityCenter = RequestHistoryResponse;
-@since(2) reviewHistoryResponse flags:# center:flags.0?SecurityCenter = ReviewHistoryResponse;
-@since(2) submitHistoryResponse flags:# center:flags.0?SecurityCenter = SubmitHistoryResponse;
-@since(2) historyGrant flags:# key:flags.0?MessageKey ticket:bytes source_key:bytes
+securityCenterData devices:Vector<SecurityDevice> tickets:Vector<HistoryTicket> = SecurityCenter;
+securityCenterResponse flags:# center:flags.0?SecurityCenter = SecurityCenterResponse;
+requestHistoryResponse flags:# center:flags.0?SecurityCenter = RequestHistoryResponse;
+reviewHistoryResponse flags:# center:flags.0?SecurityCenter = ReviewHistoryResponse;
+submitHistoryResponse flags:# center:flags.0?SecurityCenter = SubmitHistoryResponse;
+historyGrant flags:# key:flags.0?MessageKey ticket:bytes source_key:bytes
   encapsulated:bytes wrapped_key:bytes = HistoryGrant;
-@since(2) historyBatchResponse messages:Vector<ChatMessage> grants:Vector<HistoryGrant> cursor:long = HistoryBatchResponse;
-@since(2) historyGrantsResponse grants:Vector<HistoryGrant> = HistoryGrantsResponse;
+historyBatchResponse messages:Vector<ChatMessage> grants:Vector<HistoryGrant> cursor:long = HistoryBatchResponse;
+historyGrantsResponse grants:Vector<HistoryGrant> = HistoryGrantsResponse;
 
 // One HPKE wrapping per device. Only the opaque attachment handle is visible to the store.
 sealedKey public_key:bytes encapsulated:bytes wrapped_key:bytes = SealedKey;
@@ -67,12 +68,27 @@ chatMessage flags:#
   created_at:long
   body:flags.1?MessageBody
   // Project these fields for the viewer. Only the author may see aggregate receipts.
-  // Since layer 3 an embedded receipt must omit its key and use this message's key.
+  // An embedded receipt must omit its key and use this message's key.
   my_receipt:flags.2?Receipt
   author_summary:flags.3?ReceiptSummary
 = ChatMessage;
 
-sendMessageResponse flags:# key:flags.0?MessageKey created_at:long = SendMessageResponse;
+enum SendState {
+  unspecified = 0
+  accepted = 1
+  sent = 2
+  failed = 3
+  not_found = 4
+};
+
+// Only SENT carries a server key and creation time. NOT_FOUND is query-only.
+sendMessageResponse flags:# key:flags.0?MessageKey created_at:long
+  client_message_id:bytes
+  state:SendState
+  failure:ErrorCode
+= SendMessageResponse;
+
+getSendStatusResponse result:SendMessageResponse = GetSendStatusResponse;
 
 getHistoryRequestSeek.aroundMessageId long = GetHistoryRequestSeek;
 getHistoryRequestSeek.afterMessageId long = GetHistoryRequestSeek;
@@ -93,19 +109,22 @@ messagesDeleted conversation_id:long message_ids:Vector<long> = MessagesDeleted;
 
 publishDeviceKey public_key:bytes = PublishDeviceKeyResponse;
 getDeviceKeys peer_id:int = GetDeviceKeysResponse;
-@since(2) securityCenter = SecurityCenterResponse;
-@since(2) requestHistory source_key:bytes ticket:bytes = RequestHistoryResponse;
-@since(2) reviewHistory ticket:bytes approve:Bool = ReviewHistoryResponse;
-@since(2) historyBatch ticket:bytes = HistoryBatchResponse;
-@since(2) submitHistory ticket:bytes cursor:long grants:Vector<HistoryGrant> = SubmitHistoryResponse;
-@since(2) historyGrants keys:Vector<MessageKey> = HistoryGrantsResponse;
+securityCenter = SecurityCenterResponse;
+requestHistory source_key:bytes ticket:bytes = RequestHistoryResponse;
+reviewHistory ticket:bytes approve:Bool = ReviewHistoryResponse;
+historyBatch ticket:bytes = HistoryBatchResponse;
+submitHistory ticket:bytes cursor:long grants:Vector<HistoryGrant> = SubmitHistoryResponse;
+historyGrants keys:Vector<MessageKey> = HistoryGrantsResponse;
 
 // The server assigns identity and time. Clients cannot submit system events or call records.
 sendMessage flags:#
   conversation_id:long
   client_message_id:bytes
   body:flags.0?MessageBody
+  allow_pending:flags.1?true
 = SendMessageResponse;
+
+getSendStatus conversation_id:long client_message_id:bytes = GetSendStatusResponse;
 
 getHistory flags:#
   conversation_id:long

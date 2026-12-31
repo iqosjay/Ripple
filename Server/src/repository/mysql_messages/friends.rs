@@ -94,7 +94,7 @@ impl MysqlMessages {
         Ok(())
     }
 
-    pub(super) fn lock_friends(&self, tx: &mut impl Queryable) -> Result<()> {
+    pub(super) fn lock_participants(&self, tx: &mut impl Queryable) -> Result<()> {
         // Two different pairs can advance the same account log. Lock both users in the same order as contact requests.
         for id in self.chat.members {
             let found: Option<i32> = tx
@@ -107,6 +107,10 @@ impl MysqlMessages {
                 return Err(ErrorCode::PermissionDenied);
             }
         }
+        Ok(())
+    }
+
+    pub(super) fn ensure_conversation(&self, tx: &mut impl Queryable) -> Result<()> {
         self.authorize(tx)?;
         let [low, high] = self.chat.members;
         tx.exec_drop(

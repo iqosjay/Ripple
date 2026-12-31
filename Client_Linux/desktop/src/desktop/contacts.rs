@@ -251,6 +251,7 @@ impl Session {
         self.user_photo(&user, &mut versions);
         let mut contacts = vec![];
         let mut rooms = vec![];
+        let local: std::collections::HashSet<_> = c.delivery_rooms()?.into_iter().collect();
         for contact in list.contacts {
             let peer = contact.peer.as_ref().ok_or(Status::Protocol)?;
             let id = peer.user_id;
@@ -277,7 +278,19 @@ impl Session {
                     .find(|r| r.peer == Some(Peer::UserId(id)));
                 let tip = row.and_then(|r| r.last_message.as_ref());
                 let unread = row.map_or(0, |r| r.unread_count);
-                let entry = self.room_row(id, &name, tip, unread);
+                let mut entry = self.room_row(id, &name, tip, unread);
+                if local.contains(&id) {
+                    if let Some((time, preview)) = chat::outbox::preview(c, id, tip)? {
+                        if entry.is_null() {
+                            let state = self.dialogs.get(&id);
+                            entry = json!({"room":id,"name":name,"draft":"","unread":unread,
+                                "pinned":state.is_some_and(|d|d.pinned),
+                                "archived":state.is_some_and(|d|d.archived)});
+                        }
+                        entry["time"] = json!(time);
+                        entry["preview"] = json!(preview);
+                    }
+                }
                 if !entry.is_null() {
                     rooms.push(entry);
                 }

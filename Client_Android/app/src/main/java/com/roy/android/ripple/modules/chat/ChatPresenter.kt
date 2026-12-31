@@ -150,6 +150,7 @@ internal class ChatPresenter(
   )
   private var work: Job? = null
   val outbox = Outbox()
+  private var delivery = DeliverySync(history, outbox)
   private var pending: Outgoing? = null
   private val preparations = mutableMapOf<Int, Job>()
   private val downloads = ArrayDeque<Download>()
@@ -550,7 +551,14 @@ internal class ChatPresenter(
     if (this.room != room || busy(room) || !accessible(room)) {
       return
     }
-    if (null == outbox.find(room, row)?.media) {
+    val failed = outbox.find(room, row) ?: return
+    if (failed.needsAttachment) {
+      if (outbox.dismiss(room, row)) {
+        validation = R.string.chat_reattach
+        publish(state.copy(status = validation))
+        retry()
+      }
+    } else if (null == failed.media) {
       if (0 > room) {
         groups.send(-room, row)
       } else {
@@ -640,14 +648,39 @@ internal class ChatPresenter(
       if (!restored) {
         restoreHistory(id, endpoint, credentials)
       }
-      return if (connected) {
-        RippleClient.OK
-      } else {
-        recover(link, id, endpoint, credentials)
+      if (!connected) {
+        val result = recover(link, id, endpoint, credentials)
+        if (RippleClient.OK != result) {
+          return result
+        }
       }
+      val configured = withContext(Dispatchers.IO) { link.configureDelivery(history.deliveryDirectory) }
+      return if (RippleClient.OK == configured) { readDeliveries(link) } else { configured }
     } finally {
       loaded?.close()
     }
+  }
+
+  private suspend fun readDeliveries(link: RippleClient): Int {
+    val reply = withContext(Dispatchers.IO) { link.deliveries() }
+    if (RippleClient.OK != reply.status) {
+      return reply.status
+    }
+    val changed = delivery.apply(reply, direct, refreshHistory) { removed ->
+      savedHome = null
+      cache.retain { peer, id -> id !in removed[peer].orEmpty() }
+      val stale = downloads.filter { it.message.id in removed[it.peer].orEmpty() }
+      downloads.removeAll(stale.toSet())
+      stale.forEach { it.result.complete(null) }
+    }
+    val upload = pending
+    if (null != upload && reply.records.any { upload.room == it.peer && upload.operation.contentEquals(it.operation) }) {
+      pending = null
+      publish(state.copy(sending = false))
+    } else if (changed) {
+      renderViews(state)
+    }
+    return RippleClient.OK
   }
 
   private suspend fun restoreHistory(id: Int, endpoint: Endpoint, credentials: Credentials) {
@@ -727,6 +760,13 @@ internal class ChatPresenter(
 
   // Only this loop touches the authenticated link. Reuse the message UUID if the reply was lost.
   private suspend fun exchange(link: RippleClient, catchUp: Boolean): Int {
+    if (catchUp) {
+      // Subscribe before the first catch-up so no update can fall between paging and the live watch.
+      val watch = contacts.watch(link) { profiles.consume(link) }
+      if (RippleClient.OK != watch) {
+        return watch
+      }
+    }
     val callResult = calls.exchange(link)
     if (RippleClient.OK != callResult) {
       return callResult
@@ -741,12 +781,15 @@ internal class ChatPresenter(
       val result = withContext(Dispatchers.IO) {
         link.sendMedia(message.room, message.operation, media.data, media.mimeType, media.width, media.height, media.durationMs)
       }
-      val reconnect = RippleClient.OK != result && RippleClient.UNAVAILABLE != result && !terminalActionError(result)
+      val reconnect = RippleClient.OK != result && RippleClient.PENDING != result && RippleClient.UNAVAILABLE != result && !terminalActionError(result)
       if (reconnect && (RippleClient.REJECTED == result || message.retryTransportOnce())) {
         return result
       }
       pending = null
-      outbox.complete(message, result)
+      // Private uploads can finish before the message is admitted. Read their actual state below.
+      if (1 >= message.room || RippleClient.OK != result) {
+        outbox.complete(message, result)
+      }
       if (RippleClient.OK == result && message.room == direct.peer) {
         direct.latest()
       } else if (RippleClient.OK == result && 0 > message.room) {
@@ -782,9 +825,9 @@ internal class ChatPresenter(
     val timeout = actions.timeoutMs(groups.timeoutMs, SystemClock.elapsedRealtime())
     val result = withContext(Dispatchers.IO) {
       if (poll) {
-        link.poll(0)
+        link.poll()
       } else {
-        link.awaitUpdates(0, timeout)
+        link.awaitUpdates(timeout)
       }
     }
     if (RippleClient.OK == result) {
@@ -814,7 +857,14 @@ internal class ChatPresenter(
       if (verify) {
         contacts.revalidateSearch()
       }
-      val refresh = link.takeInboxChange() || verify
+      val inboxChanged = link.takeInboxChange()
+      val refresh = inboxChanged || verify
+      if (refresh || 1 < (message?.room ?: 0)) {
+        val deliveryStatus = readDeliveries(link)
+        if (RippleClient.OK != deliveryStatus) {
+          return deliveryStatus
+        }
+      }
       val recovered = security.exchange(link, refresh)
       if (recovered) {
         if (history.invalidatePrivateVersions()) {
@@ -847,7 +897,7 @@ internal class ChatPresenter(
         return groupResult
       }
       profiles.consume(link)
-      val status = contacts.synchronize(link, refresh || refreshCards) { profiles.consume(link) }
+      val status = contacts.synchronize(link, inboxChanged || !catchUp && refreshCards) { profiles.consume(link) }
       if (RippleClient.OK != status) {
         return status
       }
@@ -856,17 +906,26 @@ internal class ChatPresenter(
         history.retain(::accessible)
         cache.retain { peer, _ -> accessible(peer) }
       }
+      var submitted = false
       val synced = direct.synchronize(refresh || recovered || null != message) { call ->
         val reply = withContext(Dispatchers.IO) {
           link.direct(call.method, call.peer, call.operation, call.text, call.cursor, call.ids, call.everyone, call.around, call.after)
         }
         if (DirectReply.HISTORY == call.method) {
           refreshHistory.received(call.peer, call.cursor.isEmpty() && 0L == call.around && 0L == call.after, HistoryPage(reply.status, reply.messages, reply.cursor))
+        } else if (DirectReply.SEND == call.method && 1 < call.peer) {
+          submitted = true
         }
         reply
       }
       if (RippleClient.OK != synced) {
         return synced
+      }
+      if (submitted) {
+        val deliveryStatus = readDeliveries(link)
+        if (RippleClient.OK != deliveryStatus) {
+          return deliveryStatus
+        }
       }
       profiles.consume(link)
       val approval = notifications.incomingRequest(securityNotices)
@@ -875,6 +934,10 @@ internal class ChatPresenter(
       }
       background?.synced(this, resumed)
       saveHome()
+      val settled = delivery.settle(link, direct) { renderViews(state) }
+      if (RippleClient.OK != settled) {
+        return settled
+      }
       val previous = profile(state.userId)?.data
       val saved = profiles.synchronize(link, state.userId, verify)
       if (profiles.state != state.profiles) {
@@ -1069,7 +1132,9 @@ internal class ChatPresenter(
     work = null
     job?.cancel()
     outbox.clear()
+    delivery = DeliverySync(history, outbox)
     cache.release()
+    val retire = if (eraseHistory) { history.retireDelivery() } else { null }
     history.release(eraseHistory)
     old.cancelTransfer()
     old.wake()
@@ -1077,10 +1142,14 @@ internal class ChatPresenter(
     // Never close a native handle underneath an in-flight blocking call.
     CoroutineScope(Dispatchers.IO).launch {
       job?.join()
-      old.use {
-        if (logout) {
-          it.logout()
+      try {
+        old.use {
+          if (logout) {
+            it.logout()
+          }
         }
+      } finally {
+        retire?.invoke()
       }
     }
   }

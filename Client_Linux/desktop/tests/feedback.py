@@ -83,6 +83,16 @@ def run():
         assert home.subtitle.get_text() == "正在输入."
         home.clear_feedback()
         assert home.subtitle.get_text() == default and not home.feedback_timer
+    home.me = {"id": 9}
+    outgoing = dict(id="pending", kind="audio", time=1000, sender=9, text="[音频]", read=False)
+    home.history(dict(room=2, messages=[dict(outgoing, delivery="已受理")], older=False, more=False))
+    bubble = home.rows.get_last_child()
+    assert not isinstance(bubble.get_first_child(), Gtk.Button)
+    assert bubble.get_last_child().get_text().endswith("已受理")
+    home.history(dict(room=2, messages=[dict(outgoing, delivery="发送失败", failed=True)], older=False, more=False))
+    assert home.rows.get_last_child().get_last_child().has_css_class("error")
+    home.history(dict(room=2, messages=[], older=True, more=False))
+    assert not home.messages
     home.dispose()
     app.window.destroy()
     print("GTK feedback checks passed.")

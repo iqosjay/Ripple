@@ -3,6 +3,7 @@ use aws_lc_rs::digest::{digest, SHA256};
 use ripple_client_core::rl::UpdateProfileRequest;
 use rl_runtime::Wire;
 use std::{
+    collections::BTreeMap,
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
     net::SocketAddr,
@@ -26,6 +27,31 @@ struct Directories {
     keys: PathBuf,
 }
 
+const MAX_SAVED_BYTES: usize = 128 * 1024;
+
+rl_runtime::record! {
+    #[derive(Clone)]
+    pub(super) struct Submission {
+        pub operation: Vec<u8>,
+        pub revision: i64,
+        digest: Vec<u8>,
+    }
+}
+
+impl Submission {
+    pub(super) fn new(operation: Vec<u8>, revision: i64, text: &str) -> Self {
+        Self {
+            operation,
+            revision,
+            digest: digest(&SHA256, text.as_bytes()).as_ref().to_vec(),
+        }
+    }
+
+    pub(super) fn matches(&self, revision: i64, text: &str) -> bool {
+        self.revision == revision && digest(&SHA256, text.as_bytes()).as_ref() == self.digest
+    }
+}
+
 rl_runtime::record! {
     #[derive(Default)]
     pub(super) struct Saved {
@@ -40,6 +66,8 @@ rl_runtime::record! {
         pub device_secret: Vec<u8>,
         // This single-flight operation belongs to the enclosing protected identity.
         profile_edit: Vec<u8>,
+        // Bind the exact editor revision to its outbox operation across process restarts.
+        submissions: BTreeMap<i32, Submission>,
     }
 }
 impl Drop for Saved {
@@ -62,6 +90,10 @@ pub(crate) struct Vault {
 }
 
 impl Vault {
+    pub(super) fn delivery_directory(&self) -> &std::path::Path {
+        self.path.parent().expect("session path")
+    }
+
     pub(crate) fn open(server: SocketAddr, ca: &[u8]) -> io::Result<Self> {
         Self::load(platform::directories()?, server, ca, platform::DOMAIN)
     }
@@ -84,7 +116,7 @@ impl Vault {
         platform::prepare(&dirs.sessions)?;
         #[cfg(target_os = "linux")]
         platform::prepare(&dirs.keys)?;
-        let mut context = format!("{domain}/{server}/").into_bytes();
+        let mut context = format!("{domain}/delivery-v1/{server}/").into_bytes();
         context.extend_from_slice(ca);
         let binding = digest(&SHA256, &context).as_ref().to_vec();
         let name: String = binding.iter().map(|byte| format!("{byte:02x}")).collect();
@@ -115,8 +147,8 @@ impl Vault {
                 #[cfg(target_os = "linux")]
                 crate::linux::check_file(&f)?;
                 let mut data = vec![];
-                f.take(8193).read_to_end(&mut data)?;
-                if data.is_empty() || data.len() > 8192 {
+                f.take(MAX_SAVED_BYTES as u64 + 1).read_to_end(&mut data)?;
+                if data.is_empty() || data.len() > MAX_SAVED_BYTES {
                     return Err(super::unexpected());
                 }
                 let record = vault.unseal(&data)?;
@@ -145,6 +177,10 @@ impl Vault {
         refresh: &[u8],
         device_secret: &[u8],
     ) -> io::Result<()> {
+        let previous = self
+            .saved
+            .as_ref()
+            .filter(|old| old.user_id == user_id && old.id == id);
         let saved = Saved {
             device: self.device.as_bytes().to_vec(),
             user_id,
@@ -153,11 +189,11 @@ impl Vault {
             refresh: refresh.to_vec(),
             device_secret: device_secret.to_vec(),
             operation: Uuid::new_v4().as_bytes().to_vec(),
-            profile_edit: self
-                .saved
-                .as_ref()
-                .filter(|old| old.user_id == user_id && old.id == id)
+            profile_edit: previous
                 .map(|old| old.profile_edit.clone())
+                .unwrap_or_default(),
+            submissions: previous
+                .map(|old| old.submissions.clone())
                 .unwrap_or_default(),
         };
         if saved.access.len() != 32
@@ -180,6 +216,9 @@ impl Vault {
     fn write(&self, saved: &Saved) -> io::Result<()> {
         let record = Zeroizing::new(saved.encode_to_vec()?);
         let bytes = self.seal(&record)?;
+        if bytes.len() > MAX_SAVED_BYTES {
+            return Err(io::Error::other("Too many pending draft submissions."));
+        }
         let temp = self.path.with_extension(format!("{}.tmp", Uuid::new_v4()));
         let replace = || -> io::Result<()> {
             let mut f = private_options().write(true).create_new(true).open(&temp)?;
@@ -193,6 +232,35 @@ impl Vault {
             return Err(e);
         }
         Ok(())
+    }
+
+    pub(super) fn submission(&self, room: i32) -> Option<&Submission> {
+        self.saved.as_ref()?.submissions.get(&room)
+    }
+
+    pub(super) fn submitted_rooms(&self) -> Vec<i32> {
+        self.saved
+            .as_ref()
+            .map(|s| s.submissions.keys().copied().collect())
+            .unwrap_or_default()
+    }
+
+    pub(super) fn set_submission(&mut self, room: i32, item: Option<Submission>) -> io::Result<()> {
+        let mut saved = self.saved.take().ok_or_else(super::unexpected)?;
+        let old = match item {
+            Some(entry) => saved.submissions.insert(room, entry),
+            None => saved.submissions.remove(&room),
+        };
+        let result = self.write(&saved);
+        if result.is_err() {
+            if let Some(previous) = old {
+                saved.submissions.insert(room, previous);
+            } else {
+                saved.submissions.remove(&room);
+            }
+        }
+        self.saved = Some(saved);
+        result
     }
 
     pub(super) fn pending_profile(&self, uid: i32) -> io::Result<Option<UpdateProfileRequest>> {

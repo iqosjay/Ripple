@@ -170,6 +170,19 @@ impl Chat {
                         self.skip = 0;
                     }
                     Key::Esc => {}
+                    Key::F(9)
+                        if peer > 1 && selected.is_none() && key.kind == KeyEventKind::Press =>
+                    {
+                        // Only restore into an empty editor. Enter is still required to send.
+                        if self.editor.text.is_empty() {
+                            if let Some(text) = home.failed_text(client)? {
+                                self.editor = Editor::with_limit(&text, drafts::MAX_DRAFT_BYTES);
+                                edited(home, peer, &self.editor, &mut self.deadline);
+                            } else {
+                                home.notice = t::no_failed_text().into();
+                            }
+                        }
+                    }
                     Key::F(6) if peer > 0 && key.kind == KeyEventKind::Press => {
                         self.feedback.stop(client, vault, peer).await?;
                         self.attachments.selected = home
@@ -343,6 +356,8 @@ pub(super) async fn run<S: AsyncRead + AsyncWrite + Unpin>(
         // row number in the reordered list, owns the draft and read receipts.
         let peer = home.direct.peer;
         if client.inbox_dirty && !matches!(tools.mode, Mode::Confirm(_)) {
+            client.core.poll_current().await.map_err(connection_error)?;
+            client.core.take_inbox_change();
             client.inbox_dirty = false;
             tools.refresh(client, vault, home).await?;
             let restored = home.center.take_restored();
@@ -423,6 +438,10 @@ pub(super) async fn run<S: AsyncRead + AsyncWrite + Unpin>(
             }
             result = client.receive_event() => {
                 result?;
+                continue;
+            }
+            _ = tokio::time::sleep(Duration::from_secs(2)), if home.direct.rows.iter().any(|row| row.id < 0 && row.delivery != rl::SendState::Failed) => {
+                client.inbox_dirty = true;
                 continue;
             }
             _ = timer.tick() => {

@@ -1,3 +1,5 @@
+pub(super) mod outbox;
+
 use super::*;
 use ripple_client_core::{
     rl::{download_chunk_request::Source, message_body::Content, request::Payload},
@@ -117,17 +119,24 @@ impl Session {
             "send" => {
                 let text = req.string("text")?;
                 if room > 0 {
-                    c.direct(
-                        Method::SendMessage as i32,
-                        room,
-                        &operation(),
-                        text,
-                        &[],
-                        &[],
-                        false,
-                        0,
-                        0,
-                    )?;
+                    let op = operation();
+                    if room > 1 && room == self.room {
+                        self.publish_history(c, false, Some(outbox::sending(c, &op, Some(text))))?;
+                    }
+                    let outcome = c
+                        .direct(
+                            Method::SendMessage as i32,
+                            room,
+                            &op,
+                            text,
+                            &[],
+                            &[],
+                            false,
+                            0,
+                            0,
+                        )
+                        .map(|_| ());
+                    self.submitted(c, room, outcome)?;
                 } else {
                     c.group(
                         Method::SendMessage as i32,
@@ -185,7 +194,13 @@ impl Session {
                 }
             }
             "attach" => {
-                desktop_media::upload(c, room, &operation(), Path::new(req.string("path")?))?
+                let path = Path::new(req.string("path")?);
+                let op = operation();
+                if room > 1 && room == self.room {
+                    self.publish_history(c, false, Some(outbox::sending(c, &op, None)))?;
+                }
+                let outcome = desktop_media::upload(c, room, &op, path);
+                self.submitted(c, room, outcome)?;
             }
             "download" if room == self.room => {
                 let msg = self
@@ -208,6 +223,23 @@ impl Session {
         self.dirty = true;
         self.reload |= room == self.room;
         Ok(())
+    }
+
+    fn submitted(&mut self, c: &Client, room: i32, outcome: Result) -> Result {
+        if room <= 1 {
+            return outcome;
+        }
+        // A transport timeout after durable submission is owned by the outbox.
+        // Keep its bubble and let the core query the same UUID on reconnect.
+        if room == self.room {
+            self.publish_history(c, false, None)?;
+        }
+        self.dirty = true;
+        self.reload |= room == self.room;
+        match outcome {
+            Err(Status::Pending) => Ok(()),
+            other => other,
+        }
     }
 
     pub(super) fn group_tip(&mut self, c: &mut Client, room: i32) -> Result {
@@ -300,11 +332,6 @@ impl Session {
             .first()
             .and_then(|m| m.key)
             .map(|k| k.message_id);
-        let last = page
-            .messages
-            .last()
-            .and_then(|m| m.key)
-            .map(|k| k.message_id);
         let has_previous = !older
             && page.page.as_ref().is_some_and(|p| p.has_more)
             && first.is_some_and(|id| {
@@ -330,10 +357,27 @@ impl Session {
             }
             rows.insert(id, m);
         }
-        let messages: Vec<_> = rows
-            .iter()
-            .filter(|(id, _)| !older || last.is_some_and(|max| **id <= max))
-            .map(|(_, m)| {
+        self.publish_history(c, older, None)?;
+        for chunk in delivered.chunks(32) {
+            c.call(Payload::ReportDelivered(rl::ReportDeliveredRequest {
+                conversation_id: room_conversation(c.user_id(), room),
+                message_ids: chunk.to_vec(),
+            }))?;
+        }
+        Ok(())
+    }
+
+    fn publish_history(&mut self, c: &Client, older: bool, submitting: Option<Value>) -> Result {
+        let room = self.room;
+        let rows = &mut self.history.messages;
+        let local = if room > 1 {
+            outbox::reconcile(c, room, rows, !self.history.cursor.is_empty())?
+        } else {
+            Vec::new()
+        };
+        let mut messages: Vec<_> = rows
+            .values()
+            .map(|m| {
                 let name = self
                     .names
                     .get(&m.sender_id)
@@ -347,15 +391,11 @@ impl Session {
                 row
             })
             .collect();
+        messages.extend(local);
+        messages.extend(submitting);
         emit(
             json!({"event":"history","room":room,"older":older,"more":!self.history.cursor.is_empty(),"messages":messages}),
         );
-        for chunk in delivered.chunks(32) {
-            c.call(Payload::ReportDelivered(rl::ReportDeliveredRequest {
-                conversation_id: room_conversation(c.user_id(), room),
-                message_ids: chunk.to_vec(),
-            }))?;
-        }
         Ok(())
     }
 }

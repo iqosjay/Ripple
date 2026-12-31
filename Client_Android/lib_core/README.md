@@ -41,6 +41,7 @@
 | [连接与句柄](rust/src/lib.rs) | 使用单调递增编号标识会话，避免把原生指针暴露给 Java。短暂锁定注册表即可取得独立的唤醒和取消信号，网络等待期间不占用注册表。 |
 | [鉴权](rust/src/auth.rs) | 处理邮箱挑战、注册、密码登录、静默恢复、令牌刷新、用户资料与退出。敏感输入副本在使用后清零。 |
 | [消息](rust/src/messaging.rs) | 按请求类型检查 Java 数组长度，处理私聊、群聊、联系人、草稿与媒体。传输时不持有数组数据指针。 |
+| [消息同步](rust/src/delivery.rs) | 将共享核心的设备游标、私聊发件箱和撤回记录投影到 Android。 |
 | [应答转换](rust/src/projection.rs) | 每行独立使用 JNI 局部引用帧。方法签名对应 [R8 规则](consumer-rules.pro)。 |
 | [会话状态机](rust/src/session.rs) | 独立于连接处理临时断网、撤销、重试和迟到应答。只有主动退出或刷新明确被拒绝才清除登录状态。 |
 | [共享传输](../../Client_Core/src/transport.rs) | 负责连接、TLS 1.3、请求响应匹配、超时、半帧续读与推送。四字节大端前缀只计算正文，初始上限为 1 MiB。详见[协议](../../Docs/Protocol.md)。 |
@@ -53,6 +54,14 @@
 
 [私聊与群聊](../../Client_Core/src/chat.rs) 都支持按锚点定位、向前翻页和读取更近的消息。定位使用会话内消息 ID，不改变逐条已读状态。
 
+## 私聊同步和发送状态
+
+鉴权并安装设备密钥后调用 `configureDelivery(directory)`。目录位于应用的免备份区域，按账号、服务、设备和本次登录的数据密钥隔离。令牌刷新沿用原目录。退出时先结束旧连接的任务并关闭原生句柄，再清理对应目录。
+
+先用联系人列表订阅变化，再调用 `poll()` 追赶进度，空闲时调用 `awaitUpdates(timeoutMs)`。共享核心在本地事务内保存每页变化和设备游标。Android 仍读取联系人、私聊摘要、群聊与历史页，并用 `deliveries()` 恢复原有气泡、排除撤回记录和清理附件缓存。
+
+真人私聊的文本和上传完成的附件在封装后进入持久化发件箱。回包不明时保留原操作。服务器受理后，气泡显示带小勾的时钟，提交后才显示已发送。收到与会话、发送者和操作编号匹配的回显并写入加密历史，或处理完撤回标记后，调用 `acknowledgeDelivery(operation)` 核销。已确认失败的请求再次发送会使用新编号。重启后只有附件描述信息，若最终失败，需要重新选择原文件。
+
 ## 个人资料
 
 服务端声明 `supports_profiles` 后，登录用户可用 `findUser(id)` 查询公开资料，或用 `updateProfile(operation, nickname, avatar, bio, gender)` 更新本人资料。成功后读取 `getProfile()`。昵称支持 1 至 32 个 Unicode 标量值，个签和性别分别最多 140 和 32 个。传入 `null` 保留对应字段，空头像字节数组表示移除，空个签或空性别字符串表示清空。JNI 区分空引用和零长度 UTF-8 数组。头像使用独立的 `FILE_PURPOSE_USER_AVATAR`，仅接受不超过 1 MiB 的 JPEG。用 `downloadAvatar(profile)` 下载时每块以用户 ID 和当前头像文件 ID 鉴权，完整校验 SHA-256 后交给应用。
@@ -63,7 +72,7 @@
 
 ## 私聊输入与录制状态
 
-Layer 2 的 `RippleClient.setChatAction(peer, kind)` 由 [ChatPresenter](../app/src/main/java/com/roy/android/ripple/modules/chat/ChatPresenter.kt) 的连接循环串行调用。仅向真人私聊发送输入、录音、录像或停止状态，不携带正文。录制成功启动后才上报，草稿恢复和跨设备草稿同步不触发输入状态。持续活动每 3 秒刷新，最后一次编辑后 4 秒停止输入提示。离开会话、应用进入后台或录制结束时停止上报。
+Layer 1 的 `RippleClient.setChatAction(peer, kind)` 由 [ChatPresenter](../app/src/main/java/com/roy/android/ripple/modules/chat/ChatPresenter.kt) 的连接循环串行调用。仅向真人私聊发送输入、录音、录像或停止状态，不携带正文。录制成功启动后才上报，草稿恢复和跨设备草稿同步不触发输入状态。持续活动每 3 秒刷新，最后一次编辑后 4 秒停止输入提示。离开会话、应用进入后台或录制结束时停止上报。
 
 `takeChatActions()` 只取出共享核心已接收的状态，不主动发起网络请求。无变化时返回 `null`，其余情况按用户编号返回最新状态和剩余毫秒数。客户端使用单调时钟计算到期时间，收到停止通知或断线时立即清除提示。Ripple Bot 的思考状态只由服务端发出。上述状态不会写入本地历史、通知或会话凭据。
 

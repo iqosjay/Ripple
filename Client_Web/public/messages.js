@@ -1,7 +1,7 @@
 import { open, seal } from './encryption.js';
 import { encode, decode } from './wire.js';
 import { uuid } from './rpc.js';
-import { grantsFor } from './history.js';
+import { grantsFor, hex } from './history.js';
 
 export function roomId(me, peer) {
   if (peer < 0) return BigInt(-peer);
@@ -26,6 +26,7 @@ export async function display(credentials, peer, m, names = new Map(), grant) {
       (peer > 0 && !own && m.sender_id !== peer)) throw Error('消息与会话不匹配');
   const row = {
     id: String(m.key.message_id), own, sender: names.get(m.sender_id) || '#' + m.sender_id,
+    operation: own ? hex(m.client_message_id) : undefined,
     time: Number(m.created_at), read: own ? m.author_summary?.read > 0 : !!m.my_receipt?.read_at
   };
   const body = m.body || {};
@@ -49,12 +50,11 @@ export async function display(credentials, peer, m, names = new Map(), grant) {
   }
 }
 
-export async function prepare(credentials, peer, text, request) {
+export async function prepare(credentials, peer, text, request, operation = uuid()) {
   if (!text.trim() || /[\u0000-\u0008\u000B-\u001F\u007F]/u.test(text) ||
       new TextEncoder().encode(text).length > 4096) throw Error('请输入有效文字，最多 4096 个 UTF-8 字节');
   const author = credentials.session.account.profile.user_id;
   const room = roomId(author, peer);
-  const operation = uuid();
   const message = { text: { text, mentions: [] } };
   const payload = { conversation_id: room, client_message_id: operation, body: message };
   if (peer > 1) {

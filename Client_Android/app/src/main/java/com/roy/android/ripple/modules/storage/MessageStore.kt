@@ -28,6 +28,16 @@ internal class MessageStore(private val db: SQLiteDatabase, private val cipher: 
     db.execute("DELETE FROM history_sync WHERE room > 1")
   }
 
+  fun containsEcho(room: Int, row: ChatMessage): Boolean {
+    if (0L >= row.id || null == row.clientId) {
+      return false
+    }
+    val echo = db.query("SELECT sealed FROM history WHERE room=? AND message=? AND length(sealed)<=16384", arrayOf<Any>(room, row.id)) {
+      decode(room, row.id, it.getBlob(0))
+    }.singleOrNull()
+    return null != echo && row.sender == echo.sender && row.clientId == echo.clientId
+  }
+
   fun versions(): Map<Int, HistoryVersion> = db.query("SELECT room, sealed FROM history_sync WHERE length(sealed)=45") {
     val room = it.getInt32(0)
     try {

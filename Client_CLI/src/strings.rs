@@ -955,6 +955,51 @@ label!(
 );
 label!(read, 1, "  Read", "  已读", "  已讀", "  既読", "  읽음");
 label!(
+    waiting_confirmation,
+    1,
+    "  Awaiting confirmation",
+    "  等待确认",
+    "  等待確認",
+    "  確認待ち",
+    "  확인 대기 중"
+);
+label!(
+    accepted_message,
+    1,
+    "  Accepted",
+    "  已受理",
+    "  已受理",
+    "  受付済み",
+    "  접수됨"
+);
+label!(
+    retry_failed,
+    1,
+    "F9 Restore failed text · Ctrl+O Reattach",
+    "F9 恢复发送失败的文字 · Ctrl+O 重选附件",
+    "F9 還原傳送失敗的文字 · Ctrl+O 重選附件",
+    "F9 送信失敗した文を復元 · Ctrl+O 再添付",
+    "F9 실패한 메시지 복원 · Ctrl+O 다시 첨부"
+);
+label!(
+    no_failed_text,
+    1,
+    "No failed text to restore.",
+    "没有发送失败的文字消息",
+    "沒有傳送失敗的文字訊息",
+    "復元できるメッセージはありません",
+    "복원할 메시지가 없습니다"
+);
+label!(
+    send_failed,
+    1,
+    "  Send failed",
+    "  发送失败",
+    "  傳送失敗",
+    "  送信失敗",
+    "  전송 실패"
+);
+label!(
     sent,
     1,
     "  Sent",

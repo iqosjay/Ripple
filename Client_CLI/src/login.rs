@@ -454,15 +454,22 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<'_, S> {
     }
 
     async fn home(&mut self, vault: &mut Vault, uid: i32) -> io::Result<()> {
+        self.core
+            .configure_delivery(vault.delivery_directory())
+            .map_err(connection_error)?;
         if vault.pending_profile(uid)?.is_some() {
             if let Response::Error(e) = self.send_profile(vault, uid).await? {
                 eprintln!("{}: {}", t::rejected_profile(), e.code().as_str_name());
             }
         }
         let mut home = home::Home::new(uid);
+        self.watching = io::stdin().is_terminal() && io::stdout().is_terminal();
+        if self.watching {
+            home.load(self, vault, home::Tab::Contacts).await?;
+        }
+        self.core.poll_current().await.map_err(connection_error)?;
         home.load(self, vault, home::Tab::Me).await?;
-        if io::stdin().is_terminal() && io::stdout().is_terminal() {
-            self.watching = true;
+        if self.watching {
             terminal::run(self, vault, &mut home).await?;
             if vault.saved.is_some() {
                 println!("{}", t::closed());

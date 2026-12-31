@@ -29,9 +29,16 @@ internal class HistoryRefresh(private val history: ChatHistory) {
 
   // Key grants change what can be decrypted without changing message revisions.
   fun invalidatePrivate() {
+    pending.keys.removeAll { 1 < it }
     stored.keys.removeAll { 1 < it }
     observed.keys.removeAll { 1 < it }
     recent.keys.removeAll { 1 < it }
+  }
+
+  fun invalidate(room: Int) {
+    pending.remove(room)
+    recent.remove(room)
+    observed.remove(room)
   }
 
   suspend fun open() {

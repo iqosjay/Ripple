@@ -155,7 +155,11 @@ async fn group_edit_conflict_and_send_use_text_only_patches_on_the_authenticated
                 }
                 (3, Request::SendMessage(q)) => {
                     assert_eq!(q.conversation_id, 23);
+                    assert!(!q.allow_pending);
                     Response::SendMessage(rl::SendMessageResponse {
+                        client_message_id: q.client_message_id,
+                        state: rl::SendState::Sent as i32,
+                        created_at: 100,
                         key: Some(rl::MessageKey {
                             conversation_id: 23,
                             message_id: 1,

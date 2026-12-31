@@ -1,11 +1,12 @@
 import { Link, NetworkError, uuid } from './rpc.js';
 import { generateSecret, publicKey } from './encryption.js';
 import { display, listDialogs, pages, prepare, roomId, listApplications, decideApplication } from './messages.js';
-import { grantsFor, readCenter, requestHistory, reviewHistory } from './history.js';
+import { grantsFor, hex, readCenter, requestHistory, reviewHistory } from './history.js';
+import { Delivery } from './delivery.js';
 import * as vault from './session.js';
 
 const initial = status => ({
-  status, me: null, dialogs: [], peer: 0, messages: [], loading: false, hasMore: false, error: '',
+  status, me: null, dialogs: [], peer: 0, messages: [], outbox: [], loading: false, hasMore: false, error: '',
   applications: [], center: null, centerError: '', transfer: '', fresh: false, offset: 0
 });
 const rejected = error => [100, 102].includes(error.code);
@@ -108,6 +109,8 @@ export class RippleClient {
     clearTimeout(this.#idle);
     this.#typingPeer = 0;
     const link = this.#link;
+    link?.lifetime.abort();
+    clearTimeout(link?.reconcile);
     this.#link = null;
     this.#refresh = null;
     this.#reading.clear();
@@ -233,6 +236,8 @@ export class RippleClient {
   async #connect(login) {
     this.#detach();
     const link = this.#link = new Link();
+    link.lifetime = new AbortController();
+    link.outboxRevision = 0;
     const device = this.#credentials?.device || uuid();
     this.#set({ status: 'connecting', error: '' });
     try {
@@ -274,6 +279,7 @@ export class RippleClient {
       this.#check(link);
       await this.#call(link, 'publish_device_key', { public_key: await publicKey(this.#credentials.secret) });
       this.#check(link);
+      link.delivery = new Delivery(this.#credentials, link.lifetime.signal, (m, args) => this.#call(link, m, args));
       this.#backoff = 700;
       this.#scheduleRenewal(link);
       this.#set({ status: 'online', me: this.#profile(), error: '', fresh: !!login || this.#state.fresh, offset: link.timeOffset });
@@ -364,10 +370,17 @@ export class RippleClient {
     }
     link.sync = (async () => {
       do {
+        clearTimeout(link.reconcile);
         link.again = false;
         const call = (m, a) => this.#call(link, m, a);
         const { dialogs, contacts, groups } = await listDialogs(this.#credentials, call, this.#state.dialogs);
         this.#check(link);
+        // Subscribe first. Wake-ups are hints, only the committed account cursor advances.
+        const changed = await link.delivery.catchUp();
+        const revision = link.outboxRevision;
+        const pending = await link.delivery.drain();
+        this.#check(link);
+        if (changed) link.again = true;
         for (const item of dialogs) item.activity = this.#active.get(item.peer)?.text || '';
         if (this.#state.peer && !dialogs.some(item => item.peer === this.#state.peer)) {
           this.typing(false);
@@ -381,6 +394,15 @@ export class RippleClient {
         const reload = restored || link.receivedHistory;
         link.receivedHistory = false;
         if (this.#state.peer) await this.#history(link, false, reload);
+        this.#check(link);
+        if (revision === link.outboxRevision) {
+          const preparing = this.#state.outbox.filter(item => item.preparing);
+          const active = pending.filter(item => !preparing.some(draft => draft.replacing === item.id));
+          this.#set({ outbox: [...active, ...preparing] });
+        } else link.again = true;
+        const waiting = pending.some(item => item.stage !== 'failed');
+        link.delay = waiting ? Math.min(12000, (link.delay || 500) * 2) : 0;
+        link.reconcile = setTimeout(() => this.#invalidate(), link.delay || 30000);
       } while (link.again && link === this.#link);
     })();
     try { await link.sync; } finally { link.sync = null; }
@@ -527,6 +549,10 @@ export class RippleClient {
     }
     if (older || changes.messages === messages) this.#cursor = result.page?.next_cursor;
     changes.hasMore = !!this.#cursor?.length;
+    if (peer > 0) {
+      const room = roomId(me, peer);
+      changes.messages = changes.messages.filter(row => !link.delivery.deleted(room, row.id));
+    }
     if (peer < 0 && changes.messages.length) {
       const latest = changes.messages.at(-1);
       changes.dialogs = this.#state.dialogs.map(d => d.peer === peer
@@ -535,30 +561,57 @@ export class RippleClient {
     this.#set(changes);
   }
 
+  async #queue(link, peer, text, replaced) {
+    const operation = uuid();
+    const token = hex(operation);
+    const item = { operation: token, peer, text, own: true, time: Date.now() + link.timeOffset, stage: 'sending' };
+    const optimistic = { ...item, id: 'local/' + token, preparing: true, replacing: replaced?.id };
+    this.#set({ outbox: [...this.#state.outbox.filter(row => row !== replaced), optimistic] });
+    try {
+      const request = await prepare(this.#credentials, peer, text, (m, args) => this.#call(link, m, args), operation);
+      this.#check(link);
+      const id = await link.delivery.enqueue(item, request, replaced?.id);
+      this.#check(link);
+      ++link.outboxRevision;
+      link.delay = 0;
+      this.#set({ outbox: this.#state.outbox.map(row => row === optimistic ? { ...item, id } : row) });
+      this.#invalidate();
+    } catch (error) {
+      if (this.#state.outbox.includes(optimistic)) {
+        this.#set({ outbox: this.#state.outbox.flatMap(row => row === optimistic ? (replaced ? [replaced] : []) : [row]) });
+      }
+      throw error;
+    }
+  }
+
+  async retry(id) {
+    if (this.#state.status !== 'online') throw new NetworkError();
+    const item = this.#state.outbox.find(item => item.id === id);
+    if (item?.stage !== 'failed' || this.#state.peer !== item.peer) return;
+    await this.#queue(this.#link, item.peer, item.text, item);
+  }
+
   async send(text) {
     const { peer, status } = this.#state;
     if (!peer || status !== 'online') throw new NetworkError();
     const link = this.#link;
     const request = (m, a) => this.#call(link, m, a);
     this.typing(false);
-    for (let trial = 0; trial < 2; ++trial) {
-      let item = this.#pending.get(peer);
-      if (item?.text !== text) {
-        const body = await prepare(this.#credentials, peer, text, request);
-        this.#check(link);
-        item = { text, body };
-        this.#pending.set(peer, item);
-      }
-      try {
-        await request('send_message', item.body);
-        this.#pending.delete(peer);
-        this.#invalidate();
-        return;
-      } catch (error) {
-        // Only a definitive rejection permits rebuilding the envelope and operation ID.
-        if (error.code) this.#pending.delete(peer);
-        if (peer <= 1 || error.code !== 105 || trial) throw error;
-      }
+    if (peer > 1) return this.#queue(link, peer, text);
+    let item = this.#pending.get(peer);
+    if (item?.text !== text) {
+      const body = await prepare(this.#credentials, peer, text, request);
+      this.#check(link);
+      item = { text, body };
+      this.#pending.set(peer, item);
+    }
+    try {
+      await request('send_message', item.body);
+      this.#pending.delete(peer);
+      this.#invalidate();
+    } catch (error) {
+      if (error.code) this.#pending.delete(peer);
+      throw error;
     }
   }
 

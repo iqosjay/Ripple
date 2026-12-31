@@ -44,6 +44,12 @@
   <string name="chat_new">チャットを開始</string>
   <string name="chat_today">今日</string>
   <string name="chat_sending">%1$s、送信中</string>
+  <string name="chat_accepted">%1$s、サーバーが受け付けました。送信の確定を待っています</string>
+  <string name="chat_dismiss_failed_upload">失敗したアップロードを削除</string>
+  <string name="chat_reattach">添付ファイルを選び直して送信してください。</string>
+  <string name="chat_preview_sending">送信中 · %1$s</string>
+  <string name="chat_preview_accepted">受付済み · %1$s</string>
+  <string name="chat_preview_failed">送信失敗 · %1$s</string>
   <string name="chat_delivered">%1$s、配信済み</string>
   <string name="chat_retry_send">送信失敗。タップして再試行</string>
   <string name="chat_attach_photo">写真を添付</string>

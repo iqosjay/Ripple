@@ -1,5 +1,5 @@
 use super::*;
-use crate::chat::{check, nickname, send, sent};
+use crate::chat::{check, nickname, send};
 use ring::{
     aead::{Aad, LessSafeKey, Nonce, Tag, UnboundKey, AES_256_GCM},
     rand::{SecureRandom, SystemRandom},
@@ -364,7 +364,7 @@ impl Client {
             }),
         };
         match self.call(send(id, op, content))? {
-            Output::SendMessage(v) => check(sent(&v, id)),
+            Output::SendMessage(v) => check(crate::chat::send_result(&v, id)),
             _ => Err(Status::Protocol),
         }
     }

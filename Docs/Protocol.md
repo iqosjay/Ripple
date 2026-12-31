@@ -1,18 +1,25 @@
 # Ripple v1 通信协议
 
-契约入口是 [frame.rl](../Protocol/ripple/v1/frame.rl)，编译器和二进制格式详见 [Ripple Language](../Language/README.md)。目录 `v1` 表示协议家族，当前客户端默认请求 RL 第 2 层，服务端同时开放第 1、2 层。五个原生客户端与服务端共用 Rust 协议定义和编解码器。Web 在[构建时](../Client_Web/build.mjs)读取 `rlc compile` 导出的类型和层号，交给[浏览器编解码器](../Client_Web/public/wire.js)使用。JSON 只用于生成定义，线上 RPC 仍为二进制 RL。
+契约入口是 [frame.rl](../Protocol/ripple/v1/frame.rl)，编译器和二进制格式详见 [Ripple Language](../Language/README.md)。目录 `v1` 表示协议家族，服务端和六端客户端统一使用 [RL Layer 1](../Protocol/ripple/v1/common.rl)。本次重建了基线，旧客户端和旧库不兼容，连接时不协商降级。五个原生客户端与服务端共用 Rust 协议定义和编解码器。Web 在[构建时](../Client_Web/build.mjs)读取 `rlc compile` 导出的类型和层号，交给[浏览器编解码器](../Client_Web/public/wire.js)使用。JSON 只用于生成定义，线上 RPC 仍为二进制 RL。
 
 ## 私聊动态
 
-[activity.rl](../Protocol/ripple/v1/activity.rl) 和 [frame.rl](../Protocol/ripple/v1/frame.rl) 通过 `@since(2)` 增加一个方法、空响应和一个事件。第 1 层的 197 个构造器仍按原布局编码。[设备授权](#设备授权-rpc)在第 2 层再加入 16 个构造器，合计 216 个构造器和 58 组 RPC。网关将首包声明的层固定在连接上，第 1 层连接不订阅动态，其他通知仍按接收连接的层编码。
+[activity.rl](../Protocol/ripple/v1/activity.rl) 和 [frame.rl](../Protocol/ripple/v1/frame.rl) 在本次 Layer 1 基线中定义了私聊动态方法、空响应和事件。网关在首包绑定连接层号。[设备授权](#设备授权-rpc)和消息投递也在同一层提供。
 
 - 已登录用户调用 `setChatAction(peer_id, action)`，其中 `peer_id` 是对方账号。仅允许真人好友，0 为停止、1 为输入、2 为录音、3 为录像。4 为 Bot 思考，仅服务端可生成。状态不携带输入文字、音视频或草稿。
 - 接收方收到 `event.chatAction(peer_id, action, ttl_ms)`，此处 `peer_id` 是状态来源。接收端以单调时钟计算剩余时间，停止事件的时长为 0。真人状态最多 6 秒，发送消息、主动停止、断线均清除对应连接的状态，多端取仍然有效的最新状态。
-- 真人状态仅在内存中合并，不创建聊天记录、未读、回执或同步游标。Bot 按已获同意且尚未结束的 AI 任务推送思考状态，重连时按原任务剩余时长恢复，最长 115 秒。本地指令和附件回声不触发。详见[混合联调](../tools/check_actions.py)。
+- 真人状态仅在内存中合并，不创建聊天记录、未读、回执或同步游标。Bot 按已获同意且尚未结束的 AI 任务推送思考状态，重连时按原任务剩余时长恢复，最长 115 秒。本地指令和附件回声不触发。详见[动态联调](../tools/check_actions.py)。
 
 ## 真人私聊与通话记录
 
 Layer 1 在 [message.rl](../Protocol/ripple/v1/message.rl) 定义 `publishDeviceKey`、`getDeviceKeys` 和 `messageBodyContent.sealed`。真人私聊的消息和附件必须采用[加密格式](PrivateChats.md)，客户端不能提交普通正文或自行生成通话记录。服务器按 [call.rl](../Protocol/ripple/v1/call.rl) 生成 `CallRecord`，在双方历史和会话摘要中展示[通话结果](Calls.md#通话记录)。可信设备同步沿用原始消息格式，在数据库中单独保存申请和附加的密钥封装。
+
+### 真人私聊的受理与结果查询
+
+- [sendMessage](../Protocol/ripple/v1/message.rl) 的 `flags.1` 为 `allow_pending`。原生端和网页端在持久保存真人私聊的密封请求后启用它。群聊、Bot 和通话记录沿用各自原有流程。
+- `SendMessageResponse` 回传 `client_message_id`、`state` 和 `failure`。`ACCEPTED` 表示入队事务已提交，`key` 缺省且 `created_at = 0`。只有 `SENT` 携带正式消息键和服务器时间。`FAILED` 为终态，带错误码，不生成消息。
+- `getSendStatus(conversation_id, client_message_id)` 只返回当前账号原操作的状态。`NOT_FOUND` 只供查询使用。传输中断后，尚未确认受理且查无记录的请求可原样重交。已收到 `ACCEPTED` 的操作不得换密文或当成新消息发送。已撤回消息可能仍查到 `SENT`，客户端须按正式消息键核对本机删除记录。
+- [getUpdates](../Protocol/ripple/v1/sync.rl) 使用独立的账号序号和设备游标。列表修订号、发送结果和已读上报均不能替代同步进度。详见[同步与删除](Synchronization.md)和[消息投递](MessageDelivery.md)。
 
 ## 邮箱重设密码
 
@@ -54,7 +61,7 @@ Ping 的请求号为 1 时，依次写入大端长度 20、`frame` ID、8 字节
 1. 浏览器通过 HTTPS 加载 `/ripple/web/`，由 [rpc.js](../Client_Web/public/rpc.js) 连接同源 `wss://<站点主机>/ripple/web/rpc`，指定子协议 `ripple.rl`。官网配置由 Nginx 把升级请求通过 TLS 转发到 `127.0.0.1:7444`。本机联调用[开发代理](../Client_Web/gateway.mjs)和隔离端口。
 2. [服务端入口](../Server/src/network/connection.rs)在同一 TLS 监听端口区分原生长度头和 HTTP Upgrade。设置 `RIPPLE_WEB_ORIGIN` 后才启用 WebSocket，值为完整的 HTTPS 源，只含协议、主机和可选端口。[升级处理](../Server/src/network/websocket.rs)仅接受回环代理，核对路径、`Origin`、`Host` 与子协议。代理需覆盖 `X-Real-IP`，供服务端按来源限流。
 3. 每条 WebSocket 二进制消息携带一个完整的 RL `Frame`，最大 1 MiB，从构造器 ID 开始，省去原生连接的四字节长度头。上面示例的 Ping 在 WSS 中只传后 20 字节。文本消息、拼接多个 Frame 或追加尾随数据都会导致连接关闭。WebSocket 控制帧不能代替 RL 心跳。
-4. 首条 RL 消息仍是 `invokeWithLayer(2, hello)`，WSS 的设备平台必须是 `web`。TLS 握手、升级和首个完整 RL 帧共用 10 秒期限。两种连接共用业务分派、鉴权和事件处理。浏览器在恢复登录或续期后重新订阅联系人和群列表，刷新当前会话历史。
+4. 首条 RL 消息仍是 `invokeWithLayer(1, hello)`，WSS 的设备平台必须是 `web`。TLS 握手、升级和首个完整 RL 帧共用 10 秒期限。两种连接共用业务分派、鉴权和事件处理。浏览器在恢复登录或续期后重新订阅联系人和群列表，刷新当前会话历史。
 
 ### 平台与登录名额
 
@@ -62,7 +69,7 @@ Ping 的请求号为 1 时，依次写入大端长度 20、`frame` ID、8 字节
 
 ### 设备授权 RPC
 
-[message.rl](../Protocol/ripple/v1/message.rl) 在第 2 层添加六个方法。所有方法都要求已登录且已登记设备公钥，收件箱事件只提示客户端重新读取状态。
+[message.rl](../Protocol/ripple/v1/message.rl) 在当前基线定义六个设备授权方法。所有方法都要求已登录且已登记设备公钥，收件箱事件只提示客户端重新读取状态。
 
 - `securityCenter` 返回本账号有效设备，以及当前会话参与的申请。状态 1 待核对、2 传输中、3 完成、4 拒绝或取消、5 已失效。
 - `requestHistory` 由目标端指定源公钥和随机申请 ID。仅源端可以通过 `reviewHistory` 授权。双方均可终止。
@@ -71,7 +78,7 @@ Ping 的请求号为 1 时，依次写入大端长度 20、`frame` ID、8 字节
 
 ## 分派规则
 
-- 首帧的 packet 必须为 `invokeWithLayer`，携带客户端层号和 `hello`。握手校验设备 ID、平台及客户端版本。层号不在 1 至 2 之间时返回 UNSUPPORTED_VERSION 并关闭连接。每条连接只初始化一次，重新连接时再次声明。`helloResponse.layer` 确认所用层。协商值不能提高本地帧上限。
+- 首帧的 packet 必须为 `invokeWithLayer`，携带客户端层号和 `hello`。握手校验设备 ID、平台及客户端版本。层号不是 1 时返回 UNSUPPORTED_VERSION 并关闭连接。每条连接只初始化一次，重新连接时再次声明。`helloResponse.layer` 确认所用层。协商值不能提高本地帧上限。
 - 第 1 层的[紧凑编码](RLEncoding.md)用于回执汇总、分页、同步、群计数、会话与握手能力。帧长可以是任意合法字节数，不补齐整帧。会话状态位直接表示开关，补丁仍用存在位和显式 Bool。
 - `frame` 由请求号和具体数据包组成。服务端事件使用请求号 0，其余都使用非零请求号。客户端一次请求使用唯一编号。业务重试使用新请求号，保留同一操作 ID。响应及 Pong 必须匹配请求号。
 - `packet.request` 中直接读取函数构造器。`packet.response` 读取函数返回类型的构造器或统一的 `Error`。调用方在分派前验证响应是否属于当前函数。未知构造器、非法 flags、截断、尾随数据和方向不符都会被拒绝。已知但服务未开放的请求返回 UNSUPPORTED_METHOD。
@@ -108,7 +115,7 @@ Ping 的请求号为 1 时，依次写入大端长度 20、`frame` ID、8 字节
 | [contact](../Protocol/ripple/v1/contact.rl) | 好友及申请列表、申请、同意或拒绝、移除、私有备注 |
 | [group](../Protocol/ripple/v1/group.rl) | 创建、资料、成员、加入、审核、退出、解散、群资料与策略 |
 | [conversation](../Protocol/ripple/v1/conversation.rl) | 会话列表、个人免打扰、同步草稿及会话状态 |
-| [message](../Protocol/ripple/v1/message.rl) | 发送、分页历史、本人删除、作者撤回、按截止 ID 清除私聊历史 |
+| [message](../Protocol/ripple/v1/message.rl) | 发送、结果查询、设备授权、分页历史、本人删除、作者撤回、按截止 ID 清除私聊历史 |
 | [receipt](../Protocol/ripple/v1/receipt.rl) | 批量送达、逐条已读、已读名单 |
 | [transfer](../Protocol/ripple/v1/transfer.rl) | 初始化、上传块、查询偏移、完成、取消、下载块 |
 | [sync](../Protocol/ripple/v1/sync.rl) | 快照边界、增量事件 |
@@ -116,7 +123,7 @@ Ping 的请求号为 1 时，依次写入大端长度 20、`frame` ID、8 字节
 
 ### 私聊和资料字段
 
-目录包含预留协议，可用范围见[服务端说明](../Server/README.md)。当前客户端以列表变更事件触发拉取，读取会话摘要和授权历史。通用同步序号属于协议设计。
+目录包含预留协议，可用范围见[服务端说明](../Server/README.md)。客户端通过账号事件流补拉私聊消息、逐条回执和删除记录。联系人、群和会话摘要仍按订阅提示重新读取。快照切换保留为后续设计。
 
 - 协议定义的同步事件使用 `SyncEvent.sync_seq` 作为账号序号，`message`、`receipt`、`deleted`、`suppressed` 各自使用独立构造器。每个事件都占一个序号。消息所含 `MessageKey.message_id` 只在所在会话内排序。[补拉](Synchronization.md)以 `through_seq` 返回本页最后覆盖的连续序号。
 - `ChatMessage.my_receipt` 供接收者使用，`ChatMessage.author_summary` 供作者使用。逐条回执及未读计数见[消息说明](Message.md#回执)。删除时 `DeleteMessagesRequest.for_everyone` 默认为假。设为真时只允许作者撤回自己的消息。

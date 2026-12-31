@@ -205,6 +205,7 @@ fn message(s: Status) -> &'static str {
         Status::NotFound => "未找到对应的用户、群或消息。",
         Status::Unsupported => "服务器暂不支持此操作。",
         Status::CallBusy => "对方正在通话中，请稍后再试。",
+        Status::Pending => "消息已保存，重新连接后将核对发送结果。",
         Status::PeerOffline => "对方暂时不在线，无法接通。",
         Status::Unavailable => "操作未完成，请稍后重试。",
         Status::Protocol => "响应格式异常，正在重新连接。",
@@ -296,6 +297,42 @@ impl Worker {
         media::purge_previews();
         self.notify.send(Event::Login)
     }
+    fn resume_delivery(&self, c: &mut Client) -> Rpc {
+        let (_, _, path) = crate::storage::endpoint().map_err(|_| Status::Io)?;
+        c.configure_delivery(&path)?;
+        // Subscribe before reading the first upper bound, including on reconnect.
+        c.contacts(Method::ListContacts as i32, 0, &[], false)?;
+        c.poll_current()?;
+        self.deliveries(c)
+    }
+
+    fn deliveries(&self, c: &Client) -> Rpc {
+        for room in c.delivery_rooms()? {
+            let removed = c.deleted_messages(room)?;
+            if !removed.is_empty() {
+                let key = self.history_key(room);
+                if let Ok(Some(mut page)) = self.db.get::<rl::GetHistoryResponse>(&key) {
+                    let before = page.messages.len();
+                    page.messages
+                        .retain(|m| removed.binary_search(&message_id(m)).is_err());
+                    if before != page.messages.len() {
+                        self.db.put(&key, &page).map_err(|_| Status::Io)?;
+                    }
+                }
+                self.notify.send(Event::Removed(room, removed));
+            }
+            for entry in c.delivery_records(room)? {
+                if entry.deleted {
+                    self.notify.send(Event::Sent(entry.operation.clone(), true));
+                    c.acknowledge_delivery(&entry.operation)?;
+                } else {
+                    self.notify.send(Event::Delivery(room, Box::new(entry)));
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn connect(&mut self) -> Rpc<Client> {
         let (ip, port) = self.db.server.split_once(':').ok_or(Status::Invalid)?;
         let id = &self.db.id;
@@ -331,6 +368,7 @@ impl Worker {
             if c.user_id() != id.uid || c.session_id() != id.session {
                 return Err(Status::Protocol);
             }
+            self.resume_delivery(&mut c)?;
             if refreshed {
                 self.db.sign_in(&c).map_err(|_| Status::Unavailable)?;
             }
@@ -556,12 +594,13 @@ impl Worker {
                     if let Some(id) = preview {
                         self.notify.send(Event::PreviewFailed(id));
                     }
-                    if let Some(op) = sending {
+                    if let Some(op) = sending.filter(|_| e != Status::Pending) {
                         self.notify.send(Event::Sent(op, false))
                     }
                     if matches!(
                         e,
                         Status::Io
+                            | Status::Pending
                             | Status::Timeout
                             | Status::Tls
                             | Status::Protocol
@@ -715,11 +754,14 @@ impl Worker {
             }
         } else {
             let wait = due.map_or(4000, |(_, delay)| delay.as_millis().clamp(1, 4000) as i32);
-            c.await_updates(0, wait)?;
+            c.await_current(wait)?;
             self.chat_actions(c);
             self.calls.drain(c, &self.notify)?;
         }
         let inbox = c.take_inbox_change();
+        if inbox {
+            self.deliveries(c)?;
+        }
         let groups = c.take_group_change();
         if inbox || groups || self.synced.elapsed() > Duration::from_secs(25) {
             self.sync(
@@ -949,13 +991,18 @@ impl Worker {
     }
     fn history(&mut self, c: &mut Client, r: Room, cursor: &[u8]) -> Rpc {
         let method = Method::GetHistory as i32;
-        let R::GetHistory(page) = (if r > 0 {
+        let R::GetHistory(mut page) = (if r > 0 {
             c.direct(method, r, &[], "", cursor, &[], false, 0, 0)?
         } else {
             c.group(method, -r, &[], "", cursor, "", &[], 0, 0)?
         }) else {
             return Err(Status::Protocol);
         };
+        if r > 0 {
+            let deleted = c.deleted_messages(r)?;
+            page.messages
+                .retain(|m| deleted.binary_search(&message_id(m)).is_err());
+        }
         if r > BOT {
             self.notify.send(Event::Missing(
                 r,
@@ -976,17 +1023,34 @@ impl Worker {
             })
             .map(message_id)
             .collect();
-        if cursor.is_empty() {
-            let _ = self.db.put(&self.history_key(r), &page);
-            if r < 0 {
-                self.home
-                    .group_tips
-                    .retain(|m| m.key.is_some_and(|k| k.conversation_id != -(r as i64)));
-                if let Some(m) = page.messages.last() {
-                    self.home.group_tips.push(m.clone())
+        let stored = !cursor.is_empty() || self.db.put(&self.history_key(r), &page).is_ok();
+        if r > BOT {
+            for entry in c.delivery_records(r)? {
+                let echoed = page.messages.iter().any(|m| {
+                    m.sender_id == self.home.uid() && m.client_message_id == entry.operation
+                });
+                if stored && echoed {
+                    c.acknowledge_delivery(&entry.operation)?;
                 }
-                self.publish()
+                let older = entry.state == rl::SendState::Sent
+                    && cursor.is_empty()
+                    && page
+                        .messages
+                        .first()
+                        .is_some_and(|first| entry.message_id < message_id(first));
+                if echoed || older {
+                    self.notify.send(Event::Sent(entry.operation, true));
+                }
             }
+        }
+        if cursor.is_empty() && r < 0 {
+            self.home
+                .group_tips
+                .retain(|m| m.key.is_some_and(|k| k.conversation_id != -(r as i64)));
+            if let Some(m) = page.messages.last() {
+                self.home.group_tips.push(m.clone())
+            }
+            self.publish()
         }
         self.notify
             .send(Event::History(r, page, !cursor.is_empty()));
@@ -1068,6 +1132,7 @@ impl Worker {
                 c.login(&email, password.as_bytes())?;
                 self.db.sign_in(c).map_err(|_| Status::Unavailable)?;
                 self.restore();
+                self.resume_delivery(c)?;
                 self.load_profile(c)?;
                 self.sync(c, true, true)?;
                 self.calls.watch(c)?;
@@ -1288,6 +1353,7 @@ impl Worker {
                 }
                 return Ok(());
             }
+            DismissDelivery(op) => return c.acknowledge_delivery(&op),
             Send(item) => {
                 let method = Method::SendMessage as i32;
                 if let Some(data) = &item.media {
@@ -1307,7 +1373,11 @@ impl Worker {
                         0,
                     )?;
                 }
-                self.notify.send(Event::Sent(item.op, true));
+                if item.room > BOT {
+                    self.deliveries(c)?;
+                } else {
+                    self.notify.send(Event::Sent(item.op, true));
+                }
                 if item.room == self.room {
                     if let Err(e) = self.history(c, item.room, &[]) {
                         self.notify.send(Event::Info(message(e)))

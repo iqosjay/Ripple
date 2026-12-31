@@ -183,6 +183,9 @@ header .brand { margin-right: auto; font-size: 19px; color: var(--brand) }
 .own { justify-content: end }
 .own .bubble { background: var(--sent); border-radius: 19px 19px 5px 19px }
 .own .meta { color: var(--meta) }
+.send-stage { color: var(--primary) }
+.retry-send { border-radius: 12px; color: var(--error); font-weight: 600; padding: 4px; margin: -4px }
+.retry-send:hover, .retry-send:focus-visible { text-decoration: underline }
 .meta svg { color: var(--primary); width: 16px; height: 16px; stroke-width: 2.25 }
 .match .bubble { outline: 2px solid var(--primary); outline-offset: 3px }
 footer { position: relative; padding: 10px clamp(16px, 4vw, 68px) max(20px, env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--canvas) 35%) }

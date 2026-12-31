@@ -28,7 +28,7 @@ class HistoryRecordsTest {
     val payload = access + refresh + newOperationId()
     assertNotEquals("rl", SessionEnvelope.NAMESPACE)
     val current = StorageCipher(key, SessionEnvelope.ALIAS, account, endpoint)
-    for (name in listOf("ripple.demo.session.v1", "ripple.rl.session", "ripple.rl1.session")) {
+    for (name in listOf("ripple.demo.session.v1", "ripple.rl.session", "ripple.rl1.session", "ripple.rl1e2ee.session")) {
       val previous = StorageCipher(key, name, account, endpoint)
       assertThrows(BadPaddingException::class.java) { envelope.load(previous.seal(payload + key.encoded)) }
     }

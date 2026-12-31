@@ -1,6 +1,6 @@
 # 连接与联调
 
-Android、两个桌面端与两种 CLI 使用[共享 Rust 核心](../Client_Core/)通过 TCP、TLS 1.3 和 RL RPC 连接服务端。CLI 直接使用异步接口，Android 和桌面端在工作线程调用阻塞接口。[网页版](../Client_Web/)通过同源 [WSS](#websocket-握手约定) 连接同一 Rust 服务。六种客户端均使用 RL Layer 2，原生安装包无需更新。服务端调用云邮件服务的流程见[邮箱](Email.md)。
+Android、两个桌面端与两种 CLI 使用[共享 Rust 核心](../Client_Core/)通过 TCP、TLS 1.3 和 RL RPC 连接服务端。CLI 直接使用异步接口，Android 和桌面端在工作线程调用阻塞接口。[网页版](../Client_Web/)通过同源 [WSS](#websocket-握手约定) 连接同一 Rust 服务。六种客户端与服务端使用新的 RL Layer 1 基线。重置服务后需要更新客户端并重新注册。服务端调用云邮件服务的流程见[邮箱](Email.md)。
 
 平台 1 至 5 沿用原生编号，Web 使用平台 6。[每个账号六端可同时登录，每个平台保留一个会话](Protocol.md#平台与登录名额)。不同浏览器共用一个 Web 名额。关闭网页后会话仍可恢复，需释放名额时请联网退出登录。实际发布范围见[部署记录](Deployment.md)。
 
@@ -44,12 +44,13 @@ Android 默认使用内置地址和公开 CA。Windows CLI 可直接运行[官�
 | `python -B Protocol/tests/check_protocol.py` | 协议字段及请求响应配对 |
 | `python -B tools/check_email.py --replacement` | 注册、登录、会话替换及恢复 |
 | `python -B tools/check_email.py --social-only` | 公开资料、头像引用、好友、媒体、历史和已读 |
+| `python -B tools/check_updates.py` | 账号分页、设备独立游标、回执、删除、通话、Bot 和重启补拉 |
 | `python -B tools/check_groups.py` | 群通知、重启、成员期与分页 |
 | `python -B Client_CLI/tests/check_terminal.py` | Windows 伪终端登录、未读、聊天、资料和退出 |
 
 ## WebSocket 握手约定
 
-浏览器从 HTTPS 站点的 `/ripple/web/` 加载静态文件，使用同一主机与端口连接 `wss://<站点主机>/ripple/web/rpc`。HTTP Upgrade 成功返回 `101 Switching Protocols` 后，浏览器仍需发送 RL 第 2 层 Hello 并完成会话认证。登录、消息、通知和回执都走二进制 RPC。
+浏览器从 HTTPS 站点的 `/ripple/web/` 加载静态文件，使用同一主机与端口连接 `wss://<站点主机>/ripple/web/rpc`。HTTP Upgrade 成功返回 `101 Switching Protocols` 后，浏览器仍需发送 RL 第 1 层 Hello 并完成会话认证。登录、消息、通知和回执都走二进制 RPC。
 
 1. 启动 Rust 服务前设置 `RIPPLE_WEB_ORIGIN`，例如 `https://chat.example.test`。只填写源，非默认端口须保留，不加路径或末尾斜杠。未设置时仅接受原生传输。
 2. 在同机反向代理上为 `/ripple/web/rpc` 保留 HTTP/1.1 升级。官网方案由 Nginx 经 TLS 转发到 `127.0.0.1:7444`，校验上游证书，保留路径及站点的 `Host`、`Origin` 和子协议 `ripple.rl`。用真实客户端地址覆盖 `X-Real-IP`，用于登录限流。Rust 只允许回环连接升级。原生客户端继续直连 7444。

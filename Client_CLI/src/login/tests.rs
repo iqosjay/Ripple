@@ -28,6 +28,12 @@ fn vault_survives_restart_is_bound_to_ca_and_rejects_concurrent_writers() {
         ..Default::default()
     };
     v.set_profile(10001, Some(&patch)).unwrap();
+    let submitted = operation();
+    v.set_submission(
+        10002,
+        Some(vault::Submission::new(submitted.clone(), 12, "draft")),
+    )
+    .unwrap();
     assert!(v.set_profile(10001, Some(&patch)).is_err());
     let refresh_id = v.saved.as_ref().unwrap().operation.clone();
     drop(v);
@@ -35,6 +41,11 @@ fn vault_survives_restart_is_bound_to_ca_and_rejects_concurrent_writers() {
     let mut v = Vault::at(&dir, host, b"ca").unwrap();
     assert_eq!(device, v.device);
     let s = v.saved.as_ref().unwrap();
+    let pending = v.submission(10002).unwrap();
+    assert_eq!(pending.operation, submitted);
+    assert!(pending.matches(12, "draft"));
+    assert!(!pending.matches(13, "draft"));
+    assert!(!pending.matches(12, "edited"));
     assert_eq!(s.operation, refresh_id);
     assert_eq!(s.refresh, vec![7; 32]);
     assert!(s.device_secret == [6; 32]);
@@ -43,11 +54,13 @@ fn vault_survives_restart_is_bound_to_ca_and_rejects_concurrent_writers() {
     assert!(v.save(10001, &id, &[3; 32], &[4; 32], &[5; 32]).is_err());
     v.save(10001, &id, &[3; 32], &[4; 32], &[6; 32]).unwrap();
     assert!(v.saved.as_ref().unwrap().device_secret == [6; 32]);
+    assert_eq!(v.submission(10002).unwrap().operation, submitted);
     assert_eq!(v.pending_profile(10001).unwrap(), Some(patch));
     v.save(10002, &operation(), &[3; 32], &[4; 32], &[8; 32])
         .unwrap();
     assert!(v.saved.as_ref().unwrap().device_secret == [8; 32]);
     assert!(v.pending_profile(10002).unwrap().is_none());
+    assert!(v.submitted_rooms().is_empty());
     v.clear().unwrap();
     drop(v);
     assert!(Vault::at(&dir, host, b"ca").unwrap().saved.is_none());

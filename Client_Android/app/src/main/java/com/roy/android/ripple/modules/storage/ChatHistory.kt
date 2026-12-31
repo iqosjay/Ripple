@@ -1,12 +1,15 @@
 package com.roy.android.ripple.modules.storage
 
 import android.graphics.Bitmap
+import com.roy.android.ripple.core.DeliveryReply
 import com.roy.android.ripple.core.sqlite.SQLiteDatabase
 import com.roy.android.ripple.modules.chat.message.ChatMessage
 import com.roy.android.ripple.modules.connection.Endpoint
 import com.roy.android.ripple.modules.media.ChatAttachment
 import java.io.File
 import java.nio.ByteBuffer
+import java.security.MessageDigest
+import java.util.UUID
 import java.util.concurrent.Executors
 import javax.crypto.SecretKey
 import kotlinx.coroutines.Dispatchers
@@ -37,6 +40,9 @@ internal class ChatHistory(private val directory: () -> File) {
   }
 
   private val file get() = File(directory().canonicalFile, "positions.sqlite")
+  private var delivery: File? = null
+  val deliveryDirectory get() = checkNotNull(delivery).absolutePath
+  private val deleted = mutableMapOf<Int, MutableSet<Long>>()
   private var database: SQLiteDatabase? = null
   private var cipher: StorageCipher? = null
   private var home: HomeCache? = null
@@ -55,11 +61,30 @@ internal class ChatHistory(private val directory: () -> File) {
 
   suspend fun open(account: Int, endpoint: Endpoint, key: SecretKey) {
     val version = epoch
+    // The data key survives token refresh, but rotates on a fresh login. A delayed logout can
+    // therefore erase only its own journal, even if a new session opens the same account.
+    val folder = withContext(worker) {
+      val bytes = key.encoded
+      try {
+        val digest = MessageDigest.getInstance("SHA-256")
+        digest.update(StorageCipher(key, "delivery.v1", account, endpoint).namespace)
+        val id = digest.digest(bytes)
+          .joinToString("") { "%02x".format(it) }
+        File(directory().canonicalFile, "delivery-$id")
+      } finally {
+        bytes.fill(0)
+      }
+    }
+    if (version != epoch) {
+      return
+    }
+    delivery = folder
     val saved = withContext(worker) {
       database?.close()
       home = null
       attachments = null
       messages = null
+      deleted.clear()
       // A top-relative bookmark cannot describe the bottom edge of a variable-height row.
       val codec = StorageCipher(key, "positions.bottom.v2", account, endpoint)
       cipher = codec
@@ -106,6 +131,16 @@ internal class ChatHistory(private val directory: () -> File) {
     }
   }
 
+  fun retireDelivery(): () -> Unit {
+    val folder = delivery
+    delivery = null
+    return {
+      if (null != folder && folder.parentFile == directory().canonicalFile && folder.name.startsWith("delivery-")) {
+        folder.deleteRecursively()
+      }
+    }
+  }
+
   private suspend fun <T> cached(fallback: T, read: suspend (MessageStore) -> T): T = withContext(worker) {
     val store = messages ?: return@withContext fallback
     try {
@@ -125,6 +160,40 @@ internal class ChatHistory(private val directory: () -> File) {
 
   suspend fun versions(): Map<Int, HistoryVersion>? = cached(null) { it.versions() }
 
+  // Acknowledging the durable send before the encrypted echo commits can lose the bubble on a crash.
+  suspend fun committed(records: List<DeliveryReply.Record>): Set<UUID> = cached(emptySet()) { store ->
+    buildSet {
+      for (record in records) {
+        val row = record.row ?: continue
+        if (DeliveryReply.SENT == record.state && store.containsEcho(record.peer, row)) {
+          add(checkNotNull(row.clientId))
+        }
+      }
+    }
+  }
+
+  suspend fun removeDeleted(changes: Map<Int, Set<Long>>) = withContext(worker) {
+    val db = checkNotNull(database)
+    db.transaction {
+      for ((peer, ids) in changes) {
+        for (id in ids) {
+          messages?.remove(peer, id)
+          attachments?.remove(peer, id)
+        }
+      }
+      home?.removeDeleted(changes)
+    }
+    for ((peer, ids) in changes) {
+      deleted.getOrPut(peer) { mutableSetOf() }.addAll(ids)
+    }
+    ++messageVersion
+  }
+
+  private fun visible(room: Int, rows: List<ChatMessage>): List<ChatMessage> {
+    val ids = deleted[room] ?: return rows
+    return rows.filterNot { it.id in ids }
+  }
+
   suspend fun invalidatePrivateVersions() = cached(false) {
     it.invalidatePrivateVersions()
     true
@@ -134,7 +203,7 @@ internal class ChatHistory(private val directory: () -> File) {
     if (generation != clearGeneration) {
       return@cached false
     }
-    it.save(room, rows, range, version)
+    it.save(room, visible(room, rows), range, version)
     ++messageVersion
     true
   }
@@ -143,7 +212,7 @@ internal class ChatHistory(private val directory: () -> File) {
     if (rows.isNotEmpty()) {
       val page = rows.toList()
       executor.submit {
-        messages?.save(room, page)
+        messages?.save(room, visible(room, page))
         ++messageVersion
       }
     }
@@ -163,7 +232,7 @@ internal class ChatHistory(private val directory: () -> File) {
 
   fun saveHome(snapshot: HomeSnapshot) {
     executor.submit {
-      home?.save(snapshot)
+      home?.save(snapshot.without(deleted))
       attachments?.retain(snapshot)
       messages?.retain(snapshot.dialogs.keys + snapshot.groups.keys.map { -it })
     }
@@ -178,7 +247,11 @@ internal class ChatHistory(private val directory: () -> File) {
   }
 
   fun saveAttachment(peer: Int, message: ChatMessage, data: ByteArray) {
-    executor.submit { attachments?.save(peer, message, data) }
+    executor.submit {
+      if (message.id !in deleted[peer].orEmpty()) {
+        attachments?.save(peer, message, data)
+      }
+    }
   }
 
   fun removeAttachment(peer: Int, message: Long) {
@@ -307,6 +380,7 @@ internal class ChatHistory(private val directory: () -> File) {
       home = null
       attachments = null
       messages = null
+      deleted.clear()
       if (erase) {
         for (suffix in listOf("", "-journal", "-shm", "-wal")) {
           File(file.path + suffix).delete()

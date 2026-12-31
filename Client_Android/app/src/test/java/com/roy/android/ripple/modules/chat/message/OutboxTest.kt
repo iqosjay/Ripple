@@ -1,5 +1,6 @@
 package com.roy.android.ripple.modules.chat.message
 
+import com.roy.android.ripple.core.DeliveryReply
 import com.roy.android.ripple.core.DirectReply
 import com.roy.android.ripple.core.RippleClient
 import com.roy.android.ripple.modules.chat.DirectSync
@@ -19,6 +20,102 @@ class OutboxTest {
   private fun confirmed(item: Outgoing, id: Long, sender: Int = 1, delivered: Boolean = false) = ChatMessage(
     id, 1000L, sender, text.toByteArray(), null, 0, 0, 0, 0, null, null, false, delivered, item.operation
   )
+
+  private fun delivery(item: Outgoing, state: Int, id: Long = 0) =
+    DeliveryReply.Record(item.room, state, 0, item.operation, confirmed(item, id))
+
+  @Test
+  fun admittedDoesNotBecomeSentAndAnEarlierEchoWins() = runBlocking {
+    direct.select(2)
+    direct.edit(2, text)
+    direct.send(2, 1)
+    val local = box.rows(2, emptyList()).single()
+    val item = checkNotNull(box.find(2, local))
+    direct.synchronize(false) { call ->
+      DirectReply().apply {
+        this.status = RippleClient.OK
+        this.accepted = DirectReply.SEND == call.method
+      }
+    }
+    assertFalse(direct.sending)
+    assertEquals(SendStatus.ACCEPTED, box.status(2, local))
+    assertEquals(SendStatus.ACCEPTED, box.previews()[2]?.status)
+    assertTrue(box.pendingAcknowledgments().isEmpty())
+    val echo = confirmed(item, 17)
+    box.reconcile(2, listOf(echo))
+    assertTrue(box.previews().isEmpty())
+    val admitted = delivery(item, DeliveryReply.ACCEPTED)
+    val sent = delivery(item, DeliveryReply.SENT, 17)
+    box.restore(listOf(admitted, sent), emptySet(), direct::removed)
+    assertEquals(listOf(echo), box.rows(2, listOf(echo)))
+    assertTrue(box.pendingAcknowledgments().isEmpty())
+    box.restore(listOf(sent), setOf(echo.clientId), direct::removed)
+    assertArrayEquals(item.operation, box.pendingAcknowledgments()[echo.clientId])
+  }
+
+  @Test
+  fun ambiguousSubmissionIsOwnedByTheJournalAndKeepsItsOperation() = runBlocking {
+    direct.select(2)
+    direct.edit(2, text)
+    direct.send(2, 1)
+    val local = box.rows(2, emptyList()).single()
+    val item = checkNotNull(box.find(2, local))
+    direct.synchronize(false) { call ->
+      DirectReply().apply {
+        this.status = if (DirectReply.SEND == call.method) { RippleClient.PENDING } else { RippleClient.OK }
+      }
+    }
+    assertFalse(direct.sending)
+    assertEquals(SendStatus.SENDING, box.status(2, local))
+    assertFalse(box.canRetry(2, local))
+    val restart = Outbox()
+    val admitted = delivery(item, DeliveryReply.ACCEPTED)
+    restart.restore(listOf(admitted), emptySet(), direct::removed)
+    val restored = restart.rows(2, emptyList()).single()
+    assertEquals(local.clientId, restored.clientId)
+    assertEquals(text, restored.text)
+    assertTrue(0 > restored.id)
+    restart.restore(listOf(delivery(item, DeliveryReply.SENT, 11)), emptySet(), direct::removed)
+    restart.restore(listOf(admitted), emptySet(), direct::removed)
+    assertEquals(SendStatus.SENT, restart.status(2, restored))
+    assertEquals(restored.id, restart.rows(2, emptyList()).single().id)
+  }
+
+  @Test
+  fun deletionBeforeTheResultSuppressesRestorationEvenWithoutAnEcho() {
+    val item = box.add(2, 1, text)
+    direct.withdraw(mapOf(2 to setOf(42L)))
+    val sent = delivery(item, DeliveryReply.SENT, 42)
+    box.restore(listOf(sent), emptySet(), direct::removed)
+    assertTrue(box.rows(2, emptyList()).isEmpty())
+    assertArrayEquals(item.operation, box.pendingAcknowledgments()[item.row.clientId])
+    val restart = Outbox()
+    val withdrawn = DeliveryReply.Record(2, DeliveryReply.SENT, 0, item.operation, null)
+    restart.restore(listOf(withdrawn), emptySet(), direct::removed)
+    assertTrue(restart.rows(2, emptyList()).isEmpty())
+    assertEquals(1, restart.pendingAcknowledgments().size)
+  }
+
+  @Test
+  fun finalFailureRequiresANewIdAndMissingMediaRequiresReselection() {
+    val item = box.add(2, 1, text)
+    val terminal = delivery(item, DeliveryReply.FAILED)
+    box.restore(listOf(terminal), emptySet(), direct::removed)
+    val failed = box.rows(2, emptyList()).single()
+    val retry = checkNotNull(box.retry(2, failed))
+    assertFalse(item.operation.contentEquals(retry.operation))
+    assertArrayEquals(item.operation, box.pendingAcknowledgments()[failed.clientId])
+    box.restore(listOf(terminal), emptySet(), direct::removed)
+    assertEquals(retry.row.clientId, box.rows(2, emptyList()).single().clientId)
+    val restart = Outbox()
+    val photo = ChatMessage(0, 10L, 1, null, "image/jpeg".toByteArray(), 2, 2, 0, 4, null, null, false, false, item.operation)
+    val upload = DeliveryReply.Record(2, DeliveryReply.FAILED, 12, item.operation, photo)
+    restart.restore(listOf(upload), emptySet(), direct::removed)
+    val lost = restart.rows(2, emptyList()).single()
+    assertNull(restart.retry(2, lost))
+    assertTrue(restart.dismiss(2, lost))
+    assertTrue(restart.rows(2, emptyList()).isEmpty())
+  }
 
   @Test
   fun sameTextFromOtherSendersAndRoomsCannotConsumePendingBubble() {

@@ -138,6 +138,7 @@ mod tests {
         };
         home.direct.peer = 10001;
         home.direct.rows.push(Line {
+            delivery: rl::SendState::Sent,
             id: 7,
             sender: 10001,
             text: direct::Caption::Plain(String::new()),

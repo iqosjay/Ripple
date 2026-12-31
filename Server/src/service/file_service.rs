@@ -126,6 +126,24 @@ impl FileService {
         Ok(())
     }
 
+    // Hold the publication lock through queue admission so reclamation cannot
+    // invalidate a completed attachment between validation and reservation.
+    pub(super) fn reserve_sealed(
+        &self,
+        tx: &mut mysql::Transaction<'_>,
+        sender: i32,
+        id: &[u8],
+    ) -> Result<(), ErrorCode> {
+        let (_, owner, purpose, file) = self.0.published_in(tx, id)?;
+        if owner != sender || purpose != rl::FilePurpose::Chat {
+            return Err(ErrorCode::PermissionDenied);
+        }
+        if media_kind(&file.mime_type, &file.name) != Some(MediaKind::Sealed) {
+            return Err(ErrorCode::InvalidArgument);
+        }
+        Ok(())
+    }
+
     pub(super) fn validate_media(&self, sender: i32, content: &Content) -> Result<(), ErrorCode> {
         match content {
             Content::Image(image)

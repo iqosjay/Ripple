@@ -1,6 +1,5 @@
-"""Check ephemeral chat activity across negotiated layers, concurrent sessions and mock AI."""
+"""Check ephemeral chat activity across concurrent sessions and mock AI."""
 
-import os
 import subprocess
 
 from check_bot import LABELED, MOCK, approve, send, wait_for
@@ -34,11 +33,9 @@ def suite(server, connect, listener, *, binaries, folder, tls):
     (folder / "mock_ai.py").write_text(MOCK, encoding="utf-8")
     (folder / "fake.key").touch()
     with server(mock_ai=True) as port, connect(port) as author, connect(port) as member:
-        for layer, executable in [(1, os.getenv("RIPPLE_LAYER1_CLI")), (2, binaries / "ripple-cli.exe")]:
-            if executable:
-                probe = subprocess.run([executable, "probe", "--server", f"127.0.0.1:{port}",
-                                        "--ca", tls / "ca.pem"], capture_output=True, check=True, timeout=15)
-                assert f"RL layer {layer} ".encode() in probe.stdout
+        probe = subprocess.run([binaries / "ripple-cli.exe", "probe", "--server", f"127.0.0.1:{port}",
+                                "--ca", tls / "ca.pem"], capture_output=True, check=True, timeout=15)
+        assert b"RL layer 1 " in probe.stdout
         errors = author.frames.errors
         user, _, _ = register(author, listener)
         expect_error(member, "set_chat_action", errors.ERROR_CODE_UNAUTHENTICATED, peer_id=user, action=TYPING)
@@ -52,29 +49,34 @@ def suite(server, connect, listener, *, binaries, folder, tls):
             expect_error(author, "set_chat_action", errors.ERROR_CODE_INVALID_ARGUMENT, peer_id=target, action=action)
 
         room = (max(user, peer) << 32) | min(user, peer)
-        with connect(port, member.device, layer=1) as old:
-            old.call("resume_session", access_token=member.access)
-            before = snapshot(old)
+        with connect(port, member.device, layer=1) as mirror:
+            mirror.call("resume_session", access_token=member.access)
+            before = snapshot(mirror)
             for action in [TYPING, AUDIO, VIDEO, IDLE]:
                 author.call("set_chat_action", peer_id=peer, action=action)
                 notice(member, user, action)
-            assert snapshot(old) == before
-            assert not old.call("get_history", conversation_id=room).messages
-            no_actions(old)
+                notice(mirror, user, action)
+            assert snapshot(mirror) == before
+            assert not mirror.call("get_history", conversation_id=room).messages
+            no_actions(mirror)
 
             author.call("set_chat_action", peer_id=peer, action=TYPING)
             notice(member, user, TYPING)
+            notice(mirror, user, TYPING)
             message = envelope(author, peer)
             author.call("send_message", conversation_id=room, client_message_id=operation(), body={"sealed": message})
             notice(member, user, IDLE)
-            received, = old.call("get_history", conversation_id=room).messages
+            notice(mirror, user, IDLE)
+            received, = mirror.call("get_history", conversation_id=room).messages
             assert received.body.sealed.ciphertext == message["ciphertext"]
-            no_actions(old)
+            no_actions(mirror)
             with connect(port, author.device) as extra:
                 extra.call("resume_session", access_token=author.access)
                 extra.call("set_chat_action", peer_id=peer, action=VIDEO)
                 notice(member, user, VIDEO)
+                notice(mirror, user, VIDEO)
             notice(member, user, IDLE)
+            notice(mirror, user, IDLE)
 
             bot = (peer << 32) | 1
             approve(member, bot)
@@ -82,15 +84,17 @@ def suite(server, connect, listener, *, binaries, folder, tls):
             no_actions(member)
             send(member, bot, "slow\n🌊")
             ttl = notice(member, 1, THINKING)
+            notice(mirror, 1, THINKING)
             with connect(port, member.device) as resumed:
                 resumed.call("resume_session", access_token=member.access)
                 assert notice(resumed, 1, THINKING) <= ttl
-                no_actions(old)
+                no_actions(mirror)
                 (folder / "release").touch()
                 notice(member, 1, IDLE)
+                notice(mirror, 1, IDLE)
                 notice(resumed, 1, IDLE)
-            wait_for(lambda: history(old, bot)[-1] == LABELED)
-            no_actions(old)
+            wait_for(lambda: history(mirror, bot)[-1] == LABELED)
+            no_actions(mirror)
             no_actions(author)
 
 

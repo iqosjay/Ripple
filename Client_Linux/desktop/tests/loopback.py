@@ -16,6 +16,7 @@ import queue
 import re
 import secrets
 import signal
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -150,6 +151,9 @@ def media(home, sender, receiver, uid, member):
     sender.call("attach", room=member, path=str(source))
     item = receiver.message(uid, "audio")
     assert item["sender"] == uid and item["mime"] == "audio/wav"
+    echo = sender.event("history", lambda e: e["room"] == member and
+                        any(m["id"] == item["id"] for m in e["messages"]))
+    assert [m["id"] for m in echo["messages"] if m["kind"] == "audio"] == [item["id"]]
     receiver.call("download", room=uid, id=item["id"], path=str(target))
     assert target.read_bytes() == source.read_bytes()
     target.write_bytes(b"keep")
@@ -194,9 +198,18 @@ def conversations(home, config, env):
         idle = receiver.event("chat_action", lambda e: e["room"] == uid)
         assert idle["action"] == 0 and idle["remaining_ms"] == 0
         sender.call("send", room=member, text="Linux 🌊\n第二行")
+        pending = sender.message(member, "text")
+        assert pending["delivery"] == "发送中…" and isinstance(pending["id"], str)
+        accepted = sender.message(member, "text")
+        assert accepted["delivery"] == "已受理" and accepted["id"] == pending["id"]
+        echoed = sender.event("history", lambda e: e["room"] == member and
+                              any(isinstance(m["id"], int) for m in e["messages"]))
+        confirmed, = echoed["messages"]
+        assert confirmed["text"] == pending["text"] and "delivery" not in confirmed
         receiver.event("home", lambda e: any(r["room"] == uid and r["unread"] == 1 for r in e["rooms"]))
         receiver.call("open", room=uid)
         text = receiver.message(uid, "text")
+        assert text["id"] == confirmed["id"]
         assert text["sender"] == uid and text["text"] == "Linux 🌊\n第二行"
         receiver.call("read", room=uid, ids=[text["id"]])
         media(home, sender, receiver, uid, member)
@@ -214,6 +227,11 @@ def conversations(home, config, env):
 
     session, = Path(env["XDG_STATE_HOME"]).rglob("*.session")
     key, = Path(env["XDG_CONFIG_HOME"]).rglob("*.key")
+    delivery, = session.parent.glob("delivery-*.db")
+    assert "Linux 🌊".encode() not in delivery.read_bytes()
+    with sqlite3.connect(f"file:{delivery}?mode=ro", uri=True) as db:
+        assert db.execute("SELECT seq FROM progress").fetchone()[0] >= 1
+        assert not db.execute("SELECT 1 FROM outbox").fetchall()
     assert all(path.stat().st_mode & 0o777 == 0o600 for path in (session, key))
     assert all(owner[k].encode() not in session.read_bytes() for k in ("email", "password"))
     with bridge(env) as restored:

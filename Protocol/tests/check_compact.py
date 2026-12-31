@@ -107,7 +107,7 @@ def check_round_trips(schema):
             (24, 32))
     measure("Updates", lambda _: rpc("get_updates", dict(after_seq=0, limit=64), {}), (33, 44))
     text = dict(conversation_id=room, client_message_id=uid, body=dict(text=dict(text="涟音测试")))
-    measure("Text", lambda _: rpc("send_message", text, dict(key=key, created_at=100)), (96, 56))
+    measure("Text", lambda _: rpc("send_message", text, dict(key=key, created_at=100, client_message_id=uid, state=2)), (96, 84))
     receipt = dict(key=key, user_id=7, delivered_at=101, read_at=102)
     read = dict(conversation_id=room, message_ids=[1])
     measure("Read", lambda _: rpc("report_read", read, dict(receipts=[receipt])), (48, 80))
@@ -129,7 +129,7 @@ def check_round_trips(schema):
 
 def check_compact(schema):
     check_integers()
-    assert schema.layer == 2
+    assert schema.layer == 1
     summary = dict(recipients=56, delivered=20, read=20)
     fixed = bytes.fromhex("b5c89219 38000000 14000000 14000000")
     compact = bytes.fromhex("4e96ad87 381414")

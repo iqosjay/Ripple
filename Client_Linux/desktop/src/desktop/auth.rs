@@ -49,6 +49,9 @@ impl Endpoint {
         };
         let mut c = open(vault.device())?;
         vault.resume(&mut c, open)?;
+        if c.user_id() > 0 {
+            c.configure_delivery(vault.delivery_directory())?;
+        }
         Ok(c)
     }
 }
@@ -91,6 +94,7 @@ pub(super) fn handle(
                 let _ = c.logout();
                 return Err(Status::Unavailable);
             }
+            c.configure_delivery(vault.delivery_directory())?;
         }
         "register" | "reset" => {
             let challenge = pending

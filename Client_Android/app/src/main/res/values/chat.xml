@@ -47,6 +47,12 @@
   <string name="chat_new">Start a chat</string>
   <string name="chat_today">Today</string>
   <string name="chat_sending">%1$s, sending</string>
+  <string name="chat_accepted">%1$s, accepted by the server, awaiting confirmation</string>
+  <string name="chat_dismiss_failed_upload">Dismiss failed upload</string>
+  <string name="chat_reattach">Select the attachment again to resend it.</string>
+  <string name="chat_preview_sending">Sending · %1$s</string>
+  <string name="chat_preview_accepted">Queued · %1$s</string>
+  <string name="chat_preview_failed">Send failed · %1$s</string>
   <string name="chat_delivered">%1$s, delivered</string>
   <string name="chat_retry_send">Send failed. Retry</string>
   <string name="chat_attach_photo">Attach a photo</string>

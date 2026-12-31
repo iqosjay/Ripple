@@ -170,99 +170,13 @@ fn standalone_entry_and_directory_resolve_identical_protocols() {
 fn layers_freeze_the_typed_contract_including_wire_equivalent_fields() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Protocol/ripple/v1");
     let schema = Program::load(&dir).unwrap().schema();
-    let mut model: serde_json::Value = serde_json::from_str(&schema).unwrap();
-    assert_eq!(model["layer"], 2);
-    // Keep the published Layer 2 checksum independent of additive transfer methods.
-    let constructors = model["constructors"].as_array_mut().unwrap();
-    assert_eq!(constructors.len(), 216);
-    let additions = [
-        "securityDevice",
-        "historyTicket",
-        "securityCenterData",
-        "historyGrant",
-        "securityCenter",
-        "requestHistory",
-        "reviewHistory",
-        "historyBatch",
-        "submitHistory",
-        "historyGrants",
-        "securityCenterResponse",
-        "requestHistoryResponse",
-        "reviewHistoryResponse",
-        "historyBatchResponse",
-        "submitHistoryResponse",
-        "historyGrantsResponse",
-    ];
-    for name in additions {
-        let index = constructors.iter().position(|c| c["name"] == name).unwrap();
-        assert_eq!(constructors.remove(index)["since"], 2);
-    }
-    let types = model["types"].as_object_mut().unwrap();
-    for name in [
-        "SecurityDevice",
-        "HistoryTicket",
-        "SecurityCenter",
-        "HistoryGrant",
-    ] {
-        assert!(types.remove(name).is_some());
-    }
-    for method in [
-        "SecurityCenter",
-        "RequestHistory",
-        "ReviewHistory",
-        "HistoryBatch",
-        "SubmitHistory",
-        "HistoryGrants",
-    ] {
-        for kind in ["Request", "Response"] {
-            let name = format!("{method}{kind}");
-            assert!(types.remove(&name).is_some());
-            types.get_mut(kind).unwrap()["members"]
-                .as_array_mut()
-                .unwrap()
-                .retain(|member| member["type"] != name.as_str());
-        }
-    }
-    assert_eq!(crc32fast::hash(format!("{model}\n").as_bytes()), 0x5b3094a3);
-    // Adding a login slot must leave all published Layer 2 layouts intact.
-    let web = model["types"]["Platform"]["members"]
-        .as_array_mut()
-        .unwrap()
-        .pop()
-        .unwrap();
-    assert_eq!(web["name"], "web");
-    assert_eq!(web["tag"], 6);
-    assert_eq!(crc32fast::hash(format!("{model}\n").as_bytes()), 0xd2c3f1e3);
-    // Project away exactly the new feature. Even a wire-equivalent type change in
-    // any published member must still fail the original Layer 1 checksum.
-    model["layer"] = 1.into();
-    let constructors = model["constructors"].as_array_mut().unwrap();
-    constructors.retain(|c| c["since"] == 1);
-    assert_eq!(constructors.len(), 197);
-    let modules = model["modules"].as_array_mut().unwrap();
-    modules.retain(|m| m["name"] != "activity");
-    for module in modules {
-        module["imports"]
-            .as_array_mut()
-            .unwrap()
-            .retain(|i| i != "activity");
-    }
-    let types = &mut model["types"];
-    for name in [
-        "SetChatActionRequest",
-        "SetChatActionResponse",
-        "ChatAction",
-        "RlEventChatAction",
-    ] {
-        assert!(types.as_object_mut().unwrap().remove(name).is_some());
-    }
-    for name in ["Request", "Response", "Event"] {
-        types[name]["members"]
-            .as_array_mut()
-            .unwrap()
-            .retain(|m| m["name"] != "set_chat_action" && m["name"] != "chat_action");
-    }
-    assert_eq!(crc32fast::hash(format!("{model}\n").as_bytes()), 0x54a8b21c);
+    let model: serde_json::Value = serde_json::from_str(&schema).unwrap();
+    assert_eq!(model["layer"], 1);
+    let constructors = model["constructors"].as_array().unwrap();
+    assert_eq!(constructors.len(), 218);
+    assert!(constructors.iter().all(|c| c["since"] == 1));
+    // Freeze the full typed baseline, including the device and delivery RPCs.
+    assert_eq!(crc32fast::hash(format!("{model}\n").as_bytes()), 0x6389618f);
     let bytes = Program::compile(&[("sample.rl", "sample note:bytes = Sample;")]).unwrap();
     let text = Program::compile(&[("sample.rl", "sample note:string = Sample;")]).unwrap();
     assert_eq!(bytes.ids(), "sample#f2c105af  layer 1\n");

@@ -23,7 +23,7 @@ JAVA_TYPES = {
     "void": "V", "byte": "B", "float": "F", "CallEvent": f"L{CORE}RippleClient$CallEvent;", "int": "I", "long": "J", "boolean": "Z", "double": "D",
     "CallIce": f"L{CORE}RippleClient$CallIce;",
     "String": "Ljava/lang/String;", "Profile": f"L{CORE}RippleClient$Profile;",
-    **{name: f"L{CORE}{name};" for name in ("ContactReply", "DialogReply", "DirectReply", "GroupReply")},
+    **{name: f"L{CORE}{name};" for name in ("ContactReply", "DialogReply", "DirectReply", "DeliveryReply", "GroupReply")},
 }
 RUST_TYPES = {
     "": "V", "i32": "I", "jint": "I", "i64": "J", "jlong": "J", "jboolean": "Z", "jdouble": "D", "f32": "F",
@@ -255,7 +255,9 @@ def check_apk(filename, expected, args, declarations, changed):
     natives, constructors, callbacks = {}, set(), set()
     webrtc_init = False
     direct_callbacks = set()
-    direct_signatures = {"add": "(IJILcom/roy/android/ripple/core/RippleClient$Message;)V", "next": "([BZ)V"}
+    direct_signatures = {"add": "(IJILcom/roy/android/ripple/core/RippleClient$Message;)V", "next": "([BZ)V", "accept": "()V"}
+    delivery_callbacks = set()
+    delivery_signatures = {"add": "(III[BLcom/roy/android/ripple/core/RippleClient$Message;)V", "remove": "(I[J)V"}
     dialog_callback = False
     contact_callback = False
     with ZipFile(filename) as apk, tempfile.TemporaryDirectory() as temp:
@@ -301,6 +303,8 @@ def check_apk(filename, expected, args, declarations, changed):
                         constructors.add(clazz)
                     if clazz == "DirectReply" and direct_signatures.get(method) == signature:
                         direct_callbacks.add(method)
+                    if clazz == "DeliveryReply" and delivery_signatures.get(method) == signature:
+                        delivery_callbacks.add(method)
                     if clazz == "DialogReply" and method == "addDialog" and signature == "(IJ[BIJZZ)V":
                         dialog_callback = True
                     if clazz == "GroupReply" and GROUP_CALLBACKS.get(method) == signature:
@@ -321,10 +325,12 @@ def check_apk(filename, expected, args, declarations, changed):
             print(f"{abi}: {len(libraries)} ELF libraries, {len(exports)} JNI exports verified")
     check(constructors == CONSTRUCTORS.keys(), f"Missing JNI constructors: {CONSTRUCTORS.keys() - constructors}")
     check(direct_callbacks == direct_signatures.keys(), f"Missing private callbacks: {direct_signatures.keys() - direct_callbacks}")
+    check(delivery_callbacks == delivery_signatures.keys(), f"Missing delivery callbacks: {delivery_signatures.keys() - delivery_callbacks}")
     check(dialog_callback, "Missing dialog callback")
     check(callbacks == GROUP_CALLBACKS.keys(), f"Missing JNI callbacks: {GROUP_CALLBACKS.keys() - callbacks}")
     check(contact_callback, "Missing contact callback")
-    print(f"R8 renamed {changed} classes, verified {len(natives)} JNI exports, {len(constructors)} constructors and {len(callbacks) + len(direct_callbacks) + 2} callbacks.")
+    callback_count = len(callbacks) + len(direct_callbacks) + len(delivery_callbacks) + 2
+    print(f"R8 renamed {changed} classes, verified {len(natives)} JNI exports, {len(constructors)} constructors and {callback_count} callbacks.")
 
 
 if __name__ == "__main__":

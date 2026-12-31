@@ -682,10 +682,24 @@ impl App {
             );
             let retry = Rect(x + w - 180., y + th + 17., 157., 24.);
             if item.failed {
-                c.center(retry, "发送失败，点击重试", 13, p.danger);
+                c.center(
+                    retry,
+                    if item.restored_file {
+                        "失败，点击移除后重选"
+                    } else {
+                        "发送失败，点击重试"
+                    },
+                    13,
+                    p.danger,
+                );
                 visible.push((retry, Retry(i)))
             } else {
-                c.center(retry, "正在发送…", 12, p.dim)
+                let label = match item.state {
+                    rl::SendState::Accepted => "已受理，等待确认…",
+                    rl::SendState::Sent => "已发送",
+                    _ => "正在发送…",
+                };
+                c.center(retry, label, 12, p.dim)
             }
         }
         for m in self.history.iter().rev() {

@@ -22,6 +22,8 @@ pub struct AsyncClient<S = TlsStream<TcpStream>> {
     pub(super) retry: u32,
     pub(super) error: Option<rl::ErrorCode>,
     pub(super) private: crate::private::Device,
+    pub(super) delivery: Option<crate::delivery::Store>,
+    pub(super) endpoint: [u8; 32],
 }
 
 impl AsyncClient {
@@ -36,7 +38,17 @@ impl AsyncClient {
         validate_device(device, platform)?;
         let started = Instant::now();
         let link = Link::connect(ip, port, ca).await?;
-        Self::negotiate(link, started.elapsed(), device, platform).await
+        let mut client = Self::negotiate(link, started.elapsed(), device, platform).await?;
+        use sha2::{Digest, Sha256};
+        client.endpoint = Sha256::new()
+            .chain_update(ip.as_bytes())
+            .chain_update(port.to_be_bytes())
+            .chain_update(ca)
+            .chain_update(device)
+            .chain_update((platform as i32).to_be_bytes())
+            .finalize()
+            .into();
+        Ok(client)
     }
 }
 
@@ -75,6 +87,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncClient<S> {
             retry: 0,
             error: None,
             private: Default::default(),
+            delivery: None,
+            endpoint: [0; 32],
         };
         let hello = client
             .invoke::<rl::rpc::Hello>(rl::HelloRequest {
@@ -135,9 +149,20 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncClient<S> {
 
     /// Return typed business errors intact for interactive clients.
     pub async fn request(&mut self, input: Input) -> Result<Output> {
+        let history_room = match &input {
+            Input::GetHistory(r) if crate::is_private_chat(r.conversation_id) => {
+                Some(r.conversation_id)
+            }
+            _ => None,
+        };
         let mut output = self.protected_request(input).await?;
         self.load_grants(&output).await?;
         self.unprotect(&mut output)?;
+        if let (Some(room), Some(store), Output::GetHistory(page)) =
+            (history_room, &mut self.delivery, &output)
+        {
+            store.history(room, page)?;
+        }
         Ok(output)
     }
 

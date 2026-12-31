@@ -34,7 +34,7 @@ def check_schema(schema):
         assert zlib.crc32(layout["signature"].encode()) == layout["id"]
     assert responses.pop("error")[1] == "Error"
     assert requests.keys() == responses.keys()
-    assert len(set(schema.methods.values())) == len(requests) == 52
+    assert len(set(schema.methods.values())) == len(requests) == 59
     assert fields("SetChatActionRequest") == dict(peer_id="i32", action="ChatAction")
     assert not fields("SetChatActionResponse")
     assert fields("RlEventChatAction") == dict(peer_id="i32", action="ChatAction", ttl_ms="u32")
@@ -71,7 +71,10 @@ def check_schema(schema):
     assert {n: t for n, (_, t) in choices("ConversationPeer").items()} == dict(user_id="i32", group_id="i32")
     for a, b in ((7, 42), (42, 7)):
         assert (max(a, b) << 32 | min(a, b)) == 180388626439
-    check("SendMessageRequest", client_message_id="bytes")
+    check("SendMessageRequest", client_message_id="bytes", allow_pending="bool")
+    check("SendMessageResponse", client_message_id="bytes", state="SendState", failure="ErrorCode")
+    check("GetSendStatusRequest", conversation_id="i64", client_message_id="bytes")
+    check("GetSendStatusResponse", result="SendMessageResponse")
     check("ChatMessage", client_message_id="bytes", key="MessageKey?", my_receipt="Receipt?",
           author_summary="ReceiptSummary?")
     check("Mention", offset="u32", length="u32")
@@ -112,12 +115,6 @@ def check_schema(schema):
         for name in requests:
             for kind in ("request", "response"):
                 frame = dict(request_id=7, **{kind: {name: {}}})
-                if layer == 1 and name == "set_chat_action":
-                    try:
-                        schema.encode("Frame", frame, layer)
-                    except ValueError:
-                        continue
-                    raise AssertionError("Layer 2 action leaked to Layer 1")
                 encoded = schema.encode("Frame", frame, layer)
                 parsed = schema.decode("Frame", encoded, layer)
                 assert getattr(parsed, kind).has(name)

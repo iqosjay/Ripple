@@ -6,7 +6,7 @@ Ripple is a self-hostable messenger with private chats, groups and per-message r
 
 [Website](https://www.stupidxp.icu/ripple/) · [Download](https://www.stupidxp.icu/ripple/#downloads) · [Open Ripple Web](https://www.stupidxp.icu/ripple/web/) · [Roy Space](https://www.stupidxp.icu/)
 
-> All six clients use [RL Layer 2](Docs/Protocol.md). Update your native clients before signing in on all six platforms or syncing history between trusted devices. See the [deployment log](Docs/Deployment.md) for the builds currently available.
+> This source tree uses a new [RL Layer 1](Docs/Protocol.md) across all six clients and the server. It cannot connect to the previous service. After the service reset, update your apps and register again. Previous accounts and chat history won’t carry over. Check the [deployment log](Docs/Deployment.md) for availability.
 
 ## Getting started
 
@@ -38,12 +38,14 @@ Choose [Reset password](Docs/Email.md#重设密码) on the Android or Windows de
 
 With two accounts, find the other person by user ID or full email address and send a friend request. Once they accept, open a private chat. Check unread counts in the chat list and read receipts on individual messages. On your phone, choose a photo or record a voice or round video message. In the CLI, press Ctrl+O to select a file or F6 to preview an attachment.
 
+In a private chat with a friend, **Accepted** means the server has saved the encrypted request in its queue. **Sent** means it has added the message to the conversation. After a disconnect, Ripple [checks the original request](Docs/MessageDelivery.md) and catches up on messages, receipts and deletions. You can leave the original message in place while it reconnects.
+
 ## Everyday tasks on Android
 
 - **Manage chats.** Long-press a chat to select it, then select others to pin, mute, archive or delete them together. Tap the × in the upper left or press Back to exit selection mode. Swipe right on the home screen to open the drawer.
 - **Find archived chats.** Swipe left on a chat to archive it. The archive is hidden by default. Pull down at the top of the chat list until the hint changes color, release and tap **Archived chats**. Swipe left on an archived chat to restore it.
 - **Call a friend.** Android in the foreground and Windows desktop support [one-to-one voice and video calls](Docs/Calls.md). Ripple tries a direct connection first. You can host your own STUN/TURN service. Check that its listening and relay ports are reachable from the internet before using the relay.
-- **Search messages.** Search cached message text from the home screen and tap a result to jump to it. Ripple refreshes history in the background at startup. Cached text is searchable offline. Signing out clears local history and keeps drafts.
+- **Search messages.** Search cached message text from the home screen and tap a result to jump to it. Ripple refreshes history in the background at startup. Cached text is searchable offline. Signing out clears this device’s local history, drafts and outbox.
 - **Send group media.** Send photos, voice messages and round video messages on Android, or select media files on Windows desktop. If you leave and rejoin a group, messages and attachments sent while you were away remain hidden.
 - **Preview media on desktop.** Click a photo, voice message or video to view or play it in Ripple. Preview files before sending. Voice bubbles show the duration in seconds.
 - **Write a public bio.** Edit up to 140 characters in your profile. Leave it blank to clear it. Anyone signed in can see it. It appears on the second line of your contact entry.

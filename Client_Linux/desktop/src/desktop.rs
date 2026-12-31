@@ -41,6 +41,7 @@ struct Session {
     group_jobs: VecDeque<i32>,
     dirty: bool,
     reload: bool,
+    catch_up: bool,
     security: security::Security,
 }
 
@@ -117,6 +118,7 @@ pub fn run() {
                         ipc::auth("ready", "");
                         state.dirty = true;
                         state.reload = true;
+                        state.catch_up = true;
                     }
                     client = Some(c);
                     retry = Duration::from_secs(1);
@@ -147,6 +149,7 @@ pub fn run() {
                     if c.user_id() > 0 {
                         ipc::auth("ready", "");
                         state.dirty = true;
+                        state.catch_up = true;
                     }
                 })
             } else {
@@ -236,6 +239,7 @@ impl Session {
             "sync" => {
                 self.dirty = true;
                 self.reload = true;
+                self.catch_up = true;
             }
             "security_refresh" | "history_request" | "history_review" => {
                 self.security_action(c, cmd)?;
@@ -264,13 +268,18 @@ impl Session {
     }
 
     fn idle(&mut self, c: &mut Client, updated: &mut Instant) -> Result {
-        let inbox = c.take_inbox_change();
+        let periodic = updated.elapsed() >= Duration::from_secs(30);
+        let mut inbox = c.take_inbox_change();
+        if self.catch_up || inbox || periodic {
+            c.poll_current()?;
+            self.catch_up = false;
+            inbox |= c.take_inbox_change();
+        }
         let groups = c.take_group_change();
         let changes = c.take_profile_changes();
         if changes.access_changed {
             self.invalidate_profiles();
         }
-        let periodic = updated.elapsed() >= Duration::from_secs(30);
         let changed = inbox || groups || !changes.is_empty() || periodic;
         if self.dirty || changed {
             self.dirty = false;
@@ -311,7 +320,7 @@ impl Session {
                 result => result?,
             }
         } else {
-            c.await_updates(0, 4000)?;
+            c.await_current(4000)?;
         }
         Ok(())
     }

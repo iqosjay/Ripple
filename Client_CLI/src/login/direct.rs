@@ -45,6 +45,7 @@ impl Caption {
 
 pub(super) struct Line {
     pub id: i64,
+    pub delivery: rl::SendState,
     pub sender: i32,
     pub text: Caption,
     pub file: Option<rl::FileInfo>,
@@ -53,6 +54,15 @@ pub(super) struct Line {
 }
 
 impl Line {
+    pub fn status(&self) -> &'static str {
+        match self.delivery {
+            rl::SendState::Accepted => t::accepted_message(),
+            rl::SendState::Failed => t::send_failed(),
+            rl::SendState::Sent => t::sent(),
+            _ => t::waiting_confirmation(),
+        }
+    }
+
     pub fn display(&self) -> std::borrow::Cow<'_, str> {
         match (&self.text, &self.file) {
             (Caption::Call(record), _) => {
@@ -73,6 +83,21 @@ impl Line {
             _ => self.text.render(),
         }
     }
+}
+
+fn same_submission(previous: &Content, current: &Content) -> bool {
+    fn file(item: &Content) -> Option<&rl::FileInfo> {
+        match item {
+            Content::Image(image) => image.image.as_ref(),
+            Content::Audio(audio) => audio.file.as_ref(),
+            Content::File(file) => Some(file),
+            _ => None,
+        }
+    }
+    previous == current
+        || file(previous).zip(file(current)).is_some_and(|(a, b)| {
+            !a.sha256.is_empty() && a.mime_type == b.mime_type && a.sha256 == b.sha256
+        })
 }
 
 pub(super) struct Preview {
@@ -289,7 +314,11 @@ impl Home {
         match client.authorized(vault, request).await? {
             Response::GetHistory(history) => {
                 let mut rows = Vec::new();
+                let mut own = std::collections::HashSet::new();
                 for m in history.messages {
+                    if m.sender_id == self.uid {
+                        own.insert(m.client_message_id.clone());
+                    }
                     if !valid_chat_message(&m, self.uid, id, peer > 0) {
                         return Err(unexpected());
                     }
@@ -333,6 +362,7 @@ impl Home {
                         m.author_summary.is_some_and(|s| s.read > 0)
                     };
                     rows.push(Line {
+                        delivery: rl::SendState::Sent,
                         id: key.message_id,
                         sender: m.sender_id,
                         time: m.created_at,
@@ -340,6 +370,60 @@ impl Home {
                         file,
                         read,
                     });
+                }
+                if peer > 1 {
+                    let removed = client
+                        .core
+                        .deleted_messages(peer)
+                        .map_err(connection_error)?;
+                    rows.retain(|row| removed.binary_search(&row.id).is_err());
+                    if earlier {
+                        self.direct
+                            .rows
+                            .retain(|row| removed.binary_search(&row.id).is_err());
+                    }
+                }
+                if peer > 1 && !earlier {
+                    let records = client
+                        .core
+                        .delivery_records(peer)
+                        .map_err(connection_error)?;
+                    self.settle_submission(client, vault, peer, &records, |op| own.contains(op))
+                        .await?;
+                    for entry in records {
+                        let echoed = own.contains(&entry.operation);
+                        if echoed
+                            || entry.deleted
+                            || (entry.state == rl::SendState::Sent
+                                && rows
+                                    .first()
+                                    .is_some_and(|first| entry.message_id < first.id))
+                        {
+                            client
+                                .core
+                                .acknowledge_delivery(&entry.operation)
+                                .map_err(connection_error)?;
+                            continue;
+                        }
+                        let text = match entry.body.content {
+                            Some(Content::Text(t)) => Caption::Plain(
+                                t.text.split('\n').map(clean).collect::<Vec<_>>().join("\n"),
+                            ),
+                            Some(Content::Image(_)) => Caption::Media(t::photo),
+                            Some(Content::Audio(_)) => Caption::Media(t::audio),
+                            Some(Content::File(_)) => Caption::Media(t::video),
+                            _ => return Err(unexpected()),
+                        };
+                        rows.push(Line {
+                            delivery: entry.state,
+                            id: -(rows.len() as i64) - 1,
+                            sender: self.uid,
+                            time: entry.created_at,
+                            file: None,
+                            read: false,
+                            text,
+                        });
+                    }
                 }
                 self.direct.cursor = history.page.unwrap_or_default().next_cursor;
                 if earlier {
@@ -398,6 +482,23 @@ impl Home {
             }),
         )
         .await
+    }
+
+    pub(super) fn failed_text<S: AsyncRead + AsyncWrite + Unpin>(
+        &self,
+        client: &Client<'_, S>,
+    ) -> io::Result<Option<String>> {
+        let records = client
+            .core
+            .delivery_records(self.direct.peer)
+            .map_err(connection_error)?;
+        Ok(records
+            .into_iter()
+            .rev()
+            .find_map(|row| match row.body.content {
+                Some(Content::Text(text)) if row.state == rl::SendState::Failed => Some(text.text),
+                _ => None,
+            }))
     }
 
     pub async fn attach<S: AsyncRead + AsyncWrite + Unpin>(
@@ -530,26 +631,116 @@ impl Home {
         let room = self.direct.peer;
         let id = conversation(self.uid, room);
         let sends_draft = matches!(&content, Content::Text(t) if t.text == self.drafts.text(room).replace("\r\n", "\n"));
+        let op = operation();
+        if room > 1 && sends_draft {
+            if vault.submission(room).is_some_and(|item| {
+                item.matches(self.drafts.revision(room), self.drafts.text(room))
+            }) {
+                self.notice = t::waiting_confirmation().into();
+                client.core.poll_current().await.map_err(connection_error)?;
+                return self.history(client, vault, false).await;
+            }
+            if self.drafts.dirty(room) {
+                self.save_draft(client, vault, room).await?;
+            }
+            vault.set_submission(
+                room,
+                Some(vault::Submission::new(
+                    op.clone(),
+                    self.drafts.revision(room),
+                    self.drafts.text(room),
+                )),
+            )?;
+        }
+        let retry = if room > 1 {
+            client
+                .core
+                .delivery_records(room)
+                .map_err(connection_error)?
+                .into_iter()
+                .rev()
+                .find(|entry| {
+                    entry.state == rl::SendState::Failed
+                        && entry
+                            .body
+                            .content
+                            .as_ref()
+                            .is_some_and(|previous| same_submission(previous, &content))
+                })
+                .map(|entry| entry.operation)
+        } else {
+            None
+        };
         let request = Request::SendMessage(rl::SendMessageRequest {
+            allow_pending: false,
             conversation_id: id,
-            client_message_id: operation(),
+            client_message_id: op.clone(),
             body: Some(rl::MessageBody {
                 content: Some(content),
             }),
         });
-        match client.authorized(vault, request).await? {
-            Response::SendMessage(sent)
-                if sent
-                    .key
-                    .is_some_and(|k| k.conversation_id == id && k.message_id > 0) =>
+        let response = client.authorized(vault, request).await?;
+        if let Some(previous) = retry {
+            if client
+                .core
+                .delivery_records(room)
+                .map_err(connection_error)?
+                .iter()
+                .any(|record| record.operation == op)
             {
-                if sends_draft {
+                client
+                    .core
+                    .acknowledge_delivery(&previous)
+                    .map_err(connection_error)?;
+            }
+        }
+        match response {
+            Response::SendMessage(sent)
+                if room > 1
+                    && sent.state() == rl::SendState::Accepted
+                    && sent.client_message_id == op =>
+            {
+                // Scripted clients have no event loop. Give a fast echo a chance to settle.
+                if !client.watching {
+                    for _ in 0..20 {
+                        client.core.poll_current().await.map_err(connection_error)?;
+                        if !client
+                            .core
+                            .delivery_records(room)
+                            .map_err(connection_error)?
+                            .iter()
+                            .any(|v| v.operation == op && v.state == rl::SendState::Accepted)
+                        {
+                            break;
+                        }
+                        tokio::time::sleep(Duration::from_millis(50)).await;
+                    }
+                }
+                self.history(client, vault, false).await?;
+            }
+            Response::SendMessage(sent)
+                if sent.state() == rl::SendState::Sent
+                    && sent.client_message_id == op
+                    && sent.created_at > 0
+                    && sent
+                        .key
+                        .is_some_and(|k| k.conversation_id == id && k.message_id > 0) =>
+            {
+                if room <= 1 && sends_draft {
                     self.edit_draft(room, "");
                     self.save_draft(client, vault, room).await?;
                 }
                 self.history(client, vault, false).await?;
             }
-            Response::Error(e) => self.notice = message(&e),
+            Response::Error(e) => {
+                if room > 1 {
+                    if sends_draft {
+                        vault.set_submission(room, None)?;
+                    }
+                    self.history(client, vault, false).await?;
+                }
+                self.notice = message(&e);
+            }
             _ => return Err(unexpected()),
         }
         Ok(())

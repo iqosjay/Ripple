@@ -8,8 +8,8 @@ const root = fileURLToPath(new URL('.', import.meta.url));
 const compiler = process.env.RIPPLE_RLC || join(root, '../target/release', process.platform === 'win32' ? 'rlc.exe' : 'rlc');
 const schema = JSON.parse(execFileSync(compiler, ['compile', join(root, '../Protocol/ripple/v1'), '--target', 'json']));
 const { layer, types } = schema;
-if (layer !== 2 || !types.Platform.members.some(m => m.name === 'web' && m.tag === 6)) {
-  throw Error('Expected Ripple Layer 2 with Web platform 6');
+if (layer !== 1 || !types.Platform.members.some(m => m.name === 'web' && m.tag === 6)) {
+  throw Error('Expected Ripple Layer 1 with Web platform 6');
 }
 // Bind directly to the compiler output so there is no second list of constructor IDs.
 await mkdir(join(root, '.generated'), { recursive: true });

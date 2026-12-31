@@ -1,7 +1,6 @@
 //! A packed ID identifies a pair, never its permission to exchange messages.
-use super::file_service::FileService;
 use super::{
-    change_events::ChangeEvents, conversation_service::PrivateChat, receipt_service::validate_ids,
+    conversation_service::PrivateChat, email_auth::EmailAuth, receipt_service::validate_ids,
 };
 use crate::repository::database::{connection, unavailable};
 use crate::{
@@ -9,7 +8,7 @@ use crate::{
     repository::{message_state::Action, mysql_messages::MysqlMessages},
     session::Identity,
 };
-use mysql::{prelude::Queryable, Pool};
+use mysql::prelude::Queryable;
 use ripple_wire::{
     message_text,
     message_text::MAX_TEXT_BYTES,
@@ -22,6 +21,7 @@ type Result<T> = std::result::Result<T, ErrorCode>;
 pub(super) fn handles(request: &Request) -> bool {
     match request {
         Request::SendMessage(r) => r.conversation_id > i64::from(i32::MAX),
+        Request::GetSendStatus(_) => true,
         Request::ReportRead(r) => r.conversation_id > i64::from(i32::MAX),
         Request::GetHistory(r) => r.conversation_id > i64::from(i32::MAX),
         Request::BeginUpload(_)
@@ -48,16 +48,16 @@ fn pair(uid: i32, id: i64) -> Result<PrivateChat> {
 }
 
 pub(super) fn request(
-    pool: &Pool,
+    service: &EmailAuth,
     identity: &Identity,
     request: Request,
-    events: &ChangeEvents,
-    files: Option<&FileService>,
-    bot: &super::bot::Bot,
     actions: Option<&super::chat_actions::Watch>,
 ) -> Result<Response> {
+    let pool = &service.sessions().pool;
+    let events = &service.inbox_events;
+    let bot = &service.bot;
     let uid = identity.key.user_id;
-    let storage = || files.ok_or(ErrorCode::UnsupportedMethod);
+    let storage = || service.files.as_ref().ok_or(ErrorCode::UnsupportedMethod);
     let id = match &request {
         Request::BeginUpload(r) => {
             if r.purpose == rl::FilePurpose::UserAvatar as i32 {
@@ -101,6 +101,7 @@ pub(super) fn request(
         }
         Request::ListConversations(r) => return MysqlMessages::inbox(pool, uid, r),
         Request::SendMessage(r) => r.conversation_id,
+        Request::GetSendStatus(r) => r.conversation_id,
         Request::GetHistory(r) => r.conversation_id,
         Request::ReportRead(r) => r.conversation_id,
         Request::ReportDelivered(r) => r.conversation_id,
@@ -112,6 +113,14 @@ pub(super) fn request(
     let store = MysqlMessages::friends(pool.clone(), chat);
     let response = match request {
         Request::GetHistory(r) => return store.history(uid, r),
+        Request::GetSendStatus(r) => {
+            if !valid_id(&r.client_message_id) {
+                return Err(ErrorCode::InvalidArgument);
+            }
+            return Ok(Response::GetSendStatus(rl::GetSendStatusResponse {
+                result: store.send_status(uid, &r.client_message_id)?,
+            }));
+        }
         Request::SendMessage(r) => {
             if !valid_id(&r.client_message_id) {
                 return Err(ErrorCode::InvalidArgument);
@@ -134,6 +143,19 @@ pub(super) fn request(
                 let Content::Sealed(message) = content else {
                     return Err(ErrorCode::InvalidArgument);
                 };
+                if r.allow_pending {
+                    let receipt = store.admit(identity, &r, |tx, id| {
+                        storage()?.reserve_sealed(tx, uid, id)
+                    })?;
+                    if receipt.state == rl::SendState::Accepted as i32 {
+                        service.delivery.wake();
+                        if let Some(watch) = actions {
+                            watch.clear(chat.members[1 - chat.index(uid)?]);
+                        }
+                    }
+                    // Only the worker may publish an inbox event after the final commit.
+                    return Ok(Response::SendMessage(receipt));
+                }
                 if !message.file_id.is_empty() {
                     storage()?.validate_sealed(uid, &message.file_id)?;
                 }

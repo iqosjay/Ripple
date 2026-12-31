@@ -9,6 +9,7 @@ from check_e2ee import suite as sealed
 from check_groups import exercise as groups
 from check_private import suite as private
 from check_reset import suite as reset
+from check_updates import suite as updates
 
 
 def main():
@@ -16,7 +17,8 @@ def main():
     if not (binaries / "ripple-cli.exe").is_file():
         raise SystemExit("Build ripple-cli first")
     for name, options in (
-        ("mixed-layer private activity", {"suite": actions}),
+        ("device updates", {"suite": updates}),
+        ("private activity", {"suite": actions}),
         ("sealed messages", {"suite": sealed}),
         ("six-platform sessions and encrypted history recovery", {"suite": private}),
         ("groups", {"suite": groups}),

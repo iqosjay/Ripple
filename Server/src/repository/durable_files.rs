@@ -105,7 +105,8 @@ impl DurableFiles {
         // referenced, even a later deletion or redaction must not make this file transient.
         conn.exec_drop(
             "UPDATE ripple_files SET operation_id=NULL, file_id=NULL, unclaimed_since_ms=NULL
-             WHERE unclaimed_since_ms <= ?",
+             WHERE unclaimed_since_ms <= ? AND NOT EXISTS
+             (SELECT 1 FROM ripple_send_queue q WHERE q.file_id=ripple_files.file_id)",
             (cutoff(),),
         )
         .map_err(unavailable)?;

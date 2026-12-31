@@ -1,13 +1,16 @@
 package com.roy.android.ripple.modules.storage
 
 import com.roy.android.ripple.core.ContactReply
+import com.roy.android.ripple.core.DeliveryReply
 import com.roy.android.ripple.core.DirectReply
 import com.roy.android.ripple.core.RippleClient
 import com.roy.android.ripple.core.sqlite.SQLiteDatabase
+import com.roy.android.ripple.modules.chat.DeliverySync
 import com.roy.android.ripple.modules.chat.DirectSync
 import com.roy.android.ripple.modules.chat.HistoryPage
 import com.roy.android.ripple.modules.chat.HistoryRefresh
 import com.roy.android.ripple.modules.chat.message.ChatMessage
+import com.roy.android.ripple.modules.chat.message.Outbox
 import com.roy.android.ripple.modules.connection.fixtureEndpoint
 import com.roy.android.ripple.modules.group.GroupThread
 import java.io.ByteArrayOutputStream
@@ -111,6 +114,85 @@ class ChatHistoryTest {
   private fun text(id: Long, body: String = "Needle-测试-$id") = ChatMessage(
     id, 1700000000000L + id, 10011, body.toByteArray(), null, 0, 0, 0L, 0L, null, null, false, true, ByteArray(16) { id.toByte() }
   )
+
+  @Test
+  fun withdrawalBeatsLateHistorySummariesAndMediaAndSurvivesRestart() = runBlocking {
+    val snapshot = sample()
+    val peer = 10011
+    val id = checkNotNull(snapshot.dialogs[peer]).last.id
+    val content = text(id)
+    val clip = audio(id, jpeg)
+    history.saveHome(snapshot)
+    history.saveVisible(peer, listOf(content))
+    history.saveAttachment(peer, clip, jpeg)
+    assertArrayEquals(jpeg, history.attachment(peer, clip))
+    val direct = DirectSync({}, { 0L }) {}
+    direct.restore(snapshot)
+    direct.select(peer, id)
+    val page = checkNotNull(history.window(peer, id))
+    direct.showCached(peer, page)
+    val refresh = HistoryRefresh(history)
+    refresh.open()
+    refresh.schedule(snapshot)
+    val sync = DeliverySync(history, Outbox())
+    val reply = DeliveryReply().apply { this.deleted[peer] = longArrayOf(id) }
+    assertTrue(sync.apply(reply, direct, refresh) { assertEquals(mapOf(peer to setOf(id)), it) })
+    assertFalse(sync.apply(reply, direct, refresh) { error("Repeated tombstone") })
+    assertTrue(direct.messages.isEmpty())
+    assertNull(direct.dialogs[peer]?.last)
+    direct.showCached(peer, page)
+    assertTrue(direct.messages.isEmpty())
+    history.saveHome(snapshot)
+    history.saveAttachment(peer, clip, jpeg)
+    history.saveVisible(peer, page.rows)
+    history.storePage(peer, page.rows, 1L..id, HistoryVersion(3, id), history.clearGeneration)
+    restart()
+    assertNull(history.attachment(peer, clip))
+    assertNull(history.window(peer, id))
+    assertNull(history.readHome()?.dialogs?.get(peer)?.last)
+    assertTrue(history.search("needle", mapOf(peer to 0L), 8).isEmpty())
+  }
+
+  @Test
+  fun echoRetirementRequiresTheMatchingPersistedRoomSenderAndOperation() = runBlocking {
+    val item = text(17)
+    val correct = DeliveryReply.Record(10011, DeliveryReply.SENT, 0, ByteArray(16) { 17 }, item)
+    val outbox = Outbox()
+    val sync = DeliverySync(history, outbox)
+    val direct = DirectSync({}, { 0L }, outbox = outbox) {}
+    val refresh = HistoryRefresh(history)
+    val reply = DeliveryReply().apply { this.records.add(correct) }
+    history.saveVisible(10012, listOf(item))
+    assertTrue(sync.apply(reply, direct, refresh) {})
+    assertEquals(1, outbox.rows(10011, emptyList()).size)
+    assertTrue(outbox.pendingAcknowledgments().isEmpty())
+    fun row(sender: Int, id: Byte) = ChatMessage(17, 1L, sender, "same".toByteArray(), null, 0, 0, 0, 0, null, null, false, false, ByteArray(16) { id })
+    for (other in listOf(row(10010, 17), row(10011, 18))) {
+      history.saveVisible(10011, listOf(other))
+      assertTrue(history.committed(reply.records).isEmpty())
+    }
+    history.saveVisible(10011, listOf(item))
+    restart()
+    assertTrue(sync.apply(reply, direct, refresh) {})
+    assertTrue(outbox.rows(10011, emptyList()).isEmpty())
+    assertEquals(setOf(item.clientId), outbox.pendingAcknowledgments().keys)
+  }
+
+  @Test
+  fun delayedLogoutErasesOnlyTheRetiredDeliveryDirectory() = runBlocking {
+    val old = File(history.deliveryDirectory)
+    assertTrue(old.mkdirs())
+    File(old, "journal").writeText("fixture")
+    restart()
+    assertEquals(old.absolutePath, history.deliveryDirectory)
+    val retire = history.retireDelivery()
+    history.open(10010, fixtureEndpoint(), SecretKeySpec(ByteArray(32) { 2 }, "AES"))
+    val next = File(history.deliveryDirectory)
+    assertTrue(next.mkdirs())
+    retire()
+    assertFalse(old.exists())
+    assertTrue(next.isDirectory)
+  }
 
   @Test
   fun searchIsScopedToVisibleTextAndWindowsPreserveReceiptsAfterRestart() = runBlocking {

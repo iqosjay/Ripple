@@ -2,7 +2,7 @@
 
 2026-12-29 · 新系统设计提案 · 配套 [服务端伪代码与验收用例](RLServerLayers.md)
 
-> 本文以徽章说明字段演进，属于示例。已发布的 Layer 2 新增[私聊动态](Protocol.md#私聊动态)，没有为 `User` 增加徽章字段。
+> 本文以徽章说明字段演进，属于示例。当前 Layer 1 基线包含[私聊动态](Protocol.md#私聊动态)，没有为 `User` 增加徽章字段。
 
 **起点是 Layer 1，`User.gender` 从第一天就支持自由填写。** 服务端和数据库按新系统设计。开发者维护 RL 声明，`rlc` 生成 Rust 模型、编解码器和方法映射。即使字段级 `@since` 延后，完整 RL 声明也能走全自动生成路径。
 
@@ -79,7 +79,7 @@ user flags:# user_id:int nickname:string avatar_file_id:bytes revision:long
 
 ## 2. 字段级 @since 的语法与编译期约束
 
-本节及第 3 节是可选的编译器功能。当前解析器只支持声明级版本标注。
+本节及第 3 节说明字段级标注的设计。编译器支持的写法及限制见[语言说明](../Language/README.md)。
 
 沿用 RL 的十进制层号、类型、注释和换行规则。`D` 为本条声明的起始层，默认 1。`L` 为当前 schema 的最高层，由 `layer` 声明确定，省略时为 1。
 

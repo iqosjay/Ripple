@@ -21,6 +21,7 @@ public final class ProjectionTest {
   }
 
   public void verify() {
+    require(direct.accepted);
     require(129 == direct.dialogs.size());
     final DirectReply.Dialog first = direct.dialogs.get(0);
     require(37 == first.peer && 6 == first.revision && 5 == first.unread);

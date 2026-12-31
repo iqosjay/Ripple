@@ -303,9 +303,7 @@ internal class ChatMessageAdapter(
       val failed = SendStatus.FAILED == status
       if (failed && null == holder.retry) {
         val button = AppCompatImageButton(context, null, android.R.attr.borderlessButtonStyle).apply {
-          this.setImageResource(R.drawable.ic_chat_retry)
           this.setColorFilter(colors.error)
-          this.contentDescription = context.getString(R.string.chat_retry_send)
           this.setPadding(0, 0, 0, 0)
           this.setOnClickListener {
             holder.row?.let { current -> presenter.retryMessage(peer, current) }
@@ -314,7 +312,14 @@ internal class ChatMessageAdapter(
         holder.retry = button
         (holder.bubble.parent as LinearLayout).addView(button, 0, LinearLayout.LayoutParams(48.dpi, 48.dpi))
       }
-      holder.retry?.isVisible = failed
+      holder.retry?.run {
+        isVisible = failed
+        if (failed) {
+          val discard = presenter.outbox.find(peer, row)?.needsAttachment ?: false
+          setImageResource(if (discard) { R.drawable.ic_bar_close } else { R.drawable.ic_chat_retry })
+          contentDescription = context.getString(if (discard) { R.string.chat_dismiss_failed_upload } else { R.string.chat_retry_send })
+        }
+      }
       isVisible = !failed
       if (isVisible) {
         if (row.isImage) {
@@ -330,11 +335,13 @@ internal class ChatMessageAdapter(
           setPadding(0, 2.dpi, 0, 0)
         }
         when (status) {
-          SendStatus.SENDING                    -> if (drawable !is SendingClockDrawable) {
-            setImageDrawable(SendingClockDrawable())
+          SendStatus.SENDING, SendStatus.ACCEPTED -> {
+            val clock = drawable as? SendingClockDrawable ?: SendingClockDrawable()
+              .also(::setImageDrawable)
+            clock.accepted = SendStatus.ACCEPTED == status
           }
-          SendStatus.DELIVERED, SendStatus.READ -> setImageResource(R.drawable.ic_chat_read)
-          else                                  -> setImageResource(R.drawable.ic_chat_sent)
+          SendStatus.DELIVERED, SendStatus.READ   -> setImageResource(R.drawable.ic_chat_read)
+          else                                    -> setImageResource(R.drawable.ic_chat_sent)
         }
         setColorFilter(when {
           SendStatus.READ == status -> if (row.isImage) { 0xFF7ED9FF.toInt() } else { colors.actionIcon }
@@ -343,6 +350,7 @@ internal class ChatMessageAdapter(
         })
         val label = when (status) {
           SendStatus.SENDING   -> R.string.chat_sending
+          SendStatus.ACCEPTED  -> R.string.chat_accepted
           SendStatus.DELIVERED -> R.string.chat_delivered
           SendStatus.READ      -> R.string.chat_read
           else                 -> R.string.chat_sent
@@ -377,8 +385,11 @@ internal class ChatMessageAdapter(
     }
     holder.run {
       this.row = row
-      bubble.photoOverlay = row.isImage
+      // After a restart the encrypted envelope has metadata but no local media file to open.
+      val placeholder = presenter.outbox.find(peer, row)?.needsAttachment ?: false
+      bubble.photoOverlay = !placeholder && row.isImage
       when {
+        placeholder -> bubble.setPadding(12.dpi, 10.dpi, 12.dpi, 10.dpi)
         row.isImage -> bubble.setPadding(4.dpi, 4.dpi, 4.dpi, 4.dpi)
         row.isAudio -> bubble.setPadding(12.dpi, 2.dpi, 12.dpi, 2.dpi)
         else        -> bubble.setPadding(12.dpi, 10.dpi, 12.dpi, 10.dpi)
@@ -399,6 +410,11 @@ internal class ChatMessageAdapter(
         minimumWidth = if (isTextSelectable) { 24.dpi } else { 48.dpi }
         gravity = if (row.isImage) { Gravity.CENTER } else { Gravity.CENTER_VERTICAL }
         when {
+          placeholder                -> {
+            text = summary
+            isFocusable = false
+            contentDescription = description
+          }
           row.isImage || row.isVideo -> {
             setText(R.string.media_loading)
             photo.run {

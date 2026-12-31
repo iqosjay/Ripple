@@ -28,7 +28,7 @@ event.inboxChanged InboxChanged = Event;
 event.profileChanged ProfileChanged = Event;
 event.profileAccessChanged ProfileAccessChanged = Event;
 // The peer is the actor. Only the server may emit Thinking for the Bot.
-@since(2) event.chatAction peer_id:int action:ChatAction ttl_ms:uint = Event;
+event.chatAction peer_id:int action:ChatAction ttl_ms:uint = Event;
 
 // Coalesced hint only. Fetch under current authorization.
 inboxChanged = InboxChanged;

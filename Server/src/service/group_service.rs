@@ -70,7 +70,7 @@ impl Groups {
     pub(super) fn request(
         &self,
         user: &rl::User,
-        request: Request,
+        mut request: Request,
         events: &ChangeEvents,
         watch: &mut Option<ChangeWatch>,
         files: Option<&super::file_service::FileService>,
@@ -85,7 +85,9 @@ impl Groups {
             }
         }
         // Resolve file ownership outside the group transaction to avoid a nested pool checkout.
-        if let Request::SendMessage(input) = &request {
+        if let Request::SendMessage(input) = &mut request {
+            // Delivery preference is not part of the idempotent message.
+            input.allow_pending = false;
             use rl::message_body::Content;
             match input.body.as_ref().and_then(|body| body.content.as_ref()) {
                 Some(Content::Text(t))
@@ -428,7 +430,7 @@ fn write(store: &mut Store<'_>, user: &rl::User, request: Request) -> Result<Res
                     key,
                     sender_id: uid,
                     created_at: now,
-                    client_message_id: input.client_message_id,
+                    client_message_id: input.client_message_id.clone(),
                     body: input.body,
                     ..Default::default()
                 },
@@ -437,6 +439,9 @@ fn write(store: &mut Store<'_>, user: &rl::User, request: Request) -> Result<Res
             Ok(Response::SendMessage(rl::SendMessageResponse {
                 key,
                 created_at: now,
+                client_message_id: input.client_message_id,
+                state: rl::SendState::Sent as i32,
+                ..Default::default()
             }))
         }
         _ => Err(ErrorCode::UnsupportedMethod),

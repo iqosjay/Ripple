@@ -25,8 +25,8 @@ internal class Credentials(
 
 internal class SessionEnvelope(key: SecretKey, account: Int, endpoint: Endpoint) {
   companion object {
-    // Accounts without a device key cannot resume an encrypted session.
-    const val NAMESPACE = "rl1e2ee"
+    // The fresh account database can reuse numeric IDs. Never open a previous login's local cache.
+    const val NAMESPACE = "rl1delivery"
     const val ALIAS = "ripple.$NAMESPACE.session"
     private const val TOKEN_SIZE = 32
     private const val KEY_SIZE = 32

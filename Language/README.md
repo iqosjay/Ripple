@@ -66,7 +66,7 @@ cargo build --locked -p rl-compiler
 
 ## 分层与存储
 
-[Telegram 的分层机制](https://core.telegram.org/api/invoking)将客户端支持的层与初始化关联。Ripple 将层号绑定到当前 TLS 连接。每次连接或重连只在首个 `invokeWithLayer` 中发送层号和 `hello`。服务端成功后固定该连接的层，后续 RPC 和推送复用它。不同连接可以同时使用不同层。新连接必须重新初始化。当前支持 Layer 1 和 2。[私聊动态](../Docs/Protocol.md#私聊动态)使用方法与事件级的 `@since(2)`。每个客户端用同一份协议生成代码。
+[Telegram 的分层机制](https://core.telegram.org/api/invoking)将客户端支持的层与初始化关联。Ripple 将层号绑定到当前 TLS 连接。每次连接或重连只在首个 `invokeWithLayer` 中发送层号和 `hello`。服务端成功后固定该连接的层，后续 RPC 和推送复用它。新连接必须重新初始化。当前服务只接受新 Layer 1，[私聊动态](../Docs/Protocol.md#私聊动态)、设备授权和[消息投递](../Docs/MessageDelivery.md)均已纳入基线。下文用独立测试协议说明编译器如何处理多层。
 
 [common.rl](../Protocol/ripple/v1/common.rl) 声明当前层。[user.rl](../Protocol/ripple/v1/user.rl) 中的 `user#fd531b53` 始终带有字符串 `gender`。未设置时使用空串。`updateProfile#2130ed9e` 用 bit 3 区分保留原值、清空和赋值。bit 2 仍用于个签。可用[资料样例](../Docs/RLFieldSince.md)核对字节。
 

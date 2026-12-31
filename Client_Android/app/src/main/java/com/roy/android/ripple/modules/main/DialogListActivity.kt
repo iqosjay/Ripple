@@ -519,16 +519,22 @@ internal class DialogListActivity(
   private fun filter(state: ChatState) {
     val query = actionbar.searchText.trim()
     val items = mutableListOf<DialogSummary>()
+    val previews = presenter.outbox.previews()
     for (friend in presenter.contacts.contacts) {
       if (friend.pending) {
         continue
       }
       val dialog = presenter.direct.dialogs[friend.id]
       val draft = draftPreview(friend.id)
-      if (null != dialog || draft.isNotBlank()) {
+      val last = dialog?.last
+      val local = previews[friend.id]?.takeIf {
+        null == last || last.clientId != it.row.clientId && last.time <= it.row.time
+      }
+      if (null != dialog || null != local || draft.isNotBlank()) {
         items.add(DialogSummary(
-          state.userId, friend.id, dialog?.last, draft, dialog?.unread ?: 0, state.profiles.entries[friend.id],
-          contact = friend, photoDraft = "image/jpeg" == presenter.history.drafts.mime(friend.id)
+          state.userId, friend.id, last, draft, dialog?.unread ?: 0, state.profiles.entries[friend.id],
+          contact = friend, photoDraft = "image/jpeg" == presenter.history.drafts.mime(friend.id),
+          local = local?.row, delivery = local?.status
         ))
       }
     }
@@ -538,7 +544,7 @@ internal class DialogListActivity(
     }
     val visible = items.mapNotNull { row ->
       val policy = settings[row.key]
-      if (!policy.visible(row.last?.id ?: 0L) && row.draft.isEmpty()) {
+      if (!policy.visible(row.last?.id ?: 0L) && null == row.local && row.draft.isEmpty()) {
         return@mapNotNull null
       }
       val muted = if (null != row.groupName && 0 == policy.dirty and DialogReply.MUTED) {
@@ -547,7 +553,7 @@ internal class DialogListActivity(
         policy.muted
       }
       row.copy(pinned = policy.pinned, muted = muted, selected = row.key in selected, opened = 0 != activeRoom && row.key == activeRoom)
-    }.sortedWith(compareByDescending<DialogSummary> { it.pinned }.thenByDescending { it.last?.time ?: 0L })
+    }.sortedWith(compareByDescending<DialogSummary> { it.pinned }.thenByDescending { it.local?.time ?: it.last?.time ?: 0L })
     items.clear()
     val folder = visible.filter { settings[it.key].archived }
     if (query.isNotEmpty() && started) {
@@ -555,7 +561,8 @@ internal class DialogListActivity(
       search.update(query, byRoom.keys.associateWith { settings[it].hiddenThrough })
       for (hit in search.results) {
         val row = byRoom[hit.room] ?: continue
-        items.add(row.copy(last = hit.row, query = query, draft = "", unread = 0, pinned = false, muted = false, photoDraft = false))
+        items.add(row.copy(last = hit.row, query = query, draft = "", unread = 0, pinned = false, muted = false, photoDraft = false,
+          local = null, delivery = null))
       }
     } else if (archived) {
       items.addAll(folder)

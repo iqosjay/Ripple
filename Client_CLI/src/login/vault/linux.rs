@@ -27,6 +27,10 @@ pub(super) fn directories() -> io::Result<Directories> {
 pub struct DesktopVault(Vault);
 
 impl DesktopVault {
+    pub fn delivery_directory(&self) -> &Path {
+        self.0.delivery_directory()
+    }
+
     pub fn open(server: std::net::SocketAddr, ca: &[u8]) -> io::Result<Self> {
         let dirs = Directories {
             sessions: app_dir(&xdg_dir("XDG_STATE_HOME", ".local/state")?, "desktop")?

@@ -64,7 +64,13 @@ public final class BridgeTest {
       require(RippleClient.validEmail("example+test@example.test"));
       require(!RippleClient.validEmail("A@B.C"));
       require(RippleClient.INVALID == client.open("127.0.0.1", 7444, empty, empty));
-      require(RippleClient.IO_ERROR == client.awaitUpdates(0, 1));
+      require(RippleClient.INVALID == client.configureDelivery(""));
+      require(RippleClient.IO_ERROR == client.configureDelivery("test-directory"));
+      require(RippleClient.IO_ERROR == client.deliveries().status);
+      require(RippleClient.INVALID == client.acknowledgeDelivery(empty));
+      require(RippleClient.IO_ERROR == client.acknowledgeDelivery(new byte[16]));
+      require(RippleClient.IO_ERROR == client.poll());
+      require(RippleClient.IO_ERROR == client.awaitUpdates(1));
       require(RippleClient.IO_ERROR == client.watchCalls(true));
       require(-RippleClient.IO_ERROR == client.startCall(empty, 17, 1));
       require(-RippleClient.IO_ERROR == client.changeCall(empty, empty, 2));

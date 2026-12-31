@@ -1,5 +1,5 @@
 module common;
-layer 2;
+layer 1;
 
 // Use Unix milliseconds in UTC and 16-byte UUIDs in network byte order.
 enum Platform {

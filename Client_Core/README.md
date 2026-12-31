@@ -2,7 +2,7 @@
 
 `ripple-client-core` 供 Android 原生桥接层、Windows 和 Linux 的桌面端及 CLI 使用。五端共用 TLS、握手、心跳、鉴权、请求匹配与事件接收。平台只把网络操作交给核心，界面、凭据持久化、缓存、后台任务与通知由各自客户端管理。
 
-[Web 客户端](../Client_Web/)独立实现浏览器端会话与编解码，使用相同的 RL Layer 2 契约和私聊文字加密格式。HTTPS 页面 `/ripple/web/` 通过同源 WSS 连接 `/ripple/web/rpc`，官网反代配置复用 Rust 服务的 TLS 7444 端口。原生端仍用四字节长度头，五个原生安装包无需变动。两种传输的边界见[浏览器连接](../Docs/Protocol.md#浏览器连接)。
+[Web 客户端](../Client_Web/)独立实现浏览器端会话与编解码，使用相同的 RL Layer 1 契约和私聊文字加密格式。HTTPS 页面 `/ripple/web/` 通过同源 WSS 连接 `/ripple/web/rpc`，官网反代配置复用 Rust 服务的 TLS 7444 端口。原生端保留四字节长度头。新基线要求五个原生客户端与服务端同步更新。两种传输的边界见[浏览器连接](../Docs/Protocol.md#浏览器连接)。
 
 ## 调用约定
 
@@ -11,7 +11,8 @@
 - 只有测试依赖启用 `test-transport`，它使用 Tokio 内存双工流模拟对端。发布版连接始终验证 TLS 证书。
 - [transport.rs](src/transport.rs) 负责 TLS、四字节大端长度帧、读写和等待。等待被本地操作唤醒后，继续在同一连接处理后续请求。半帧不能交给 RL 解码。
 - [auth.rs](src/auth.rs)、[chat.rs](src/chat.rs) 和 [media.rs](src/media.rs) 封装鉴权、聊天和附件。平台在已有操作重试时沿用同一个操作标识。临时连接故障不能清除会话。草稿同步、已读状态和历史同步进度具有不同语义，参见[会话约定](../Docs/Dialogs.md)。
-- 服务端推送只用于提示有变更。`await_updates` 等待更新，`poll` 发送带游标的 GetUpdates 请求，当前仅接受空事件列表。实际内容由会话和历史接口同步。不能仅凭收到提示就推进游标。
+- 鉴权并安装设备密钥后调用 [configure_delivery](src/delivery.rs)，传入本机私有目录。先订阅联系人变化，再调用 `poll_current` 追赶账号事件。阻塞接口用 `await_current` 等待提醒或定时复查。每页消息、回执、删除标记与游标在[本地 SQLite 事务](src/delivery/store.rs)内一起提交。资料、群列表和会话摘要仍单独刷新。
+- 真人私聊先加密保存原请求及本地展示内容，再提交 `sendMessage`。断线后查询原操作，只对未确认受理且查无记录的请求重交相同密封体。`delivery_records` 区分提交中、已受理、已发送和最终失败。客户端合并回显、处理撤回或解决失败项后调用 `acknowledge_delivery`。详见[消息投递](../Docs/MessageDelivery.md)。
 - `take_profile_changes()` 返回本连接积累的资料变化。相同用户只保留最高版本，超过 256 个用户或收到权限变更时，清空明细并要求全量复核。处理一次唤醒后检查通话、会话、群和资料四类事件，不假设它们按固定顺序到达。退出时清除全部待处理提示。
 - `update_profile` 最后一项是可选性别。未修改传 `None`，清空传 `Some("")`。所有重试沿用同一个操作 ID 和原始补丁。
 - 新增协议应先更新 [RL 契约](../Protocol/ripple/v1/)，再核对平台适配、服务端实现、错误映射和测试。Android 桥接入口见 [lib_core](../Client_Android/lib_core/README.md)，桌面接入见 [Windows](../Client_Windows/README.md) 和 [Linux](../Client_Linux/desktop/)。

@@ -320,6 +320,13 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncClient<S> {
         };
         match output {
             Output::GetHistory(page) => page.messages.iter().for_each(&mut add),
+            Output::GetUpdates(page) => {
+                for event in &page.events {
+                    if let Some(rl::sync_event::Update::Message(m)) = &event.update {
+                        add(m);
+                    }
+                }
+            }
             Output::ListConversations(page) => page
                 .conversations
                 .iter()

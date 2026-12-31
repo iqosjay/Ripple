@@ -71,7 +71,10 @@ fn independent_sessions() {
     desktop.set_device_secret(&desktop_key).unwrap();
     desktop.resume(&access).unwrap();
     assert!(desktop.token(false).is_empty() && desktop.token(true).is_empty());
-    desktop.poll(0).unwrap();
+    let state =
+        std::path::PathBuf::from(env::var("RIPPLE_TEST_CA").unwrap()).with_extension("state");
+    desktop.configure_delivery(&state).unwrap();
+    desktop.poll_current().unwrap();
     desktop
         .contacts(Method::ListContacts as i32, 0, &[], false)
         .unwrap();
@@ -142,7 +145,7 @@ fn independent_sessions() {
     assert!(!patch.conflict && patch.dialogs[0].pinned);
     let (mut inbox, mut profile) = (false, false);
     for _ in 0..12 {
-        android.await_updates(0, 750).unwrap();
+        android.await_current(750).unwrap();
         inbox |= android.take_inbox_change();
         let changes = android.take_profile_changes();
         profile |= changes

@@ -9,6 +9,8 @@
 - Web 的平台编号为 6，支持和五个原生平台同时登录。同一账号换浏览器登录会替换上一个 Web 会话。关闭标签页会保留登录。
 - 浏览器使用独立的私聊设备密钥。刷新页面可继续使用本地密钥。退出或清除站点数据后，重新登录会产生新密钥。
 - 会话和设备密钥保存在同一条加密记录内，包装密钥为不可导出的浏览器密钥。站内脚本仍能使用这些密钥，必须同时保护同源站点与发布环境。应用不持久化密码，浏览器密码管理器由用户控制。
+- 好友私聊文字在发送前将原始密封请求加密保存到浏览器发件箱。气泡显示「发送中」「已受理」和已发送标记。刷新或断线后先查询原操作，只有服务端确认未找到时才重发原请求。明确失败后可点击「重试」，此时重新获取设备列表并生成新请求。
+- 浏览器在订阅后按账号连续补拉消息、回执及删除记录。每页与设备游标在同一笔 IndexedDB 事务中提交。密钥缺失时保留密封消息供授权后读取。退出登录会清空本地发件箱和同步记录。清除站点数据也会丢失尚未提交的消息。
 
 ## 通知中心与设备授权
 
@@ -33,6 +35,7 @@ Windows 联调需要 Python、Playwright、Chrome、OpenSSL、本机 MySQL 8.4 �
 python -B Client_Web/tests/interop.py --mysql-bin .local/mysql-8.4.13-winx64/bin --binaries target/release
 python -B Client_Web/tests/browser.py --mysql-bin .local/mysql-8.4.13-winx64/bin --binaries target/release
 python -B Client_Web/tests/recovery.py --mysql-bin .local/mysql-8.4.13-winx64/bin --binaries target/release
+python -B Client_Web/tests/delivery.py --mysql-bin .local/mysql-8.4.13-winx64/bin --binaries target/release
 ```
 
 ## 传输与发布

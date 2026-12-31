@@ -58,6 +58,7 @@ fn text_input(id: i64, op: &[u8], text: &str) -> Result<Input> {
 
 pub(crate) fn send(id: i64, op: &[u8], content: Content) -> Input {
     Input::SendMessage(rl::SendMessageRequest {
+        allow_pending: false,
         conversation_id: id,
         client_message_id: op.to_vec(),
         body: Some(rl::MessageBody {
@@ -71,9 +72,19 @@ pub(crate) fn check(ok: bool) -> Result<()> {
 }
 
 pub(crate) fn sent(v: &rl::SendMessageResponse, id: i64) -> bool {
-    v.created_at > 0
+    v.state() == rl::SendState::Sent
+        && v.created_at > 0
         && v.key
             .is_some_and(|k| k.conversation_id == id && k.message_id > 0)
+}
+
+pub(crate) fn send_result(v: &rl::SendMessageResponse, id: i64) -> bool {
+    sent(v, id)
+        || (is_private_chat(id)
+            && v.state() == rl::SendState::Accepted
+            && v.key.is_none()
+            && v.created_at == 0
+            && valid_uuid(&v.client_message_id))
 }
 
 fn valid_ids(ids: &[i64]) -> bool {

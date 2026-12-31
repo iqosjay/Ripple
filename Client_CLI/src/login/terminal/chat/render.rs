@@ -111,7 +111,7 @@ impl<'a> Bubble<'a> {
         let hint = if active { "▶ " } else { "" };
         let status = match (own, self.row.read) {
             (true, true) => t::read(),
-            (true, false) => t::sent(),
+            (true, false) => self.row.status(),
             _ => "",
         };
         let time = clock(self.row.time, zone);
@@ -280,6 +280,15 @@ pub(super) fn draw(
         p.line(h - 2, MUTED, BG, t::draft_pending())?;
     } else if !edit.text.is_empty() {
         p.line(h - 2, MINT, BG, t::draft_saved())?;
+    } else if focused
+        && !selected
+        && home
+            .direct
+            .rows
+            .iter()
+            .any(|r| r.delivery == rl::SendState::Failed)
+    {
+        p.line(h - 2, WARN, BG, t::retry_failed())?;
     } else if *skip > 0 {
         p.line(h - 2, SKY, BG, t::history())?;
     } else if focused {
@@ -308,6 +317,7 @@ mod tests {
         });
         for id in 1..=8 {
             home.direct.rows.push(Line {
+                delivery: rl::SendState::Sent,
                 id,
                 sender: 10001,
                 time: 0,

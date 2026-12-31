@@ -39,6 +39,13 @@ impl Gateway {
         }
     }
 
+    pub(crate) async fn deliver_messages(&self) {
+        match &self.email {
+            Some(service) => service.deliver_messages().await,
+            None => std::future::pending().await,
+        }
+    }
+
     pub(crate) async fn deliver_profiles(&self) {
         match &self.email {
             Some(service) => service.deliver_profiles().await,
@@ -98,8 +105,16 @@ impl Gateway {
                     Ok(payload) => payload,
                     Err(code) => {
                         close |= middleware::close_after_error(context, code);
+                        let retryable =
+                            matches!(method, rl::Method::SendMessage | rl::Method::GetSendStatus)
+                                && matches!(
+                                    code,
+                                    rl::ErrorCode::RateLimited | rl::ErrorCode::Unavailable
+                                );
                         Response::Error(rl::Error {
                             code: code as i32,
+                            retryable,
+                            retry_after_ms: if retryable { 1000 } else { 0 },
                             ..Default::default()
                         })
                     }

@@ -33,3 +33,5 @@ GRANT SELECT, INSERT, DELETE ON ripple_layer1.ripple_profile_outbox TO 'ripple_l
 GRANT SELECT, INSERT, UPDATE, DELETE ON ripple_layer1.ripple_challenges TO 'ripple_layer1'@'127.0.0.1';
 GRANT SELECT, INSERT, UPDATE, DELETE ON ripple_layer1.ripple_mail_limits TO 'ripple_layer1'@'127.0.0.1';
 GRANT SELECT, INSERT, UPDATE, DELETE ON ripple_layer1.ripple_files TO 'ripple_layer1'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE, DELETE ON ripple_layer1.ripple_send_queue TO 'ripple_layer1'@'127.0.0.1';
+GRANT SELECT, UPDATE ON ripple_layer1.ripple_send_capacity TO 'ripple_layer1'@'127.0.0.1';

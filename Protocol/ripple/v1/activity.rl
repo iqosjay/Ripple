@@ -10,9 +10,9 @@ enum ChatAction {
   thinking = 4
 };
 
-@since(2) setChatActionResponse = SetChatActionResponse;
+setChatActionResponse = SetChatActionResponse;
 
 ---functions---
 
 // The requester identifies the recipient. Idle clears this connection's own action.
-@since(2) setChatAction peer_id:int action:ChatAction = SetChatActionResponse;
+setChatAction peer_id:int action:ChatAction = SetChatActionResponse;

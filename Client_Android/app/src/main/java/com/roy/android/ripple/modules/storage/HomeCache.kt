@@ -20,6 +20,23 @@ internal class HomeSnapshot(
   val dialogs: Map<Int, DirectReply.Dialog>,
   val groups: Map<Int, GroupThread>
 ) {
+  fun without(deleted: Map<Int, Set<Long>>): HomeSnapshot {
+    if (deleted.isEmpty()) {
+      return this
+    }
+    var next: MutableMap<Int, DirectReply.Dialog>? = null
+    for ((peer, dialog) in dialogs) {
+      val id = dialog.last?.id ?: continue
+      if (id in deleted[peer].orEmpty()) {
+        if (null == next) {
+          next = dialogs.toMutableMap()
+        }
+        next[peer] = DirectReply.Dialog(peer, dialog.revision, dialog.unread, null)
+      }
+    }
+    return if (null == next) { this } else { HomeSnapshot(self, contacts, next, groups) }
+  }
+
   fun photos(): Map<Int, ByteArray> = buildMap {
     self?.takeIf { it.hasAvatar() }?.let { put(it.id, it.idAvatar) }
     for (contact in contacts) {
@@ -244,6 +261,23 @@ internal class HomeCache(private val db: SQLiteDatabase, private val cipher: Sto
     } else if (message == dialog.last?.id) {
       val replacement = DirectReply.Dialog(peer, dialog.revision, dialog.unread, null)
       save(HomeSnapshot(snapshot.self, snapshot.contacts, snapshot.dialogs + (peer to replacement), snapshot.groups))
+    }
+  }
+
+  // Called inside the deletion transaction. Loading once also covers a whole history clear.
+  fun removeDeleted(deleted: Map<Int, Set<Long>>) {
+    val before = try {
+      load() ?: return
+    } catch (x: Throwable) {
+      // A corrupt disposable summary must not strand a valid withdrawal or its device cursor.
+      db.execute("DELETE FROM home WHERE item=0")
+      digest = null
+      return
+    }
+    val after = before.without(deleted)
+    if (before !== after) {
+      write(0, after.encode())
+      digest = null
     }
   }
 

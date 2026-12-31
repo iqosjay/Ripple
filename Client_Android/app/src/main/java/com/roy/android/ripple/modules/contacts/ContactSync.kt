@@ -218,6 +218,10 @@ internal class ContactSync(
     if (!force && SystemClock.elapsedRealtime() < refreshAt) {
       return RippleClient.OK
     }
+    return watch(link, accessChanged)
+  }
+
+  suspend fun watch(link: RippleClient, accessChanged: () -> Boolean): Int {
     val result = withContext(Dispatchers.IO) { link.contacts(ContactReply.LIST, 0, byteArrayOf(), false) }
     if (RippleClient.OK == result.status && accessChanged()) {
       return RippleClient.OK

@@ -27,6 +27,13 @@ internal class SendingClockDrawable : Drawable() {
   }
   private val start = SystemClock.uptimeMillis()
   private val frame = Runnable { invalidateSelf() }
+  var accepted = false
+    set(value) {
+      if (field != value) {
+        field = value
+        invalidateSelf()
+      }
+    }
 
   override fun draw(canvas: Canvas) {
     val now = SystemClock.uptimeMillis()
@@ -35,6 +42,13 @@ internal class SendingClockDrawable : Drawable() {
     canvas.withSave {
       translate(bounds.exactCenterX(), bounds.exactCenterY())
       scale(bounds.width() / 18f, bounds.height() / 14f)
+      if (accepted) {
+        // A small check marks durable admission. The clock keeps its phase until commitment.
+        drawLine(1.5f, 3.6f, 3.6f, 5.6f, ink)
+        drawLine(3.6f, 5.6f, 8.2f, 0.8f, ink)
+        translate(-3f, -1.2f)
+        scale(0.84f, 0.84f)
+      }
       drawCircle(0f, 0f, 5.7f, ink)
       withRotation(minute) { drawLine(0f, 0f, 0f, -3.6f, ink) }
       withRotation(hourDegrees(minute)) { drawLine(0f, 0f, 0f, -2.5f, ink) }

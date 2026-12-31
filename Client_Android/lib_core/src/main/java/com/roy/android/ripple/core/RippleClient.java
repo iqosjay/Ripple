@@ -24,6 +24,8 @@ public final class RippleClient implements AutoCloseable {
   public static final int PERMISSION_DENIED = 12;
   public static final int CALL_BUSY = 13;
   public static final int PEER_OFFLINE = 14;
+  public static final int CURSOR_EXPIRED = 15;
+  public static final int PENDING = 16;
   public static final int MAX_MEDIA_BYTES = 16 * 1024 * 1024;
   public static final int MAX_AVATAR_BYTES = 1024 * 1024;
   public static final int MAX_MESSAGE_IDS = 256;
@@ -683,13 +685,33 @@ public final class RippleClient implements AutoCloseable {
     }
   }
 
-  public synchronized int poll(final long after) {
-    return check(nativePoll(handle, after));
+  public synchronized int configureDelivery(final String directory) {
+    if (null == directory || directory.isEmpty()) {
+      return INVALID;
+    }
+    return check(nativeConfigureDelivery(handle, directory.getBytes(StandardCharsets.UTF_8)));
+  }
+
+  public synchronized DeliveryReply deliveries() {
+    final DeliveryReply reply = new DeliveryReply();
+    reply.status = check(nativeDeliveries(handle, reply));
+    return reply;
+  }
+
+  public synchronized int acknowledgeDelivery(final byte[] operation) {
+    if (null == operation || 16 != operation.length) {
+      return INVALID;
+    }
+    return check(nativeAcknowledgeDelivery(handle, operation));
+  }
+
+  public synchronized int poll() {
+    return check(nativePoll(handle));
   }
 
   // A wake returns an empty batch. Idle timeouts and gaps use GetUpdates from the last committed sequence.
-  public synchronized int awaitUpdates(final long after, final int timeoutMs) {
-    return check(nativeAwaitUpdates(handle, after, timeoutMs));
+  public synchronized int awaitUpdates(final int timeoutMs) {
+    return check(nativeAwaitUpdates(handle, timeoutMs));
   }
 
   public void wake() {
@@ -815,8 +837,11 @@ public final class RippleClient implements AutoCloseable {
     final byte[] data
   );
   private static native void nativeCancelTransfer(final long handle);
-  private static native int nativePoll(final long handle, final long after);
-  private static native int nativeAwaitUpdates(final long handle, final long after, final int timeoutMs);
+  private static native int nativeConfigureDelivery(final long handle, final byte[] directory);
+  private static native int nativeDeliveries(final long handle, final DeliveryReply output);
+  private static native int nativeAcknowledgeDelivery(final long handle, final byte[] operation);
+  private static native int nativePoll(final long handle);
+  private static native int nativeAwaitUpdates(final long handle, final int timeoutMs);
   private static native void nativeWake(final long handle);
   private static native int nativeLogout(final long handle);
   private static native int nativeUserId(final long handle);

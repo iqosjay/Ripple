@@ -66,6 +66,10 @@ fn room_key(uid: i32, id: i64) -> io::Result<i32> {
 }
 
 impl Drafts {
+    pub fn revision(&self, room: i32) -> i64 {
+        self.rooms.get(&room).map_or(0, |entry| entry.revision)
+    }
+
     pub fn text(&self, room: i32) -> &str {
         self.rooms.get(&room).map_or("", Entry::text)
     }
@@ -161,6 +165,37 @@ impl Home {
         }
     }
 
+    // A status reply may win the race with history, and a deletion may hide the echo entirely.
+    // The protected marker identifies the exact editor revision even if its body was erased.
+    pub async fn settle_submission<S: AsyncRead + AsyncWrite + Unpin>(
+        &mut self,
+        client: &mut Client<'_, S>,
+        vault: &mut Vault,
+        room: i32,
+        records: &[ripple_client_core::DeliveryRecord],
+        echoed: impl Fn(&Vec<u8>) -> bool,
+    ) -> io::Result<()> {
+        let Some(item) = vault.submission(room) else {
+            return Ok(());
+        };
+        if item.matches(self.drafts.revision(room), self.drafts.text(room)) {
+            if let Some(record) = records
+                .iter()
+                .find(|record| record.operation == item.operation)
+            {
+                if record.deleted || record.state == rl::SendState::Sent || echoed(&item.operation)
+                {
+                    self.edit_draft(room, "");
+                    self.save_draft(client, vault, room).await?;
+                } else if record.state != rl::SendState::Failed {
+                    return Ok(());
+                }
+            }
+        }
+        // No matching row means the process stopped before the core could durably enqueue.
+        vault.set_submission(room, None)
+    }
+
     pub async fn pull_drafts<S: AsyncRead + AsyncWrite + Unpin>(
         &mut self,
         client: &mut Client<'_, S>,
@@ -174,6 +209,14 @@ impl Home {
             match client.authorized(vault, request).await? {
                 Response::SyncDialogs(page) => {
                     if !self.drafts.apply(self.uid, page, None)? {
+                        for room in vault.submitted_rooms() {
+                            let records = client
+                                .core
+                                .delivery_records(room)
+                                .map_err(connection_error)?;
+                            self.settle_submission(client, vault, room, &records, |_| false)
+                                .await?;
+                        }
                         return Ok(());
                     }
                 }

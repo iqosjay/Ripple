@@ -155,6 +155,10 @@ fn connection_error(status: Status) -> io::Error {
             io::ErrorKind::InvalidInput,
             "Invalid server address or input.",
         ),
+        Status::Pending => (
+            io::ErrorKind::ConnectionAborted,
+            strings::waiting_confirmation(),
+        ),
         Status::Io => (io::ErrorKind::ConnectionAborted, "Connection lost."),
         Status::Tls => (
             io::ErrorKind::InvalidData,

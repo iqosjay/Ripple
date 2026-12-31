@@ -317,6 +317,42 @@ CREATE TABLE ripple_files (
     CHECK (file_id IS NULL OR (operation_id IS NOT NULL AND next_offset = size_bytes))
 ) ENGINE=InnoDB;
 
+-- Pending work and permanent failure receipts. Success retires the row in the
+-- same transaction as the canonical message and both accounts' event streams.
+CREATE TABLE ripple_send_queue (
+    queue_id BIGINT NOT NULL AUTO_INCREMENT,
+    sender_id INT NOT NULL,
+    client_message_id BINARY(16) NOT NULL,
+    conversation_id BIGINT NOT NULL,
+    request_digest BINARY(32) NOT NULL,
+    session_id BINARY(16) NULL,
+    platform INT NULL,
+    body BLOB NULL,
+    file_id BINARY(16) NULL,
+    accepted_ms BIGINT NOT NULL,
+    ready_ms BIGINT NOT NULL,
+    attempts INT UNSIGNED NOT NULL DEFAULT 0,
+    failure INT NULL,
+    PRIMARY KEY (queue_id),
+    UNIQUE KEY send_operation (sender_id, client_message_id),
+    KEY send_ready (failure, ready_ms, queue_id),
+    KEY send_order (conversation_id, failure, queue_id),
+    KEY send_file (file_id),
+    FOREIGN KEY (file_id) REFERENCES ripple_files(file_id),
+    CHECK ((failure IS NULL AND body IS NOT NULL AND session_id IS NOT NULL AND platform IS NOT NULL)
+        OR (failure IS NOT NULL AND failure > 0 AND body IS NULL AND file_id IS NULL
+            AND session_id IS NULL AND platform IS NULL))
+) ENGINE=InnoDB;
+
+-- Reserve capacity atomically across all chats without scanning the queue.
+CREATE TABLE ripple_send_capacity (
+    slot TINYINT NOT NULL PRIMARY KEY,
+    pending_count BIGINT UNSIGNED NOT NULL,
+    pending_bytes BIGINT UNSIGNED NOT NULL,
+    CHECK (slot = 1)
+) ENGINE=InnoDB;
+INSERT INTO ripple_send_capacity VALUES (1, 0, 0);
+
 CREATE TABLE ripple_group_actors (
     realm TINYINT NOT NULL,
     user_id INT NOT NULL,

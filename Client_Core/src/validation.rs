@@ -1,5 +1,5 @@
 use super::*;
-use crate::chat::{check, nickname, sent};
+use crate::chat::{check, nickname, send_result};
 use rl::{conversation::Peer, message_body::Content};
 use std::collections::HashSet;
 
@@ -192,7 +192,7 @@ impl Client {
                 .as_ref()
                 .is_some_and(|r| r.peer == Some(Peer::GroupId(id as i32))),
             Output::LeaveGroup(_) | Output::DissolveGroup(_) => !private,
-            Output::SendMessage(v) => sent(v, id),
+            Output::SendMessage(v) => send_result(v, id),
             Output::ReportRead(v) => valid_read_receipts(&v.receipts, self.user_id(), id, ids),
             Output::ClearPrivateHistory(v) => {
                 v.conversation_id == id && ids == [v.through_message_id]

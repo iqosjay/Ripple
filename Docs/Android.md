@@ -2,7 +2,7 @@
 
 最低支持 Android 7.0（API 24）。`app` 提供标准 Material Design 3 界面，`lib_ktv` 管理虚拟页面，`lib_common` 提供通用列表，`lib_core` 通过 Java 与 JNI 接入 [Rust 共享通信核心](../Client_Core/) 和本机 SQLite。正式邮箱账号支持私聊、群聊、媒体消息、资料编辑及会话恢复。
 
-新服务从 **RL Layer 1** 开始，Android 的握手层号由共享核心读取生成的契约。新安装和覆盖安装都使用独立的 `ripple.rl1.session` Keystore 别名和会话设置、`ripple.rl1.login.prefill` 登录预填设置，以及 `noBackupFilesDir/rl1/` 下的历史、附件缓存和草稿。旧账号数据不读取、不迁移。服务地址、手动指定的 CA 和设备 UUID 属于安装设置，仍按用户选择生效。将来同一服务升级协议层时沿用新命名空间。
+本次采用新的 **RL Layer 1** 基线，握手层号由共享核心读取生成的契约。Android 使用独立的 `ripple.rl1delivery.session` Keystore 别名和会话设置、`ripple.rl1delivery.login.prefill` 登录预填设置，以及 `noBackupFilesDir/rl1delivery/` 下的历史、附件缓存、草稿和投递目录。旧账号与本地记录不迁移。服务重置后请更新客户端并重新注册。手动选择的服务地址、CA 和设备 UUID 属于安装设置。
 
 ## Release 构建和签名
 
@@ -157,19 +157,23 @@ Debug 和 Release 都提供相同入口。未登录时点按登录页的版本�
 - 视频首帧就绪后接替封面。点画面切换控件，中心图标在播放三角和暂停双竖线之间变形，底部可拖动定位。播放时静置 3 秒隐藏控件。暂停后拖动保持暂停，播放结束可重播，点画面不会退出。通过系统返回手势或返回键关闭。
 - 上传完成后，预览依照当前会话内的发送者、客户端 UUID 和媒体类型跟随服务端确认的消息，不打断播放。关闭时按最新消息 ID 重新查找气泡，目标仍可见时收回原处。消息被删除、页面退出或返回目标已离屏时直接清理预览。退出时恢复顶栏和系统栏，释放播放器与音频焦点。
 
-[ChatPresenter](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/ChatPresenter.kt) 在同一条已鉴权的 TLS 连接上串行处理收发、回执、删除、资料和下载。历史只存附件引用。列表可见时下载图片和视频并提取缩略图，语音在可见区域停留 220 ms 后允许低优先级预取，预取上限 2 MiB。点播时先读本地，未命中可复用当前下载。发送和交互请求优先于尚未发起的预取。同一 RPC 连接上已经开始的传输不会被强行中断。当前待发队列、已读上报、删除和资料编辑请求只保存在内存中，进程被终止时未完成的操作可能丢失。已获得服务器确认的内容可由重新同步恢复。上传和下载见 [原生传输](../Client_Android/lib_core/README.md) 和 [服务端说明](../Server/README.md)。
+[ChatPresenter](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/ChatPresenter.kt) 在同一条已鉴权的 TLS 连接上串行处理收发、回执、删除、资料和下载。历史只存附件引用。列表可见时下载图片和视频并提取缩略图，语音在可见区域停留 220 ms 后允许低优先级预取，预取上限 2 MiB。点播时先读本地，未命中可复用当前下载。发送和交互请求优先于尚未发起的预取。同一 RPC 连接上已经开始的传输不会被强行中断。真人私聊使用持久发件箱。上传完成前的媒体和未提交的已读、删除操作仍可能随进程结束而丢失。已由服务端提交的记录可通过同步恢复。上传和下载见 [原生传输](../Client_Android/lib_core/README.md) 和 [服务端说明](../Server/README.md)。
 
 ### 草稿与待发消息
 
 [ChatDrafts](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/storage/ChatDrafts.kt) 按私聊正 ID、群聊负 ID 区分会话。两类会话均保存文字、Unicode 表情和一份准备完成的图片、语音或视频。仅文字跨设备同步。输入栏返回、切换会话、清除缓存均保留草稿。点 × 只移除附件，清空文字只移除文字。正在录制的内容仍按录制手势的取消规则处理。选图在后台完成处理时，结果只写回原会话。
 
-[DraftStore](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/storage/DraftStore.kt) 使用应用私有的 `drafts.sqlite`，由客户端 SQLite 封装串行读写。Android Keystore 保护独立草稿密钥，数据通过 AES-GCM 绑定账号、服务器、CA、设备、会话和字段。登出后清理内存索引，同一设备重新登录原账号可重新打开该账号的密文。文字在停输约 1.1 秒、离开聊天、发送或清空时按账号同步，未发送附件留在本机。草稿不纳入缓存清理和附件容量淘汰。见[同步时机与冲突处理](Dialogs.md#文字草稿的保存时机)。首页仅加载文字与附件类型并以强调色显示。私聊图片摘要和图片草稿使用 Material 相册图标，列表不下载原图。服务端当前用画框表情表示图片摘要，同一表情单独作为整条私聊文本发送时，首页也可能将其显示为图片图标，聊天正文不变。
+[DraftStore](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/storage/DraftStore.kt) 使用应用私有的 `drafts.sqlite`，由客户端 SQLite 封装串行读写。Android Keystore 保护会话凭据，草稿使用当次登录的历史密钥，通过 AES-GCM 绑定用途、账号、服务器、CA、设备、会话和字段。恢复原会话可继续读取。退出登录时清理本机草稿，重新登录不复用旧密钥。文字在停输约 1.1 秒、离开聊天、发送或清空时按账号同步，未发送附件留在本机。草稿不纳入缓存清理和附件容量淘汰。见[同步时机与冲突处理](Dialogs.md#文字草稿的保存时机)。首页仅加载文字与附件类型并以强调色显示。私聊图片摘要和图片草稿使用 Material 相册图标，列表不下载原图。服务端当前用画框表情表示图片摘要，同一表情单独作为整条私聊文本发送时，首页也可能将其显示为图片图标，聊天正文不变。
 
-点发送后，提交的内容从输入栏转入 [Outbox](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/message/Outbox.kt)。本地行使用负 ID，重试沿用原客户端 UUID，按会话、发送者及 UUID 与服务端历史合并。相同文本可以连续发送。发送中的时钟分针每 2 秒转一圈，时针同期转 30°，两针共用调度时钟。关闭系统动画时静止显示。失败时显示红色重试按钮，点击后保留后来输入的新草稿。当前重试行只保留在本次进程中。群聊没有逐成员送达或已读展示。
+点发送后，提交内容从输入栏转入 [Outbox](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/message/Outbox.kt)。本地气泡先用负 ID，按会话、发送者及 UUID 与历史回显合并，相同文本可独立发送。首页也能显示首条消息尚未提交的会话，本地预览不会用作清除历史的截止 ID。发送中的时钟分针每 2 秒转一圈，时针同期转 30°。服务器受理后时钟旁增加小勾，正式提交后切换为单勾。关闭系统动画时指针静止。
+
+[DeliverySync](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/DeliverySync.kt) 通过 [JNI](../Client_Android/lib_core/rust/src/delivery.rs) 读取真人私聊发件箱。恢复原会话时，从 [Client_Core](../Client_Core/src/delivery.rs) 的持久记录恢复气泡。网络超时不等于失败，继续查询原操作。重试已确认的最终失败时改用新 UUID，不改用户后来输入的草稿。重启后只剩附件描述时，可移除失败项并重新选择附件。
+
+连接先订阅联系人变化，再用 `poll()` 和 `awaitUpdates(timeoutMs)` 按设备事务游标补拉。每次收到撤回，先清除本机消息、附件与首页摘要，再更新活动窗口、其他会话保留的窗口及下载队列。回显确已进入加密历史，或对应删除记录已处理，才核销持久任务。退出登录时，旧任务结束并关闭连接后仅移除该次登录的投递目录。
 
 ## 私聊已读、未读和删除
 
-交互参考 [Telegram Android 的 ChatActivity](https://github.com/TelegramMessenger/Telegram-Android/blob/master/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java)。时间显示在气泡下方。单条消息显示自己的时间。同一发送者在本地同一天内连续发言，相邻两条间隔不超过 5 分钟时，只显示最后一条的时间。换人、跨日、时间倒退或间隔超过 5 分钟会重新分组。插入、翻页和删除需要刷新相邻项。发出的私聊逐条显示回执，单勾表示服务端已保存，普通双勾表示服务端已报告送达，强调色双勾表示对方已读。缺少送达回执时可直接从已发送变为已读。会话列表只统计对方发来、仍可见且未读的消息，超过 99 条显示「99+」，无障碍说明提供实际数量。
+交互参考 [Telegram Android 的 ChatActivity](https://github.com/TelegramMessenger/Telegram-Android/blob/master/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java)。时间显示在气泡下方。单条消息显示自己的时间。同一发送者在本地同一天内连续发言，相邻两条间隔不超过 5 分钟时，只显示最后一条的时间。换人、跨日、时间倒退或间隔超过 5 分钟会重新分组。插入、翻页和删除需要刷新相邻项。发出的私聊逐条显示回执，单勾表示消息事务已提交，普通双勾表示服务端已报告送达，强调色双勾表示对方已读。缺少送达回执时可直接从已发送变为已读。会话列表只统计对方发来、仍可见且未读的消息，超过 99 条显示「99+」，无障碍说明提供实际数量。
 
 [VisibleMessages](../Client_Android/app/src/main/java/com/roy/android/ripple/modules/chat/message/VisibleMessages.kt) 仅在私聊处于前台、窗口有焦点、列表静止且没有被预览或录制界面遮挡时检查实际可见的气泡。至少展示气泡和列表两者较小高度的一半，稳定 250 毫秒后再核对。图片和视频需已显示缩略图。切换页面、返回手势、失焦或进入后台时停止判定。滚动经过、预加载以及只看到日期分隔符都不会触发已读。每次只提交实际看到的消息 ID，每批最多 256 条，同步游标不参与未读数计算。
 

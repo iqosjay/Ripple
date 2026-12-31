@@ -33,7 +33,7 @@ fn receive(client: &mut Client, peer: i32, id: &[u8], kind: CallKind, update: Up
         let remaining = deadline.saturating_duration_since(std::time::Instant::now());
         assert!(!remaining.is_zero(), "Missing call event");
         client
-            .await_updates(0, remaining.as_millis().max(1) as i32)
+            .await_current(remaining.as_millis().max(1) as i32)
             .unwrap();
     };
     assert_eq!(event.call_id, id);
@@ -179,7 +179,7 @@ fn android_desktop_call_flow() {
     assert_eq!(pc.change_call(&id, &hangup, Ended).unwrap(), Ended);
     receive(&mut phone, callee, &id, Video, state(Ended));
     for excluded in [&mut other, &mut stranger] {
-        excluded.await_updates(0, 100).unwrap();
+        excluded.await_current(100).unwrap();
         assert!(excluded.take_call_event().is_none());
     }
 
@@ -312,25 +312,25 @@ fn private_remarks(phone: &mut Client, pc: &mut Client, other: &mut Client) {
     let note = "朋友 🌊";
     pc.set_contact_remark(applicant, &format!("  {note} "))
         .unwrap();
-    other.await_updates(0, 3000).unwrap();
+    other.await_current(3000).unwrap();
     assert!(other.take_inbox_change());
     let refreshed = contact(other, applicant);
     assert_eq!(refreshed.remark, note);
     assert_eq!(refreshed.peer, peer.peer);
     assert_eq!(refreshed.updated_at, peer.updated_at);
     assert_eq!(other.find_user(applicant).unwrap(), peer.peer.unwrap());
-    phone.await_updates(0, 120).unwrap();
+    phone.await_current(120).unwrap();
     assert!(!phone.take_inbox_change());
     assert_eq!(contact(phone, target), original);
     // An identical assignment must not cause another notification.
     pc.set_contact_remark(applicant, note).unwrap();
-    other.await_updates(0, 120).unwrap();
+    other.await_current(120).unwrap();
     assert!(!other.take_inbox_change());
     phone.set_contact_remark(target, "Private").unwrap();
     assert_eq!(contact(phone, target).remark, "Private");
     assert_eq!(contact(pc, applicant), refreshed);
     other.set_contact_remark(applicant, "").unwrap();
-    pc.await_updates(0, 3000).unwrap();
+    pc.await_current(3000).unwrap();
     assert!(pc.take_inbox_change());
     assert!(contact(pc, applicant).remark.is_empty());
     assert_eq!(contact(phone, target).remark, "Private");

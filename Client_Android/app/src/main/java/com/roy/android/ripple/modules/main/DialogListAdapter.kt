@@ -33,6 +33,7 @@ import com.roy.android.ripple.core.ContactReply
 import com.roy.android.ripple.core.RippleClient
 import com.roy.android.ripple.modules.chat.emoji.EmojiText
 import com.roy.android.ripple.modules.chat.message.ChatMessage
+import com.roy.android.ripple.modules.chat.message.SendStatus
 import com.roy.android.ripple.modules.chat.message.summary
 import com.roy.android.ripple.modules.profile.UserProfile
 import com.roy.android.ripple.modules.theme.RipplePalette
@@ -59,7 +60,9 @@ internal data class DialogSummary(
   val muted: Boolean = false,
   val selected: Boolean = false,
   val opened: Boolean = false,
-  val query: String? = null
+  val query: String? = null,
+  val local: ChatMessage? = null,
+  val delivery: SendStatus? = null
 ) {
   // A group and a user may have the same public number.
   val key get() = if (null == groupName) { peerId } else { -peerId }
@@ -271,7 +274,8 @@ internal class DialogListAdapter(private val contacts: Boolean) :
     holder.itemView.isClickable = null != onOpen
     val peer = row.groupName ?: row.contact?.nickname ?: row.profile?.name ?: context.getString(R.string.profile_name_unavailable)
     row.contact?.profile?.let { onPreviewProfile?.invoke(it) }
-    val last = row.last
+    // Local preview IDs are never used as history anchors or delete cutoffs.
+    val last = row.local ?: row.last
     holder.run {
       avatar.bind(row.key, peer, row.groupPhoto ?: row.profile?.photo)
       val colors = context.palette()
@@ -338,7 +342,11 @@ internal class DialogListAdapter(private val contacts: Boolean) :
         }
         val contact = row.contact
         val draft = 0 != row.key && !contacts && !(contact?.pending ?: false) && row.draft.isNotBlank()
-        it.setTextColor(if (draft) { colors.actionText } else { colors.muted })
+        it.setTextColor(when {
+          draft                             -> colors.actionText
+          SendStatus.FAILED == row.delivery -> colors.error
+          else                              -> colors.muted
+        })
         val photo = if (draft) {
           row.photoDraft
         } else {
@@ -352,6 +360,9 @@ internal class DialogListAdapter(private val contacts: Boolean) :
           draft                                 -> context.getString(R.string.chat_draft, row.draft)
           null != row.groupName && null == last -> context.getString(R.string.public_id, row.peerId.toString())
           null == last                          -> context.getString(R.string.chat_no_messages)
+          SendStatus.SENDING == row.delivery    -> context.getString(R.string.chat_preview_sending, token ?: last.summary(context))
+          SendStatus.ACCEPTED == row.delivery   -> context.getString(R.string.chat_preview_accepted, token ?: last.summary(context))
+          SendStatus.FAILED == row.delivery     -> context.getString(R.string.chat_preview_failed, token ?: last.summary(context))
           row.userId == last.sender             -> context.getString(R.string.chat_outgoing, token ?: last.summary(context))
           else                                  -> token ?: last.summary(context)
         }

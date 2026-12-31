@@ -119,6 +119,23 @@ fn fixtures(env: &mut JNIEnv, test: &JObject) -> Result<()> {
     let direct = env
         .get_field(test, "direct", "Lcom/roy/android/ripple/core/DirectReply;")?
         .l()?;
+    projection::direct(
+        env,
+        &direct,
+        37,
+        Payload::SendMessage(rl::SendMessageResponse {
+            state: rl::SendState::Accepted as i32,
+            ..Default::default()
+        }),
+        &Default::default(),
+    )?;
+    let delivery = env.find_class("com/roy/android/ripple/core/DeliveryReply")?;
+    env.get_method_id(
+        &delivery,
+        "add",
+        "(III[BLcom/roy/android/ripple/core/RippleClient$Message;)V",
+    )?;
+    env.get_method_id(&delivery, "remove", "(I[J)V")?;
     let group = env
         .get_field(test, "group", "Lcom/roy/android/ripple/core/GroupReply;")?
         .l()?;
@@ -315,6 +332,7 @@ fn java_callbacks() {
         "RippleClient",
         "RippleCore",
         "DirectReply",
+        "DeliveryReply",
         "GroupReply",
         "ContactReply",
         "DialogReply",

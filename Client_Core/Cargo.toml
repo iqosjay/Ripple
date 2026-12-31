@@ -24,3 +24,11 @@ tokio-rustls = { version = "0.26", default-features = false }
 uuid = { version = "1", features = ["v4"] }
 zeroize = "1"
 sha2 = "0.10"
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+rusqlite = { version = "0.37", features = ["bundled"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+# The Android cdylib supplies its own official SQLite amalgamation.
+rusqlite = "0.37"
+libsqlite3-sys = { version = "0.35", features = ["in_gecko"] }

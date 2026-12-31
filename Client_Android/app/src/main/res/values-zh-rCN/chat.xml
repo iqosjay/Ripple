@@ -44,6 +44,12 @@
   <string name="chat_new">发起聊天</string>
   <string name="chat_today">今天</string>
   <string name="chat_sending">%1$s，发送中</string>
+  <string name="chat_accepted">%1$s，服务器已受理，等待发送确认</string>
+  <string name="chat_dismiss_failed_upload">移除失败的上传</string>
+  <string name="chat_reattach">请重新选择附件后发送。</string>
+  <string name="chat_preview_sending">发送中 · %1$s</string>
+  <string name="chat_preview_accepted">已受理 · %1$s</string>
+  <string name="chat_preview_failed">发送失败 · %1$s</string>
   <string name="chat_delivered">%1$s，已送达</string>
   <string name="chat_retry_send">发送失败，点击重试</string>
   <string name="chat_attach_photo">添加图片</string>

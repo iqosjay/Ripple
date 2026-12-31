@@ -268,7 +268,8 @@ class Chat:
         def picked(path):
             if uid == self.room:
                 self.app.toast("正在发送附件…")
-                self.app.send("attach", self.app.feedback("附件已发送"), room=uid, path=path)
+                receipt = "附件已加入发件箱" if uid > 1 else "附件已发送"
+                self.app.send("attach", self.app.feedback(receipt), room=uid, path=path)
         choose(self.app.window, picked, "发送附件")
 
     def download(self, message):
@@ -297,8 +298,8 @@ class Chat:
             return
         older = event["older"]
         incoming = {row["id"]: row for row in event["messages"]}
-        if older:
-            incoming.update(self.messages)
+        # The bridge merges every loaded page with the local outbox and
+        # tombstones. Merging the old UI rows again would resurrect removals.
         if self.messages and self.messages == incoming and self.more == event["more"]:
             return
         first = not self.messages
@@ -352,10 +353,16 @@ class Chat:
         elif message["kind"] in ("voice_call", "video_call"):
             symbol = "camera-video-symbolic" if message["kind"] == "video_call" else "call-start-symbolic"
             bubble.append(box(Gtk.Image(icon_name=symbol, pixel_size=20), label(message["text"]), gap=8))
+        elif message.get("delivery"):
+            bubble.append(label(message["text"]))
         else:
             bubble.append(button(message["text"] + "   保存", lambda: self.download(message), "flat link"))
-        status = "    已读" if mine and message["read"] else ""
-        bubble.append(label(clock(message["time"], True) + status, "small dim", xalign=1))
+        status = message.get("delivery", "")
+        if mine and not status:
+            status = "已读" if message["read"] else ("已发送" if self.room > 1 else "")
+        style = "small error" if message.get("failed") else "small dim"
+        suffix = "    " + status if status else ""
+        bubble.append(label(clock(message["time"], True) + suffix, style, xalign=1, wrap=True))
         if not mine and not message["read"]:
             self.visible_rows[message["id"]] = bubble
         if self.room < 0 and not mine:

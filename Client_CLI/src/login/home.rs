@@ -465,7 +465,7 @@ impl Home {
         const HELP: &str = concat!(
             "P Profile | C Contacts | G Groups | /find <id|email> | /add <id|email> | /bio <text> | /clear-bio | /gender <public text> | /clear-gender | accept <user-id> | ",
             "decline <user-id> | /chat <user-id> | /group <group-id> | /draft [text] | /clear-draft | ",
-            "/send [text] | /file <path> | /save <id> <path> | /back | /notifications | /devices | Q Close | L Sign out"
+            "/send [text] | /retry | /file <path> | /save <id> <path> | /back | /notifications | /devices | Q Close | L Sign out"
         );
         println!("  Ripple   /   Account #{}\n  {HELP}", self.uid);
         println!("  {}  |  {}", self.name, self.email);
@@ -516,6 +516,12 @@ impl Home {
                 self.send(client, vault, &text).await?;
             } else if let Some(text) = command.strip_prefix("/send ") {
                 self.send(client, vault, text).await?;
+            } else if command == "/retry" && self.direct.peer > 1 {
+                if let Some(text) = self.failed_text(client)? {
+                    self.send(client, vault, &text).await?;
+                } else {
+                    self.notice = t::no_failed_text().into();
+                }
             } else if let Some(path) = command.strip_prefix("/file ") {
                 self.attach(client, vault, path).await?;
             } else if let Some((id, path)) = command
@@ -596,7 +602,12 @@ impl Home {
             } else if self.direct.peer != 0 {
                 println!("  Chat #{}", self.direct.peer.abs());
                 for row in &self.direct.rows {
-                    println!("  #{}  {}", row.sender, row.display());
+                    println!(
+                        "  #{}  {}{}",
+                        row.sender,
+                        row.display(),
+                        if row.id < 0 { row.status() } else { "" }
+                    );
                 }
             }
         }

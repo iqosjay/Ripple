@@ -209,6 +209,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncClient<S> {
     }
 
     pub(super) fn clear_session(&mut self) {
+        self.delivery = None;
         self.private = Default::default();
         self.access.zeroize();
         self.refresh.zeroize();

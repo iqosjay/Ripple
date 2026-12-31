@@ -109,7 +109,7 @@ fn layer_is_bound_to_one_connection_and_cannot_change_midstream() {
         Response::Hello(rl::HelloResponse { layer: 1, .. })
     ));
     negotiate(&mut b, hello());
-    assert_eq!(LAYER, 2);
+    assert_eq!(LAYER, 1);
     assert_eq!((a.layer(), b.layer()), (1, LAYER));
     expect_error(
         gateway

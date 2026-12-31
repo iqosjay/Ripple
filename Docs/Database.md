@@ -1,10 +1,10 @@
 # Ripple Layer 1 服务端存储
 
-本版使用 MySQL 8.4、独立的业务库和附件目录。数据库中的资料、消息、文件声明、加密会话与部分幂等响应沿用 RL 第 1 层定义。Web 与原生客户端使用第 2 层网络协议。新增 Web 登录只需让会话表的平台约束接受编号 6，原有记录的二进制格式保持不变。服务启动时检查表和密钥，不执行建库、改表或数据迁移。
+本版使用 MySQL 8.4、独立业务库和附件目录。服务端、五个原生客户端与 Web 使用全新的 RL Layer 1 基线。切换时需初始化空白业务库和独立附件目录，原账号、会话和消息不迁移，用户需要重新注册。独立的发信计数不随业务库重置。服务启动只检查表与密钥，不执行建库、改表或数据迁移。
 
 ## 初始化与启动
 
-1. 用管理员创建专用空库 `ripple_layer1`，选中该库后执行一次 [0001_layer1.sql](../Server/migrations/mysql/0001_layer1.sql)。脚本建立 26 张 InnoDB 表、系统账号 1 和联系人锁。普通账号与群号的自增起点分别为 10000 和 100001。
+1. 用管理员创建专用空库 `ripple_layer1`，选中该库后执行一次 [0001_layer1.sql](../Server/migrations/mysql/0001_layer1.sql)。脚本建立 32 张 InnoDB 表、系统账号 1 和联系人锁。普通账号与群号的自增起点分别为 10000 和 100001。
 2. 单独创建仅限本机的运行账号 `'ripple_layer1'@'127.0.0.1'`，用管理员执行 [按表授权脚本](../Server/deploy/mysql_layer1_grants.sql)。库或账号名称有变时同步替换脚本中的对应名称。脚本不创建账号、不含密码，也不授予建表、改表或其他数据库权限。
 3. 按[邮件服务说明](Email.md#服务端)配置 `RIPPLE_MYSQL_URL`、`RIPPLE_AUTH_KEY_FILE` 和发信参数。连接地址限 `127.0.0.1`，指定上述库及运行账号。`RIPPLE_EMAIL_MEDIA_DIR` 取专用 `email-media-layer1` 目录的绝对路径。累计发信计数与业务库分开管理。
 4. 一个业务库与附件目录由一个服务进程负责。当前订阅表按进程维护，不能让多个实例竞争消费同一队列。备份和恢复同时保护数据库、附件目录及应用密钥。出现初始化失败时先排查选库、表、授权和密钥，不要直接重跑建库脚本。
@@ -20,8 +20,9 @@
 | SELECT、INSERT、UPDATE (password_hash) | `accounts` |
 | SELECT、INSERT、UPDATE | `auth_keys`、`contact_locks`、`contacts`、`profiles`、`profile_access`、`conversations`、`messages`、`bot_chats`、`bot_jobs`、`message_copies`、`dialogs`、`group_actors`、`groups`、`group_periods` |
 | SELECT、INSERT、DELETE | `group_requests`、`profile_outbox`、`bot_turns` |
-| SELECT、INSERT、DELETE、UPDATE (public_key) | `sessions` |
-| SELECT、INSERT、UPDATE、DELETE | `challenges`、`mail_limits`、`files` |
+| SELECT、INSERT、DELETE、UPDATE (public_key, access_tag, refresh_tag, previous_tag, expires_ms, refresh_expires_ms, sealed) | `sessions` |
+| SELECT、INSERT、UPDATE、DELETE | `challenges`、`mail_limits`、`files`、`history_transfers`、`history_grants`、`send_queue` |
+| SELECT、UPDATE | `send_capacity` |
 
 ### 机器人任务
 
@@ -54,7 +55,7 @@
 
 ## 登录会话
 
-`ripple_sessions` 的主键是 `(user_id, platform)`。约束 `ripple_sessions_platform` 允许 [RL 平台编号](../Protocol/ripple/v1/common.rl) 1 至 6，依次为 Android、Windows CLI、Windows 桌面、Linux CLI、Linux 桌面和 Web。已有库启用 Web 前需核对这一约束，保留当前账号与会话，避免重跑全量建表脚本。
+`ripple_sessions` 的主键是 `(user_id, platform)`。约束 `ripple_sessions_platform` 允许 [RL 平台编号](../Protocol/ripple/v1/common.rl) 1 至 6，依次为 Android、Windows CLI、Windows 桌面、Linux CLI、Linux 桌面和 Web。本次基线直接创建六端的约束。
 
 [服务端登录事务](../Server/src/service/email_auth.rs)按[每平台一个登录会话](Protocol.md#平台与登录名额)处理，六端可同时登录。
 
@@ -77,7 +78,16 @@
 
 [文件仓库](../Server/src/repository/file_repository.rs)按服务端生成的标识存储附件，当前容量共计 128 MiB。头像撤销访问与文件物理回收分别处理。[真人私聊](PrivateChats.md)的消息正文保存 RL 密文，附件保存等长密文，草稿保存编码后的密文。会话只登记设备公钥，刷新时保留。通话结果和时长由服务器生成，群聊和机器人仍按普通消息存储。
 
-私聊密文上传完成后，`ripple_files.unclaimed_since_ms` 记录等待消息引用的起点。状态查询或重试会刷新时间。未完成上传与未引用的密文文件合计每账号最多四项。首次消息提交在同一事务内锁定附件并清除该字段。服务器启动或再次申请上传时，清理闲置满 30 分钟的未引用文件。先在数据库撤销句柄，随后删除文件和临时记录。已被消息引用的附件不受此规则影响。
+私聊密文上传完成后，`ripple_files.unclaimed_since_ms` 记录等待消息引用的起点。状态查询或重试会刷新时间。未完成上传与未引用的密文文件合计每账号最多四项。已受理任务通过 `ripple_send_queue.file_id` 保留附件。[清理任务](../Server/src/repository/durable_files.rs)跳过仍有待处理引用的文件。正式消息提交时在同一事务内锁定附件并清除该字段。最终失败解除队列引用，未被其他消息引用的文件重新适用原清理条件。服务器启动或再次申请上传时，清理闲置满 30 分钟的未引用文件。先在数据库撤销句柄，随后删除文件和临时记录。已被消息引用的附件不受此规则影响。
+
+### 真人私聊投递队列
+
+[入队事务](../Server/src/repository/mysql_messages/mutations/queue.rs)按用户号升序锁定双方。在正式消息和待发任务中按发送者与 `client_message_id` 核对会话和密封正文摘要。相同操作返回原状态，改变会话或密文返回 `IDEMPOTENCY_MISMATCH`。首次入队检查好友权限、设备公钥与附件归属，在 `ripple_send_queue` 保存来源会话、平台、原密封体和附件引用。事务提交后才能返回 `ACCEPTED`。
+
+- [容量检查](../Server/src/repository/mysql_messages/mutations/queue/capacity.rs)要求本机 MySQL 使用 `innodb_flush_log_at_trx_commit=1`，服务进程能查询 MySQL 数据目录所在卷的可用空间，至少剩余 256 MiB。`ripple_send_capacity` 的单行计数把待处理任务限制在 4096 项、编码后正文合计 16 MiB。容量不足时拒绝新任务，原操作查询和消费仍可继续。
+- [后台任务](../Server/src/service/delivery.rs)在启动时恢复消费，两个消费者通过 `FOR UPDATE SKIP LOCKED` 并行处理不同会话。每个会话只取最早的未完成项。行锁随数据库连接释放，进程崩溃后不会留下永久租约。空闲时收到唤醒或等待 2 秒再查。每 30 秒检查积压，最老任务等待达到 30 秒时记录数量、字节数和等待时长。
+- 成功时，消息、双方副本、同步事件、队列删除和容量归还一并提交。最终失败时回滚消息写入，保留去重摘要和错误码，清除密封体、来源会话及附件引用并归还容量。临时故障回滚并退避重试。结果查询以一次一致读取同时检查正式消息和等待队列，不返回正文。
+- [消息事件](../Server/src/repository/mysql_messages/updates.rs)按账号和 `sync_seq` 连续读取，单页内的高水位和可见副本取自同一事务。写出前再次核对可见性。删除后的旧位置返回删除事件，失去读取权限的事件只保留序号。当前没有事件裁剪和快照切换，不能清理仍用于追赶的事件。
 
 ## MySQL 8.4 群聊
 

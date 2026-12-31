@@ -27,6 +27,7 @@ public final class DirectReply {
   }
 
   public int status = RippleClient.INVALID;
+  public boolean accepted;
   public byte[] cursor = new byte[0];
   public final List<RippleClient.Message> messages = new ArrayList<>();
   public final List<Dialog> dialogs = new ArrayList<>();
@@ -40,6 +41,10 @@ public final class DirectReply {
   }
 
   public boolean hasNewer;
+
+  private void accept() {
+    accepted = true;
+  }
 
   private void next(final byte[] value, final boolean newer) {
     hasNewer = newer;

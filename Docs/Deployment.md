@@ -1,5 +1,24 @@
 # 正式服务部署记录
 
+## 2026-12-31 · Layer 1 重新建库与可靠投递
+
+- **数据范围**　只重建当前 Ripple 的 `ripple_layer1`。32 张表按[建库脚本](../Server/migrations/mysql/0001_layer1.sql)和[最小授权](../Server/deploy/mysql_layer1_grants.sql)初始化，旧附件退出服务目录。切换时只保留系统账号，普通账号、消息和待发任务均为 0。未迁移历史或会话，所有用户需要更新后重新注册。独立 SQLite 计数清零并复查，未更改服务商的计费或额度设置。应用侧上限保持 100。原程序、旧库和附件等仅作受限回滚副本保留，备份目录仅 root 可访问。
+- **程序**　14:04:14 校验运行中的 Linux x86_64 musl 程序 SHA-256 为 `a002843573880c41c526ecaaad8715021f0244f16f4e29901c06d76ce7830664`，与上传文件一致。实际 MySQL 8.4 的提交刷盘配置为 1。服务启动后复核自动重启次数为 0，队列正常，新旧协议不并行。
+- **站点**　14:04:28 在 Roy 空间原子交换 Ripple 子目录。五个 APK、Windows 两个包和 Linux 两个包均在[官网下载页](https://www.stupidxp.icu/ripple/)，[Web 客户端](https://www.stupidxp.icu/ripple/web/)也已切换。其他站点页面未改动。14:09:12 完成公网逐文件回读，下载页、六份 Web 资源和九个下载包均返回 HTTP 200，16 份文件的 SHA-256 与本地一致。
+- **验证**　五个原生平台通过 TLS、浏览器通过 WSS 验证新层握手、心跳及未认证读取拒绝。Chrome 在 360、768 和 1440 像素宽度核对页面。Android 构建包含兼容包和四个单 ABI 包，签名、R8、ELF、76 个 JNI 导出、5 个构造方法和 13 个回调均通过检查。未操作手机或发送真实邮件。
+
+| 下载文件 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| `Ripple-arm64-v8a.apk` | 22,836,291 | `3fe3521791a81f2bc306127b3d354717399b4858d7e4a5fe61e2c8ffaf04c680` |
+| `Ripple-armeabi-v7a.apk` | 16,297,647 | `49be9afb5b6dad0c219b6a129726ded43098f0357c822830586198772150df66` |
+| `Ripple-x86.apk` | 23,867,375 | `57d29bb5598344e1eb718012472c3007c28611da75bf102379935fd19daf2371` |
+| `Ripple-x86_64.apk` | 27,145,287 | `e4c6efe4a339de431105f20e186bacfdcb7f49c231a169ea014eaf40b13071b2` |
+| `Ripple.apk` | 70,842,404 | `0e2a0c084ecac70d5193b7d9b3da512859854159e5071542f8f48d9e40575d83` |
+| `Ripple-CLI-Linux-x86_64.tar.gz` | 10,470,919 | `a470b4cc8cec45ef6d7f37ddf2a18efa279d9141c710e61dab0100a20b6f1a71` |
+| `Ripple-Desktop-Linux-x86_64.tar.gz` | 4,650,490 | `ce60683a40a39a3c476d285d422a2ec8b48f72db831a3b26713f28f92a5cbd73` |
+| `ripple-email.exe` | 9,555,968 | `f6321bbfddc864be524d65b1d6b14fd83e0be718da2d6e4ed24dedfecf88fb9d` |
+| `RippleDesktop.zip` | 7,918,236 | `42b4f79b7c37799991140b8bebbb833331a3986f0b9cd2793e802820df4b931d` |
+
 ## 2026-12-30 · 通知中心与可信设备同步
 
 - **范围**　北京时间 10:34:02 至 10:34:04 切换服务端，10:34:26 发布[网页版](https://www.stupidxp.icu/ripple/web/)和[九个下载包](https://www.stupidxp.icu/ripple/#downloads)。六个平台可同时登录，每个平台保留一个会话。建议更新所有使用的客户端，旧版的设备列表校验上限可能导致私聊失败。第 2 层新增[设备授权 RPC](Protocol.md#设备授权-rpc)，服务端继续接受第 1 层握手。

@@ -160,6 +160,7 @@ fn still_subscribed(conn: &mut impl Queryable, viewer: i32, subject: i32) -> Res
 #[derive(Clone)]
 pub(crate) enum Scope {
     Session,
+    Updates(Vec<i64>),
     Friend(i32),
     Audience(i32),
     List {
@@ -174,6 +175,19 @@ pub(crate) enum Scope {
 }
 
 impl Scope {
+    pub(crate) fn updates(page: &rl::GetUpdatesResponse) -> Self {
+        use rl::sync_event::Update;
+        Self::Updates(
+            page.events
+                .iter()
+                .filter_map(|event| match event.update.as_ref() {
+                    Some(Update::Message(_) | Update::Receipt(_)) => Some(event.sync_seq),
+                    _ => None,
+                })
+                .collect(),
+        )
+    }
+
     pub(crate) fn capture(pool: &Pool, viewer: i32, request: &Request) -> Result<Option<Self>> {
         let group = match request {
             Request::ListMembers(input) => Some(input.group_id),
@@ -204,6 +218,13 @@ impl Scope {
         let viewer = identity.key.user_id;
         let allowed = match self {
             Self::Session => true,
+            Self::Updates(sequences) => {
+                if !MysqlMessages::updates_visible(&mut conn, viewer, sequences)? {
+                    // The next read of this cursor will resolve to tombstones or suppressed slots.
+                    return Err(ErrorCode::Unavailable);
+                }
+                true
+            }
             Self::Friend(id) => {
                 let chat =
                     PrivateChat::new([viewer, *id]).map_err(|_| ErrorCode::PermissionDenied)?;

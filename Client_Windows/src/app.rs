@@ -109,6 +109,8 @@ enum Action {
 struct Pending {
     send: SendItem,
     failed: bool,
+    state: rl::SendState,
+    restored_file: bool,
 }
 pub struct App {
     pub hwnd: HWND,
@@ -738,7 +740,10 @@ impl App {
                         }
                     }
                     self.pending.retain(|p| {
-                        p.send.room != r || !rows.iter().any(|m| m.client_message_id == p.send.op)
+                        p.send.room != r
+                            || !rows.iter().any(|m| {
+                                m.sender_id == self.home.uid() && m.client_message_id == p.send.op
+                            })
                     });
                     self.cursor = cursor;
                     self.history = rows;
@@ -794,6 +799,46 @@ impl App {
                         c.upload(PREVIEW, &photo)
                     }
                     self.large = Some(photo)
+                }
+                Event::Removed(room, ids) if self.room == room => {
+                    self.history
+                        .retain(|m| ids.binary_search(&message_id(m)).is_err());
+                    self.prune_bubbles();
+                }
+                Event::Delivery(room, entry) => {
+                    if room == self.room
+                        && self.history.iter().any(|m| {
+                            m.sender_id == self.home.uid() && m.client_message_id == entry.operation
+                        })
+                    {
+                        self.pending.retain(|p| p.send.op != entry.operation);
+                        continue;
+                    }
+                    let failed = entry.state == rl::SendState::Failed;
+                    if let Some(item) = self
+                        .pending
+                        .iter_mut()
+                        .find(|p| p.send.op == entry.operation)
+                    {
+                        item.state = entry.state;
+                        item.failed = failed;
+                    } else {
+                        let (text, restored_file) = match entry.body.content {
+                            Some(rl::message_body::Content::Text(t)) => (t.text, false),
+                            _ => ("附件".into(), true),
+                        };
+                        self.pending.push(Pending {
+                            send: SendItem {
+                                room,
+                                op: entry.operation,
+                                text,
+                                media: None,
+                            },
+                            failed,
+                            state: entry.state,
+                            restored_file,
+                        });
+                    }
                 }
                 Event::Sent(op, ok) => {
                     if ok {
@@ -1132,6 +1177,8 @@ impl App {
         self.bridge.send(UserAction::Send(send.clone()));
         self.stop_typing();
         self.pending.push(Pending {
+            state: rl::SendState::Unspecified,
+            restored_file: false,
             send,
             failed: false,
         });
@@ -1354,6 +1401,16 @@ impl App {
             Send => self.send(),
             Retry(i) => {
                 if let Some(item) = self.pending.get_mut(i).filter(|p| p.failed) {
+                    if item.state == rl::SendState::Failed {
+                        self.bridge
+                            .send(UserAction::DismissDelivery(item.send.op.clone()));
+                        if item.restored_file {
+                            self.pending.remove(i);
+                            return;
+                        }
+                        item.send.op = operation();
+                        item.state = rl::SendState::Unspecified;
+                    }
                     item.failed = false;
                     self.bridge.send(UserAction::Send(item.send.clone()))
                 }
